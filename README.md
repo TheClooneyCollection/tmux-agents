@@ -69,6 +69,8 @@ tmux-agents start chain
 
 Give the main a goal, such as “add parser tests and arrange a review”. Run `tmux-agents board --watch` in another pane to follow missions, and press `prefix + a` to inspect helpers. Check configured roles and model arguments with `tmux-agents chain-config --args`. See [starting agents](docs/guide.md#starting-agents).
 
+For daily use, reopen your projects and their main agents with `tmux-agents main-sequence`, which opens [configured projects in order](docs/guide.md#project-launchers) and resumes each main using its `resume=` setting.
+
 ## Common use cases
 
 - **Second opinion:** “connect codex and ask it to review this diff”. [Connecting agents](docs/guide.md#connecting-agents).

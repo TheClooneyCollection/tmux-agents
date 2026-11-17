@@ -69,6 +69,8 @@ tmux-agents start chain
 
 告诉 main 你的目标，例如“给 parser 加测试，并安排 review”。在另一个 pane 运行 `tmux-agents board --watch` 跟进任务，按 `prefix + a` 查看助手。用 `tmux-agents chain-config --args` 查看配置的角色和模型参数。详见[启动方式](docs/guide.md#starting-agents)。
 
+每天重开项目及其 main agent 时，运行 `tmux-agents main-sequence`，按[配置顺序打开项目](docs/guide.md#project-launchers)，并通过各自的 `resume=` 设置恢复 main 对话。
+
 ## 常见使用场景
 
 - **找人 review：** “连接 codex，让它 review 当前 diff”。见[连接 agent](docs/guide.md#connecting-agents)。
