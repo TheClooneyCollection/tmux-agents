@@ -390,6 +390,14 @@ After a Codex CLI upgrade and before releases, run the local [Codex compatibilit
 
 The probe uses `codex exec` (originator `codex_exec`). Agents launched by `tmux-spawn` use the interactive Codex TUI, whose available tool surface can differ; the probe does not cover TUI-specific behavior.
 
+## Checking CI
+
+Run `tmux-agents ci` in a Git repository to summarize GitHub Actions runs for
+`HEAD`, or pass a commit or branch as `REF`. Add `--watch` to wait for the runs
+already found to complete. It requires an authenticated GitHub CLI (`gh`).
+The command exits with `0` for passing checks, `1` for failures and `2` for
+pending checks or no runs yet; failures include a short log excerpt.
+
 ## Commands
 
 Agent commands below use actual names for `ME`/`PEER`. See each command's `--help` for full syntax.

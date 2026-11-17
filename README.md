@@ -2,15 +2,22 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Run Claude and Codex agents in tmux panes you can watch, message and reopen.
+Run teams of Claude and Codex agents on missions, with every conversation visible in tmux.
 
-- **See the work.** [Preview each sub agent](docs/guide.md#watch-and-navigate), answer prompts and give direction mid-task.
-- **Work together.** [Connect agents](docs/guide.md#connecting-agents) to send tasks and receive replies across panes or projects.
-- **Pick it up later.** [Reopen saved conversations](docs/guide.md#close-and-reopen) after closing a helper.
+- **Lead a team.** Talk to a main agent that coordinates [missions and their owners](docs/guide.md#project-missions), with workers, reviewers, runners and researchers chosen through [configured roles](docs/guide.md#sub-agents).
+- **Follow every mission.** The [live board](docs/guide.md#mission-board) shows each mission's owner tree, models, states and progress: `tmux-agents board --watch`.
+- **Step in anytime.** [Preview helpers](docs/guide.md#watch-and-navigate), answer prompts or [open an agent's pane](docs/guide.md#opening-an-agent) to give direction.
+- **Keep context.** Check [team status](docs/guide.md#status-and-resuming), exchange [quiet progress notes](docs/guide.md#how-messages-flow) and [reopen saved conversations](docs/guide.md#close-and-reopen).
 
 Claude and Codex have full support; other agents have [limited support](docs/agents.md).
 
 ## Screenshots
+
+<p align="center">
+  <img src="docs/mission-board.png" width="100%" alt="Mission board with missions, owner trees, agent models, states and latest progress">
+</p>
+
+<p align="center">Talk to your main agent while the live board tracks the team’s missions.</p>
 
 <p align="center">
   <img src="docs/message-request.png" width="49%" alt="A request from Claude arriving in Codex's pane">
@@ -57,15 +64,16 @@ See [settings and defaults](docs/configuration.md), including shortcuts, chain r
 In a tmux shell:
 
 ```sh
-tmux-agents start claude
+tmux-agents start chain
 ```
 
-Ask it to “spawn a Codex sub agent to add tests for the parser”. Press `prefix + a` to watch, Enter to open its pane, and `prefix + d` to return. Say “tmux-agents quick start” for a guided tour.
+Give the main a goal, such as “add parser tests and arrange a review”. Run `tmux-agents board --watch` in another pane to follow missions, and press `prefix + a` to inspect helpers. Check configured roles and model arguments with `tmux-agents chain-config --args`. See [starting agents](docs/guide.md#starting-agents).
 
 ## Common use cases
 
 - **Second opinion:** “connect codex and ask it to review this diff”. [Connecting agents](docs/guide.md#connecting-agents).
-- **A coordinated team:** “start the chain”. A main agent talks to you, a designer plans with you, and an interface dispatches workers after approval. [Starting a chain](docs/guide.md#starting-agents).
+- **Reopen a workspace:** launch teams, shells and command windows in your configured order. [Project launchers](docs/guide.md#project-launchers).
+- **Follow CI:** `tmux-agents ci --watch` summarizes GitHub Actions results. [Checking CI](docs/guide.md#checking-ci).
 - **Project commands:** `prefix + C-s` picks or runs a command; `prefix + S` opens a shell. [Shell panes](docs/guide.md#shell-panes).
 
 ## Keys
