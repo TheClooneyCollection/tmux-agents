@@ -29,6 +29,8 @@ all_skills() {
   done
 }
 install
+check 'install hint uses current chain role flags' contains "$tmp/output" 'tmux-agents start chain [DIR] [--main AGENT] [--interface AGENT] [--worker AGENT]'
+check 'install hint shows how to inspect all role arguments' contains "$tmp/output" 'tmux-agents chain-config --args --sources'
 check 'fresh Claude links every skill' all_skills "$HOME/.claude/skills"
 check 'fresh default Codex links every skill' all_skills "$HOME/.codex/skills"
 check 'selected home with spaces links every skill' all_skills "$CODEX_HOME/skills"

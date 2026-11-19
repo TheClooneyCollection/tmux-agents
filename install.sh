@@ -239,8 +239,8 @@ Almost done. Add these to your own config:
      tmux-agents start claude
      tmux-agents start codex   (or a configured Codex profile)
    Start a chain in a new window:
-     tmux-agents start chain [DIR] [--main AGENT] [--secondary AGENT] [--worker AGENT]
-   Inspect role choices: tmux-agents chain-config --sources
+     tmux-agents start chain [DIR] [--main AGENT] [--interface AGENT] [--worker AGENT]
+   Inspect all roles and model arguments: tmux-agents chain-config --args --sources
    New Codex profiles need this installer rerun after their home exists.
    Launch hooks are passed per process; global agent hook config is not edited.
 
