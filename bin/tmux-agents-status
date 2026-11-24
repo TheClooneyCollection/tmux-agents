@@ -19,6 +19,8 @@ done
 require_tmux
 # Empty fields are deliberate: awk preserves them, unlike read with tab IFS.
 snapshot="$(tmux list-panes -a -F '#{pane_id}	#{@agent}	#{@role}	#{@parent}	#{pane_current_command}	#{@state}	#{@state_since}	#{@perm_since}	#{@msg_waiting_since}	#{pane_dead}	#{@tracked}	#{@shell}	#{@peers}	#{@agent_id}	#{pane_current_path}	#{session_name}:#{window_index}.#{pane_index}	#{@activity}')"
+# Grouped sessions list shared panes more than once; keep their first row.
+pane_field() { printf '%s\n' "$snapshot" | awk -F '\t' -v p="$1" -v field="$2" '$1==p {print $field; exit}'; }
 # Saved kinds preserve configured profile names and avoid displaying node/cat.
 records=()
 dir="$(sessions_dir)"
@@ -30,14 +32,14 @@ fi
 caller="${FROM_PANE:-${TMUX_PANE:-}}"
 self="$(printf '%s\n' "$snapshot" | STATUS_CALLER="$caller" awk -F '\t' 'BEGIN {caller=ENVIRON["STATUS_CALLER"]} $1==caller || $2==caller {print $1; exit}')"
 [ -n "$self" ] || die 'caller is not a live named agent; pass --from ME'
-name="$(printf '%s\n' "$snapshot" | awk -F '\t' -v p="$self" '$1==p {print $2}')"
+name="$(pane_field "$self" 2)"
 [ -n "$name" ] || die 'this pane has no name; run tmux-peers first'
 target="$self"
 if [ -n "$peer" ]; then
   target="$(printf '%s\n' "$snapshot" | STATUS_PEER="$peer" awk -F '\t' 'BEGIN {peer=ENVIRON["STATUS_PEER"]} $2==peer && $10!=1 && $12!=1 {print $1; exit}')"
   [ -n "$target" ] || die "no live agent named '$peer'"
-  allowed="$(printf '%s\n' "$snapshot" | awk -F '\t' -v p="$self" -v t="$target" '$1==p {print (p==t || index(" " $13 " "," " t " ")>0)}')"
-  [ "$allowed" = 1 ] || die "not connected to '$peer'"
+  allowed="$(pane_field "$self" 13)"
+  [[ "$self" = "$target" || " $allowed " = *" $target "* ]] || die "not connected to '$peer'"
 fi
 printf '%s\n' "$snapshot" | STATUS_PEER="$peer" STATUS_KINDS="$kinds" awk -F '\t' -v self="$self" -v target="$target" '
 BEGIN {peer=ENVIRON["STATUS_PEER"]; kinds=ENVIRON["STATUS_KINDS"]}
@@ -63,7 +65,7 @@ function status(p) {
 }
 function since(p) {return f[p,8]!="" ? f[p,8] : (f[p,9]!="" ? f[p,9] : (f[p,7]!="" ? f[p,7] : "-"))}
 function depth(p, n,seen) {n=0;seen="|"p"|";while(f[p,4] in exists) {p=f[p,4];if(index(seen,"|"p"|"))break;seen=seen p"|";n++}return n}
-{p=$1;exists[p]=1;order[++total]=p;for(i=1;i<=NF;i++)f[p,i]=$i}
+!($1 in exists) {p=$1;exists[p]=1;order[++total]=p;for(i=1;i<=NF;i++)f[p,i]=$i}
 END {
   nk=split(kinds,rows,"\n");for(i=1;i<=nk;i++){split(rows[i],kv,"\t");saved_kind[kv[1]]=kv[2]}
   for(i=1;i<=total;i++) {
@@ -109,7 +111,7 @@ if [ -n "$missions" ]; then
     fi
   done
 fi
-id="$(printf '%s\n' "$snapshot" | awk -F '\t' -v p="$self" '$1==p {print $14}')"
+id="$(pane_field "$self" 14)"
 if valid_agent_id "$id"; then
   if [ "$notes" = 1 ]; then
     . "$here/notes-lib.sh"

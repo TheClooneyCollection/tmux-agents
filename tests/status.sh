@@ -84,6 +84,29 @@ tmux show-options -p -t %0 > "$tmp/options-after"
 cmp "$tmp/options-before" "$tmp/options-after"
 "$here/bin/tmux-agents" resume > "$tmp/resume"
 cmp "$tmp/out" "$tmp/resume"
+# Grouped sessions repeat shared panes in list-panes; status still renders each once.
+mkdir -p "$tmp/grouped"
+cat > "$tmp/grouped/tmux" <<'SH'
+#!/bin/sh
+if [ "$1" = list-panes ] && [ "$2" = -a ]; then
+  "$STATUS_REAL_TMUX" "$@" | awk '{print; print}'
+else
+  exec "$STATUS_REAL_TMUX" "$@"
+fi
+SH
+chmod +x "$tmp/grouped/tmux"
+STATUS_REAL_TMUX="$(command -v tmux)"
+export STATUS_REAL_TMUX
+if ! PATH="$tmp/grouped:$PATH" run --from claude-project-main > "$tmp/grouped-out" 2> "$tmp/err"; then
+  cat "$tmp/grouped-out" "$tmp/err"; exit 1
+fi
+grep -q '^missions:' "$tmp/grouped-out"
+grep -q 'My mission' "$tmp/grouped-out"
+grep -q 'notes: 1 unread; worker (1)' "$tmp/grouped-out"
+[ "$(grep -c '^codex-project-secondary' "$tmp/grouped-out")" = 1 ]
+cmp "$tmp/out" "$tmp/grouped-out"
+PATH="$tmp/grouped:$PATH" run --from claude-project-main codex-project-secondary > "$tmp/grouped-peer"
+grep -q '^peer: codex-project-secondary' "$tmp/grouped-peer"
 run --handoff --missions full > "$tmp/out"
 grep -q 'PRIVATE HANDOFF BODY' "$tmp/out"
 grep -q 'Completed mission' "$tmp/out"
