@@ -16,7 +16,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**Contents:** [Screenshots](#screenshots) · [Install](#install) · [Configuration](#configuration) · [Quick start](#quick-start) · [Common use cases](#common-use-cases) · [Keys](#keys) · [Commands](#commands) · [Contributing](#contributing)
+**Contents:** [Screenshots](#screenshots) · [Install](#install) · [Quick start](#quick-start) · [Configuration](#configuration) · [Common use cases](#common-use-cases) · [Keys](#keys) · [Commands](#commands) · [Contributing](#contributing)
 
 - **Lead a team.** Talk to a main agent that coordinates [missions and their owners](docs/guide.md#project-missions), with workers, reviewers, runners and researchers chosen through [configured roles](docs/guide.md#sub-agents).
 - **Follow every mission.** The [live board](docs/guide.md#mission-board) shows each mission's owner tree, models, states and progress: `tmux-agents board --watch`.
@@ -24,6 +24,23 @@ English | [简体中文](README.zh-CN.md)
 - **Keep context.** Check [team status](docs/guide.md#status-and-resuming), exchange [quiet progress notes](docs/guide.md#how-messages-flow) and [reopen saved conversations](docs/guide.md#close-and-reopen).
 
 Claude and Codex have full support; other agents have [limited support](docs/agents.md). Contributions are more than welcome, see [Contributing](#contributing).
+
+Start a team, then watch it:
+
+```sh
+tmux-agents start chain
+tmux-agents board --watch
+```
+
+A chain is your team: one main agent you talk to, plus the helpers it spawns by role.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
+    <img src="docs/brand/hero-w03-light.png" width="480" alt="A main agent sending work to three helper agents and receiving their replies">
+  </picture>
+  <br><sub><b>Mission control: one main, every helper on track</b></sub>
+</p>
 
 ## Screenshots
 
@@ -74,21 +91,22 @@ Follow the installer's printed steps to configure tmux, PATH and Claude permissi
 
 Ask your agent to “find out why tmux-agents is slow”, or follow the [performance guide](docs/performance.md).
 
+## Quick start
+
+In tmux:
+
+1. Run `tmux-agents start chain`. It opens a window for the team with the main agent ready.
+2. In another pane, run `tmux-agents board --watch` to keep the live board open.
+3. Give the main a goal, such as “add parser tests and arrange a review”. Watch it open missions and spawn helpers on the board.
+4. Press `prefix + a` to preview a helper, or open it to give direction.
+
+Check configured roles and model arguments with `tmux-agents chain-config --args`. See [starting agents](docs/guide.md#starting-agents).
+
+For daily use, reopen your projects and their main agents with `tmux-agents main-sequence`, which opens [configured projects in order](docs/guide.md#project-launchers) and resumes each main using its `resume=` setting.
+
 ## Configuration
 
 See [settings and defaults](docs/configuration.md), including shortcuts, chain roles and Codex accounts.
-
-## Quick start
-
-In a tmux shell:
-
-```sh
-tmux-agents start chain
-```
-
-Give the main a goal, such as “add parser tests and arrange a review”. Run `tmux-agents board --watch` in another pane to follow missions, and press `prefix + a` to inspect helpers. Check configured roles and model arguments with `tmux-agents chain-config --args`. See [starting agents](docs/guide.md#starting-agents).
-
-For daily use, reopen your projects and their main agents with `tmux-agents main-sequence`, which opens [configured projects in order](docs/guide.md#project-launchers) and resumes each main using its `resume=` setting.
 
 ## Common use cases
 
@@ -98,24 +116,13 @@ For daily use, reopen your projects and their main agents with `tmux-agents main
 - **Follow CI:** `tmux-agents ci --watch` summarizes GitHub Actions results. [Checking CI](docs/guide.md#checking-ci).
 - **Project commands:** `prefix + C-s` picks or runs a command; `prefix + S` opens a shell. [Shell panes](docs/guide.md#shell-panes).
 
-<table align="center">
-  <tr>
-    <td align="center">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
-        <img src="docs/brand/hero-s01-light.png" width="280" alt="Four agent teams, each a group of tmux panes, passing messages between them">
-      </picture>
-      <br><sub><b>Agent chaos: scattered sessions, crossed wires</b></sub>
-    </td>
-    <td align="center">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
-        <img src="docs/brand/hero-w03-light.png" width="280" alt="A main agent sending work to three helper agents and receiving their replies">
-      </picture>
-      <br><sub><b>Mission control: one main, every helper on track</b></sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
+    <img src="docs/brand/hero-s01-light.png" width="360" alt="Four agent teams, each a group of tmux panes, passing messages between them">
+  </picture>
+  <br><sub><b>Agent chaos: scattered sessions, crossed wires</b></sub>
+</p>
 
 ## Keys
 

@@ -16,7 +16,7 @@
 
 [English](README.md) | 简体中文
 
-**目录：** [截图](#截图) · [安装](#安装) · [配置](#配置) · [快速上手](#快速上手) · [常见使用场景](#常见使用场景) · [快捷键](#快捷键) · [命令](#命令) · [参与贡献](#参与贡献)
+**目录：** [截图](#截图) · [安装](#安装) · [快速上手](#快速上手) · [配置](#配置) · [常见使用场景](#常见使用场景) · [快捷键](#快捷键) · [命令](#命令) · [参与贡献](#参与贡献)
 
 - **带领团队。** 与 main agent 对话，由它协调[任务及其负责人](docs/guide.md#project-missions)，并按[角色配置](docs/guide.md#sub-agents)选用 worker、reviewer、runner 和 researcher。
 - **掌握任务进展。** [实时看板](docs/guide.md#mission-board)展示每个任务的负责人树、模型、状态和进度：`tmux-agents board --watch`。
@@ -24,6 +24,23 @@
 - **接上之前的工作。** 查看[团队状态](docs/guide.md#status-and-resuming)、交换[静默进度便笺](docs/guide.md#how-messages-flow)，并[重开保存的对话](docs/guide.md#close-and-reopen)。
 
 Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/agents.md)。非常欢迎参与贡献，见[参与贡献](#参与贡献)。
+
+启动团队，再打开看板：
+
+```sh
+tmux-agents start chain
+tmux-agents board --watch
+```
+
+chain 就是你的团队：一个你直接对话的 main agent，加上它按角色派出的助手。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
+    <img src="docs/brand/hero-w03-light.png" width="480" alt="main agent 把工作派给三个助手 agent，并收到它们的回复">
+  </picture>
+  <br><sub><b>任务中控：一个 main 统筹，助手各司其职</b></sub>
+</p>
 
 ## 截图
 
@@ -74,21 +91,22 @@ cd tmux-agents
 
 让 agent “查一下 tmux-agents 为什么慢”，或按[性能指南](docs/performance.md)排查。
 
+## 快速上手
+
+在 tmux 中：
+
+1. 运行 `tmux-agents start chain`，它会为团队打开一个新窗口，main agent 已在里面就绪。
+2. 在另一个 pane 运行 `tmux-agents board --watch`，让实时看板一直开着。
+3. 告诉 main 你的目标，例如“给 parser 加测试，并安排 review”，在看板上看它建立任务、派出助手。
+4. 按 `prefix + a` 预览某个助手，或打开它给出指示。
+
+用 `tmux-agents chain-config --args` 查看配置的角色和模型参数。详见[启动方式](docs/guide.md#starting-agents)。
+
+每天重开项目及其 main agent 时，运行 `tmux-agents main-sequence`，按[配置顺序打开项目](docs/guide.md#project-launchers)，并通过各自的 `resume=` 设置恢复 main 对话。
+
 ## 配置
 
 见[设置与默认值](docs/configuration.md)，包括快捷键、chain 角色和 Codex 账号。
-
-## 快速上手
-
-在 tmux 的 shell 中运行：
-
-```sh
-tmux-agents start chain
-```
-
-告诉 main 你的目标，例如“给 parser 加测试，并安排 review”。在另一个 pane 运行 `tmux-agents board --watch` 跟进任务，按 `prefix + a` 查看助手。用 `tmux-agents chain-config --args` 查看配置的角色和模型参数。详见[启动方式](docs/guide.md#starting-agents)。
-
-每天重开项目及其 main agent 时，运行 `tmux-agents main-sequence`，按[配置顺序打开项目](docs/guide.md#project-launchers)，并通过各自的 `resume=` 设置恢复 main 对话。
 
 ## 常见使用场景
 
@@ -98,24 +116,13 @@ tmux-agents start chain
 - **跟进 CI：** `tmux-agents ci --watch` 汇总 GitHub Actions 结果。见[检查 CI](docs/guide.md#checking-ci)。
 - **项目命令：** `prefix + C-s` 选择或运行命令；`prefix + S` 打开 shell。见 [shell pane](docs/guide.md#shell-panes)。
 
-<table align="center">
-  <tr>
-    <td align="center">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
-        <img src="docs/brand/hero-s01-light.png" width="280" alt="四个 agent 团队，各由一组 tmux pane 组成，彼此传递消息">
-      </picture>
-      <br><sub><b>agent 乱局：会话四散，消息乱飞</b></sub>
-    </td>
-    <td align="center">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
-        <img src="docs/brand/hero-w03-light.png" width="280" alt="main agent 把工作派给三个助手 agent，并收到它们的回复">
-      </picture>
-      <br><sub><b>任务中控：一个 main 统筹，助手各司其职</b></sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
+    <img src="docs/brand/hero-s01-light.png" width="360" alt="四个 agent 团队，各由一组 tmux pane 组成，彼此传递消息">
+  </picture>
+  <br><sub><b>agent 乱局：会话四散，消息乱飞</b></sub>
+</p>
 
 ## 快捷键
 
