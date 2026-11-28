@@ -65,7 +65,7 @@ Statuses: `design`, `plan-ready`, `active`, `needs-decision`, `ready-to-push`, `
 3. **Review.** Each mission has its own branch/worktree. Interface runs the reviewer and required checks, using scripts or runner; workers fix findings within the plan. Interface integrates parts one at a time by rebase and `git merge --ff-only`, then sets `ready-to-push`. Plan gaps become `needs-decision` requests to main.
 4. **Land and complete.** After user push approval, main grants one interface the landing turn. That interface rebases its mission onto main, lands with `git merge --ff-only`, pushes, watches CI itself or through runner, runs `mission done ID "handoff/report path" --notify MAIN` and replies with the result. Main dismisses its subtree and designer only after this reply. Keep agents while changes are unclean or unlanded, CI is running, or push approval is pending.
 
-A small follow-up joins its open mission. Agents update mission state and send notes; main reads the board when the user asks. Only plan-ready, a decision request, completion, CI failure or push approval interrupts main. Batch user decisions across missions into one numbered list.
+A small follow-up joins its open mission. Sibling interfaces are not peers. When missions share a seam, main relays the handoff or links the interfaces with `tmux-connect`. Agents update mission state and send notes; main reads the board when the user asks. Only plan-ready, a decision request, completion, CI failure or push approval interrupts main. Batch user decisions across missions into one numbered list.
 
 ## Messages and checks
 
