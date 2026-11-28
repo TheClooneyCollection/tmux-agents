@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v2.0.0 (2026-11-28)
+
+Mission teams: one main agent leads helpers chosen by role, and a live mission board in tmux tracks them. Breaking: Agent Fleet Command integration and the agent-chain clear/rejoin flow are retired.
 
 - `tmux-agents role ROLE [--from ME]` lets an existing named top-level agent claim its chain role, initialize missing tracking and recover a missing agent kind from its process tree (including configured Codex profiles), preserving known kinds and session IDs; conflicting assigned roles are refused. Status hints only for the caller with no parent or claimed role, so mains started outside the chain launcher can join the pinned board tree.
 - In `tmux-agents board --watch`, press `a` to toggle all completed missions immediately; a footer shows the toggle and quit keys.
