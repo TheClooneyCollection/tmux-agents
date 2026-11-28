@@ -16,14 +16,14 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**Contents:** [Screenshots](#screenshots) · [Install](#install) · [Configuration](#configuration) · [Quick start](#quick-start) · [Common use cases](#common-use-cases) · [Keys](#keys) · [Commands](#commands)
+**Contents:** [Screenshots](#screenshots) · [Install](#install) · [Configuration](#configuration) · [Quick start](#quick-start) · [Common use cases](#common-use-cases) · [Keys](#keys) · [Commands](#commands) · [Contributing](#contributing)
 
 - **Lead a team.** Talk to a main agent that coordinates [missions and their owners](docs/guide.md#project-missions), with workers, reviewers, runners and researchers chosen through [configured roles](docs/guide.md#sub-agents).
 - **Follow every mission.** The [live board](docs/guide.md#mission-board) shows each mission's owner tree, models, states and progress: `tmux-agents board --watch`.
 - **Step in anytime.** [Preview helpers](docs/guide.md#watch-and-navigate), answer prompts or [open an agent's pane](docs/guide.md#opening-an-agent) to give direction.
 - **Keep context.** Check [team status](docs/guide.md#status-and-resuming), exchange [quiet progress notes](docs/guide.md#how-messages-flow) and [reopen saved conversations](docs/guide.md#close-and-reopen).
 
-Claude and Codex have full support; other agents have [limited support](docs/agents.md).
+Claude and Codex have full support; other agents have [limited support](docs/agents.md). Contributions are more than welcome, see [Contributing](#contributing).
 
 ## Screenshots
 
@@ -124,6 +124,22 @@ In the list: `enter` opens an agent, `ctrl-o` jumps to it, and `ctrl-x` dismisse
 ## Commands
 
 Agents run the messaging and helper commands for you. Each command takes `--help`; see the [command reference](docs/guide.md#commands). Implementation details live in [DESIGN.md](DESIGN.md).
+
+## Contributing
+
+Contributions are more than welcome: bug reports, docs fixes, new features, or [full support for another agent](docs/agents.md#contributing-full-support).
+
+- Open an issue to discuss larger changes before a PR.
+- Read [AGENTS.md](AGENTS.md) for the testing rules: tests run on their own tmux socket with stub agents, never your tmux server or a real Claude or Codex session.
+- Run the suites before opening a PR:
+
+```sh
+for t in tests/*.sh; do /bin/bash "$t" </dev/null || echo "FAILED $t"; done
+python3 ci/docs.py
+```
+
+- Use conventional commits, such as `feat(scope): ...`, `fix(scope): ...` or `docs(scope): ...`.
+- Make every README change in both languages; `ci/docs.py` checks that they match.
 
 ## License
 

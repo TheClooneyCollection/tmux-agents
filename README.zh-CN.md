@@ -16,14 +16,14 @@
 
 [English](README.md) | 简体中文
 
-**目录：** [截图](#截图) · [安装](#安装) · [配置](#配置) · [快速上手](#快速上手) · [常见使用场景](#常见使用场景) · [快捷键](#快捷键) · [命令](#命令)
+**目录：** [截图](#截图) · [安装](#安装) · [配置](#配置) · [快速上手](#快速上手) · [常见使用场景](#常见使用场景) · [快捷键](#快捷键) · [命令](#命令) · [参与贡献](#参与贡献)
 
 - **带领团队。** 与 main agent 对话，由它协调[任务及其负责人](docs/guide.md#project-missions)，并按[角色配置](docs/guide.md#sub-agents)选用 worker、reviewer、runner 和 researcher。
 - **掌握任务进展。** [实时看板](docs/guide.md#mission-board)展示每个任务的负责人树、模型、状态和进度：`tmux-agents board --watch`。
 - **随时介入。** [预览助手](docs/guide.md#watch-and-navigate)、回答提示，或[打开 agent 的 pane](docs/guide.md#opening-an-agent)给它指示。
 - **接上之前的工作。** 查看[团队状态](docs/guide.md#status-and-resuming)、交换[静默进度便笺](docs/guide.md#how-messages-flow)，并[重开保存的对话](docs/guide.md#close-and-reopen)。
 
-Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/agents.md)。
+Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/agents.md)。非常欢迎参与贡献，见[参与贡献](#参与贡献)。
 
 ## 截图
 
@@ -124,6 +124,22 @@ tmux-agents start chain
 ## 命令
 
 agent 会替你运行消息和助手管理命令。每个命令都支持 `--help`；详见[命令参考](docs/guide.md#commands)。实现细节见 [DESIGN.md](DESIGN.md)。
+
+## 参与贡献
+
+非常欢迎各种贡献：报告 bug、修正文档、新功能，或者[为其他 agent 提供完整支持](docs/agents.md#contributing-full-support)。
+
+- 较大的改动请先开 issue 讨论，再提 PR。
+- 测试规则见 [AGENTS.md](AGENTS.md)：测试在独立的 tmux socket 上用 stub agent 运行，不碰你自己的 tmux server，也不启动真实的 Claude 或 Codex 会话。
+- 提 PR 前跑一遍测试：
+
+```sh
+for t in tests/*.sh; do /bin/bash "$t" </dev/null || echo "FAILED $t"; done
+python3 ci/docs.py
+```
+
+- 提交信息使用 conventional commits，例如 `feat(scope): ...`、`fix(scope): ...` 或 `docs(scope): ...`。
+- 修改 README 时，两种语言都要同步改；`ci/docs.py` 会检查两份是否一致。
 
 ## 许可证
 

@@ -17,6 +17,7 @@ SECTIONS = [
     (2, "Common use cases", "常见使用场景"),
     (2, "Keys", "快捷键"),
     (2, "Commands", "命令"),
+    (2, "Contributing", "参与贡献"),
     (2, "License", "许可证"),
 ]
 # Explicit translation pairs, not wholesale comment stripping: new or changed
