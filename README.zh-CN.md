@@ -98,16 +98,24 @@ tmux-agents start chain
 - **跟进 CI：** `tmux-agents ci --watch` 汇总 GitHub Actions 结果。见[检查 CI](docs/guide.md#checking-ci)。
 - **项目命令：** `prefix + C-s` 选择或运行命令；`prefix + S` 打开 shell。见 [shell pane](docs/guide.md#shell-panes)。
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
-    <img src="docs/brand/hero-s01-light.png" width="280" alt="四个 agent 团队，各由一组 tmux pane 组成，彼此传递消息">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
-    <img src="docs/brand/hero-w03-light.png" width="280" alt="main agent 把工作派给三个助手 agent，并收到它们的回复">
-  </picture>
-</p>
+<table align="center">
+  <tr>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
+        <img src="docs/brand/hero-s01-light.png" width="280" alt="四个 agent 团队，各由一组 tmux pane 组成，彼此传递消息">
+      </picture>
+      <br><sub><b>agent 乱局：会话四散，消息乱飞</b></sub>
+    </td>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
+        <img src="docs/brand/hero-w03-light.png" width="280" alt="main agent 把工作派给三个助手 agent，并收到它们的回复">
+      </picture>
+      <br><sub><b>任务中控：一个 main 统筹，助手各司其职</b></sub>
+    </td>
+  </tr>
+</table>
 
 ## 快捷键
 

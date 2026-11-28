@@ -98,16 +98,24 @@ For daily use, reopen your projects and their main agents with `tmux-agents main
 - **Follow CI:** `tmux-agents ci --watch` summarizes GitHub Actions results. [Checking CI](docs/guide.md#checking-ci).
 - **Project commands:** `prefix + C-s` picks or runs a command; `prefix + S` opens a shell. [Shell panes](docs/guide.md#shell-panes).
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
-    <img src="docs/brand/hero-s01-light.png" width="280" alt="Four agent teams, each a group of tmux panes, passing messages between them">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
-    <img src="docs/brand/hero-w03-light.png" width="280" alt="A main agent sending work to three helper agents and receiving their replies">
-  </picture>
-</p>
+<table align="center">
+  <tr>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
+        <img src="docs/brand/hero-s01-light.png" width="280" alt="Four agent teams, each a group of tmux panes, passing messages between them">
+      </picture>
+      <br><sub><b>Agent chaos: scattered sessions, crossed wires</b></sub>
+    </td>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
+        <img src="docs/brand/hero-w03-light.png" width="280" alt="A main agent sending work to three helper agents and receiving their replies">
+      </picture>
+      <br><sub><b>Mission control: one main, every helper on track</b></sub>
+    </td>
+  </tr>
+</table>
 
 ## Keys
 
