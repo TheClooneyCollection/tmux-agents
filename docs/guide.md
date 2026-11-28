@@ -427,6 +427,7 @@ Agent commands below use actual names for `ME`/`PEER`. See each command's `--hel
 | `tmux-spawn --resume PEER` / `--resume-id ID [--here]` | Reopen a conversation, optionally in the current shell pane. |
 | `tmux-agent-report [--needs-you] [--mission ID] "text"` | Report progress or user attention; optionally log mission progress. |
 | `tmux-agents status [--notes] [--handoff] [--missions full] [PEER]` | Orient or inspect a peer; `resume` is an alias. |
+| `tmux-agents role ROLE [--from ME]` | Claim your own top-level pane's chain role. |
 | `tmux-agents chain-config set ROLE AGENT [-- ARGS]` | User or main only; Codex prompts. Update live defaults and print tmux.conf lines; args are space-separated without quoting. |
 | `tmux-agents ci [--watch] [REF]` | Summarize checks for a commit, optionally waiting. |
 | `tmux-agents` | Open the agent list. |
