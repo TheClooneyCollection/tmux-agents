@@ -16,7 +16,7 @@
 
 [English](README.md) | 简体中文
 
-**目录：** [截图](#截图) · [安装](#安装) · [快速上手](#快速上手) · [配置](#配置) · [常见使用场景](#常见使用场景) · [快捷键](#快捷键) · [命令](#命令) · [参与贡献](#参与贡献)
+**目录：** [截图](#截图) · [运行团队](#运行团队) · [安装](#安装) · [快速上手](#快速上手) · [配置](#配置) · [常见使用场景](#常见使用场景) · [快捷键](#快捷键) · [命令](#命令) · [参与贡献](#参与贡献)
 
 - **带领团队。** 与 main agent 对话，由它协调[任务及其负责人](docs/guide.md#project-missions)，并按[角色配置](docs/guide.md#sub-agents)选用 worker、reviewer、runner 和 researcher。
 - **掌握任务进展。** [实时看板](docs/guide.md#mission-board)展示每个任务的负责人树、模型、状态和进度：`tmux-agents board --watch`。
@@ -25,30 +25,13 @@
 
 Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/agents.md)。非常欢迎参与贡献，见[参与贡献](#参与贡献)。
 
-启动团队，再打开看板：
-
-```sh
-tmux-agents start chain
-tmux-agents board --watch
-```
-
-chain 就是你的团队：一个你直接对话的 main agent，加上它按角色派出的助手。
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
-    <img src="docs/brand/hero-w03-light.png" width="480" alt="main agent 把工作派给三个助手 agent，并收到它们的回复">
-  </picture>
-  <br><sub><b>任务中控：一个 main 统筹，助手各司其职</b></sub>
-</p>
-
 ## 截图
 
 <p align="center">
   <img src="docs/mission-board.png" width="640" alt="任务看板：任务、负责人及子 agent、模型、状态和最新进度">
 </p>
 
-<p align="center">与 main agent 对话，同时用实时看板（<code>tmux-agents board --watch</code>）跟进团队的各项任务。</p>
+<p align="center">在左侧 pane 与 main agent 对话，右侧 pane 的实时看板同步跟进团队的各项任务。</p>
 
 <details>
 <summary>更多截图：agent 之间的消息和 agent 列表</summary>
@@ -68,6 +51,25 @@ chain 就是你的团队：一个你直接对话的 main agent，加上它按角
 <p align="center"><code>prefix + a</code> 列出你的子 agent，带实时预览。用 popup 打开一个，就能回答它或者给它指示。</p>
 
 </details>
+
+## 运行团队
+
+启动团队，再打开看板：
+
+```sh
+tmux-agents start chain
+tmux-agents board --watch
+```
+
+chain 就是你的团队：一个你直接对话的 main agent，加上它按角色派出的助手。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
+    <img src="docs/brand/hero-w03-light.png" width="480" alt="main agent 把工作派给三个助手 agent，并收到它们的回复">
+  </picture>
+  <br><sub><b>任务中控：一个 main 统筹，助手各司其职</b></sub>
+</p>
 
 ## 安装
 

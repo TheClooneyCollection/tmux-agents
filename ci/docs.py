@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 SECTIONS = [
     (2, "Screenshots", "截图"),
+    (2, "Run a team", "运行团队"),
     (2, "Install", "安装"),
     (3, "By hand", "手动安装"),
     (3, "If popups feel slow", "如果 popup 打开很慢"),

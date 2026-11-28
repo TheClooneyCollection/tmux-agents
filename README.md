@@ -16,7 +16,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**Contents:** [Screenshots](#screenshots) · [Install](#install) · [Quick start](#quick-start) · [Configuration](#configuration) · [Common use cases](#common-use-cases) · [Keys](#keys) · [Commands](#commands) · [Contributing](#contributing)
+**Contents:** [Screenshots](#screenshots) · [Run a team](#run-a-team) · [Install](#install) · [Quick start](#quick-start) · [Configuration](#configuration) · [Common use cases](#common-use-cases) · [Keys](#keys) · [Commands](#commands) · [Contributing](#contributing)
 
 - **Lead a team.** Talk to a main agent that coordinates [missions and their owners](docs/guide.md#project-missions), with workers, reviewers, runners and researchers chosen through [configured roles](docs/guide.md#sub-agents).
 - **Follow every mission.** The [live board](docs/guide.md#mission-board) shows each mission's owner tree, models, states and progress: `tmux-agents board --watch`.
@@ -25,30 +25,13 @@ English | [简体中文](README.zh-CN.md)
 
 Claude and Codex have full support; other agents have [limited support](docs/agents.md). Contributions are more than welcome, see [Contributing](#contributing).
 
-Start a team, then watch it:
-
-```sh
-tmux-agents start chain
-tmux-agents board --watch
-```
-
-A chain is your team: one main agent you talk to, plus the helpers it spawns by role.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
-    <img src="docs/brand/hero-w03-light.png" width="480" alt="A main agent sending work to three helper agents and receiving their replies">
-  </picture>
-  <br><sub><b>Mission control: one main, every helper on track</b></sub>
-</p>
-
 ## Screenshots
 
 <p align="center">
   <img src="docs/mission-board.png" width="640" alt="Mission board with missions, owner trees, agent models, states and latest progress">
 </p>
 
-<p align="center">Talk to your main agent while the live board (<code>tmux-agents board --watch</code>) tracks the team’s missions.</p>
+<p align="center">Talk to your main agent (left pane) while the live board (right pane) tracks the team’s missions.</p>
 
 <details>
 <summary>More screenshots: messages between agents and the agent list</summary>
@@ -68,6 +51,25 @@ A chain is your team: one main agent you talk to, plus the helpers it spawns by 
 <p align="center"><code>prefix + a</code> lists your sub agents with a live preview. Open one in a popup to answer it or give direction.</p>
 
 </details>
+
+## Run a team
+
+Start a team, then watch it:
+
+```sh
+tmux-agents start chain
+tmux-agents board --watch
+```
+
+A chain is your team: one main agent you talk to, plus the helpers it spawns by role.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
+    <img src="docs/brand/hero-w03-light.png" width="480" alt="A main agent sending work to three helper agents and receiving their replies">
+  </picture>
+  <br><sub><b>Mission control: one main, every helper on track</b></sub>
+</p>
 
 ## Install
 
