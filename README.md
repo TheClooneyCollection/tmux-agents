@@ -5,16 +5,18 @@
   </picture>
 </p>
 
-English | [简体中文](README.zh-CN.md)
-
-Run teams of coding agents on missions, with every conversation visible in tmux.
+<p align="center"><b>Run teams of coding agents on missions, with every conversation visible in tmux.</b></p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
-    <img src="docs/brand/hero-s01-light.png" width="640" alt="Four agent teams, each a group of tmux panes, passing messages between them">
-  </picture>
+  <a href="https://github.com/TheClooneyCollection/tmux-agents/actions/workflows/ci.yml"><img src="https://github.com/TheClooneyCollection/tmux-agents/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/TheClooneyCollection/tmux-agents/releases/latest"><img src="https://img.shields.io/github/v/release/TheClooneyCollection/tmux-agents" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/TheClooneyCollection/tmux-agents" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/tmux-3.2%2B-1BB91F?logo=tmux&logoColor=white" alt="tmux 3.2+">
 </p>
+
+English | [简体中文](README.zh-CN.md)
+
+**Contents:** [Screenshots](#screenshots) · [Install](#install) · [Configuration](#configuration) · [Quick start](#quick-start) · [Common use cases](#common-use-cases) · [Keys](#keys) · [Commands](#commands)
 
 - **Lead a team.** Talk to a main agent that coordinates [missions and their owners](docs/guide.md#project-missions), with workers, reviewers, runners and researchers chosen through [configured roles](docs/guide.md#sub-agents).
 - **Follow every mission.** The [live board](docs/guide.md#mission-board) shows each mission's owner tree, models, states and progress: `tmux-agents board --watch`.
@@ -31,6 +33,9 @@ Claude and Codex have full support; other agents have [limited support](docs/age
 
 <p align="center">Talk to your main agent while the live board (<code>tmux-agents board --watch</code>) tracks the team’s missions.</p>
 
+<details>
+<summary>More screenshots: messages between agents and the agent list</summary>
+
 <p align="center">
   <img src="docs/message-request.png" width="360" alt="A request from Claude arriving in Codex's pane">
   <img src="docs/message-reply.png" width="360" alt="Codex's reply arriving back in Claude's pane">
@@ -44,6 +49,8 @@ Claude and Codex have full support; other agents have [limited support](docs/age
 </p>
 
 <p align="center"><code>prefix + a</code> lists your sub agents with a live preview. Open one in a popup to answer it or give direction.</p>
+
+</details>
 
 ## Install
 
@@ -79,13 +86,6 @@ In a tmux shell:
 tmux-agents start chain
 ```
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
-    <img src="docs/brand/hero-w03-light.png" width="560" alt="A main agent sending work to three helper agents and receiving their replies">
-  </picture>
-</p>
-
 Give the main a goal, such as “add parser tests and arrange a review”. Run `tmux-agents board --watch` in another pane to follow missions, and press `prefix + a` to inspect helpers. Check configured roles and model arguments with `tmux-agents chain-config --args`. See [starting agents](docs/guide.md#starting-agents).
 
 For daily use, reopen your projects and their main agents with `tmux-agents main-sequence`, which opens [configured projects in order](docs/guide.md#project-launchers) and resumes each main using its `resume=` setting.
@@ -97,6 +97,17 @@ For daily use, reopen your projects and their main agents with `tmux-agents main
 - **Reopen a workspace:** launch teams, shells and command windows in your configured order. [Project launchers](docs/guide.md#project-launchers).
 - **Follow CI:** `tmux-agents ci --watch` summarizes GitHub Actions results. [Checking CI](docs/guide.md#checking-ci).
 - **Project commands:** `prefix + C-s` picks or runs a command; `prefix + S` opens a shell. [Shell panes](docs/guide.md#shell-panes).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
+    <img src="docs/brand/hero-s01-light.png" width="280" alt="Four agent teams, each a group of tmux panes, passing messages between them">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
+    <img src="docs/brand/hero-w03-light.png" width="280" alt="A main agent sending work to three helper agents and receiving their replies">
+  </picture>
+</p>
 
 ## Keys
 

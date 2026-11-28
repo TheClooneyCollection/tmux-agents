@@ -105,7 +105,8 @@ check(normal_blocks(parsed[0][1]) == normal_blocks(parsed[1][1]),
       "README code blocks differ (including section placement); review explicit comment translations")
 # Language switches intentionally point at opposite README files.
 def readme_links(prose):
-    return [x for x in links(prose) if x not in ("README.md", "README.zh-CN.md")]
+    # Contents links use each language's own heading anchors.
+    return [x for x in links(prose) if x not in ("README.md", "README.zh-CN.md") and not x.startswith("#")]
 
 check(readme_links(parsed[0][2]) == readme_links(parsed[1][2]), "README links/images differ")
 files = sorted(set(readmes + list(ROOT.glob("*.md"))
