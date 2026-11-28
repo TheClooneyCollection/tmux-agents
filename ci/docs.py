@@ -8,7 +8,6 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SECTIONS = [
-    (1, "tmux-agents", "tmux-agents"),
     (2, "Screenshots", "截图"),
     (2, "Install", "安装"),
     (3, "By hand", "手动安装"),
