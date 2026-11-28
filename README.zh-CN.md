@@ -7,7 +7,14 @@
 
 [English](README.md) | 简体中文
 
-让 Claude 和 Codex 组成团队推进任务，每段对话都能在 tmux 中查看。
+让多个编程 agent 组成团队推进任务，每段对话都能在 tmux 中查看。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
+    <img src="docs/brand/hero-s01-light.png" width="640" alt="四个 agent 团队，各由一组 tmux pane 组成，彼此传递消息">
+  </picture>
+</p>
 
 - **带领团队。** 与 main agent 对话，由它协调[任务及其负责人](docs/guide.md#project-missions)，并按[角色配置](docs/guide.md#sub-agents)选用 worker、reviewer、runner 和 researcher。
 - **掌握任务进展。** [实时看板](docs/guide.md#mission-board)展示每个任务的负责人树、模型、状态和进度：`tmux-agents board --watch`。
@@ -19,21 +26,21 @@ Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/age
 ## 截图
 
 <p align="center">
-  <img src="docs/mission-board.png" width="100%" alt="任务看板：任务、负责人及子 agent、模型、状态和最新进度">
+  <img src="docs/mission-board.png" width="640" alt="任务看板：任务、负责人及子 agent、模型、状态和最新进度">
 </p>
 
 <p align="center">与 main agent 对话，同时用实时看板跟进团队的各项任务。</p>
 
 <p align="center">
-  <img src="docs/message-request.png" width="49%" alt="Claude 发出的请求出现在 Codex 的 pane 里">
-  <img src="docs/message-reply.png" width="49%" alt="Codex 的回复回到 Claude 的 pane">
+  <img src="docs/message-request.png" width="360" alt="Claude 发出的请求出现在 Codex 的 pane 里">
+  <img src="docs/message-reply.png" width="360" alt="Codex 的回复回到 Claude 的 pane">
 </p>
 
 <p align="center">Claude 请 Codex 做 review，回复作为一条新消息回来。</p>
 
 <p align="center">
-  <img src="docs/agent-list.png" width="49%" alt="agent 列表：子 agent 的状态、父 agent，以及选中项的实时预览">
-  <img src="docs/popup.png" width="49%" alt="从列表里用 popup 打开一个隐藏的 Codex 子 agent">
+  <img src="docs/agent-list.png" width="360" alt="agent 列表：子 agent 的状态、父 agent，以及选中项的实时预览">
+  <img src="docs/popup.png" width="360" alt="从列表里用 popup 打开一个隐藏的 Codex 子 agent">
 </p>
 
 <p align="center"><code>prefix + a</code> 列出你的子 agent，带实时预览。用 popup 打开一个，就能回答它或者给它指示。</p>
@@ -72,12 +79,20 @@ cd tmux-agents
 tmux-agents start chain
 ```
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
+    <img src="docs/brand/hero-w03-light.png" width="560" alt="main agent 把工作派给三个助手 agent，并收到它们的回复">
+  </picture>
+</p>
+
 告诉 main 你的目标，例如“给 parser 加测试，并安排 review”。在另一个 pane 运行 `tmux-agents board --watch` 跟进任务，按 `prefix + a` 查看助手。用 `tmux-agents chain-config --args` 查看配置的角色和模型参数。详见[启动方式](docs/guide.md#starting-agents)。
 
 每天重开项目及其 main agent 时，运行 `tmux-agents main-sequence`，按[配置顺序打开项目](docs/guide.md#project-launchers)，并通过各自的 `resume=` 设置恢复 main 对话。
 
 ## 常见使用场景
 
+- **带领团队：** “规划 parser 重写，并让 worker 补上测试”。main 会建立任务并交给助手，用 `tmux-agents board --watch` 跟进。见[项目任务](docs/guide.md#project-missions)。
 - **找人 review：** “连接 codex，让它 review 当前 diff”。见[连接 agent](docs/guide.md#connecting-agents)。
 - **重开项目工作区：** 按配置的顺序打开团队、shell 和命令窗口。见[项目启动器](docs/guide.md#project-launchers)。
 - **跟进 CI：** `tmux-agents ci --watch` 汇总 GitHub Actions 结果。见[检查 CI](docs/guide.md#checking-ci)。

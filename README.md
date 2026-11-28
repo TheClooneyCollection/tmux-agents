@@ -7,7 +7,14 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Run teams of Claude and Codex agents on missions, with every conversation visible in tmux.
+Run teams of coding agents on missions, with every conversation visible in tmux.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
+    <img src="docs/brand/hero-s01-light.png" width="640" alt="Four agent teams, each a group of tmux panes, passing messages between them">
+  </picture>
+</p>
 
 - **Lead a team.** Talk to a main agent that coordinates [missions and their owners](docs/guide.md#project-missions), with workers, reviewers, runners and researchers chosen through [configured roles](docs/guide.md#sub-agents).
 - **Follow every mission.** The [live board](docs/guide.md#mission-board) shows each mission's owner tree, models, states and progress: `tmux-agents board --watch`.
@@ -19,21 +26,21 @@ Claude and Codex have full support; other agents have [limited support](docs/age
 ## Screenshots
 
 <p align="center">
-  <img src="docs/mission-board.png" width="100%" alt="Mission board with missions, owner trees, agent models, states and latest progress">
+  <img src="docs/mission-board.png" width="640" alt="Mission board with missions, owner trees, agent models, states and latest progress">
 </p>
 
 <p align="center">Talk to your main agent while the live board tracks the team’s missions.</p>
 
 <p align="center">
-  <img src="docs/message-request.png" width="49%" alt="A request from Claude arriving in Codex's pane">
-  <img src="docs/message-reply.png" width="49%" alt="Codex's reply arriving back in Claude's pane">
+  <img src="docs/message-request.png" width="360" alt="A request from Claude arriving in Codex's pane">
+  <img src="docs/message-reply.png" width="360" alt="Codex's reply arriving back in Claude's pane">
 </p>
 
 <p align="center">Claude asks Codex for a review, and the reply comes back as a new message.</p>
 
 <p align="center">
-  <img src="docs/agent-list.png" width="49%" alt="The agent list: sub agents with their status and parent, and a live preview of the selected one">
-  <img src="docs/popup.png" width="49%" alt="A hidden Codex sub agent opened in a popup from the list">
+  <img src="docs/agent-list.png" width="360" alt="The agent list: sub agents with their status and parent, and a live preview of the selected one">
+  <img src="docs/popup.png" width="360" alt="A hidden Codex sub agent opened in a popup from the list">
 </p>
 
 <p align="center"><code>prefix + a</code> lists your sub agents with a live preview. Open one in a popup to answer it or give direction.</p>
@@ -72,12 +79,20 @@ In a tmux shell:
 tmux-agents start chain
 ```
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
+    <img src="docs/brand/hero-w03-light.png" width="560" alt="A main agent sending work to three helper agents and receiving their replies">
+  </picture>
+</p>
+
 Give the main a goal, such as “add parser tests and arrange a review”. Run `tmux-agents board --watch` in another pane to follow missions, and press `prefix + a` to inspect helpers. Check configured roles and model arguments with `tmux-agents chain-config --args`. See [starting agents](docs/guide.md#starting-agents).
 
 For daily use, reopen your projects and their main agents with `tmux-agents main-sequence`, which opens [configured projects in order](docs/guide.md#project-launchers) and resumes each main using its `resume=` setting.
 
 ## Common use cases
 
+- **Lead a team:** “plan the parser rewrite and have a worker add tests”. The main opens a mission and hands it to helpers; follow it with `tmux-agents board --watch`. [Project missions](docs/guide.md#project-missions).
 - **Second opinion:** “connect codex and ask it to review this diff”. [Connecting agents](docs/guide.md#connecting-agents).
 - **Reopen a workspace:** launch teams, shells and command windows in your configured order. [Project launchers](docs/guide.md#project-launchers).
 - **Follow CI:** `tmux-agents ci --watch` summarizes GitHub Actions results. [Checking CI](docs/guide.md#checking-ci).
