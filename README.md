@@ -29,7 +29,7 @@ Claude and Codex have full support; other agents have [limited support](docs/age
   <img src="docs/mission-board.png" width="640" alt="Mission board with missions, owner trees, agent models, states and latest progress">
 </p>
 
-<p align="center">Talk to your main agent while the live board tracks the team’s missions.</p>
+<p align="center">Talk to your main agent while the live board (<code>tmux-agents board --watch</code>) tracks the team’s missions.</p>
 
 <p align="center">
   <img src="docs/message-request.png" width="360" alt="A request from Claude arriving in Codex's pane">

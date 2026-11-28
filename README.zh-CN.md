@@ -29,7 +29,7 @@ Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/age
   <img src="docs/mission-board.png" width="640" alt="任务看板：任务、负责人及子 agent、模型、状态和最新进度">
 </p>
 
-<p align="center">与 main agent 对话，同时用实时看板跟进团队的各项任务。</p>
+<p align="center">与 main agent 对话，同时用实时看板（<code>tmux-agents board --watch</code>）跟进团队的各项任务。</p>
 
 <p align="center">
   <img src="docs/message-request.png" width="360" alt="Claude 发出的请求出现在 Codex 的 pane 里">
