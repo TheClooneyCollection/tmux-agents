@@ -1,4 +1,9 @@
-# tmux-agents
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/aurora-header-dark.png">
+    <img src="docs/brand/aurora-header-light.png" alt="tmux-agents" width="640">
+  </picture>
+</p>
 
 English | [简体中文](README.zh-CN.md)
 
