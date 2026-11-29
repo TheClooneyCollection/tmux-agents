@@ -120,7 +120,11 @@ for args in [('--serve','--running'),('--projects','--serve'),('--serve','--all'
 # Observe the actual Python server PID through an executable boundary. The
 # process is still the real HTTP server, while tmux remains the fixture above.
 python=tmp/'bin/python3'
-python.write_text('#!/bin/sh\nprintf "%s\\n" "$$" >"$SERVE_PID"\nexec '+shlex.quote(sys.executable)+' "$@"\n')
+# Gate Python startup on a test-owned FIFO. The PID marker proves the FIFO
+# writer opened; releasing the gate is an event, not a guessed startup sleep.
+python.write_text('#!/bin/sh\nprintf "%s\\n" "$$" >"$SERVE_PID"\n'
+                  'IFS= read -r go <"$SERVE_GATE"\n'
+                  'exec '+shlex.quote(sys.executable)+' "$@"\n')
 python.chmod(0o755)
 stty=tmp/'bin/stty'
 stty.write_text('#!/bin/sh\nif [ "${WATCH_ERROR:-}" = 1 ]; then echo "fixture terminal failure" >&2; exit 1; fi\nexec '+shlex.quote(shutil.which('stty'))+' "$@"\n')
@@ -131,21 +135,70 @@ def gone(pid):
  except ProcessLookupError: return True
  return False
 
-def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current', expected_all=False):
+def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current', expected_all=False, startup_signal=None):
  master,slave=pty.openpty()
  fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',30,width,0,0))
  def terminal():
   os.setsid()
-  fcntl.ioctl(0,termios.TIOCSCTTY,0)
+  # Startup cancellation needs no controlling terminal. Otherwise session
+  # leader exit sends HUP to the child and can conceal missing server cleanup.
+  if not startup_signal: fcntl.ioctl(0,termios.TIOCSCTTY,0)
  pid_file=tmp/'server.pid'
  pid_file.unlink(missing_ok=True)
- env=dict(os.environ, SERVE_PID=str(pid_file), NO_COLOR='1', TMUX_AGENTS_PREFIX='agents')
+ cleanup_file=tmp/'server.cleanup'
+ cleanup_file.unlink(missing_ok=True)
+ env=dict(os.environ, SERVE_PID=str(pid_file), SERVE_CLEANUP=str(cleanup_file), NO_COLOR='1', TMUX_AGENTS_PREFIX='agents')
  if terminal_error: env['WATCH_ERROR']='1'
- child=subprocess.Popen([cli,'board',*args],stdin=slave,stdout=slave,stderr=subprocess.PIPE,env=env,preexec_fn=terminal)
+ gate=tmp/'startup-gate'
+ gate.unlink(missing_ok=True);os.mkfifo(gate)
+ gate_write=os.open(gate,os.O_RDWR)
+ env['SERVE_GATE']=str(gate)
+ command=[cli,'board',*args]
+ if startup_signal:
+  # Inject at the fork/assignment boundary in a private script copy so
+  # startup cancellation never depends on scheduler timing.
+  fixture=tmp/'signal-bin'
+  if not fixture.exists(): shutil.copytree(Path(cli).parent,fixture)
+  source=Path(cli).with_name('tmux-agents-board').read_text()
+  # Record explicit server termination as well as its disappearance: the OS
+  # can reap a child on parent exit, masking omitted application cleanup.
+  source=source.replace('set -euo pipefail', """set -euo pipefail
+kill() {
+  case "$1" in -HUP|-TERM|-INT) ;; *) printf '%s\\n' "$*" >>"$SERVE_CLEANUP" ;; esac
+  builtin kill "$@"
+}""",1)
+  injection='printf "%s\\n" "$!" >"$SERVE_PID"\n    kill -'+startup_signal+' "$$"\n'
+  (fixture/'tmux-agents-board').write_text(source.replace('    serve_pid=$!',injection+'    serve_pid=$!',1))
+  command=[str(fixture/'tmux-agents-board'),*args]
+ child=subprocess.Popen(command,stdin=slave,stdout=slave,stderr=subprocess.PIPE,env=env,preexec_fn=terminal)
  os.close(slave)
  data=b''
  server_pid=None
  try:
+  # 30s is a failure bound for hosted-runner startup, not a required delay.
+  # Track entry into Python separately from first paint so failures name the
+  # blocked stage. Normal runs advance immediately on their observable event.
+  deadline=time.monotonic()+30
+  while (not pid_file.exists() or not pid_file.read_text().strip()) and child.poll() is None and time.monotonic()<deadline:
+   select.select([],[],[],.05)
+  assert pid_file.exists(), ('server wrapper not reached',args,child.poll(),data)
+  if startup_signal:
+   # Drain and close the PTY before wait, as in the normal shutdown cases.
+   # macOS may wait for terminal output to drain when its session leader exits.
+   deadline=time.monotonic()+8
+   while b'\x1b[?25h' not in data and time.monotonic()<deadline:
+    if select.select([master],[],[],.1)[0]: data+=os.read(master,65536)
+   assert b'\x1b[?25h' in data,(startup_signal,data)
+   server_pid=int(pid_file.read_text())
+   assert cleanup_file.exists() and str(server_pid) in cleanup_file.read_text().split(), ('server termination omitted',startup_signal,server_pid)
+   # Check before closing the PTY: its HUP could otherwise hide an orphan.
+   assert gone(server_pid),f'orphan before PID assignment: {server_pid}'
+   os.close(master);master=None
+   code=child.wait(timeout=8)
+   assert code==128+getattr(signal,'SIG'+startup_signal),(startup_signal,code)
+   return
+  assert not select.select([master],[],[],0)[0], 'watch painted before server readiness'
+  os.write(gate_write,b'go\n')
   if conflict or terminal_error:
    deadline=time.monotonic()+8
    while b'\x1b[?25h' not in data and time.monotonic()<deadline:
@@ -163,11 +216,11 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
     assert b'\x1b[?25l' not in data and b'\x1b[2J' not in data,data
    else: assert b'fixture terminal failure' in errors,errors
   else:
-   deadline=time.monotonic()+8
+   deadline=time.monotonic()+30
    while b'\x1b[J' not in data and time.monotonic()<deadline:
     if select.select([master],[],[],.1)[0]: data+=os.read(master,65536)
     assert child.poll() is None,(child.returncode,data,child.stderr.read()) if child.poll() is not None else data
-   assert b'\x1b[J' in data,data
+   assert b'\x1b[J' in data,('server wrapper reached; no complete frame after gate release',args,child.poll(),pid_file.read_text(),data)
    plain=re.sub(rb'\x1b\[[0-9;?]*[a-zA-Z]',b'',data).decode()
    footer=next(line for line in plain.splitlines() if line.startswith('serve '))
    assert len(footer)<=width,(width,footer)
@@ -205,6 +258,7 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
   server_pid=server_pid or int(pid_file.read_text())
   assert gone(server_pid),f'orphan Python server {server_pid} after {stop}: {data!r}'
  finally:
+  if gate_write is not None: os.close(gate_write)
   if master is not None: os.close(master);master=None
   if child.poll() is None: child.kill();child.wait(timeout=5)
   if server_pid is None and pid_file.exists(): server_pid=int(pid_file.read_text())
@@ -213,6 +267,8 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
 
 for n in range(3,7):
  (missions/f'M{n}.mission').write_text(f'id=M{n}\ntitle=Earlier done {n}\nowner=absent\nstatus=done\ncreated=1\nupdated={n}\n')
+for startup_signal in ('HUP','TERM','INT'):
+ watch(['--watch','1','--serve','0'],startup_signal=startup_signal)
 watch(['--watch','1','--serve','0'])
 watch(['--serve','0','--watch','1','--running'],stop=signal.SIGTERM,expected_view='running')
 watch(['--watch','1','--projects','--serve','0'],stop=signal.SIGHUP,expected_view='projects')
@@ -223,5 +279,5 @@ watch(['--watch','--serve','0'],terminal_error=True)
 with socket.socket() as occupied:
  occupied.bind(('127.0.0.1',0));occupied.listen()
  watch(['--serve',str(occupied.getsockname()[1]),'--watch'],conflict=True)
-print('PASS: board serve routes, views, watch flag orders, footer, startup failure and q/INT/TERM/HUP/error server cleanup')
+print('PASS: board serve routes, views, readiness gate, startup signals, footer and q/INT/TERM/HUP/error server cleanup')
 PY

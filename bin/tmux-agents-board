@@ -57,8 +57,13 @@ export BOARD_SELECTION_FILE="${project_cache}.selection"
 terminal_state='' serve_pid='' serve_address=''
 # shellcheck disable=SC2329
 restore() {
+  # The only background job is the server. A signal can arrive after fork but
+  # before serve_pid=$!, so recover its PID directly from the shell in that gap.
+  if [ "$watch" = 1 ] && [ "$serve" = 1 ]; then serve_pid=${serve_pid:-${!:-}}; fi
   if [ -n "$serve_pid" ]; then
-    kill "$serve_pid" 2>/dev/null || true
+    # A pre-readiness child can still be opening or execing its runtime.
+    if [ -z "$serve_address" ]; then kill -KILL "$serve_pid" 2>/dev/null || true
+    else kill "$serve_pid" 2>/dev/null || true; fi
     wait "$serve_pid" 2>/dev/null || true
   fi
   rm -f "$project_cache" "$BOARD_SELECTION_FILE" "${project_cache}.ready" "${project_cache}.error"
@@ -74,13 +79,19 @@ if [ "$watch" = 1 ]; then
     # FIFO EOF also reports failed startup, including a missing Python runtime.
     # Readiness comes from the bound server, never from a guessed startup delay.
     mkfifo "${project_cache}.ready"
-    python3 "$here/tmux-agents-board-serve.py" "$port" >"${project_cache}.ready" 2>"${project_cache}.error" &
+    # Hold both ends before fork so the child cannot block in open(2) with
+    # inherited shell traps. Keep a read-only end for EOF on startup failure.
+    exec 4<>"${project_cache}.ready"
+    exec 5<"${project_cache}.ready"
+    python3 "$here/tmux-agents-board-serve.py" "$port" >&4 4>&- 5<&- 2>"${project_cache}.error" &
     serve_pid=$!
-    if ! IFS= read -r ready <"${project_cache}.ready" || [[ "$ready" != 'Mission board: http://127.0.0.1:'* ]]; then
+    exec 4>&-
+    if ! IFS= read -r ready <&5 || [[ "$ready" != 'Mission board: http://127.0.0.1:'* ]]; then
       cat "${project_cache}.error" >&2
       echo 'tmux-agents board: server failed to start' >&2
       exit 1
     fi
+    exec 5<&-
     serve_address=${ready#Mission board: http://}
   fi
   exec 3<&0
