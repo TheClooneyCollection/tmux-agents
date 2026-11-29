@@ -82,6 +82,16 @@ TMUX_AGENTS_NAME_FORMAT=prefixed expect_spawn flag-wins claude claude --exact --
 tmux set -gu @tmux_agents_name_format
 TMUX_AGENTS_NAME_FORMAT=exact expect_spawn env-default codex codex --name env-default
 expect_spawn codex-project-default codex codex --name default
+# Mission IDs append to the implicit role name, before collision suffixes.
+mission_id="$("$B/tmux-agents" mission add --from main 'Role names stay visible')"
+mission_suffix="m${mission_id#M}"
+expect_spawn "codex-project-worker-$mission_suffix" codex codex --role worker --mission "$mission_id"
+expect_spawn "claude-project-runner-$mission_suffix" claude claude --role runner --mission "$mission_id"
+expect_spawn "codex-project-$mission_suffix" codex codex --mission "$mission_id"
+expect_spawn "codex-project-worker-$mission_suffix-2" codex codex --role worker --mission "$mission_id"
+TMUX_AGENTS_NAME_FORMAT=exact expect_spawn "codex-project-worker-$mission_suffix-3" codex codex --role worker --mission "$mission_id"
+expect_spawn codex-project-mission-custom codex codex --role worker --mission "$mission_id" --name mission-custom
+expect_spawn mission-exact codex codex --role worker --mission "$mission_id" --name mission-exact --exact
 # Depth reads the live option, with the invocation environment taking priority.
 TMUX_AGENTS_DEPTH=2 check 'default depth limit is two' reject codex --name depth-default
 tmux set -g @tmux_agents_max_depth 1
