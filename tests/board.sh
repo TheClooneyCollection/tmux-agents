@@ -289,6 +289,35 @@ assert snapshot['projects'][0]['agents'][0]['name']=='codex-other-outside', snap
 assert all(m['status']!='done' for p in json.loads(board('--json','--running'))['projects'] for m in p['missions'])
 for args in [('--log',),('--log','-1'),('--log','abc')]:
  assert subprocess.run([cli,'board',*args],capture_output=True).returncode==2
+# A terminal user switches projects, selects missions, and folds full history.
+import os, pty, select, time
+master, slave=pty.openpty()
+process=subprocess.Popen([cli,'board','--watch','30'],stdin=slave,stdout=slave,stderr=subprocess.PIPE)
+os.close(slave)
+def frame(key=None):
+ if key: os.write(master,key)
+ data=b''; deadline=time.monotonic()+6
+ while b'\x1b[J' not in data and time.monotonic()<deadline:
+  if select.select([master],[],[],.1)[0]: data+=os.read(master,65536)
+ assert b'\x1b[J' in data, data
+ return data.decode()
+try:
+ initial=frame(); assert '> M3  Mission=title' in initial, initial
+ expanded=frame(b'\r'); assert 'First history' in expanded and 'Latest 汉字' in expanded, expanded
+ folded=frame(b'\r'); assert 'First history' not in folded, folded
+ down=frame(b'j'); assert '> M10  Later' in down, down
+ up=frame(b'\x1b[A'); assert '> M3  Mission=title' in up, up
+ down=frame(b'\x1b[B'); assert '> M10  Later' in down, down
+ up=frame(b'k'); assert '> M3  Mission=title' in up, up
+ running=frame(b'r'); assert 'Other <task>' in running and 'M10  Later' not in running, running
+ projects=frame(b'A'); assert 'Other <task>' in projects and 'M10  Later' in projects, projects
+ current=frame(b'p'); assert 'Other <task>' not in current and '> M3  Mission=title' in current, current
+ assert '\x1b[1m' not in current, current
+ os.write(master,b'q'); assert process.wait(timeout=5)==0
+finally:
+ if process.poll() is None: process.kill(); process.wait()
+ os.close(master)
+ assert not process.stderr.read()
 (root/'project/M3.log').unlink()
 VIEWS
 rm "$tmp/state/tmux-agents/missions/project/"*.mission
@@ -381,11 +410,11 @@ for key, height in ((b'q', 8), (b'q', len(full)+1), (b'\x03', 40), (b'q', 0)):
             rendered = data.split(b'\x1b[H\x1b[2J\x1b[3J')[1:]
             assert len(rendered) >= frames, data
             for refresh in rendered:
-                assert refresh.split(b'\x1b[J')[0] == expected.encode()+b'\x1b[K\r\n'+'a all missions · q quit'.encode()+b'\x1b[K\r\n', refresh
+                assert refresh.split(b'\x1b[J')[0] == expected.encode()+b'\x1b[K\r\n'+'a all missions · p current · r running · A projects · ↑↓/jk select · Enter history · q quit'.encode()+b'\x1b[K\r\n', refresh
             assert process.poll() is None, data
         else:
             assert not any('more rows' in line for line in lines), lines
-            assert lines == full + ['a all missions · q quit'], (height, lines, full)
+            assert lines == full + ['a all missions · p current · r running · A projects · ↑↓/jk select · Enter history · q quit'], (height, lines, full)
         calls=Path(os.environ['BOARD_CALLS']).read_text().splitlines()
         assert sum(c.startswith('show-option ') for c in calls)==1, calls
         if not no_project:

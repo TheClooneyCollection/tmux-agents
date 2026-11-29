@@ -102,7 +102,7 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
                 assert (b'M1 Earlier mission' in chunk) == expanded, chunk
                 assert ('✓ Shipped earlier mission'.encode() in chunk) == expanded, chunk
                 assert (b'earlier done: M1' in chunk) != expanded, chunk
-                assert 'a all missions · q quit'.encode() in chunk, chunk
+                assert 'a all missions · p current · r running · A projects · ↑↓/jk select · Enter history · q quit'.encode() in chunk, chunk
             check_view(data)
             for _ in range(2):
                 start = len(data)
@@ -127,7 +127,7 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
         if watch:
             plain = re.sub(rb'\x1b\[[0-9;]*m', b'', data).decode()
             hints = [line.split('\x1b[K', 1)[0] for line in plain.splitlines() if line.startswith('a all')]
-            assert hints and all(line == 'a all missions · q quit'[:width] for line in hints), (width, hints, data)
+            assert hints and all(line == 'a all missions · p current · r running · A projects · ↑↓/jk select · Enter history · q quit'[:width] for line in hints), (width, hints, data)
             if quit_signal:
                 process.send_signal(signal.SIGINT)
             else:
