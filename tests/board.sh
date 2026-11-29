@@ -179,6 +179,37 @@ assert 'tagged80  codex' in section(expanded,'M3  '),expanded
 tagged_json=flat(json.loads(board('--json'))['projects'][0]['agents'])
 assert len({a['pane'] for a in tagged_json})==len(tagged_json),tagged_json
 assert all(a['board_mission']=='M3' for a in tagged_json if a['pane'] in ('%80','%81')),tagged_json
+# An unfinished all-done mission keeps its newest report, including a nested child.
+active_rows=[r.copy() for r in rows]
+for r in rows:
+ r[5]='done'; r[4]='-'; r[12]='-'; r[22]='1'; r[15]='100'
+ if r[1]=='%2': r[15]='300'; r[8]='plan ready, waiting for user'
+save()
+last=section(board(),'M3  ')
+assert 'grand  codex' in last and 'plan ready, waiting for user' in last,last
+assert 'owner  claude' not in last and 'tagged80' not in last,last
+all_done=json.loads(board('--json'))['projects'][0]
+assert [a['pane'] for a in flat(all_done['agents']) if a['keep_done'] and a['board_mission']=='M3']==['%2'],all_done
+# Show-done still reveals every row.
+shown=subprocess.check_output(['perl',str(Path(cli).with_name('tmux-agents-board.pl')),str(Path(cli).parent)],text=True,env=dict(__import__('os').environ,BOARD_SHOW_DONE='1',BOARD_MISSION_DIR=str(mission.parent)))
+assert 'tagged80  codex' in shown and 'owner  claude' in shown,shown
+# Any non-done sibling restores ordinary folding, including user attention.
+for state in ['working','needs_you','idle']:
+ for r in rows:
+  if r[1]=='%80': r[5]=state
+ save()
+ assert 'grand  codex' not in section(board(),'M3  '),board()
+ assert not any(a['keep_done'] for a in flat(json.loads(board('--json'))['projects'][0]['agents']) if a['board_mission']=='M3')
+# A single done agent is visible without a redundant count.
+rows=[r for r in rows if r[1] in ['%9','%80']]
+rows[-1][5]='done'; save()
+one=section(board(),'M3  ')
+assert 'tagged80  codex' in one and '✓ 1 done' not in one,one
+mission.write_text(mission.read_text().replace('status=active','status=done'))
+assert 'tagged80  codex' not in section(board(),'M3  ')
+assert not any(a['keep_done'] for a in flat(json.loads(board('--json'))['projects'][0]['agents']) if a['board_mission']=='M3')
+mission.write_text(original_mission.replace('owner=claude-project-owner','owner=claude-project-main'))
+rows=active_rows; save()
 # A separately attached active child must not unfold its done parent.
 rows[-1][5]='working'; rows[-1][30]='M4'; save()
 separate=board()

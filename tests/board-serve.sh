@@ -155,6 +155,20 @@ assert(!shown.includes('✓ 2 done')&&!shown.includes('✓ 1 done'),shown);
 doneToggle.checked=false;render(foldedData);
 assert(all(target).some(e=>e.textContent==='✓ 2 done'));
 
+// The JSON-selected last report stays visible even below folded ancestors.
+const lastReport=agent('latest');lastReport.keep_done=true;lastReport.activity='waiting for user';
+const lastData={projects:[{project:'last',missions:[],agents:[agent('older','done',[lastReport]),agent('other')]}]};
+render(lastData);
+let lastText=all(target).map(e=>e.textContent);
+assert(lastText.some(t=>t.startsWith('latest ·')&&t.endsWith('waiting for user')),lastText);
+assert(!lastText.some(t=>t.startsWith('older ·')||t.startsWith('other ·')),lastText);
+assert(lastText.includes('✓ 2 done'),lastText);
+doneToggle.checked=true;render(lastData);
+assert(all(target).some(e=>e.textContent.startsWith('older ·')));
+doneToggle.checked=false;
+lastReport.keep_done=false;render(lastData);
+assert(all(target).some(e=>e.textContent==='✓ 3 done'));
+
 render(DONE_FOREIGN);
 assert(!all(target).some(e=>e.tag==='li'&&e.textContent.startsWith('former-owner ·')));
 render(DONE_LOCAL);

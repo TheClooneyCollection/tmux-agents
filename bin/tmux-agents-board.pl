@@ -176,6 +176,31 @@ for my $mission (@missions) {
  }
 }
 for my $pane (sort keys %roots) { push @data,join("\t",'T',$pane,$roots{$pane}); }
+# Keep one last report in unfinished missions whose entire attached tree is done.
+# Resolve once so terminal and web use the same candidate, including nested tags.
+my (%last_done, %has_active, %keep_done);
+for my $row (@rows) {
+ my $pane=$row->[1]; next unless $agents{$pane};
+ next if $view eq 'running' && !$running_panes{$pane};
+ my $p=$pane; my %seen; my $mission='';
+ while ($agents{$p} && !$seen{$p}++) {
+  if ($roots{$p}) { $mission=$roots{$p}; last }
+  $p=$agents{$p}{parent};
+ }
+ next unless $mission;
+ if ($agents{$pane}{status} ne 'done') { $has_active{$mission}=1; next }
+ my $previous=$last_done{$mission};
+ my $since=$row->[15] =~ /^[0-9]+$/ ? $row->[15] : 0;
+ my $old=$previous ? $row_by_pane{$previous}[15] : '';
+ $old=0 unless $old =~ /^[0-9]+$/;
+ $last_done{$mission}=$pane if !$previous || $since>$old;
+}
+for my $mission (keys %last_done) {
+ next if $has_active{$mission};
+ $keep_done{$last_done{$mission}}=1;
+ push @data,join("\t",'F',$last_done{$mission});
+}
+
 # Match board_short: strip the kind and the complete mission project prefix,
 # and retain full names when different authors/agents would share a label.
 my (%short_names, %short_counts);
@@ -206,7 +231,7 @@ for my $record (@missions) {
 
 }
 push @data,join("\t",'B',$project,$width,$missing);
-push @boards,{project=>$project, missions=>\@missions, roots=>{%roots}, data=>[@data]};
+push @boards,{project=>$project, missions=>\@missions, roots=>{%roots}, keep_done=>{%keep_done}, data=>[@data]};
 }
 my @keys;
 for my $board (@boards) {
@@ -262,12 +287,13 @@ if (($ENV{BOARD_JSON}//0) == 1) {
     if ($roots{$ancestor}) { $mission=$roots{$ancestor}; last; }
     $ancestor=$agents{$ancestor}{parent};
    }
-   return { %{$agents{$p}}, board_mission=>$mission, children=>[map { $tree->($_) } sort grep { $included{$_} && !$roots{$_} && $agents{$_}{parent} eq $p } keys %agents] };
+   return { %{$agents{$p}}, board_mission=>$mission, keep_done=>($board->{keep_done}{$p} ? JSON::PP::true : JSON::PP::false), children=>[map { $tree->($_) } sort grep { $included{$_} && !$roots{$_} && $agents{$_}{parent} eq $p } keys %agents] };
   };
   my @roots=map { $tree->($_) } sort grep { $roots{$_} || !$included{$agents{$_}{parent}} } keys %included;
   push @roots,map { $tree->($_) } sort grep { !$seen{$_} } keys %included;
   $board->{agents}=\@roots;
   delete $board->{roots};
+  delete $board->{keep_done};
  }
  # Snapshot strings originate as UTF-8 bytes; decode before JSON escaping.
  my $json=JSON::PP->new->canonical->encode({view=>$view,projects=>\@boards});

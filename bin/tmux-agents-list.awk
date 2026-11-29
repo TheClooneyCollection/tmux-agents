@@ -355,6 +355,7 @@ END {
 # Board records are generated from the same snapshot and saved session args.
 $1=="B" { board_project=$2; board_width=$3+0; board_missing=$4; next }
 $1=="M" { missions[++nm]=$2; mission_title[nm]=$3; mission_owner[nm]=$4; mission_status[nm]=$5; mission_update[nm]=$6; mission_latest[nm]=$8; mission_done[nm]=$9; mission_done_time[nm]=$10+0; mission_history_count[nm]=$11+0; mission_history_open[nm]=$12+0; mission_live[nm]=$13+0; next }
+$1=="F" { board_keep[$2]=1; next }
 $1=="T" { board_root[$2]=$3; next }
 $1=="L" {
     i=++log_count[$2]; line=$0

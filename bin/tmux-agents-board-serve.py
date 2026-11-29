@@ -36,13 +36,16 @@ function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefi
 function agents(items){
  const ul=node('ul'), showDone=document.querySelector('#done-agents').checked;
  function visible(a){return showDone||a.status!=='done'||a.role==='main'||a.children.some(visible);}
- function count(a){return 1+a.children.reduce((n,c)=>n+count(c),0);}
- let hidden=0;
- for(const a of items){
-  if(!visible(a)){hidden+=count(a);continue;}
-  const li=node('li',`${a.name} · ${a.kind} · ${a.model} · ${a.status}${a.activity==='-'?'':' · '+a.activity}`);
-  if(a.children.length)li.append(agents(a.children));ul.append(li);
+ function append(items,target){
+  let hidden=0;
+  for(const a of items){
+   if(!visible(a)&&!a.keep_done){hidden+=1+append(a.children,target);continue;}
+   const li=node('li',`${a.name} · ${a.kind} · ${a.model} · ${a.status}${a.activity==='-'?'':' · '+a.activity}`);
+   if(a.children.length)li.append(agents(a.children));target.append(li);
+  }
+  return hidden;
  }
+ const hidden=append(items,ul);
  if(hidden)ul.append(node('li',`✓ ${hidden} done`,'meta'));
  return ul;
 }

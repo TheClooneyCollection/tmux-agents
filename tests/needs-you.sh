@@ -91,6 +91,8 @@ for role in top-level sub-agent; do
   "$B/tmux-agent-report" --from kid --needs-you "choose deployment region" >/dev/null
   end_turn
   expect "$role explicit attention survives turn end" needs_you
+  end_turn
+  expect "$role repeated Stop preserves explicit question" needs_you
   check "$role retains reason" test "$(st %1 @activity)" = "choose deployment region"
   check "$role repeated report retains attention age" test "$(st %1 @attention_since)" = 123
   FZF_PROMPT='agents · all windows> ' "$B/tmux-agents" --list | tr '\0' '\n' >"$state_dir/explicit-list"
