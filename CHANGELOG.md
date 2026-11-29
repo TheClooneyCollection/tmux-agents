@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Logging a mission decision now moves `needs-decision` back to `active`, records the status change and prints it. Other statuses and log kinds stay unchanged.
+
 - Mission boards attach agents by their `--mission` tag, keeping workers and runners with their mission without pulling in main or duplicating agents. Spawning preserves the responsible owner; older untagged owners remain a fallback except main. Terminal, JSON and web share the same grouping.
 
 - Board views fold done agents into dim count summaries by default, retaining pinned mains and ancestors of active or idle descendants. Watch `d` and the web checkbox reveal them; JSON and mission outcome lines stay unchanged.
