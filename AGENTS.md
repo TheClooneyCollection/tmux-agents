@@ -77,4 +77,5 @@ Notes for AI agents working on tmux-agents.
 
 Steps for the repo's author; contributors skip them.
 
+- Install every change for the user to test as soon as it is committed and its local checks pass. Don't wait for review, landing, CI or a release: fetch the commit (branch or `main`) into the installed copy, check it out detached and rerun `install.sh`. Rebase finished work onto `main` right away; testing and releasing are separate. Preview installs leave the refreshed Codex rules in `~` uncommitted. Release only when the user says release, and a release must not move the installed copy back to its tag while newer work is installed.
 - After each release, read the "tmux-agents install" section of `~/AGENTS.md` and follow every step it lists, including the blog timeline entry. Read the file itself: Claude loads it as an ancestor instruction file, but Codex in this repo never does, and its steps change. Don't copy them here.
