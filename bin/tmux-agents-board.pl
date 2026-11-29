@@ -225,7 +225,7 @@ store(\%projects,$cache) if $cache;
 if (($ENV{BOARD_JSON}//0) == 1) {
  for my $board (@boards) {
   my %included;
-  my %owners=map { $_->{owner}=>1 } @{$board->{missions}};
+  my %owners=map { $_->{owner}=>1 } grep { $_->{status} ne 'done' } @{$board->{missions}};
   for my $pane (keys %agents) {
    next if $view eq 'running' && !$running_panes{$pane};
    my $p=$pane; my %seen;

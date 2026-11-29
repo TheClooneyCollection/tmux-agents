@@ -422,7 +422,7 @@ function board_tree(p, depth, visited, unassigned, pinned_tree, j, child, short,
     for (j=1;j<=np;j++) {
         child=board_order[j]
         if (!board_live(child) || parent[child]!=p || (unassigned && !board_in_project(child))) continue
-        # Displayed missions own their trees; folded owners still belong to pinned.
+        # Only unfinished missions own trees; completed owners stay with their parent.
         if (pinned_tree && displayed_owner[name[child]]) continue
         board_tree(child,depth+1,visited,unassigned,pinned_tree)
     }
@@ -466,7 +466,7 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix
     for (n in board_short) if (board_short_count[board_short[n]]>1) board_short[n]=n
     for (j=1;j<=donecount && j<=3;j++) expanded[done_order[j]]=1
     for (m=1;m<=nm;m++)
-        if (board_displayed(m)) displayed_owner[mission_owner[m]]=1
+        if (mission_status[m]!="done") displayed_owner[mission_owner[m]]=1
     if (board_width<2) board_width=80
     board_line("Mission board · " board_project,"1")
     for (j=1;j<=np;j++) {
@@ -490,7 +490,8 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix
         board_segment(status,style); board_segment(" · ")
         board_segment(elapsed(now-mission_update[m]) " ago","38;5;240"); board_flush()
         root=""
-        for (j=1;j<=np;j++) { p=order[j]; if (board_live(p) && name[p]==mission_owner[m]) { root=p; break } }
+        if (status!="done")
+            for (j=1;j<=np;j++) { p=order[j]; if (board_live(p) && name[p]==mission_owner[m]) { root=p; break } }
         if (status=="done") {
             if (mission_done[m]!="") board_line("  ✓ " mission_done[m],"38;5;240")
         } else if (root=="") {
