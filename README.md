@@ -68,6 +68,8 @@ tmux-agents start chain
 tmux-agents board --watch
 ```
 
+Press `r` in watch (or use `--running`) to show active work across projects: working, needs-you, permission and message-waiting agents with their ancestors. Missions need active work in their owner tree; idle-only projects disappear.
+
 To check the read-only board from your phone (Python 3 required):
 
 ```sh

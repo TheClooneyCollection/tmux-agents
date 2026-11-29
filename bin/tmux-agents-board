@@ -7,7 +7,7 @@ watch=0 interval=2 BOARD_ALL=0 BOARD_VIEW=current BOARD_JSON=0 BOARD_LOG=0
 usage() { echo 'usage: tmux-agents board [--all] [--running|--projects] [--json] [--log N] [--watch [SECS]] [--serve [PORT]]'; }
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --help|-h) printf "%s\n" "$(usage)" 'Show the three most recently completed missions; --all expands earlier done missions.' 'Watch keys: p current, r running, A projects; j/k or arrows select; Enter history; a toggles all missions; q or Ctrl-C quits.'; exit 0 ;;
+    --help|-h) printf "%s\n" "$(usage)" 'Show the three most recently completed missions; --all expands earlier done missions.' 'Watch keys: p current, r running, A projects; j/k or arrows select; Enter/Space history; a toggles all missions; q or Ctrl-C quits.'; exit 0 ;;
     --serve) serve=1; shift
       if [ "$#" -gt 0 ] && [[ "$1" != --* ]]; then port="$1"; shift; fi ;;
     --running) view_options=1; BOARD_VIEW=running; shift ;;
@@ -144,7 +144,7 @@ handle_key() {
     p) BOARD_VIEW=current; BOARD_CURSOR=0; return 0 ;;
     r) BOARD_VIEW=running; BOARD_CURSOR=0; return 0 ;;
     A) BOARD_VIEW=projects; BOARD_CURSOR=0; return 0 ;;
-    j|$'\033[B'|k|$'\033[A'|enter)
+    j|$'\033[B'|k|$'\033[A'|enter|' ')
       selected='' count=0
       if [ -f "$BOARD_SELECTION_FILE" ]; then read -r selected count <"$BOARD_SELECTION_FILE" || true; fi
       [ "${count:-0}" -gt 0 ] || return 1
@@ -152,7 +152,7 @@ handle_key() {
       case "$1" in
         j|$'\033[B') BOARD_CURSOR=$(((BOARD_CURSOR + 1) % count)) ;;
         k|$'\033[A') BOARD_CURSOR=$(((BOARD_CURSOR + count - 1) % count)) ;;
-        enter)
+        enter|' ')
           if [[ "$BOARD_EXPANDED" == *"|$selected|"* ]]; then
             BOARD_EXPANDED=${BOARD_EXPANDED//"|$selected|"/}
           else BOARD_EXPANDED+="|$selected|"; fi ;;
@@ -168,14 +168,11 @@ while :; do
   fi
   if [ "$watch" = 0 ]; then printf '%s\n' "$frame"; break; fi
   size="$( { stty size </dev/tty; } 2>/dev/null || stty size 2>/dev/null || true)"
-  hint='a all missions · p current · r running · A projects · ↑↓/jk select · Enter history · q quit'
+  hint='a all missions · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'
   if [ -n "$serve_address" ]; then hint="serve $serve_address · $hint"; fi
   columns=${size##* }
-  if [[ "$columns" =~ ^[0-9]+$ ]] && [ "$columns" -gt 0 ] && [ "$columns" -lt "${#hint}" ]; then
-    # The hint uses single-cell characters; decode UTF-8 even in a C locale.
-    hint="$(perl -CS -MEncode=decode -e 'print substr(decode("UTF-8", $ARGV[1]), 0, $ARGV[0])' "$columns" "$hint")"
-  fi
-  if [ "$BOARD_COLOR" = 1 ]; then hint=$'\033[2m'"$hint"$'\033[0m'; fi
+  [[ "$columns" =~ ^[0-9]+$ ]] && [ "$columns" -gt 1 ] || columns=1000000
+  hint="$(BOARD_HINT="$hint" BOARD_COLUMNS="$columns" LC_ALL=C awk -f "$here/tmux-agents-list.awk" </dev/null)"
   frame+=$'\n'"$hint"
   # Replace the previous frame and its history; normal-screen output remains scrollable.
   printf '\033[H\033[2J\033[3J'

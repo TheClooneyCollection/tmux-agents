@@ -81,12 +81,32 @@ if ($view ne 'current') {
   closedir $dh;
  } else { @dirs=(); }
 }
-my @base=@data;
-my %live_projects;
-for my $line (@base) {
+my %agents;
+my %row_by_pane=map { $_->[1]=>$_ } @rows;
+for my $line (@data) {
  my @v=split /\t/,$line,-1;
- $live_projects{$v[4]}=1 if $v[0] eq 'A';
+ next unless $v[0] eq 'A';
+ my $r=$row_by_pane{$v[1]};
+ my $status=$r->[4] ne '-' ? 'permission' : $r->[12] ne '-' ? 'message waiting' : $r->[22] ne '1' ? '-' : $r->[5] eq 'needs_you' ? 'needs you' : $r->[5] =~ /^(idle|done|working)$/ ? $r->[5] : ($view eq 'running' ? '-' : 'working');
+ $agents{$v[1]}={pane=>$v[1],name=>$r->[2],parent=>$r->[6],kind=>$v[2],model=>$v[3],project=>$v[4],role=>$v[5],status=>$status,activity=>$r->[8]};
 }
+# Running keeps active nodes and their ancestors, never idle sibling branches.
+my (%running_panes, %running_owners, %running_projects);
+for my $pane (keys %agents) {
+ my $r=$agents{$pane};
+ next unless $r->{status} =~ /^(working|needs you|permission|message waiting)$/;
+ my $p=$pane; my %seen;
+ while ($agents{$p} && !$seen{$p}++) {
+  $running_panes{$p}=1;
+  $running_owners{$agents{$p}{name}}=1;
+  $running_projects{$agents{$p}{project}}=1;
+  $p=$agents{$p}{parent};
+ }
+}
+if ($view eq 'running') {
+ @data=grep { my @v=split /\t/,$_,3; $running_panes{$v[1]} } @data;
+}
+my @base=@data;
 for my $directory (@dirs) {
  $mission_dir=$directory;
  ($project=$directory) =~ s{.*/}{};
@@ -111,7 +131,7 @@ if (opendir my $dir, $mission_dir) {
                qw(id title owner status created updated);
   next unless "$record{id}.mission" eq $file && $record{created} =~ /^[0-9]+$/ && $record{updated} =~ /^[0-9]+$/;
   my ($latest,$done,$done_time)=('','',0);
-  my @log;
+  my (@log, @entries);
   if (open my $log,'<',"$mission_dir/$record{id}.log") {
    while (<$log>) {
     chomp;
@@ -119,25 +139,29 @@ if (opendir my $dir, $mission_dir) {
     my ($time,$author,$kind,$text)=split /\t/,$_,4;
     next unless defined($text) && $time =~ /^[0-9]+$/;
     $text =~ s/[\x00-\x1f\x7f]/ /g;
+    push @entries, { time=>0+$time, author=>$author, kind=>$kind, text=>$text };
     $latest=$text;
     if ($kind eq 'done') { $done=$text; $done_time=$time; }
    }
    close $log;
   }
   @record{qw(latest done done_time)}=($latest,$done,$done_time);
+  # Preserve the published raw log field for JSON clients.
   $record{log}=\@log;
+  $record{entries}=\@entries;
   $missing=0;
   push @missions, { %record };
  }
 }
-@missions=grep { $_->{status} ne 'done' } @missions if $view eq 'running';
-next if $view eq 'running' && !@missions && !$live_projects{$project};
+@missions=grep { $_->{status} ne 'done' && $running_owners{$_->{owner}} } @missions if $view eq 'running';
+next if $view eq 'running' && !@missions && !$running_projects{$project};
 @missions=sort { $b->{created} <=> $a->{created} || substr($b->{id},1) <=> substr($a->{id},1) } @missions;
 for my $record (@missions) {
- push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)});
+ my $history_open=index($ENV{BOARD_EXPANDED}//'',"|$project/$record->{id}|")>=0 ? 1 : 0;
+ push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)},scalar(@{$record->{log}}),$history_open);
  my @lines=@{$record->{log}};
  my $limit=$ENV{BOARD_LOG} || 0;
- $limit=scalar(@lines) if index($ENV{BOARD_EXPANDED}//'',"|$project/$record->{id}|")>=0;
+ $limit=scalar(@lines) if $history_open;
  @lines=splice(@lines,-$limit) if $limit && @lines>$limit;
  push @data,map { join("\t",'L',$record->{id},$_) } @lines if $limit;
 
@@ -163,7 +187,7 @@ if (($ENV{BOARD_JSON}//0) != 1) {
  $ENV{LIST_NOW}=time;
  $ENV{LIST_BOARD}=1; $ENV{LC_ALL}='C';
  if ($view eq 'running' && !@boards) {
-  print substr('No unfinished missions or live agents',0,($width>=2 ? $width : 80)),"\n";
+  print substr('Nothing running right now',0,($width>=2 ? $width : 80)),"\n";
  }
  for my $board (@boards) {
   open my $awk,'|-','awk','-f',"$here/tmux-agents-list.awk" or die "awk: $!\n";
@@ -174,18 +198,11 @@ if (($ENV{BOARD_JSON}//0) != 1) {
 delete $_->{data} for @boards;
 store(\%projects,$cache) if $cache;
 if (($ENV{BOARD_JSON}//0) == 1) {
- my %agents;
- for my $line (@base) {
-  my @v=split /\t/,$line,-1;
-  next unless $v[0] eq 'A';
-  my ($r)=grep { $_->[1] eq $v[1] } @rows;
-  my $status=$r->[4] ne '-' ? 'permission' : $r->[12] ne '-' ? 'message waiting' : $r->[22] ne '1' ? '-' : $r->[5] eq 'needs_you' ? 'needs you' : $r->[5] =~ /^(idle|done)$/ ? $r->[5] : 'working';
-  $agents{$v[1]}={pane=>$v[1],name=>$r->[2],parent=>$r->[6],kind=>$v[2],model=>$v[3],project=>$v[4],role=>$v[5],status=>$status,activity=>$r->[8]};
- }
  for my $board (@boards) {
   my %included;
   my %owners=map { $_->{owner}=>1 } @{$board->{missions}};
   for my $pane (keys %agents) {
+   next if $view eq 'running' && !$running_panes{$pane};
    my $p=$pane; my %seen;
    while ($agents{$p} && !$seen{$p}++) {
     if ($agents{$p}{project} eq $board->{project} || $owners{$agents{$p}{name}}) { $included{$pane}=1; last }

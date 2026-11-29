@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `board --running` now shows only active work and its ancestors, hiding idle-only missions and projects consistently in terminal, JSON and web views. Web history uses structured entries, relative timestamps, completion checks and phone-friendly wrapped text. Watch mission rows mark collapsed or expanded history; empty histories show an explicit hint in watch and on the web. Space also toggles history, and expanded logs and footer hints wrap by display width.
+
 ## v2.1.0 (2026-11-29)
 
 - **Docs:** add matching Core ideas sections to the English and Chinese READMEs, covering traceability, direct control, role-based coordination and local file storage.

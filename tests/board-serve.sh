@@ -105,8 +105,43 @@ try:
  assert current['projects'][0]['project']=='project',current
  mission=next(m for m in current['projects'][0]['missions'] if m['id']=='M1')
  assert mission['title']==malicious and len(mission['log'])==2, mission
+ assert mission['entries']==[dict(time=1,author='author',kind='progress',text=malicious),dict(time=2,author='author',kind='done',text='Full history')],mission
+ assert b'grid-template-columns:5rem 6rem minmax(0,1fr)' in page and b'@media(max-width:480px)' in page
+ # Execute the served UI against a minimal DOM, recording text as literal text.
+ script=page.decode().split('<script>')[1].split('</script>')[0].split('async function refresh()')[0]
+ dom=r'''
+const assert=require('assert');
+class Element {
+ constructor(tag){this.tag=tag;this.children=[];this.textContent='';}
+ append(...children){this.children.push(...children);}
+ replaceChildren(...children){this.children=children;}
+ addEventListener(){}
+ set innerHTML(value){throw Error('unsafe HTML');}
+}
+const target=new Element('main');
+const document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),querySelector:()=>target};
+Date.now=()=>14402000;
+function all(e){return [e,...e.children.flatMap(all)];}
+'''
+ checks=r'''
+assert.equal(relativeTime(2),'4h ago');
+render(DATA);
+const nodes=all(target);
+assert(nodes.some(e=>e.tag==='time'&&e.textContent==='4h ago'&&e.title&&e.dateTime==='1970-01-01T00:00:02.000Z'));
+assert(nodes.some(e=>e.className==='entry-text'&&e.textContent===MALICIOUS));
+assert(nodes.some(e=>e.textContent==='✓ done'));
+assert(nodes.some(e=>e.className==='author'&&e.textContent==='author'));
+assert(!nodes.some(e=>e.tag==='script'||e.tag==='pre'));
+const articles=nodes.filter(e=>e.tag==='article');
+assert(articles.some(e=>all(e).some(n=>n.tag==='details')));
+assert(articles.some(e=>!all(e).some(n=>n.tag==='details')&&all(e).some(n=>n.textContent==='No history yet.')));
+assert(nodes.some(e=>e.className==='meta'&&e.textContent.includes('updated ')&&e.children.some(c=>c.tag==='time')));
+render({view:'running',projects:[]});
+assert(all(target).some(e=>e.textContent==='Nothing running right now'));
+'''
+ subprocess.run(['node','-e',dom+script+'\nconst DATA='+json.dumps(current)+';const MALICIOUS='+json.dumps(malicious)+';'+checks],check=True)
  running=json.loads(fetch('/board.json?view=running')[0])
- assert len(running['projects'])==2 and all(m['status']!='done' for p in running['projects'] for m in p['missions']),running
+ assert running['projects']==[],running
  assert len(json.loads(fetch('/board.json?view=projects')[0])['projects'])==2
  for path,method,code in [('/missing','GET',404),('/board.json?view=invalid','GET',400),('/board.json','POST',501),('/','DELETE',501)]:
   try: urlopen(Request(base+path,method=method),timeout=10)
@@ -293,7 +328,8 @@ kill() {
    with urlopen(base+'/board.json?view=projects',timeout=5) as response:
     assert len(json.load(response)['projects'])==2
    assert ('Earlier done 6' in plain)==(expected_view!='running'),plain
-   assert ('Other' in plain)==(expected_view!='current'),plain
+   assert ('Other' in plain)==(expected_view=='projects'),plain
+   if expected_view=='running': assert 'Nothing running right now' in plain,plain
    assert bool(re.search(r'M3 +Earlier done 3',plain))==expected_all,plain
    server_pid=int(pid_file.read_text())
    assert not gone(server_pid),server_pid
