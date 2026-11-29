@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Docs:** add matching Core ideas sections to the English and Chinese READMEs, covering traceability, direct control, role-based coordination and local file storage.
+
 - `board --watch --serve [PORT]` runs the terminal and web boards together, waits for successful server startup, shows the actual address in the footer, and stops the server when watch exits.
 
 - The mission board adds cross-project `--running` and `--projects` views, full-history `--json`, `--log N`, watch view keys and a mission history picker. `--serve [PORT]` provides a read-only phone-friendly board on `127.0.0.1` (Python 3, default port 8765), ready to expose with Tailscale Serve.

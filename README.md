@@ -16,7 +16,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**Contents:** [Screenshots](#screenshots) · [Run a team](#run-a-team) · [Install](#install) · [Quick start](#quick-start) · [Configuration](#configuration) · [Common use cases](#common-use-cases) · [Keys](#keys) · [Commands](#commands) · [Contributing](#contributing)
+**Contents:** [Core ideas](#core-ideas) · [Screenshots](#screenshots) · [Run a team](#run-a-team) · [Install](#install) · [Quick start](#quick-start) · [Configuration](#configuration) · [Common use cases](#common-use-cases) · [Keys](#keys) · [Commands](#commands) · [Contributing](#contributing)
 
 - **Lead a team.** Talk to a main agent that coordinates [missions and their owners](docs/guide.md#project-missions), with workers, reviewers, runners and researchers chosen through [configured roles](docs/guide.md#sub-agents).
 - **Follow every mission.** The [live board](docs/guide.md#mission-board) shows each mission's owner tree, models, states and progress: `tmux-agents board --watch`.
@@ -24,6 +24,13 @@ English | [简体中文](README.zh-CN.md)
 - **Keep context.** Check [team status](docs/guide.md#status-and-resuming), exchange [quiet progress notes](docs/guide.md#how-messages-flow) and [reopen saved conversations](docs/guide.md#close-and-reopen).
 
 Claude and Codex have full support; other agents have [limited support](docs/agents.md). Contributions are more than welcome, see [Contributing](#contributing).
+
+## Core ideas
+
+- **Calm by default, yet always traceable.** The [board](docs/guide.md#mission-board) shows each mission and its agent tree; full mission history and earlier done missions are a key away in watch mode, and hidden agents are accessible from the agent list.
+- **Visible and steerable.** Every agent is a real tmux pane you can see ([`prefix + a`](docs/guide.md#watch-and-navigate)), open, answer or redirect at any time.
+- **Cheap to run.** The main agent only coordinates at a high level. The rest of the work goes to [role agents](docs/guide.md#sub-agents) on models sized for each job, and progress travels as [quiet notes](docs/guide.md#how-messages-flow), not full replies.
+- **Local and plain.** Persistent state is files on disk and the tools are scripts on top of tmux: no database or separate service to manage. The optional web board listens only when you ask for it.
 
 ## Screenshots
 
