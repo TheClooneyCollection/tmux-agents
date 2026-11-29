@@ -1,11 +1,11 @@
 ---
 name: agent-chain
-description: Run mission-based agent teams through tmux-agents. Use for "start the chain", "end the chain", or an assigned chain role.
+description: Run mission-based agent teams through tmux-agents. Use for "start the chain", "end the chain", an assigned chain role, or when the user names a chain role ("main role", "resume main", "you are main") or hands over numbered missions.
 ---
 
 # Agent chain
 
-Load `tmux-agents` for identity, messaging and lifecycle rules. A role brief joins the existing mission; only the agent receiving "start the chain" becomes main. `secondary` remains an alias for `interface`, including existing agent names.
+Load `tmux-agents` for identity, messaging and lifecycle rules. A role brief joins the existing mission; only the agent receiving "start the chain" starts a new chain as main. `secondary` remains an alias for `interface`, including existing agent names.
 
 ## Roles
 
@@ -44,6 +44,10 @@ Pass `--mission ID` for mission work: it keeps the default role name in `<kind>-
 
 Interface is main's `--member` at depth 1. Its workers, reviewer and runner are ordinary sub agents at depth 2 and cannot spawn further. A depth-2 agent needing research asks its interface to dispatch it. Only main is long-lived. Hidden windows are the default; use `--split` only when the user asks for a layout.
 
+## Resuming as main
+
+After a clear, "resume main role" (or a HANDOFF.md naming you main) restores your main role in this chain. The separately maintained wrap-up skill reads HANDOFF.md; this skill restores the role and dispatch flow. Run `tmux-agents status`, then brief a designer or interface for each new mission using the flow below. For a small mission, ask the user once whether to dispatch it or do it directly.
+
 ## Starting the chain (main agent)
 
 1. Run `tmux-agents status`; keep your name. The chain launcher records `@role main`. Only a depth-0 agent with no claimed role runs `tmux-agents role main --from ME` when status shows the claim hint, including when told it is the main of an existing chain.
@@ -74,8 +78,6 @@ Follow the [message rules](../tmux-agents/SKILL.md#receiving-a-message): notes b
 Pass long briefs and reports directly: Claude uses quoted heredoc stdin; Codex one quoted multi-line argument. Add `--summary` for large reports so the receiver gets a summary and retained `tmux-read` pointer. Copy the exact reply command from the generated request footer. Codex uses `tmux-ask --reply -- "answer"`; Claude uses `tmux-ask --reply NAME` with quoted heredoc stdin. Nameless replies are safe only with a single open request; otherwise name the requester. Forward the original pointer and message kind, not the body. Keep each tmux command standalone.
 
 Codex checks `tmux-agents status --notes` at turn start. Main reads notes on request or at a natural pause. `waiting on` reflects working descendants; idle/done means the turn ended. Inspect the last report or `tmux-peek` before chasing a slow result. Direct user instructions win; tell the affected agents what changed.
-
-Resume after a context clear is handled by the wrap-up skill, maintained separately.
 
 ## Ending the chain
 
