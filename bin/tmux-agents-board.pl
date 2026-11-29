@@ -4,6 +4,9 @@ use strict;
 use warnings;
 use Cwd qw(getcwd);
 use MIME::Base64 qw(decode_base64);
+use JSON::PP;
+use Encode qw(decode);
+use File::Basename qw(dirname);
 use Storable qw(retrieve store);
 my ($here) = @ARGV;
 my $mission_dir=$ENV{BOARD_MISSION_DIR} // '';
@@ -67,8 +70,23 @@ for my $r (@rows) {
  for ($kind,$model) { s/[\x00-\x1f\x7f]/ /g }
  push @data,join("\t",'A',$r->[1],$kind,$model,row_project($r),$r->[29] // '');
 }
-my $missing=1;
-my @missions;
+my @boards;
+my $view=$ENV{BOARD_VIEW} // 'current';
+my @dirs=($mission_dir);
+if ($view ne 'current') {
+ my $root=dirname($mission_dir);
+ if (opendir my $dh,$root) {
+  @dirs=map { "$root/$_" } sort grep { !/^\./ && -d "$root/$_" } readdir $dh;
+  closedir $dh;
+ } else { @dirs=(); }
+}
+my @base=@data;
+for my $directory (@dirs) {
+ $mission_dir=$directory;
+ ($project=$directory) =~ s{.*/}{};
+ my $missing=1;
+ my @missions;
+ @data=@base;
 
 if (opendir my $dir, $mission_dir) {
  my @files=sort { length($a) <=> length($b) || $a cmp $b }
@@ -87,9 +105,11 @@ if (opendir my $dir, $mission_dir) {
                qw(id title owner status created updated);
   next unless "$record{id}.mission" eq $file && $record{created} =~ /^[0-9]+$/ && $record{updated} =~ /^[0-9]+$/;
   my ($latest,$done,$done_time)=('','',0);
+  my @log;
   if (open my $log,'<',"$mission_dir/$record{id}.log") {
    while (<$log>) {
     chomp;
+    push @log, $_;
     my ($time,$author,$kind,$text)=split /\t/,$_,4;
     next unless defined($text) && $time =~ /^[0-9]+$/;
     $text =~ s/[\x00-\x1f\x7f]/ /g;
@@ -99,17 +119,60 @@ if (opendir my $dir, $mission_dir) {
    close $log;
   }
   @record{qw(latest done done_time)}=($latest,$done,$done_time);
+  $record{log}=\@log;
   $missing=0;
   push @missions, { %record };
  }
 }
+@missions=grep { $_->{status} ne 'done' } @missions if $view eq 'running';
+@missions=sort { $b->{created} <=> $a->{created} || substr($b->{id},1) <=> substr($a->{id},1) } @missions;
 for my $record (sort { $b->{created} <=> $a->{created} || substr($b->{id},1) <=> substr($a->{id},1) } @missions) {
  push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)});
+ my @lines=@{$record->{log}};
+ my $limit=$ENV{BOARD_LOG} || 0;
+ @lines=splice(@lines,-$limit) if $limit && @lines>$limit;
+ push @data,map { join("\t",'L',$record->{id},$_) } @lines if $limit;
+
 }
 push @data,join("\t",'B',$project,$width,$missing);
-store(\%projects,$cache) if $cache;
+push @boards,{project=>$project, missions=>\@missions};
+if (($ENV{BOARD_JSON}//0) != 1) {
 $ENV{LIST_NOW}=time;
 $ENV{LIST_BOARD}=1; $ENV{LC_ALL}='C';
 open my $awk,'|-','awk','-f',"$here/tmux-agents-list.awk" or die "awk: $!\n";
 print {$awk} join("\n",@data),"\n";
 close $awk or die "tmux-agents board: rendering failed\n";
+}
+}
+store(\%projects,$cache) if $cache;
+if (($ENV{BOARD_JSON}//0) == 1) {
+ my %agents;
+ for my $line (@base) {
+  my @v=split /\t/,$line,-1;
+  next unless $v[0] eq 'A';
+  my ($r)=grep { $_->[1] eq $v[1] } @rows;
+  my $status=$r->[22] ne '1' ? '-' : $r->[4] ne '-' ? 'permission' : $r->[12] ne '-' ? 'message waiting' : $r->[5];
+  $agents{$v[1]}={pane=>$v[1],name=>$r->[2],parent=>$r->[6],kind=>$v[2],model=>$v[3],project=>$v[4],role=>$v[5],status=>$status,activity=>$r->[8]};
+ }
+ for my $board (@boards) {
+  my %included;
+  for my $pane (keys %agents) {
+   my $p=$pane; my %seen;
+   while ($agents{$p} && !$seen{$p}++) {
+    if ($agents{$p}{project} eq $board->{project}) { $included{$pane}=1; last }
+    $p=$agents{$p}{parent};
+   }
+  }
+  my %seen;
+  my $tree; $tree=sub {
+   my ($p)=@_; return () if $seen{$p}++;
+   return { %{$agents{$p}}, children=>[map { $tree->($_) } sort grep { $included{$_} && $agents{$_}{parent} eq $p } keys %agents] };
+  };
+  my @roots=map { $tree->($_) } sort grep { !$included{$agents{$_}{parent}} } keys %included;
+  push @roots,map { $tree->($_) } sort grep { !$seen{$_} } keys %included;
+  $board->{agents}=\@roots;
+ }
+ # Snapshot strings originate as UTF-8 bytes; decode before JSON escaping.
+ my $json=JSON::PP->new->canonical->encode({view=>$view,projects=>\@boards});
+ print JSON::PP->new->utf8->encode(JSON::PP->new->decode(decode('UTF-8',$json))),"\n";
+}
