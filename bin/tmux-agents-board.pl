@@ -130,20 +130,38 @@ for my $record (sort { $b->{created} <=> $a->{created} || substr($b->{id},1) <=>
  push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)});
  my @lines=@{$record->{log}};
  my $limit=$ENV{BOARD_LOG} || 0;
+ $limit=scalar(@lines) if index($ENV{BOARD_EXPANDED}//'',"|$project/$record->{id}|")>=0;
  @lines=splice(@lines,-$limit) if $limit && @lines>$limit;
  push @data,map { join("\t",'L',$record->{id},$_) } @lines if $limit;
 
 }
 push @data,join("\t",'B',$project,$width,$missing);
-push @boards,{project=>$project, missions=>\@missions};
+push @boards,{project=>$project, missions=>\@missions, data=>[@data]};
+}
+my @keys;
+for my $board (@boards) {
+ my @done=sort { ($b->{done_time} || $b->{updated}) <=> ($a->{done_time} || $a->{updated}) } grep { $_->{status} eq 'done' } @{$board->{missions}};
+ my %recent=map { $_->{id}=>1 } @done[0..($#done<2 ? $#done : 2)];
+ push @keys,map { "$board->{project}/$_->{id}" } grep { $_->{status} ne 'done' || $recent{$_->{id}} || ($ENV{BOARD_ALL}//0)==1 } @{$board->{missions}};
+}
+my $cursor=($ENV{BOARD_CURSOR}//0);
+$cursor=0 if $cursor<0 || $cursor>=@keys;
+$ENV{BOARD_SELECTED}=@keys ? $keys[$cursor] : '';
+if ($ENV{BOARD_SELECTION_FILE}) {
+ open my $selection,'>',$ENV{BOARD_SELECTION_FILE} or die "selection: $!";
+ print {$selection} ($ENV{BOARD_SELECTED} || '-')," ",scalar(@keys),"\n";
+ close $selection;
+}
 if (($ENV{BOARD_JSON}//0) != 1) {
-$ENV{LIST_NOW}=time;
-$ENV{LIST_BOARD}=1; $ENV{LC_ALL}='C';
-open my $awk,'|-','awk','-f',"$here/tmux-agents-list.awk" or die "awk: $!\n";
-print {$awk} join("\n",@data),"\n";
-close $awk or die "tmux-agents board: rendering failed\n";
+ $ENV{LIST_NOW}=time;
+ $ENV{LIST_BOARD}=1; $ENV{LC_ALL}='C';
+ for my $board (@boards) {
+  open my $awk,'|-','awk','-f',"$here/tmux-agents-list.awk" or die "awk: $!\n";
+  print {$awk} join("\n",@{$board->{data}}),"\n";
+  close $awk or die "tmux-agents board: rendering failed\n";
+ }
 }
-}
+delete $_->{data} for @boards;
 store(\%projects,$cache) if $cache;
 if (($ENV{BOARD_JSON}//0) == 1) {
  my %agents;

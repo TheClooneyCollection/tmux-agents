@@ -454,6 +454,7 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t) {
         }
         board_line("")
         style=status=="active" ? "38;5;117" : status=="needs-decision" ? "1;30;48;5;214" : status=="ready-to-push" ? "38;5;114" : status=="done" ? "38;5;240" : "38;5;245"
+        if (ENVIRON["BOARD_PICKER"]=="1") board_segment(ENVIRON["BOARD_SELECTED"]==board_project "/" missions[m] ? "> " : "  ","1;38;5;117")
         board_segment(missions[m],"1"); board_segment("  " mission_title[m] "  ")
         board_segment(status,style); board_segment(" · ")
         board_segment(elapsed(now-mission_update[m]) " ago","38;5;240"); board_flush()
