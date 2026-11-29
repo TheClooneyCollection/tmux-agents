@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-11-29 | [Separate project boards](2026-11-29-board-project-separators.md) |
 | 2026-11-29 | [Board views, mission history and a web board](2026-11-29-board-views-and-web.md) |
 | 2026-11-20 | [Recover agent identity when claiming a role](2026-11-20-role-kind.md) |
 | 2026-11-19 | [Claim an existing agent's chain role](2026-11-19-role-claim.md) |

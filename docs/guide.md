@@ -489,14 +489,16 @@ or `tmux-agents board --watch` to keep a pane updated every two seconds.
 `--watch SECS` changes the interval (positive whole seconds); press `q` or Ctrl-C
 to quit. Press `p` for the current project, `r` for active work across projects, or `A` for every project in sequence. The one-shot
 flags are `--running` and `--projects`. Projects are the directories under the
-missions state directory. Arrow keys or `j`/`k` select a mission; Enter or Space expands
+missions state directory. Multiple projects are separated by a blank line and a dim
+terminal-width rule, or a spaced horizontal divider on the web. A single project has no divider. Arrow keys or `j`/`k` select a mission; Enter or Space expands
 or folds its full log. The selected row keeps its `>` cursor; `▸` means collapsed history and `▾` means expanded history. Missions without logs have no fold marker, and Enter or Space shows a muted `no history yet` line. The web shows `No history yet` instead of an empty History control. `--log N` prints each displayed mission's last N log lines
 (`0` hides logs). Log lines show elapsed time, kind and text. Web history uses structured entries with relative times, full timestamps on hover, completion checks and wrapped text aligned in its own column; mission updates also use relative time. The running view
 shows working, needs-you, permission and message-waiting agents with their ancestors. Idle, done and unknown siblings are hidden. Unfinished missions appear only when their owner tree contains an active agent; projects without active agents, including idle pinned mains, are omitted. The terminal, JSON and web running views use the same filter. Press `a` to toggle earlier done missions immediately, including their
 completion outcomes; `--all` starts expanded. Expanded history wraps by display width with continuation text aligned after the time and kind; very narrow panes put metadata above the text. Mission and agent rows remain truncated. A dim footer wraps all keys across as many lines as needed, also
 visible without colour under `NO_COLOR`. The view adapts to the pane width and shows how long ago each mission
 was updated. Watch retries after a failed refresh; configuration and project
-path lookups are cached for the lifetime of the command. Every refresh prints
+path lookups are cached for the lifetime of the command. Slow snapshots render in
+the background while the cached spinner and keyboard input remain responsive. Every refresh prints
 the full board on the normal screen regardless of pane height; use tmux copy-mode
 to scroll. Each refresh clears the previous screen and scrollback, so history
 contains only the current board; scrollback from before `--watch` started is cleared too. Quitting restores the cursor and terminal input settings.

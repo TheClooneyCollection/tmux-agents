@@ -54,11 +54,18 @@ export TMUX_AGENTS_PREFIX="${TMUX_AGENTS_PREFIX:-agents}"
 project_cache="$(mktemp "${TMPDIR:-/tmp}/tmux-agents-board-projects.XXXXXX")"
 export BOARD_PROJECT_CACHE="$project_cache"
 export BOARD_SELECTION_FILE="${project_cache}.selection"
-terminal_state='' serve_pid='' serve_address=''
+terminal_state='' serve_pid='' serve_address='' render_pid=''
 # shellcheck disable=SC2329
 restore() {
-  # The only background job is the server. A signal can arrive after fork but
-  # before serve_pid=$!, so recover its PID directly from the shell in that gap.
+  # Closing the PTY after cursor restoration must not interrupt cleanup or
+  # replace the original exit status with a second signal.
+  trap '' HUP INT TERM
+  if [ -n "$render_pid" ]; then
+    kill "$render_pid" 2>/dev/null || true
+    wait "$render_pid" 2>/dev/null || true
+  fi
+  # Before the watch loop, the only background job is the server. Recover its
+  # PID if a signal arrives after fork but before serve_pid=$!.
   if [ "$watch" = 1 ] && [ "$serve" = 1 ]; then serve_pid=${serve_pid:-${!:-}}; fi
   if [ -n "$serve_pid" ]; then
     # A pre-readiness child can still be opening or execing its runtime.
@@ -66,7 +73,7 @@ restore() {
     else kill "$serve_pid" 2>/dev/null || true; fi
     wait "$serve_pid" 2>/dev/null || true
   fi
-  rm -f "$project_cache" "$BOARD_SELECTION_FILE" "${project_cache}.ready" "${project_cache}.error"
+  rm -f "$project_cache" "$BOARD_SELECTION_FILE" "${project_cache}.ready" "${project_cache}.error" "${project_cache}.frame" "${project_cache}.selection-next"
   if [ -n "$terminal_state" ]; then stty "$terminal_state" <&3 || true; fi
   if [ "$watch" = 1 ]; then printf '\033[?25h'; fi
 }
@@ -161,13 +168,45 @@ handle_key() {
   esac
   return 1
 }
+frame='' animate=0
 while :; do
-  if ! frame="$(perl "$here/tmux-agents-board.pl" "$here" 2>&1)"; then
-    if [ "$watch" = 0 ]; then printf '%s\n' "$frame" >&2; exit 1; fi
-    frame='board: refresh failed (retrying)'
+  if [ "$watch" = 0 ]; then
+    if ! frame="$(perl "$here/tmux-agents-board.pl" "$here" 2>&1)"; then
+      printf '%s\n' "$frame" >&2; exit 1
+    fi
+    printf '%s\n' "$frame"; break
   fi
-  if [ "$watch" = 0 ]; then printf '%s\n' "$frame"; break; fi
+  previous_size=${size:-}
   size="$( { stty size </dev/tty; } 2>/dev/null || stty size 2>/dev/null || true)"
+  [ "$size" = "$previous_size" ] || animate=0
+  columns=${size##* }
+  BOARD_COLUMNS=''
+  if [[ "$columns" =~ ^[0-9]+$ ]] && [ "$columns" -gt 1 ]; then BOARD_COLUMNS=$columns; fi
+  export BOARD_COLUMNS
+  # Keep input and the last frame alive while a slow snapshot is rendering.
+  # One renderer owns the invocation's project cache and selection file at a time.
+  BOARD_SELECTION_FILE="${project_cache}.selection-next" perl "$here/tmux-agents-board.pl" "$here" >"${project_cache}.frame" 2>&1 &
+  render_pid=$!
+  changed=0
+  while kill -0 "$render_pid" 2>/dev/null; do
+    if handle_key "$(watch_key "$delay")"; then changed=1; fi
+    if [ "$animate" = 1 ]; then
+      printf '\033[H'
+      paint
+      spin=$(((spin + 1) % 10))
+    fi
+  done
+  if wait "$render_pid"; then render_status=0; else render_status=1; fi
+  render_pid=''
+  # A key changed the requested view while the old snapshot was in flight.
+  # Keep painting the last displayed frame until its replacement is ready.
+  if [ "$changed" = 1 ]; then continue; fi
+  if [ "$render_status" = 0 ]; then
+    frame="$(cat "${project_cache}.frame")"
+    if [ -f "${project_cache}.selection-next" ]; then
+      mv "${project_cache}.selection-next" "$BOARD_SELECTION_FILE"
+    fi
+  else frame='board: refresh failed (retrying)'; fi
   hint='a all missions · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'
   if [ -n "$serve_address" ]; then hint="serve $serve_address · $hint"; fi
   columns=${size##* }

@@ -18,7 +18,7 @@ body{max-width:64rem;margin:auto;padding:1rem}h1{font-size:1.7rem;margin-bottom:
 header{position:sticky;top:0;background:#101820;padding:.5rem 0 1rem;border-bottom:1px solid #3e5263}
 nav{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0}button{font:inherit;padding:.6rem .9rem;border:1px solid #617785;border-radius:.4rem;background:#20303e;color:inherit;cursor:pointer}
 button[aria-pressed=true]{background:#bddcd6;color:#102725}label{display:block}#status,.meta{color:#b9c7d1;font-size:.9rem}
-section{margin:1.8rem 0}article{background:#1a2732;padding:1rem;margin:.7rem 0;border-left:3px solid #80c9bc;border-radius:.3rem;overflow-wrap:anywhere}
+hr{border:0;border-top:1px solid #53616d;margin:2rem 0}section{margin:1.8rem 0}article{background:#1a2732;padding:1rem;margin:.7rem 0;border-left:3px solid #80c9bc;border-radius:.3rem;overflow-wrap:anywhere}
 h2{font-size:1.2rem}h3{margin:0 0 .5rem;font-size:1rem}.done{border-color:#73808a;opacity:.8}
 .history{display:grid;gap:.8rem;padding:0;list-style:none}.history li{display:grid;grid-template-columns:5rem 6rem minmax(0,1fr);gap:.5rem;align-items:start}.history .entry-text{white-space:pre-wrap}.history .author{display:block;color:#b9c7d1;font-size:.8rem}@media(max-width:480px){.history li{grid-template-columns:5rem minmax(0,1fr)}.history .entry-text{grid-column:1/-1}}
 summary{cursor:pointer;padding:.7rem 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}ul{padding-left:1.2rem}li{padding:.3rem 0;overflow-wrap:anywhere}
@@ -50,7 +50,10 @@ function history(entries,owner){
 }
 function render(data){
  const content=document.createDocumentFragment();
+ let first=true;
  for(const p of data.projects){
+  if(!first)content.append(node('hr'));
+  first=false;
   const section=node('section');section.append(node('h2',p.project));
   const recent=new Set(p.missions.filter(m=>m.status==='done').sort((a,b)=>(Number(b.done_time)||Number(b.updated))-(Number(a.done_time)||Number(a.updated))).slice(0,3).map(m=>m.id));
   let hidden=0;

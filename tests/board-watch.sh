@@ -23,12 +23,22 @@ if ($ENV{TEST_FAIL} && -f $ENV{TEST_FAIL}) {
     unlink $ENV{TEST_FAIL};
     die "fixture refresh failed\n";
 }
+if ($ENV{TEST_BLOCK}) {
+    if (-f "$ENV{TEST_BLOCK}.first" && !-f "$ENV{TEST_BLOCK}.started") {
+        open my $started, '>', "$ENV{TEST_BLOCK}.started" or die $!;
+        print {$started} "$$\n"; close $started;
+        open my $gate, '<', $ENV{TEST_BLOCK} or die $!;
+        <$gate>; close $gate;
+    }
+    open my $first, '>', "$ENV{TEST_BLOCK}.first" or die $!; close $first;
+}
 my $color = $ENV{BOARD_COLOR} eq '1';
 my $glyph = $color && $ENV{BOARD_SPIN} eq '1' ? "\001" : '⠿';
 $glyph = '○' if $ENV{TEST_IDLE};
 print "Mission board\n";
 print(($color ? "\033[38;5;117m" : ''), "$glyph worker", ($color ? "\033[0m" : ''), "\n");
 print "last row\n";
+print "view=$ENV{BOARD_VIEW}\n" if $ENV{TEST_BLOCK};
 if ($ENV{TEST_TOGGLE}) {
     print $ENV{BOARD_ALL} eq '1' ? "M1 Earlier mission\n  ✓ Shipped earlier mission\n" : "… 1 earlier done: M1\n";
 }
@@ -51,7 +61,7 @@ import time
 from pathlib import Path
 
 board, temp = sys.argv[1:]
-base = dict(os.environ)
+base = dict(os.environ, TMPDIR=temp)
 base.pop('NO_COLOR', None)
 # Caller-supplied renderer flags cannot force escape codes into a pipe.
 result = subprocess.run([board], env=dict(base, BOARD_COLOR='1', BOARD_SPIN='1'), capture_output=True)
@@ -111,7 +121,25 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
                 collect(lambda d: b'\x1b[H\x1b[2J\x1b[3J' in d[start:] and b'\x1b[J' in d[start:])
                 expanded = not expanded
                 check_view(data[start:].split(b'\x1b[H\x1b[2J\x1b[3J')[-1])
-        if watch and not toggle:
+        if env.get('TEST_BLOCK'):
+            gate=Path(env['TEST_BLOCK'])
+            collect(lambda d: b'\x1b[J' in d and Path(str(gate)+'.started').exists())
+            # Drain all bytes painted before the blocked renderer announced itself.
+            while select.select([master],[],[],0)[0]:
+                data+=os.read(master,65536)
+            start=len(data)
+            collect(lambda d: d[start:].count(b'\x1b[H')>=2)
+            assert b'\x1b[2J' not in data[start:], data[start:]
+            if not env.get('TEST_BLOCK_EXIT'): os.write(master,b'r')
+            # Input is accepted during rendering; wait for another repaint before
+            # releasing the snapshot, then reject its stale current-view result.
+            start=len(data)
+            collect(lambda d: b'\x1b[H' in d[start:])
+            if not env.get('TEST_BLOCK_EXIT'):
+                with gate.open('w') as release: release.write('continue\n')
+                collect(lambda d: b'view=running' in d[start:] and b'\x1b[J' in d[start:])
+                assert b'view=current' not in data[start:].split(b'\x1b[2J')[-1],data[start:]
+        if watch and not toggle and not env.get('TEST_BLOCK_EXIT'):
             collect(lambda d: d.count(b'\x1b[J') >= (3 if env.get('TEST_FAIL') else 2))
             # Examine a complete data-refresh interval, excluding refresh clears.
             interval = data.split(b'\x1b[H\x1b[2J\x1b[3J')[1].split(b'\x1b[J', 1)[1]
@@ -119,7 +147,7 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
                 assert b'\x1b[H' in interval and b'\x1b[2J' not in interval, interval
                 glyphs = {g for g in '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏' if g.encode() in data}
                 assert len(glyphs) >= 2, data
-            else:
+            elif animate is False:
                 assert b'\x1b[H' not in interval, interval
             assert b'\x01' not in data, data
             if env.get('TEST_FAIL'):
@@ -161,7 +189,21 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
     assert process.stderr.read() == b'', data
     if env.get('NO_COLOR'):
         assert re.search(rb'\x1b\[[0-9;]*m', data) is None, data
+    if env.get('TEST_BLOCK_EXIT'):
+        pid=int(Path(env['TEST_BLOCK']+'.started').read_text())
+        try: os.kill(pid,0)
+        except ProcessLookupError: pass
+        else: raise AssertionError(f'renderer {pid} survived watch exit')
+    assert not list(Path(temp).glob('tmux-agents-board-projects.*')), 'watch left cache/frame files behind'
     return data
+
+gate=Path(temp)/'render-gate'
+os.mkfifo(gate)
+run(animate=True,extra={'TEST_BLOCK':str(gate)})
+for quit_signal in (False,True):
+    gate=Path(temp)/f'render-exit-{quit_signal}'
+    os.mkfifo(gate)
+    run(extra={'TEST_BLOCK':str(gate),'TEST_BLOCK_EXIT':'1'},quit_signal=quit_signal)
 
 # The footer must fit even where UTF-8's middle dot crosses the byte boundary.
 run(width=16, height=5)
@@ -176,7 +218,7 @@ run(height=3)
 run(height=4)  # The key footer counts towards overflow and prevents tick scrolling.
 run(extra={'NO_COLOR': '1'})
 run(extra={'TEST_IDLE': '1'})
-run(extra={'TEST_FPS': '0'}, quit_signal=True)  # Clamped to one frame per second.
+run(animate=None, extra={'TEST_FPS': '0'}, quit_signal=True)  # Clamped to one frame per second.
 failure = Path(temp) / 'fail-once'
 failure.touch()
 run(extra={'TEST_FAIL': str(failure)})
