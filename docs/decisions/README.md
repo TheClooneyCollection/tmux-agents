@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-11-29 | [Completed missions do not own live trees](2026-11-29-done-mission-trees.md) |
 | 2026-11-29 | [Mission-scoped agent names](2026-11-29-mission-agent-names.md) |
 | 2026-11-29 | [Separate project boards](2026-11-29-board-project-separators.md) |
 | 2026-11-29 | [Board views, mission history and a web board](2026-11-29-board-views-and-web.md) |

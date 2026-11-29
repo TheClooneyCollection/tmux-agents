@@ -10,12 +10,13 @@ cat > "$tmp/bin/tmux" <<'STUB'
 case "$1" in
   show-option) printf 'agents\n' ;;
   show-options) exit 0 ;;
-  list-panes) [ ! -f "$SERVE_FAIL" ] ;;
+  list-panes) [ ! -f "$SERVE_FAIL" ] && cat "$SERVE_PANES" ;;
   *) exit 1 ;;
 esac
 STUB
 chmod +x "$tmp/bin/tmux"
-export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" SERVE_FAIL="$tmp/fail"
+export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" SERVE_FAIL="$tmp/fail" SERVE_PANES="$tmp/panes"
+: >"$SERVE_PANES"
 cd "$tmp/tmux-agents"
 python3 - "$here/bin/tmux-agents" "$tmp" <<'PY'
 import errno
@@ -108,6 +109,19 @@ try:
  assert mission['title']==malicious and len(mission['log'])==2, mission
  assert mission['entries']==[dict(time=1,author='claude-tmux-agents-reviewer',short_author='reviewer',kind='progress',text=malicious),dict(time=2,author='author',short_author='author',kind='done',text='Full history')],mission
  assert b'grid-template-columns:5rem 6rem minmax(0,1fr)' in page and b'@media(max-width:480px)' in page
+ # A completed mission must not import a foreign live pane by owner name.
+ done_record=(missions/'M2.mission').read_text()
+ (missions/'M2.mission').write_text(done_record.replace('owner=absent','owner=former-owner'))
+ pane=['P','%1','former-owner','0','-','working','-','agents-other','progress','/fixture','work:0','-','-','@0','-','','','','','','','0','1','0','-','-','-','-','140','worker']
+ fixture=Path(os.environ['SERVE_PANES'])
+ fixture.write_text('\t'.join(pane)+'\n')
+ done_foreign=json.loads(fetch('/board.json')[0])
+ assert done_foreign['projects'][0]['agents']==[],done_foreign
+ pane[7]='agents-tmux-agents';fixture.write_text('\t'.join(pane)+'\n')
+ done_local=json.loads(fetch('/board.json')[0])
+ assert [a['name'] for a in done_local['projects'][0]['agents']]==['former-owner'],done_local
+ fixture.write_text('');(missions/'M2.mission').write_text(done_record)
+
  # Execute the served UI against a minimal DOM, recording text as literal text.
  script=page.decode().split('<script>')[1].split('</script>')[0].split('async function refresh()')[0]
  dom=r'''
@@ -126,6 +140,11 @@ function all(e){return [e,...e.children.flatMap(all)];}
 '''
  checks=r'''
 assert.equal(relativeTime(2),'4h ago');
+render(DONE_FOREIGN);
+assert(!all(target).some(e=>e.tag==='li'&&e.textContent.startsWith('former-owner ·')));
+render(DONE_LOCAL);
+assert(all(target).some(e=>e.tag==='li'&&e.textContent.startsWith('former-owner ·')));
+assert(!all(target).filter(e=>e.tag==='article').some(e=>all(e).some(n=>n.tag==='li'&&n.textContent.startsWith('former-owner ·'))));
 render(DATA);
 const nodes=all(target);
 assert(nodes.some(e=>e.tag==='time'&&e.textContent==='4h ago'&&e.title&&e.dateTime==='1970-01-01T00:00:02.000Z'));
@@ -156,7 +175,7 @@ assert(all(target).some(e=>e.textContent==='Nothing running right now'));
  if node is None:
   print('SKIP: board web DOM rendering check needs Node.js; HTTP and JSON checks still run')
  else:
-  subprocess.run([node,'-e',dom+script+'\nconst DATA='+json.dumps(current)+';const MALICIOUS='+json.dumps(malicious)+';'+checks],check=True)
+  subprocess.run([node,'-e',dom+script+'\nconst DATA='+json.dumps(current)+';const MALICIOUS='+json.dumps(malicious)+';const DONE_FOREIGN='+json.dumps(done_foreign)+';const DONE_LOCAL='+json.dumps(done_local)+';'+checks],check=True)
  # Like terminal labels, ambiguous short author names stay fully qualified.
  log=missions/'M1.log'; saved_log=log.read_text()
  log.write_text(saved_log+'3\tcodex-tmux-agents-reviewer\tprogress\tAnother reviewer\n')

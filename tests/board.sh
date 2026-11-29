@@ -221,7 +221,7 @@ s=board()
 assert 'designer  claude · default' in section(s, '▸ pinned'), s
 assert 'interface  claude · default' not in section(s, '▸ pinned'), s
 assert 'worker  codex · default' in section(s, 'M4  '), s
-# A folded done owner's tree stays pinned, then moves on expansion, without duplicates.
+# Done missions never claim live owner trees, whether folded or expanded.
 mission4=(missions/'M4.mission').read_text()
 (missions/'M4.mission').write_text(mission4.replace('status=design', 'status=done'))
 (missions/'M4.log').write_text('1\tauthor\tdone\tInterface delivered\n')
@@ -234,12 +234,30 @@ for args in [('--all',), ()]:
         # A recent completion is displayed even without --all.
         (missions/'M4.log').write_text('1000\tauthor\tdone\tInterface delivered\n')
     s=board(*args)
-    assert 'interface  claude · default' not in section(s, '▸ pinned'), s
+    assert 'interface  claude · default' in section(s, '▸ pinned'), s
     mission_section=section(s, 'M4  ')
     assert '✓ Interface delivered' in mission_section, s
-    assert 'interface  claude · default' in mission_section, s
-    assert 'worker  codex · default' in mission_section, s
+    assert 'interface  claude · default' not in mission_section, s
+    assert 'worker  codex · default' not in mission_section, s
     assert s.count('worker  codex · default') == 1, s
+# Without pinned main, the same live tree is unassigned; an unfinished parent
+# mission can also contain it. Completing M4 must not hide or duplicate it.
+pinned_rows=fixture.read_text()
+for r in rows:
+    if r[1]=='%9': r[29]=''
+fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
+s=board('--all')
+assert 'interface  claude · default' in section(s,'▸ unassigned'),s
+assert 'worker  codex · default' not in section(s,'M4  '),s
+for r in rows:
+    if r[1]=='%11': r[6]='%0'
+fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
+s=board('--all')
+assert 'interface  claude · default' in section(s,'M3  '),s
+assert 'worker  codex · default' not in section(s,'M4  '),s
+assert s.count('worker  codex · default')==1,s
+fixture.write_text(pinned_rows)
+rows=[r.split('\t') for r in pinned_rows.splitlines()]
 (missions/'M4.mission').write_text(mission4)
 (missions/'M4.log').unlink()
 # Same suffix across different agents must remain unambiguous.
@@ -331,6 +349,17 @@ def names(nodes):
  return [name for n in nodes for name in [n['name'],*names(n['children'])]]
 assert 'claude-project-owner' in names(json.loads(board('--json'))['projects'][0]['agents'])
 fixture.write_text(saved)
+# A done owner cannot pull a foreign tree into this project's JSON/web agents.
+other_record=(other/'M1.mission').read_text()
+(other/'M1.mission').write_text(other_record.replace('codex-other-outside','claude-project-owner'))
+assert 'claude-project-owner' in names(json.loads(board('--json','--projects'))['projects'][0]['agents'])
+(other/'M1.mission').write_text(other_record.replace('codex-other-outside','claude-project-owner').replace('status=active','status=done'))
+projects=json.loads(board('--json','--projects'))['projects']
+assert 'claude-project-owner' not in names(projects[0]['agents']),projects
+assert 'codex-other-outside' in names(projects[0]['agents']),projects
+assert 'claude-project-owner' in names(projects[1]['agents']),projects
+(other/'M1.mission').write_text(other_record)
+
 # Running hides inactive siblings, but retains ancestors of active descendants.
 active_names=names(json.loads(board('--json','--running'))['projects'][1]['agents'])
 for suffix in ('owner','child','grand','working','permission','message','needs','main'):
