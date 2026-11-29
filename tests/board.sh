@@ -212,6 +212,30 @@ assert 'interface  claude · default' in section(s, 'M4  '), s
 assert 'worker  codex · default' in section(s, 'M4  '), s
 assert s.count('worker  codex · default') == 1, s
 assert s.count('owner  claude · default')==1, s
+# Fold completed subtrees, retain connected ancestors and the pinned main.
+fold_saved=fixture.read_text()
+fold_rows=[r.split('\t') for r in fold_saved.splitlines()]
+for r in fold_rows:
+    if r[1]=='%9': r[5]='done'
+for n,parent in [(80,'%9'),(81,'%80'),(82,'-'),(83,'-'),(84,'-')]:
+    r=fold_rows[0].copy()
+    r[1]='%'+str(n); r[2]='codex-project-finished'+str(n)
+    r[5]='done';r[6]=parent;r[14]='-';r[29]='main' if n==84 else '';fold_rows.append(r)
+fixture.write_text('\n'.join('\t'.join(r) for r in fold_rows)+'\n')
+folded=board()
+assert '✓ main  claude · default  done' in folded,folded
+assert '✓ child  codex-profile · test-model  done' in folded and 'grand  codex' in folded,folded
+assert folded.count('✓ 2 done')==2,folded
+assert 'finished84  codex · default  done' in folded,folded
+assert 'finished80' not in folded and 'finished82' not in folded,folded
+assert 'free  codex · default  idle' in folded,folded
+import json
+snapshot=json.loads(board('--json'))
+def flatten(items):
+    return [a for item in items for a in [item,*flatten(item['children'])]]
+assert len([a for a in flatten(snapshot['projects'][0]['agents']) if 'finished' in a['name']])==5,snapshot
+fixture.write_text(fold_saved)
+
 assert 'main  claude · default' not in s.split('▸ unassigned')[1], s
 # Stop at mission owners deeper in the pinned tree, retaining their non-owner parent.
 for r in rows:
@@ -405,6 +429,16 @@ def frame(key=None):
  return data.decode()
 try:
  initial=frame(); assert '> ▸ M3  Mission=title' in initial, initial
+ # Convert an idle leaf to done, then toggle the actual rendered tree twice.
+ toggle_saved=fixture.read_text()
+ toggle_rows=[r.split('\t') for r in toggle_saved.splitlines()]
+ for r in toggle_rows:
+  if r[1]=='%16': r[5]='done'
+ fixture.write_text('\n'.join('\t'.join(r) for r in toggle_rows)+'\n')
+ shown=frame(b'd'); assert 'idle  codex · default  done' in shown,shown
+ hidden=frame(b'd'); assert 'idle  codex · default  done' not in hidden and '✓ 1 done' in hidden,hidden
+ shown=frame(b'd'); assert 'idle  codex · default  done' in shown and '✓ 1 done' not in shown,shown
+ fixture.write_text(toggle_saved);frame(b'd')
  expanded=frame(b' '); assert '> ▾ M3  Mission=title' in expanded and 'First history' in expanded and 'Latest 汉字' in expanded, expanded
  assert re.search(r'[0-9]+[smhd] ago · progress · First history',expanded),expanded
  folded=frame(b'\r'); assert '> ▸ M3  Mission=title' in folded and 'First history' not in folded, folded
@@ -436,7 +470,7 @@ try:
   pieces.append(line[len(prefix):])
  assert ''.join(pieces)==long_text,(pieces,long_text)
  footer=plain[plain.index(next(line for line in plain if line.startswith('a all missions'))):]
- assert ''.join(footer)=='a all missions · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit',footer
+ assert ''.join(footer)=='a all missions · d done agents · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit',footer
  folded=frame(b' '); assert 'wrapped history' not in folded,folded
  log.write_text(old_log); fixture.write_text(saved)
  fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',40,140,0,0))
@@ -573,11 +607,11 @@ for key, height in ((b'q', 8), (b'q', len(full)+1), (b'\x03', 40), (b'q', 0)):
             rendered = data.split(b'\x1b[H\x1b[2J\x1b[3J')[1:]
             assert len(rendered) >= frames, data
             for refresh in rendered:
-                assert refresh.split(b'\x1b[J')[0] == expected.encode()+b'\x1b[K\r\n'+'a all missions · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'.encode()+b'\x1b[K\r\n', refresh
+                assert refresh.split(b'\x1b[J')[0] == expected.encode()+b'\x1b[K\r\n'+'a all missions · d done agents · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'.encode()+b'\x1b[K\r\n', refresh
             assert process.poll() is None, data
         else:
             assert not any('more rows' in line for line in lines), lines
-            assert lines == full + ['a all missions · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'], (height, lines, full)
+            assert lines == full + ['a all missions · d done agents · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'], (height, lines, full)
         calls=Path(os.environ['BOARD_CALLS']).read_text().splitlines()
         assert sum(c.startswith('show-option ') for c in calls)==1, calls
         if not no_project:

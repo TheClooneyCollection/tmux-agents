@@ -68,6 +68,8 @@ tmux-agents start chain
 tmux-agents board --watch
 ```
 
+done agent 默认折叠；在 watch 中按 `d`，或在网页勾选 **Show done agents** 即可展开。
+
 在 watch 中按 `r`（或使用 `--running`）查看各项目正在推进的工作：working、needs-you、permission 和 message-waiting 状态的 agent，以及它们的祖先节点。任务仅在其 owner 树中有活动 agent 时显示；只有空闲 agent 的项目会隐藏。
 
 在手机上查看只读看板（需要 Python 3）：

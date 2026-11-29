@@ -3,11 +3,11 @@
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
 serve=0 port=8765 view_options=0 log_option=0
-watch=0 interval=2 BOARD_ALL=0 BOARD_VIEW=current BOARD_JSON=0 BOARD_LOG=0
+watch=0 interval=2 BOARD_ALL=0 BOARD_SHOW_DONE=0 BOARD_VIEW=current BOARD_JSON=0 BOARD_LOG=0
 usage() { echo 'usage: tmux-agents board [--all] [--running|--projects] [--json] [--log N] [--watch [SECS]] [--serve [PORT]]'; }
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --help|-h) printf "%s\n" "$(usage)" 'Show the three most recently completed missions; --all expands earlier done missions.' 'Watch keys: p current, r running, A projects; j/k or arrows select; Enter/Space history; a toggles all missions; q or Ctrl-C quits.'; exit 0 ;;
+    --help|-h) printf "%s\n" "$(usage)" 'Show the three most recently completed missions; --all expands earlier done missions.' 'Watch keys: p current, r running, A projects; j/k or arrows select; Enter/Space history; a toggles all missions; d toggles done agents; q or Ctrl-C quits.'; exit 0 ;;
     --serve) serve=1; shift
       if [ "$#" -gt 0 ] && [[ "$1" != --* ]]; then port="$1"; shift; fi ;;
     --running) view_options=1; BOARD_VIEW=running; shift ;;
@@ -32,7 +32,7 @@ if [ "$serve" = 1 ]; then
 fi
 if [ "$watch" = 1 ] && [ "$BOARD_JSON" = 1 ]; then echo '--json cannot combine with --watch' >&2; exit 2; fi
 BOARD_CURSOR=0 BOARD_EXPANDED="" BOARD_PICKER="$watch"
-export BOARD_ALL BOARD_VIEW BOARD_JSON BOARD_LOG BOARD_CURSOR BOARD_EXPANDED BOARD_PICKER
+export BOARD_ALL BOARD_SHOW_DONE BOARD_VIEW BOARD_JSON BOARD_LOG BOARD_CURSOR BOARD_EXPANDED BOARD_PICKER
 if [ "$watch" = 1 ] && { [ ! -t 0 ] || [ ! -t 1 ]; }; then
   echo 'tmux-agents board: --watch requires a terminal' >&2; exit 2
 fi
@@ -147,6 +147,7 @@ handle_key() {
   local selected count
   case "$1" in
     q) exit 0 ;;
+    d) BOARD_SHOW_DONE=$((1 - BOARD_SHOW_DONE)); return 0 ;;
     a) BOARD_ALL=$((1 - BOARD_ALL)); return 0 ;;
     p) BOARD_VIEW=current; BOARD_CURSOR=0; return 0 ;;
     r) BOARD_VIEW=running; BOARD_CURSOR=0; return 0 ;;
@@ -207,7 +208,7 @@ while :; do
       mv "${project_cache}.selection-next" "$BOARD_SELECTION_FILE"
     fi
   else frame='board: refresh failed (retrying)'; fi
-  hint='a all missions · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'
+  hint='a all missions · d done agents · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'
   if [ -n "$serve_address" ]; then hint="serve $serve_address · $hint"; fi
   columns=${size##* }
   [[ "$columns" =~ ^[0-9]+$ ]] && [ "$columns" -gt 1 ] || columns=1000000

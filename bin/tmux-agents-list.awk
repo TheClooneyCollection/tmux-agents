@@ -403,29 +403,38 @@ function board_wrap(prefix, text, style, indent, part, room) {
         prefix=sprintf("%*s",indent,"")
     } while (text!="")
 }
-function board_tree(p, depth, visited, unassigned, pinned_tree, j, child, short, status, glyph, style, kindprefix, nameproject) {
+function board_tree(p, depth, visited, unassigned, pinned_tree, j, child, short, status, glyph, style, kindprefix, nameproject, hidden, show) {
     if (index(visited,"|" p "|" ) || assigned[p]) return
     visited=visited "|" p "|"; assigned[p]=1
-    short=board_short[name[p]]
-    status=live_status(p)
-    if (ENVIRON["BOARD_VIEW"]=="running" && perm[p]=="-" && waiting[p]=="-" && state[p]!~/^(working|needs_you|idle|done)$/) status="-"
-    style=color(status); sub(/^\033\[/,"",style); sub(/m.*/,"",style)
-    glyph=status=="-" ? "·" : substr(status,1,index(status," ")-1)
-    sub(/^[^ ]+ /,"",status)
-    board_segment(sprintf("%*s",depth*2+2,""))
-    board_segment(glyph,status=="working" ? "spin" : style)
-    board_segment(" " short "  ")
-    board_segment(board_kind[p] " · " board_model[p],"38;5;245")
-    if (status!="working") { board_segment("  "); board_segment(status,style) }
-    if (activity[p]!="-" && activity[p]!="") board_segment("  " activity[p],"38;5;245")
-    board_flush()
+    show=board_keep[p] || ENVIRON["BOARD_SHOW_DONE"]=="1"
+    if (show) {
+        short=board_short[name[p]]
+        status=live_status(p)
+        if (ENVIRON["BOARD_VIEW"]=="running" && perm[p]=="-" && waiting[p]=="-" && state[p]!~/^(working|needs_you|idle|done)$/) status="-"
+        style=color(status); sub(/^\033\[/,"",style); sub(/m.*/,"",style)
+        glyph=status=="-" ? "·" : substr(status,1,index(status," ")-1)
+        sub(/^[^ ]+ /,"",status)
+        board_segment(sprintf("%*s",depth*2+2,""))
+        board_segment(glyph,status=="working" ? "spin" : style)
+        board_segment(" " short "  ")
+        board_segment(board_kind[p] " · " board_model[p],"38;5;245")
+        if (status!="working") { board_segment("  "); board_segment(status,style) }
+        if (activity[p]!="-" && activity[p]!="") board_segment("  " activity[p],"38;5;245")
+        board_flush()
+    }
     for (j=1;j<=np;j++) {
         child=board_order[j]
         if (!board_live(child) || parent[child]!=p || (unassigned && !board_in_project(child))) continue
         # Only unfinished missions own trees; completed owners stay with their parent.
         if (pinned_tree && displayed_owner[name[child]]) continue
-        board_tree(child,depth+1,visited,unassigned,pinned_tree)
+        hidden+=board_tree(child,depth+1,visited,unassigned,pinned_tree)
     }
+    if (!show) return hidden+1
+    board_done_summary(hidden,depth+1)
+    return 0
+}
+function board_done_summary(count, depth) {
+    if (count) board_line(sprintf("%*s",depth*2+2,"") "✓ " count " done","2")
 }
 function board_live(p) { return name[p]!="-" && name[p]!="" && dead[p]!=1 && !isshell[p] }
 # Ownership keeps project descendants visible when their cwd changes.
@@ -447,13 +456,22 @@ function board_register(n, projectname, short) {
     board_short[n]=short; board_short_count[short]++
 }
 function board_displayed(m) { return mission_status[m]!="done" || expanded[m] || ENVIRON["BOARD_ALL"]=="1" }
-function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix) {
+function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix,seen,hidden) {
     # Stable insertion sort uses the shared list rank without changing pane order.
     for (j=1;j<=np;j++) {
         p=order[j]; status=live_status(p); board_rank[p]=rank; k=j
         while (k>1 && board_rank[board_order[k-1]]>board_rank[p]) { board_order[k]=board_order[k-1]; k-- }
         board_order[k]=p
         if (board_live(p)) board_register(name[p])
+    }
+    # Preserve non-done nodes and their ancestors, including cycles safely.
+    for (j=1;j<=np;j++) {
+        p=order[j]
+        if (!board_live(p) || (live_status(p)=="✓ done" && board_role[p]!="main")) continue
+        seen=""
+        while (board_live(p) && !index(seen,"|" p "|")) {
+            board_keep[p]=1; seen=seen "|" p "|"; p=parent[p]
+        }
     }
     for (m=1;m<=nm;m++) {
         board_register(mission_owner[m])
@@ -503,11 +521,12 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix
             if (mission_history_open[m]) board_wrap(prefix,mission_log[missions[m],j],"38;5;245")
             else board_line(prefix mission_log[missions[m],j],"38;5;245")
         }
-        if (root!="") board_tree(root,0,"")
+        if (root!="") board_done_summary(board_tree(root,0,""),0)
     }
     if (folded) { board_line(""); board_line("… " folded " earlier done: " ids,"38;5;240") }
     for (j=1;j<=np;j++) { p=board_order[j]; if (board_live(p) && board_in_project(p) && !assigned[p]) { board_line(""); board_line("▸ unassigned","1;38;5;180"); break } }
     # Roots first, then any remaining cyclic/orphan graph components.
-    for (j=1;j<=np;j++) { p=board_order[j]; if (board_live(p) && board_in_project(p) && !assigned[p] && !(board_in_project(parent[p]))) board_tree(p,0,"",1) }
-    for (j=1;j<=np;j++) { p=board_order[j]; if (board_live(p) && board_in_project(p) && !assigned[p]) board_tree(p,0,"",1) }
+    for (j=1;j<=np;j++) { p=board_order[j]; if (board_live(p) && board_in_project(p) && !assigned[p] && !(board_in_project(parent[p]))) hidden+=board_tree(p,0,"",1) }
+    for (j=1;j<=np;j++) { p=board_order[j]; if (board_live(p) && board_in_project(p) && !assigned[p]) hidden+=board_tree(p,0,"",1) }
+    board_done_summary(hidden,0)
 }

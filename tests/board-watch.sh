@@ -38,6 +38,7 @@ $glyph = '○' if $ENV{TEST_IDLE};
 print "Mission board\n";
 print(($color ? "\033[38;5;117m" : ''), "$glyph worker", ($color ? "\033[0m" : ''), "\n");
 print "last row\n";
+print $ENV{BOARD_SHOW_DONE} eq '1' ? "finished helper\n" : "✓ 1 done\n";
 print "view=$ENV{BOARD_VIEW}\n" if $ENV{TEST_BLOCK};
 if ($ENV{TEST_TOGGLE}) {
     print $ENV{BOARD_ALL} eq '1' ? "M1 Earlier mission\n  ✓ Shipped earlier mission\n" : "… 1 earlier done: M1\n";
@@ -112,8 +113,14 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
                 assert (b'M1 Earlier mission' in chunk) == expanded, chunk
                 assert ('✓ Shipped earlier mission'.encode() in chunk) == expanded, chunk
                 assert (b'earlier done: M1' in chunk) != expanded, chunk
-                assert 'a all missions · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'.encode() in chunk, chunk
+                assert 'a all missions · d done agents · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'.encode() in re.sub(rb'\x1b\[[0-9;]*[mK]',b'',chunk).replace(b'\r',b'').replace(b'\n',b''), chunk
             check_view(data)
+            for show in (True,False):
+                start=len(data);os.write(master,b'd')
+                collect(lambda d: b'\x1b[J' in d[start:])
+                frame=data[start:].split(b'\x1b[H\x1b[2J\x1b[3J')[-1]
+                assert (b'finished helper' in frame)==show,frame
+                assert ('✓ 1 done'.encode() in frame)!=show,frame
             for _ in range(2):
                 start = len(data)
                 os.write(master, b'a')
@@ -155,7 +162,7 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
         if watch:
             plain = re.sub(rb'\x1b\[[0-9;]*m', b'', data).decode()
             hints = [line.split('\x1b[K', 1)[0] for line in plain.splitlines() if line.startswith('a all')]
-            hint='a all missions · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'
+            hint='a all missions · d done agents · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'
             assert hints and all(line == hint[:width] for line in hints), (width, hints, data)
             # Every footer character survives across explicit, width-fitted rows.
             for refresh in plain.split('\x1b[H\x1b[2J\x1b[3J')[1:]:

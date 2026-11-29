@@ -25,14 +25,27 @@ summary{cursor:pointer;padding:.7rem 0}pre{white-space:pre-wrap;overflow-wrap:an
 </style>
 <header><h1>Mission board</h1><p id="status" role="status">Loading…</p>
 <nav aria-label="Board view"><button data-view="current" aria-pressed="true">Current project</button><button data-view="running" aria-pressed="false">Running</button><button data-view="projects" aria-pressed="false">All projects</button></nav>
-<label><input id="all" type="checkbox"> Show earlier completed missions</label></header>
+<label><input id="all" type="checkbox"> Show earlier completed missions</label>
+<label><input id="done-agents" type="checkbox"> Show done agents</label></header>
 <main id="board"></main>
 <script>
 let view='current', refreshing=false;
 const opened=new Set(), board=document.querySelector('#board'), status=document.querySelector('#status');
 // All external text enters the DOM through textContent, never HTML parsing.
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
-function agents(items){const ul=node('ul');for(const a of items){const li=node('li',`${a.name} · ${a.kind} · ${a.model} · ${a.status}${a.activity==='-'?'':' · '+a.activity}`);if(a.children.length)li.append(agents(a.children));ul.append(li);}return ul;}
+function agents(items){
+ const ul=node('ul'), showDone=document.querySelector('#done-agents').checked;
+ function visible(a){return showDone||a.status!=='done'||a.role==='main'||a.children.some(visible);}
+ function count(a){return 1+a.children.reduce((n,c)=>n+count(c),0);}
+ let hidden=0;
+ for(const a of items){
+  if(!visible(a)){hidden+=count(a);continue;}
+  const li=node('li',`${a.name} · ${a.kind} · ${a.model} · ${a.status}${a.activity==='-'?'':' · '+a.activity}`);
+  if(a.children.length)li.append(agents(a.children));ul.append(li);
+ }
+ if(hidden)ul.append(node('li',`✓ ${hidden} done`,'meta'));
+ return ul;
+}
 function relativeTime(epoch,now=Date.now()){
  const seconds=Math.max(0,Math.floor(now/1000-Number(epoch)));
  for(const [unit,size] of [['d',86400],['h',3600],['m',60],['s',1]])if(seconds>=size||size===1)return `${Math.floor(seconds/size)}${unit} ago`;
@@ -88,6 +101,7 @@ async function refresh(){
 }
 for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{view=button.dataset.view;for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b===button));refresh();});
 document.querySelector('#all').addEventListener('change',refresh);
+document.querySelector('#done-agents').addEventListener('change',refresh);
 refresh();setInterval(refresh,3000);
 </script></html>'''
 
