@@ -94,7 +94,7 @@ for kind in progress handoff 'done'; do
   check "$kind adds only requested entry" test "$(wc -l < "$dir/M1.log")" -eq "$((before + 1))"
 done
 before=$(wc -l < "$dir/M1.log")
-mission done M1 'Completed as before'
+mission 'done' M1 'Completed as before'
 check 'done still completes waiting mission' grep -qx status=done "$dir/M1.mission"
 check 'done still adds only completion entry' test "$(wc -l < "$dir/M1.log")" -eq "$((before + 1))"
 check 'done records completion' grep -q $'\ttester\tdone\tCompleted as before$' "$dir/M1.log"
