@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The mission board adds cross-project `--running` and `--projects` views, full-history `--json`, `--log N`, watch view keys and a mission history picker. `--serve [PORT]` provides a read-only phone-friendly board on `127.0.0.1` (Python 3, default port 8765), ready to expose with Tailscale Serve.
+
 - `tmux-agents mission` errors for tab, LF or CR name the flag or argument and show the value escaped.
 
 ## v2.0.0 (2026-11-28)

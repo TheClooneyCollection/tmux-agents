@@ -487,7 +487,12 @@ Lists use numeric ID order; allocation also reserves IDs with surviving log file
 Run `tmux-agents board` to print the current project's missions and live agents,
 or `tmux-agents board --watch` to keep a pane updated every two seconds.
 `--watch SECS` changes the interval (positive whole seconds); press `q` or Ctrl-C
-to quit. Press `a` to toggle earlier done missions immediately, including their
+to quit. Press `p` for the current project, `r` for unfinished missions and live
+agent trees across projects, or `A` for every project in sequence. The one-shot
+flags are `--running` and `--projects`. Projects are the directories under the
+missions state directory. Arrow keys or `j`/`k` select a mission; Enter expands
+or folds its full log. `--log N` prints each displayed mission's last N log lines
+(`0` hides logs). Press `a` to toggle earlier done missions immediately, including their
 completion outcomes; `--all` starts expanded. A dim footer shows the keys, also
 visible without colour under `NO_COLOR`. The view adapts to the pane width and shows how long ago each mission
 was updated. Watch retries after a failed refresh; configuration and project
@@ -528,3 +533,24 @@ Linked worktrees use the main repository's
 mission records. Live descendants stay in their project's tree when their working
 directory changes. A missing directory or missing records still
 shows live agents. The legacy `board.md` is ignored; no mission CLI is needed.
+
+`--json` emits a UTF-8 JSON snapshot with a `view` and `projects` array. Each
+project contains `project`, `missions` (all records for that view, including
+status, owner, title, timestamps and full `log` lines) and live `agents` trees
+with `children`, pane, name, parent, kind, model, project, role, status and activity.
+Combine it with `--running` or `--projects`; the default remains the current
+project. Done folding and log tails only affect presentation, not JSON history.
+
+`tmux-agents board --serve [PORT]` serves a read-only, phone-friendly page and
+`/board.json?view=current|running|projects`. It requires Python 3, binds only
+`127.0.0.1`, and defaults to port `8765`; port `0` chooses a free port and prints
+its URL. The page polls every three seconds, switches the same three views,
+keeps expanded mission histories open between refreshes, and can show earlier
+completed missions. Stop the foreground server with Ctrl-C. Snapshot failures
+show a retry message without discarding the previous board.
+
+To reach it from your phone, run `tailscale serve --bg http://127.0.0.1:8765`
+in another terminal and open the printed HTTPS URL on a device in your tailnet.
+Follow the [Tailscale Serve setup](https://tailscale.com/docs/reference/tailscale-cli/serve)
+if prompted. tmux-agents does not invoke or configure Tailscale. `--serve` cannot
+combine with `--watch` or `--json`; choose views in the page.

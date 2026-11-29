@@ -61,6 +61,15 @@ tmux-agents start chain
 tmux-agents board --watch
 ```
 
+在手机上查看只读看板（需要 Python 3）：
+
+```sh
+tmux-agents board --serve 8765
+tailscale serve --bg http://127.0.0.1:8765
+```
+
+在另一个终端运行第二条命令，然后用手机打开 Tailscale 输出的 HTTPS 地址。看板仅绑定 `127.0.0.1`（默认端口 `8765`）；tmux-agents 不会自行运行 Tailscale。详见[看板视图与历史](docs/guide.md#mission-board)和 [Tailscale Serve 文档](https://tailscale.com/docs/reference/tailscale-cli/serve)。
+
 chain 就是你的团队：一个你直接对话的 main agent，加上它按角色派出的助手。
 
 <p align="center">

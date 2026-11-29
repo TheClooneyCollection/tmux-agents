@@ -2,11 +2,14 @@
 # Read-only mission board; refreshes share the agent list's state and width logic.
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
+serve=0 port=8765
 watch=0 interval=2 BOARD_ALL=0 BOARD_VIEW=current BOARD_JSON=0 BOARD_LOG=0
-usage() { echo 'usage: tmux-agents board [--all] [--running|--projects] [--json] [--log N] [--watch [SECS]]'; }
+usage() { echo 'usage: tmux-agents board [--all] [--running|--projects] [--json] [--log N] [--watch [SECS]] [--serve [PORT]]'; }
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --help|-h) printf "%s\n" "$(usage)" 'Show the three most recently completed missions; --all expands earlier done missions.' 'Watch keys: p current, r running, A projects; j/k or arrows select; Enter history; a toggles all missions; q or Ctrl-C quits.'; exit 0 ;;
+    --serve) serve=1; shift
+      if [ "$#" -gt 0 ] && [[ "$1" != --* ]]; then port="$1"; shift; fi ;;
     --running) BOARD_VIEW=running; shift ;;
     --projects) BOARD_VIEW=projects; shift ;;
     --json) BOARD_JSON=1; shift ;;
@@ -21,6 +24,12 @@ done
 if ! [[ "$interval" =~ ^[0-9]+$ ]] || [ "$interval" -eq 0 ]; then
   usage >&2; echo 'interval must be positive whole seconds' >&2; exit 2
 fi
+if [ "$serve" = 1 ]; then
+  [[ "$port" =~ ^[0-9]+$ ]] || { echo 'port must be between 0 and 65535' >&2; exit 2; }
+  [ "$watch" = 0 ] && [ "$BOARD_JSON" = 0 ] || { echo '--serve cannot combine with --watch or --json' >&2; exit 2; }
+  exec python3 "$here/tmux-agents-board-serve.py" "$port"
+fi
+if [ "$watch" = 1 ] && [ "$BOARD_JSON" = 1 ]; then echo '--json cannot combine with --watch' >&2; exit 2; fi
 BOARD_CURSOR=0 BOARD_EXPANDED="" BOARD_PICKER="$watch"
 export BOARD_ALL BOARD_VIEW BOARD_JSON BOARD_LOG BOARD_CURSOR BOARD_EXPANDED BOARD_PICKER
 if [ "$watch" = 1 ] && { [ ! -t 0 ] || [ ! -t 1 ]; }; then
@@ -110,6 +119,7 @@ handle_key() {
       selected='' count=0
       if [ -f "$BOARD_SELECTION_FILE" ]; then read -r selected count <"$BOARD_SELECTION_FILE" || true; fi
       [ "${count:-0}" -gt 0 ] || return 1
+      if [ "$BOARD_CURSOR" -ge "$count" ]; then BOARD_CURSOR=0; fi
       case "$1" in
         j|$'\033[B') BOARD_CURSOR=$(((BOARD_CURSOR + 1) % count)) ;;
         k|$'\033[A') BOARD_CURSOR=$(((BOARD_CURSOR + count - 1) % count)) ;;
