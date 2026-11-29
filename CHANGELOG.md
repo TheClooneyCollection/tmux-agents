@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `tmux-agents mission` errors for tab, LF or CR name the flag or argument and show the value escaped.
+
 ## v2.0.0 (2026-11-28)
 
 Mission teams: one main agent leads helpers chosen by role, and a live mission board in tmux tracks them. Breaking: Agent Fleet Command integration and the agent-chain clear/rejoin flow are retired.
