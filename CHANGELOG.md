@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.3.0 (2026-11-29)
 
 - Put the mission ID before the role in new `tmux-spawn --mission ID` default names, such as `codex-tmux-agents-m23-worker` and `claude-tmux-agents-m22-runner`. Collision suffixes stay last (`codex-tmux-agents-m23-worker-2`); explicit names, live agents and calls without `--mission` are unchanged.
 
