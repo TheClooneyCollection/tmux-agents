@@ -33,12 +33,7 @@ The session runs `codex exec`, whose originator is `codex_exec`. `tmux-spawn` la
 
 ## Release screenshots
 
-Run `python3 ci/release-demo.py /tmp/release-review` before drafting release notes. It builds a backdated demo-studio scene and a second project on a private tmux socket, verifies stub agents, captures a live `--watch --serve` pane with ANSI colour, and renders terminal and web PNGs through `release-shots.py`. It needs Chrome (`CHROME_BIN` overrides the macOS default); it stops the watch and HTTP server and removes demo state on exit. Outputs are `focused-board.ansi`, `focused-board.png` and `web-board.png`.
+`ci/release-demo.py` renders release screenshots from demo state on a private tmux socket, with stub agents only.
 
-Extend `Demo.build_scene` for the release's visible changes. Follow v2.1.0's colour and realistic scene; inspect both PNGs and choose an HTML image width that displays each at most about 400px tall. Keep output under TMPDIR, upload the PNGs as release assets only after review, and link those asset URLs in the notes. `CLICOLOR_FORCE` and `FORCE_COLOR` do not enable board colour in redirected output: use the live pane capture.
-
-`python3 ci/release-demo.py --window OUTPUT_DIR` writes `window.ansi` and `window.png`: one full tmux window framed as a macOS terminal, with the main agent's chat on the left, a live `board --watch` top right and a fish prompt bottom right, plus the real pane headers and chip line. A second private tmux server attaches to the demo server so tmux draws the whole window. The chat replays `ci/fixtures/demo-chat.ansi`, so the shot never starts a real agent. `Demo.window_scene` adds the M4 state the chat refers to; keep the two in step.
-
-Rerecord the chat only when Claude Code's UI changes noticeably: `python3 ci/release-demo.py --record OUTPUT_DIR` is the one mode that starts a real `claude`, in a throwaway demo-studio repo on the private server. Attach with the printed command and run four turns: ask for a dark mode toggle in a mission with a worker, wait for the worker's progress notice (the recorder sends it about 20 seconds after the worker appears), ask what is waiting on you, then type an answer without sending it. `touch OUTPUT_DIR/capture-now` captures the chat pane, replaces scratch paths, user and host names, and refuses to write the fixture if private text remains (the raw capture then stays in OUTPUT_DIR for review). Read the fixture before committing it.
-
-Run `RELEASE_DEMO_TEST=1 bash tests/release-shots.sh </dev/null` to check the complete local recipe, including colour, scene content and server cleanup; the default suite checks colour rejection and PNG sizing without starting tmux.
+- Read [release-shots.md](release-shots.md) before making a release's screenshots.
+- Read [release-recording.md](release-recording.md) only when the replayed Claude Code chat looks outdated and needs re-recording.
