@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Read-only loopback mission board; the CLI owns snapshot collection."""
 import json
+import re
 import subprocess
 import sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -69,6 +70,22 @@ refresh();setInterval(refresh,3000);
 
 def make_handler(board_command):
     class Handler(BaseHTTPRequestHandler):
+        timeout = 10
+
+        def parse_request(self):
+            if not super().parse_request():
+                return False
+            hosts = self.headers.get_all('Host', [])
+            host = hosts[0].lower() if len(hosts) == 1 else ''
+            local = host in (f'127.0.0.1:{self.server.server_port}',
+                             f'localhost:{self.server.server_port}')
+            # Tailscale Serve preserves the incoming Host for HTTP backends.
+            tailnet = re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net(?::[0-9]{1,5})?', host)
+            if not local and not tailnet:
+                self.send_error(403, 'Host is not allowed')
+                return False
+            return True
+
         def respond(self, code, content, content_type):
             self.send_response(code)
             self.send_header('Content-Type', content_type)
@@ -111,7 +128,7 @@ def main():
     if not 0 <= port <= 65535:
         raise ValueError('port must be between 0 and 65535')
     command = Path(__file__).resolve().with_name('tmux-agents-board')
-    with HTTPServer(('127.0.0.1', port), make_handler(command)) as server:
+    with ThreadingHTTPServer(('127.0.0.1', port), make_handler(command)) as server:
         print(f'Mission board: http://127.0.0.1:{server.server_port}', flush=True)
         try:
             server.serve_forever()

@@ -276,8 +276,30 @@ assert 'Other <task>' in board('--projects')
 running=board('--running')
 assert 'Other <task>' in running and 'M10  Later' not in running, running
 assert 'outside  codex' in running, running
+# Completed-only and empty projects disappear from running, but stay in projects.
+empty=root/'empty';empty.mkdir()
+complete=root/'complete';complete.mkdir()
+(complete/'M1.mission').write_text('id=M1\ntitle=Finished\nowner=absent\nstatus=done\ncreated=1\nupdated=2\n')
+assert 'Mission board · empty' not in board('--running')
+assert 'Mission board · complete' not in board('--running')
+assert 'Mission board · empty' in board('--projects')
+assert 'Mission board · complete' in board('--projects')
+assert {p['project'] for p in json.loads(board('--json','--running'))['projects']}=={'project','other'}
+# A project with no unfinished mission still appears when it has a live agent.
+other_mission=(other/'M1.mission').read_text()
+(other/'M1.mission').write_text(other_mission.replace('status=active','status=done'))
+assert 'Mission board · other' in board('--running')
+other_running=next(p for p in json.loads(board('--json','--running'))['projects'] if p['project']=='other')
+assert not other_running['missions'] and other_running['agents'],other_running
+(other/'M1.mission').write_text(other_mission)
+(complete/'M1.mission').unlink();complete.rmdir();empty.rmdir()
+assert board('--json','--projects')==board('--json','--projects'), 'JSON key order changed between snapshots'
+
 short=board('--log','1')
 assert 'Latest 汉字' in short and 'First history' not in short, short
+import re
+assert re.search(r'  [0-9]+[smhd] ago · decision · Latest 汉字',short),short
+assert 'author' not in short,short
 full=board('--log','100')
 assert 'First history' in full and 'Latest 汉字' in full, full
 snapshot=json.loads(board('--json','--projects'))
@@ -314,6 +336,7 @@ def frame(key=None):
 try:
  initial=frame(); assert '> M3  Mission=title' in initial, initial
  expanded=frame(b'\r'); assert 'First history' in expanded and 'Latest 汉字' in expanded, expanded
+ assert re.search(r'[0-9]+[smhd] ago · progress · First history',expanded),expanded
  folded=frame(b'\r'); assert 'First history' not in folded, folded
  down=frame(b'j'); assert '> M10  Later' in down, down
  up=frame(b'\x1b[A'); assert '> M3  Mission=title' in up, up

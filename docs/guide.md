@@ -492,7 +492,8 @@ agent trees across projects, or `A` for every project in sequence. The one-shot
 flags are `--running` and `--projects`. Projects are the directories under the
 missions state directory. Arrow keys or `j`/`k` select a mission; Enter expands
 or folds its full log. `--log N` prints each displayed mission's last N log lines
-(`0` hides logs). Press `a` to toggle earlier done missions immediately, including their
+(`0` hides logs). Log lines show elapsed time, kind and text. The running view
+omits projects with no unfinished missions or live agents. Press `a` to toggle earlier done missions immediately, including their
 completion outcomes; `--all` starts expanded. A dim footer shows the keys, also
 visible without colour under `NO_COLOR`. The view adapts to the pane width and shows how long ago each mission
 was updated. Watch retries after a failed refresh; configuration and project
@@ -552,5 +553,9 @@ show a retry message without discarding the previous board.
 To reach it from your phone, run `tailscale serve --bg http://127.0.0.1:8765`
 in another terminal and open the printed HTTPS URL on a device in your tailnet.
 Follow the [Tailscale Serve setup](https://tailscale.com/docs/reference/tailscale-cli/serve)
-if prompted. tmux-agents does not invoke or configure Tailscale. `--serve` cannot
-combine with `--watch` or `--json`; choose views in the page.
+if prompted. tmux-agents does not invoke or configure Tailscale. The server accepts
+Host headers for `127.0.0.1:PORT`, `localhost:PORT` and `*.ts.net` only, rejecting
+other hosts with HTTP 403. Tailscale Serve preserves the incoming Host for HTTP
+backends. Idle connections time out after ten seconds and do not block other clients.
+`--serve` cannot combine with `--watch`, `--json`, `--running`, `--projects`,
+`--all` or `--log`; choose views and history in the page.
