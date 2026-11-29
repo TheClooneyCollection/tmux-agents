@@ -19,7 +19,7 @@ English | [简体中文](README.zh-CN.md)
 **Contents:** [Core ideas](#core-ideas) · [Screenshots](#screenshots) · [Run a team](#run-a-team) · [Install](#install) · [Quick start](#quick-start) · [Configuration](#configuration) · [Common use cases](#common-use-cases) · [Keys](#keys) · [Commands](#commands) · [Contributing](#contributing)
 
 - **Lead a team.** Talk to a main agent that coordinates [missions and their owners](docs/guide.md#project-missions), with workers, reviewers, runners and researchers chosen through [configured roles](docs/guide.md#sub-agents).
-- **Follow every mission.** The [live board](docs/guide.md#mission-board) shows each mission's owner tree, models, states and progress: `tmux-agents board --watch`.
+- **Follow every mission.** The [live board](docs/guide.md#mission-board) shows each mission's tagged agents, models, states and progress: `tmux-agents board --watch`.
 - **Step in anytime.** [Preview helpers](docs/guide.md#watch-and-navigate), answer prompts or [open an agent's pane](docs/guide.md#opening-an-agent) to give direction.
 - **Keep context.** Check [team status](docs/guide.md#status-and-resuming), exchange [quiet progress notes](docs/guide.md#how-messages-flow) and [reopen saved conversations](docs/guide.md#close-and-reopen).
 
@@ -35,7 +35,7 @@ Claude and Codex have full support; other agents have [limited support](docs/age
 ## Screenshots
 
 <p align="center">
-  <img src="docs/mission-board.png" width="640" alt="Mission board with missions, owner trees, agent models, states and latest progress">
+  <img src="docs/mission-board.png" width="640" alt="Mission board with missions, tagged agents, agent models, states and latest progress">
 </p>
 
 <p align="center">Talk to your main agent (left pane) while the live board (right pane) tracks the team’s missions.</p>
@@ -70,7 +70,7 @@ tmux-agents board --watch
 
 Done agents fold by default; press `d` in watch or use **Show done agents** on the web to reveal them.
 
-Press `r` in watch (or use `--running`) to show active work across projects: working, needs-you, permission and message-waiting agents with their ancestors. Missions need active work in their owner tree; idle-only projects disappear.
+Press `r` in watch (or use `--running`) to show active work across projects: working, needs-you, permission and message-waiting agents with their ancestors. Missions need active work in a tagged agent or owner tree; idle-only projects disappear.
 
 To check the read-only board from your phone (Python 3 required):
 

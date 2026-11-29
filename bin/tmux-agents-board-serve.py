@@ -82,11 +82,15 @@ function render(data){
    details.addEventListener('toggle',()=>{if(details.isConnected){if(details.open)opened.add(key);else opened.delete(key);}});
    article.append(details);
    }else article.append(node('p','No history yet.','meta'));
+   const attached=p.agents.filter(a=>a.board_mission===m.id);
+   if(attached.length)article.append(agents(attached));
+   if(m.status!=='done'&&!m.owner_live&&!m.tagged_live)article.append(node('p',`⚠ owner gone (${m.owner})`,'meta'));
    section.append(article);
   }
   if(hidden)section.append(node('p',`${hidden} earlier completed missions hidden`,'meta'));
   if(!p.missions.length)section.append(node('p','No missions in this view.','meta'));
-  if(p.agents.length){section.append(node('h3','Live agents'),agents(p.agents));}
+  const unattached=p.agents.filter(a=>!a.board_mission);
+  if(unattached.length){section.append(node('h3','Live agents'),agents(unattached));}
   content.append(section);
  }
  if(!data.projects.length)content.append(node('p',data.view==='running'?'Nothing running right now':'No project records yet.'));

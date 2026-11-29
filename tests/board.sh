@@ -128,6 +128,93 @@ m4=s.split('M4  ')[1].split('▸ unassigned')[0]
 assert '  ○ interface  claude · default' in m4, m4
 assert '    ○ worker  codex · default' in m4, m4
 GROUPS
+# Mission tags separate assigned helpers from main and from each other's trees.
+python3 - "$here/bin/tmux-agents" "$tmp" <<'TAGS'
+import json, subprocess, sys
+from pathlib import Path
+cli, tmp=sys.argv[1],Path(sys.argv[2])
+fixture=tmp/'panes'; original=fixture.read_text()
+mission=tmp/'state/tmux-agents/missions/project/M3.mission'; original_mission=mission.read_text()
+rows=[r.split('\t') for r in original.splitlines()]
+for r in rows:
+ r.append('')
+ if r[1]=='%9': r[29]='main'
+ if r[1]=='%0': r[30]='M3'; r[29]='worker'
+ if r[1]=='%4': r[30]='M3'; r[29]='runner'
+def save(): fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
+def board(*args): return subprocess.check_output([cli,'board',*args],text=True)
+def section(text, heading): return text.split(heading,1)[1].split('\nM',1)[0].split('\n▸',1)[0]
+def flat(nodes): return [a for n in nodes for a in [n,*flat(n['children'])]]
+save()
+mission.write_text(original_mission.replace('owner=claude-project-owner','owner=claude-project-main'))
+s=board()
+attached=section(s,'M3  ')
+assert 'owner  claude' in attached and 'permission  codex' in attached,s
+assert 'main  claude' not in attached,s
+assert 'owner  claude' not in section(s,'▸ pinned'),s
+assert s.count('owner  claude')==s.count('⚠ permission  codex')==1,s
+data=json.loads(board('--json'))['projects'][0]
+nodes=flat(data['agents'])
+assert len({a['pane'] for a in nodes})==len(nodes),nodes
+roots={a['pane']:a for a in data['agents']}
+assert roots['%0']['mission']==roots['%4']['mission']=='M3',roots
+assert roots['%0']['board_mission']==roots['%4']['board_mission']=='M3',roots
+assert '%4' not in [a['pane'] for a in flat(roots['%0']['children'])],roots
+assert next(a for a in nodes if a['pane']=='%9')['board_mission']=='',nodes
+# Folded tagged roots contribute only to their mission, even when nested.
+saved_rows=[r.copy() for r in rows]
+for n,parent in [(80,'%9'),(81,'%80')]:
+ r=rows[0].copy()
+ r[1]='%'+str(n); r[2]='codex-project-tagged'+str(n)
+ r[5]='done'; r[6]=parent; r[14]='-'; r[29]='worker'; r[30]='M3'
+ rows.append(r)
+save()
+folded=board()
+assert '✓ 2 done' in section(folded,'M3  '),folded
+assert '✓ 2 done' not in section(folded,'▸ pinned'),folded
+assert 'tagged80' not in folded and 'tagged81' not in folded,folded
+expanded=subprocess.check_output(['perl',str(Path(cli).with_name('tmux-agents-board.pl')),str(Path(cli).parent)],text=True,env=dict(__import__('os').environ,BOARD_SHOW_DONE='1',BOARD_MISSION_DIR=str(mission.parent)))
+assert expanded.count('tagged80  codex')==expanded.count('tagged81  codex')==1,expanded
+assert 'tagged80  codex' in section(expanded,'M3  '),expanded
+tagged_json=flat(json.loads(board('--json'))['projects'][0]['agents'])
+assert len({a['pane'] for a in tagged_json})==len(tagged_json),tagged_json
+assert all(a['board_mission']=='M3' for a in tagged_json if a['pane'] in ('%80','%81')),tagged_json
+# A separately attached active child must not unfold its done parent.
+rows[-1][5]='working'; rows[-1][30]='M4'; save()
+separate=board()
+assert 'tagged80' not in separate and '✓ 1 done' in section(separate,'M3  '),separate
+assert 'tagged81' in section(separate,'M4  '),separate
+rows=saved_rows; save()
+# A missing responsible owner does not warn while tagged agents are live.
+mission.write_text(original_mission.replace('owner=claude-project-owner','owner=absent'))
+assert 'owner gone' not in section(board(),'M3  ')
+assert 'M3  ' in board('--running')
+# Tags use the project as well as the ID; another project's M3 stays outside.
+for r in rows:
+ if r[1]=='%6': r[30]='M3'
+save()
+assert 'outside  codex' not in section(board(),'M3  ')
+# A done mission never attaches tagged panes, in terminal or JSON.
+mission.write_text(mission.read_text().replace('status=active','status=done'))
+assert 'owner  claude' not in section(board(),'M3  ')
+assert all(a['board_mission']!='M3' for a in flat(json.loads(board('--json'))['projects'][0]['agents']))
+# No tags: legacy owner fallback remains, but main and differently tagged owners do not attach.
+for r in rows: r[30]=''
+save(); mission.write_text(original_mission)
+assert 'owner  claude' in section(board(),'M3  ')
+mission.write_text(original_mission.replace('owner=claude-project-owner','owner=claude-project-main'))
+assert 'main  claude' not in section(board(),'M3  ')
+assert 'owner gone' not in section(board(),'M3  ')
+mission.write_text(original_mission)
+for r in rows:
+ if r[1]=='%0': r[30]='M4'
+save()
+assert 'owner  claude' not in section(board(),'M3  ')
+assert 'owner  claude' in section(board(),'M4  ')
+assert 'owner gone' not in section(board(),'M3  ')
+assert next(a for a in flat(json.loads(board('--json'))['projects'][0]['agents']) if a['pane']=='%0')['board_mission']=='M4'
+fixture.write_text(original); mission.write_text(original_mission)
+TAGS
 # Exercise the renderer contract directly; the CLI owns terminal colour policy.
 python3 - "$here/bin" "$tmp" <<'COLOUR'
 import os, re, subprocess, sys, unicodedata

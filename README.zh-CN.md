@@ -19,7 +19,7 @@
 **目录：** [核心理念](#核心理念) · [截图](#截图) · [运行团队](#运行团队) · [安装](#安装) · [快速上手](#快速上手) · [配置](#配置) · [常见使用场景](#常见使用场景) · [快捷键](#快捷键) · [命令](#命令) · [参与贡献](#参与贡献)
 
 - **带领团队。** 与 main agent 对话，由它协调[任务及其负责人](docs/guide.md#project-missions)，并按[角色配置](docs/guide.md#sub-agents)选用 worker、reviewer、runner 和 researcher。
-- **掌握任务进展。** [实时看板](docs/guide.md#mission-board)展示每个任务的负责人树、模型、状态和进度：`tmux-agents board --watch`。
+- **掌握任务进展。** [实时看板](docs/guide.md#mission-board)展示每个任务标记的 agent、模型、状态和进度：`tmux-agents board --watch`。
 - **随时介入。** [预览助手](docs/guide.md#watch-and-navigate)、回答提示，或[打开 agent 的 pane](docs/guide.md#opening-an-agent)给它指示。
 - **接上之前的工作。** 查看[团队状态](docs/guide.md#status-and-resuming)、交换[静默进度便笺](docs/guide.md#how-messages-flow)，并[重开保存的对话](docs/guide.md#close-and-reopen)。
 
@@ -35,7 +35,7 @@ Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/age
 ## 截图
 
 <p align="center">
-  <img src="docs/mission-board.png" width="640" alt="任务看板：任务、负责人及子 agent、模型、状态和最新进度">
+  <img src="docs/mission-board.png" width="640" alt="任务看板：任务、带任务标记的 agent、模型、状态和最新进度">
 </p>
 
 <p align="center">在左侧 pane 与 main agent 对话，右侧 pane 的实时看板同步跟进团队的各项任务。</p>
@@ -70,7 +70,7 @@ tmux-agents board --watch
 
 done agent 默认折叠；在 watch 中按 `d`，或在网页勾选 **Show done agents** 即可展开。
 
-在 watch 中按 `r`（或使用 `--running`）查看各项目正在推进的工作：working、needs-you、permission 和 message-waiting 状态的 agent，以及它们的祖先节点。任务仅在其 owner 树中有活动 agent 时显示；只有空闲 agent 的项目会隐藏。
+在 watch 中按 `r`（或使用 `--running`）查看各项目正在推进的工作：working、needs-you、permission 和 message-waiting 状态的 agent，以及它们的祖先节点。任务仅在带任务标记的 agent 或 owner 树中有活动 agent 时显示；只有空闲 agent 的项目会隐藏。
 
 在手机上查看只读看板（需要 Python 3）：
 
