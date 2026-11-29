@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.2.0
 
 - Logging a mission decision now moves `needs-decision` back to `active`, records the status change and prints it. Other statuses and log kinds stay unchanged.
 
