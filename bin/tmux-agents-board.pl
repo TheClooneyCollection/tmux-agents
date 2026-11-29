@@ -162,6 +162,9 @@ if ($ENV{BOARD_SELECTION_FILE}) {
 if (($ENV{BOARD_JSON}//0) != 1) {
  $ENV{LIST_NOW}=time;
  $ENV{LIST_BOARD}=1; $ENV{LC_ALL}='C';
+ if ($view eq 'running' && !@boards) {
+  print substr('No unfinished missions or live agents',0,($width>=2 ? $width : 80)),"\n";
+ }
  for my $board (@boards) {
   open my $awk,'|-','awk','-f',"$here/tmux-agents-list.awk" or die "awk: $!\n";
   print {$awk} join("\n",@{$board->{data}}),"\n";
