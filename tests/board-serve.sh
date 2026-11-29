@@ -4,7 +4,7 @@ set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-board-serve.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/project" "$tmp/state/tmux-agents/missions/project"
+mkdir -p "$tmp/bin" "$tmp/tmux-agents" "$tmp/state/tmux-agents/missions/tmux-agents"
 cat > "$tmp/bin/tmux" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
@@ -16,7 +16,7 @@ esac
 STUB
 chmod +x "$tmp/bin/tmux"
 export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" SERVE_FAIL="$tmp/fail"
-cd "$tmp/project"
+cd "$tmp/tmux-agents"
 python3 - "$here/bin/tmux-agents" "$tmp" <<'PY'
 import errno
 import fcntl
@@ -46,10 +46,10 @@ site=tmp/'python-site';site.mkdir()
 (site/'sitecustomize.py').write_text('import socket\ndef unavailable(*args):\n raise RuntimeError("reverse DNS must not be needed")\nsocket.getfqdn = unavailable\n')
 os.environ['PYTHONPATH']=str(site)+os.pathsep+os.environ.get('PYTHONPATH','')
 os.environ['PYTHONFAULTHANDLER']='1'
-missions=tmp/'state/tmux-agents/missions/project'
+missions=tmp/'state/tmux-agents/missions/tmux-agents'
 malicious='<script>alert("mission")</script> 汉字 & history'
 (missions/'M1.mission').write_text(f'id=M1\ntitle={malicious}\nowner=absent\nstatus=active\ncreated=1\nupdated=2\n')
-(missions/'M1.log').write_text(f'1\tauthor\tprogress\t{malicious}\n2\tauthor\tdone\tFull history\n')
+(missions/'M1.log').write_text(f'1\tclaude-tmux-agents-reviewer\tprogress\t{malicious}\n2\tauthor\tdone\tFull history\n')
 (missions/'M2.mission').write_text('id=M2\ntitle=Done\nowner=absent\nstatus=done\ncreated=1\nupdated=2\n')
 other=missions.parent/'other';other.mkdir()
 (other/'M1.mission').write_text('id=M1\ntitle=Other\nowner=absent\nstatus=active\ncreated=1\nupdated=2\n')
@@ -102,10 +102,10 @@ try:
  assert b'innerHTML' not in page and malicious.encode() not in page
  assert all(f'data-view="{v}"'.encode() in page for v in ('current','running','projects'))
  current=json.loads(fetch('/board.json')[0])
- assert current['projects'][0]['project']=='project',current
+ assert current['projects'][0]['project']=='tmux-agents',current
  mission=next(m for m in current['projects'][0]['missions'] if m['id']=='M1')
  assert mission['title']==malicious and len(mission['log'])==2, mission
- assert mission['entries']==[dict(time=1,author='author',kind='progress',text=malicious),dict(time=2,author='author',kind='done',text='Full history')],mission
+ assert mission['entries']==[dict(time=1,author='claude-tmux-agents-reviewer',short_author='reviewer',kind='progress',text=malicious),dict(time=2,author='author',short_author='author',kind='done',text='Full history')],mission
  assert b'grid-template-columns:5rem 6rem minmax(0,1fr)' in page and b'@media(max-width:480px)' in page
  # Execute the served UI against a minimal DOM, recording text as literal text.
  script=page.decode().split('<script>')[1].split('</script>')[0].split('async function refresh()')[0]
@@ -131,6 +131,8 @@ assert(nodes.some(e=>e.tag==='time'&&e.textContent==='4h ago'&&e.title&&e.dateTi
 assert(nodes.some(e=>e.className==='entry-text'&&e.textContent===MALICIOUS));
 assert(nodes.some(e=>e.textContent==='✓ done'));
 assert(nodes.some(e=>e.className==='author'&&e.textContent==='author'));
+assert(nodes.some(e=>e.className==='author'&&e.textContent==='reviewer'));
+assert(!nodes.some(e=>e.className==='author'&&e.textContent==='agents-reviewer'));
 assert(!nodes.some(e=>e.tag==='script'||e.tag==='pre'));
 const articles=nodes.filter(e=>e.tag==='article');
 assert(articles.some(e=>all(e).some(n=>n.tag==='details')));
@@ -139,7 +141,17 @@ assert(nodes.some(e=>e.className==='meta'&&e.textContent.includes('updated ')&&e
 render({view:'running',projects:[]});
 assert(all(target).some(e=>e.textContent==='Nothing running right now'));
 '''
- subprocess.run(['node','-e',dom+script+'\nconst DATA='+json.dumps(current)+';const MALICIOUS='+json.dumps(malicious)+';'+checks],check=True)
+ node=shutil.which('node')
+ if node is None:
+  print('SKIP: board web DOM rendering check needs Node.js; HTTP and JSON checks still run')
+ else:
+  subprocess.run([node,'-e',dom+script+'\nconst DATA='+json.dumps(current)+';const MALICIOUS='+json.dumps(malicious)+';'+checks],check=True)
+ # Like terminal labels, ambiguous short author names stay fully qualified.
+ log=missions/'M1.log'; saved_log=log.read_text()
+ log.write_text(saved_log+'3\tcodex-tmux-agents-reviewer\tprogress\tAnother reviewer\n')
+ ambiguous=next(m for m in json.loads(fetch('/board.json')[0])['projects'][0]['missions'] if m['id']=='M1')
+ assert [e['short_author'] for e in ambiguous['entries']]==['claude-tmux-agents-reviewer','author','codex-tmux-agents-reviewer'],ambiguous
+ log.write_text(saved_log)
  running=json.loads(fetch('/board.json?view=running')[0])
  assert running['projects']==[],running
  assert len(json.loads(fetch('/board.json?view=projects')[0])['projects'])==2
