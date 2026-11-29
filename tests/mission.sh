@@ -80,6 +80,7 @@ check 'tab rejected' reject add $'bad\ttitle'
 check 'LF rejected' reject log M1 $'bad\ntext'
 check 'CR rejected' reject set M1 --owner $'bad\rname'
 check 'author validated' reject list --from $'bad\nauthor'
+# shellcheck disable=SC2016
 check 'error names flag and escapes value' bash -c '"$1" mission list --from "$(printf "bad\nauthor")" 2>&1 | grep -Fq -- "--from must not contain tab, LF or CR (got \$'"'"'bad\\nauthor'"'"')"' _ "$here/bin/tmux-agents"
 check 'missing option value' reject set M1 --title
 check 'unknown flag' reject list --oops
