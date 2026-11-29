@@ -12,7 +12,7 @@ my ($here) = @ARGV;
 my $mission_dir=$ENV{BOARD_MISSION_DIR} // '';
 (my $project=$mission_dir) =~ s{.*/}{};
 if ($project eq '') {
- if (($ENV{BOARD_JSON}//0)==1) { print JSON::PP->new->encode({view=>$ENV{BOARD_VIEW}//'current',projects=>[]}),"\n"; exit 0; }
+ if (($ENV{BOARD_JSON}//0)==1) { print JSON::PP->new->canonical->encode({view=>$ENV{BOARD_VIEW}//'current',projects=>[]}),"\n"; exit 0; }
  print 'board: cannot resolve a project for ', (getcwd() // $ENV{PWD} // '.'), "\n";
  exit 0;
 }
@@ -82,6 +82,11 @@ if ($view ne 'current') {
  } else { @dirs=(); }
 }
 my @base=@data;
+my %live_projects;
+for my $line (@base) {
+ my @v=split /\t/,$line,-1;
+ $live_projects{$v[4]}=1 if $v[0] eq 'A';
+}
 for my $directory (@dirs) {
  $mission_dir=$directory;
  ($project=$directory) =~ s{.*/}{};
@@ -126,6 +131,7 @@ if (opendir my $dir, $mission_dir) {
  }
 }
 @missions=grep { $_->{status} ne 'done' } @missions if $view eq 'running';
+next if $view eq 'running' && !@missions && !$live_projects{$project};
 @missions=sort { $b->{created} <=> $a->{created} || substr($b->{id},1) <=> substr($a->{id},1) } @missions;
 for my $record (@missions) {
  push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)});
@@ -194,5 +200,5 @@ if (($ENV{BOARD_JSON}//0) == 1) {
  }
  # Snapshot strings originate as UTF-8 bytes; decode before JSON escaping.
  my $json=JSON::PP->new->canonical->encode({view=>$view,projects=>\@boards});
- print JSON::PP->new->utf8->encode(JSON::PP->new->decode(decode('UTF-8',$json))),"\n";
+ print JSON::PP->new->utf8->canonical->encode(JSON::PP->new->decode(decode('UTF-8',$json))),"\n";
 }

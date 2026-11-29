@@ -18,9 +18,11 @@ chmod +x "$tmp/bin/tmux"
 export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" SERVE_FAIL="$tmp/fail"
 cd "$tmp/project"
 python3 - "$here/bin/tmux-agents" "$tmp" <<'PY'
+import http.client
 import json
 import os
 import select
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +46,35 @@ try:
  def fetch(path):
   with urlopen(base+path,timeout=10) as response:
    return response.read(),response.headers
+ port=int(base.rsplit(':',1)[1])
+ # A connected client that sends no HTTP bytes cannot block the next client.
+ with socket.create_connection(('127.0.0.1',port),timeout=2) as silent:
+  with urlopen(base+'/',timeout=2) as response: assert response.status==200
+  assert select.select([silent],[],[],12)[0], 'idle connection did not time out'
+  assert silent.recv(1)==b'', 'idle connection was not closed'
+ # UDP connect only selects a route; it sends no packet to this reserved address.
+ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as route:
+  route.connect(('192.0.2.1',9)); local_address=route.getsockname()[0]
+ assert not local_address.startswith('127.'), local_address
+ try:
+  with socket.create_connection((local_address,port),timeout=2): pass
+ except ConnectionRefusedError: pass
+ else: raise AssertionError(f'board accepts non-loopback connection at {local_address}')
+ for host in (f'127.0.0.1:{port}',f'localhost:{port}','board.tail123.ts.net','board.tail123.ts.net:443'):
+  with urlopen(Request(base+'/',headers={'Host':host}),timeout=5) as response: assert response.status==200,host
+ for host in ('evil.example','board.tail123.ts.net.evil.example','evilts.net','ts.net','user@board.ts.net',f'127.0.0.1:{port+1}'):
+  for path in ('/','/board.json'):
+   try: urlopen(Request(base+path,headers={'Host':host}),timeout=5)
+   except HTTPError as error: assert error.code==403,(host,path,error)
+   else: raise AssertionError(f'untrusted Host accepted: {host}')
+ for hosts in ([],[f'localhost:{port}',f'127.0.0.1:{port}']):
+  connection=http.client.HTTPConnection('127.0.0.1',port,timeout=5)
+  try:
+   connection.putrequest('GET','/',skip_host=True)
+   for host in hosts: connection.putheader('Host',host)
+   connection.endheaders()
+   assert connection.getresponse().status==403,hosts
+  finally: connection.close()
  page,headers=fetch('/')
  assert headers['Content-Type']=='text/html; charset=utf-8'
  assert b'name="viewport"' in page and b'3000' in page
@@ -70,7 +101,7 @@ try:
 finally:
  process.terminate()
  process.communicate(timeout=5)
-for args in [('--serve','invalid'),('--serve','65536'),('--serve','-1'),('--serve','--watch'),('--serve','--json'),('--json','--watch')]:
+for args in [('--serve','--running'),('--projects','--serve'),('--serve','--all'),('--serve','--log','0'),('--log','2','--serve'),('--serve','invalid'),('--serve','65536'),('--serve','-1'),('--serve','--watch'),('--serve','--json'),('--json','--watch')]:
  assert subprocess.run([cli,'board',*args],capture_output=True,timeout=5).returncode!=0,args
-print('PASS: board serve loopback, page, JSON views, history, read-only routes, errors and shutdown')
+print('PASS: board serve loopback-only binding, Host validation, idle timeout, concurrent fetch, JSON views, read-only routes and shutdown')
 PY

@@ -349,7 +349,14 @@ END {
 # Board records are generated from the same snapshot and saved session args.
 $1=="B" { board_project=$2; board_width=$3+0; board_missing=$4; next }
 $1=="M" { missions[++nm]=$2; mission_title[nm]=$3; mission_owner[nm]=$4; mission_status[nm]=$5; mission_update[nm]=$6; mission_latest[nm]=$8; mission_done[nm]=$9; mission_done_time[nm]=$10+0; next }
-$1=="L" { line=$0; sub(/^L\t[^\t]*\t/,"",line); gsub(/\t/,"  ",line); mission_log[$2,++log_count[$2]]=line; next }
+$1=="L" {
+    i=++log_count[$2]; line=$0
+    if (numeric($3) && NF>=6) {
+        log_time[$2,i]=$3; log_kind[$2,i]=$5
+        sub(/^L\t[^\t]*\t[^\t]*\t[^\t]*\t[^\t]*\t/,"",line)
+    } else sub(/^L\t[^\t]*\t/,"",line)
+    gsub(/\t/,"  ",line); mission_log[$2,i]=line; next
+}
 $1=="A" { board_kind[$2]=$3; board_model[$2]=$4; board_project_of[$2]=$5; board_role[$2]=$6; next }
 # Accumulate plain segments, fit once, then decorate the surviving bytes.
 function board_segment(s, style) {
@@ -465,7 +472,7 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t) {
         } else if (root=="") {
             board_line("  ⚠ owner gone (" board_short[mission_owner[m]] ")" (mission_latest[m]!="" ? " · last: " mission_latest[m] : ""),"1;30;48;5;214")
         }
-        for (j=1;j<=log_count[missions[m]];j++) board_line("  " mission_log[missions[m],j],"38;5;245")
+        for (j=1;j<=log_count[missions[m]];j++) board_line("  " (numeric(log_time[missions[m],j]) ? elapsed(now-log_time[missions[m],j]) " ago · " log_kind[missions[m],j] " · " : "") mission_log[missions[m],j],"38;5;245")
         if (root!="") board_tree(root,0,"")
     }
     if (folded) { board_line(""); board_line("… " folded " earlier done: " ids,"38;5;240") }

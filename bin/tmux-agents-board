@@ -2,7 +2,7 @@
 # Read-only mission board; refreshes share the agent list's state and width logic.
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
-serve=0 port=8765
+serve=0 port=8765 view_options=0
 watch=0 interval=2 BOARD_ALL=0 BOARD_VIEW=current BOARD_JSON=0 BOARD_LOG=0
 usage() { echo 'usage: tmux-agents board [--all] [--running|--projects] [--json] [--log N] [--watch [SECS]] [--serve [PORT]]'; }
 while [ "$#" -gt 0 ]; do
@@ -10,12 +10,12 @@ while [ "$#" -gt 0 ]; do
     --help|-h) printf "%s\n" "$(usage)" 'Show the three most recently completed missions; --all expands earlier done missions.' 'Watch keys: p current, r running, A projects; j/k or arrows select; Enter history; a toggles all missions; q or Ctrl-C quits.'; exit 0 ;;
     --serve) serve=1; shift
       if [ "$#" -gt 0 ] && [[ "$1" != --* ]]; then port="$1"; shift; fi ;;
-    --running) BOARD_VIEW=running; shift ;;
-    --projects) BOARD_VIEW=projects; shift ;;
+    --running) view_options=1; BOARD_VIEW=running; shift ;;
+    --projects) view_options=1; BOARD_VIEW=projects; shift ;;
     --json) BOARD_JSON=1; shift ;;
-    --log) [ "$#" -ge 2 ] || { usage >&2; exit 2; }; BOARD_LOG="$2"; shift 2
+    --log) view_options=1; [ "$#" -ge 2 ] || { usage >&2; exit 2; }; BOARD_LOG="$2"; shift 2
       [[ "$BOARD_LOG" =~ ^[0-9]+$ ]] || { usage >&2; exit 2; } ;;
-    --all) BOARD_ALL=1; shift ;;
+    --all) view_options=1; BOARD_ALL=1; shift ;;
     --watch) watch=1; shift
       if [ "$#" -gt 0 ] && [[ "$1" != --* ]]; then interval="$1"; shift; fi ;;
     *) usage >&2; exit 2 ;;
@@ -26,7 +26,7 @@ if ! [[ "$interval" =~ ^[0-9]+$ ]] || [ "$interval" -eq 0 ]; then
 fi
 if [ "$serve" = 1 ]; then
   [[ "$port" =~ ^[0-9]+$ ]] || { echo 'port must be between 0 and 65535' >&2; exit 2; }
-  [ "$watch" = 0 ] && [ "$BOARD_JSON" = 0 ] || { echo '--serve cannot combine with --watch or --json' >&2; exit 2; }
+  [ "$watch" = 0 ] && [ "$BOARD_JSON" = 0 ] && [ "$view_options" = 0 ] || { echo '--serve cannot combine with --watch, --json, --running, --projects, --all or --log' >&2; exit 2; }
   exec python3 "$here/tmux-agents-board-serve.py" "$port"
 fi
 if [ "$watch" = 1 ] && [ "$BOARD_JSON" = 1 ]; then echo '--json cannot combine with --watch' >&2; exit 2; fi
