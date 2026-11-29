@@ -19,8 +19,9 @@ Put --from and all options before -- when a title/text starts with --.
 A busy .lock is retried for two seconds, then refused; remove a stale lock only after verifying no writer remains.
 HELP
 }
+# valid_value VALUE WHAT: WHAT names the flag or argument for the error.
 valid_value() {
-  case "$1" in *$'\t'*|*$'\n'*|*$'\r'*) die 'values must not contain tab, LF or CR' ;; esac
+  case "$1" in *$'\t'*|*$'\n'*|*$'\r'*) die "$2 must not contain tab, LF or CR (got $(printf '%q' "$1"))" ;; esac
 }
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 command="${1:-}"; [ "$#" -gt 0 ] || die 'mission command required'; shift
@@ -28,12 +29,12 @@ case "$command" in add|set|done|log|show|list) ;; *) die 'unknown mission comman
 from='' notify='' notice=0 kind=progress count=5 all=0 tsv=0
 args=() keys=() values=()
 while [ "$#" -gt 0 ]; do
-  valid_value "$1"
+  valid_value "$1" argument
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --from|--title|--owner|--status|--branch|--worktree|--kind|--log|--notify)
       option="$1"; [ "$#" -ge 2 ] || die "missing value for $option"
-      valid_value "$2"
+      valid_value "$2" "$option"
       case "$option" in
         --from) from="$2" ;;
         --notify) case "$command" in set|done) ;; *) die '--notify requires set or done' ;; esac; [ -n "$2" ] || die '--notify needs a name'; case "$2" in -*) die '--notify needs a peer name, not an option' ;; esac; notify="$2" ;;
@@ -47,7 +48,7 @@ while [ "$#" -gt 0 ]; do
     --all|--tsv)
       [ "$command" = list ] || die "$1 requires list"
       case "$1" in --all) all=1 ;; --tsv) tsv=1 ;; esac; shift ;;
-    --) shift; while [ "$#" -gt 0 ]; do valid_value "$1"; args+=("$1"); shift; done ;;
+    --) shift; while [ "$#" -gt 0 ]; do valid_value "$1" argument; args+=("$1"); shift; done ;;
     --*) die 'unknown mission option' ;;
     *) args+=("$1"); shift ;;
   esac
