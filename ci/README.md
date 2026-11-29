@@ -15,6 +15,10 @@ The workflow runs runtime and installation checks on macOS and Ubuntu. It pins S
 
 Suites use private tmux sockets and stub agents. Installation checks use temporary homes. The suite runner retains logs and runs all suites even after one fails. It disables the list's wall-clock budget on shared CI runners while retaining the process-count limits; running `tests/list-budget.sh` directly still checks its time budget.
 
+CI runs four suite shards per OS with fail-fast disabled and artifacts named `suite-logs-<os>-<shard>`. Locally, `SHARD=0/4 /bin/bash ci/suites.sh /tmp/suite-logs-0` runs one shard; selectors `1/4`, `2/4` and `3/4` run the others. With no `SHARD`, every suite runs. Each invocation needs its own log directory if run concurrently. Unlisted suites warn and run in shard 0, so adding a test cannot silently remove coverage.
+
+`ci/shards.txt` records the assignment. Run `python3 ci/shards.py` to regenerate it after updating `ci/suite-times.json` with measured seconds. The generator sorts longest first by macOS time and assigns each suite to the least-loaded shard (ties use name/shard order). The initial measurements come from CI run 46300727331 on both OSes; the two naming suites initially each use half the original naming suite time as an estimate. Ubuntu timings are retained for comparison. New suites need a macOS measurement before regeneration, but run immediately through the shard-0 fallback.
+
 A push to a branch cancels that branch's in-progress CI run (`cancel-in-progress`), so after several quick pushes only the newest commit's run finishes. A cancelled run is not a failure. The newest commit's completed run covers the earlier commits, so watch that one.
 
 The skills check verifies discovery, the real global installation in an isolated home, and handoff to `install.sh --force` in both symlink and copy modes. The pinned skills CLI has no mock or dry-run install; `--list` only discovers skills. `install.sh --dry-run` is separately checked for filesystem changes.

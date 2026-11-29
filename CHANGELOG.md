@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Run offline CI suites in four balanced shards per OS and split spawn naming coverage into two suites; local full-suite runs remain unchanged.
+
 - Keep the most recently active done agent visible in unfinished missions when all attached agents are done, in terminal and web boards.
 - Clarify that agents ending a turn waiting for the user must report needs-you, including plain-text questions.
 
