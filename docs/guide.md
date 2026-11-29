@@ -114,7 +114,7 @@ A Claude/Codex main receives the chain request; other executables receive no ini
 
 Inspect all seven roles and model arguments with `tmux-agents chain-config --args --sources`; roles accept Claude, Codex, configured profiles or executable basenames on PATH. `tmux-agents status` includes the resolved roles. All seven agents and their args are snapshotted at chain launch and forwarded to descendants; `@role main` identifies the main pane. A main started outside the chain launcher claims it with `tmux-agents role main --from ME`, so the board pins its tree. See [Chain roles](configuration.md#chain-roles) for settings and precedence.
 
-Main tracks independent missions without a cap using `tmux-agents mission add TITLE`, `show ID`, `list` and `tmux-agents board --watch`. Only the owner writes a mission; main may set any mission. `tmux-spawn --role designer --mission ID --open "brief"` validates the mission, assigns its new owner, logs the spawn and opens the pane for the user. After plan approval, `--role interface --member --mission ID` transfers ownership to the interface; its workers use `--role worker --mission ID` without taking ownership.
+Main tracks independent missions without a cap using `tmux-agents mission add TITLE`, `show ID`, `list` and `tmux-agents board --watch`. Only the owner writes a mission; main may set any mission. `tmux-spawn --role designer --mission ID --open "brief"` validates the mission, tags the agent, logs the spawn and opens the pane for the user. After plan approval, interfaces and workers also use `--mission ID` to join the mission. Spawning preserves its responsible owner; use `mission set ID --owner NAME` to transfer responsibility explicitly.
 
 `tmux-agents mission set ID --status S [--notify PEER] [--notice]` changes state and optionally sends a note, or a notice with `--notice`. The default notification is `ID status: old -> new`. `mission done ID "report path or summary" [--notify NAME]` marks done, logs completion and optionally sends a note. `tmux-ask --note PEER --mission ID "progress"` and `tmux-agent-report --mission ID "progress"` also append local mission progress; `mission log ID TEXT --kind K` remains available. Routine updates are notes; send the awaited completion reply separately. Main dismisses the team only after that reply, once changes are landed and checks complete. See the [chain skill](../skills/agent-chain/SKILL.md#missions) for the approval and landing flow.
 
@@ -288,7 +288,7 @@ tmux-spawn --role worker --mission M5 -- --model MODEL
 
 | Spawn option | Effect |
 | --- | --- |
-| `--mission ID` | Validate the mission, use its ID for the default name and log `spawned NAME (role)`. Transfer ownership only for designer/interface (including secondary) or calls without `--role`; other roles preserve the existing owner. |
+| `--mission ID` | Validate the mission, use its ID for the default name and log `spawned NAME (role)`. Set `@mission` and save the tag for resume, for every role; preserve the existing owner. |
 | `--open` | Open the new agent for the user after spawn. |
 | `--plain` | Silence the warning about inheriting an agent instead of selecting a role. |
 | `--split PEER` | Place the helper visibly beside a named pane, using the caller's directory. |
@@ -493,7 +493,7 @@ missions state directory. Multiple projects are separated by a blank line and a 
 terminal-width rule, or a spaced horizontal divider on the web. A single project has no divider. Arrow keys or `j`/`k` select a mission; Enter or Space expands
 or folds its full log. The selected row keeps its `>` cursor; `▸` means collapsed history and `▾` means expanded history. Missions without logs have no fold marker, and Enter or Space shows a muted `no history yet` line. The web shows `No history yet` instead of an empty History control. `--log N` prints each displayed mission's last N log lines
 (`0` hides logs). Log lines show elapsed time, kind and text. Web history uses structured entries with relative times, full timestamps on hover, completion checks and wrapped text aligned in its own column; mission updates also use relative time. The running view
-shows working, needs-you, permission and message-waiting agents with their ancestors. Idle, done and unknown siblings are hidden. Unfinished missions appear only when their owner tree contains an active agent; projects without active agents, including idle pinned mains, are omitted. The terminal, JSON and web running views use the same filter. Press `a` to toggle earlier done missions immediately, including their
+shows working, needs-you, permission and message-waiting agents with their ancestors. Idle, done and unknown siblings are hidden. Unfinished missions appear only when a tagged agent or their owner has active work, including active descendants; projects without active agents, including idle pinned mains, are omitted. The terminal, JSON and web running views use the same filter. Press `a` to toggle earlier done missions immediately, including their
 completion outcomes; `--all` starts expanded. Done agents fold by default into dim `✓ N done` summaries beneath their parent, or at the end of the root group. Counts include folded descendants. Pinned mains and done ancestors of non-done agents stay visible; idle agents remain visible outside the running filter. Press `d` to show or fold done agents; the web has a matching **Show done agents** checkbox. JSON retains all agents in the selected view. Expanded history wraps by display width with continuation text aligned after the time and kind; very narrow panes put metadata above the text. Mission and agent rows remain truncated. A dim footer wraps all keys across as many lines as needed, also
 visible without colour under `NO_COLOR`. The view adapts to the pane width and shows how long ago each mission
 was updated. Watch retries after a failed refresh; configuration and project
@@ -514,22 +514,26 @@ Missions come from `${XDG_STATE_HOME:-~/.local/state}/tmux-agents/missions/<proj
 one `key=value` record per mission. Required keys are `id`, `title`, `owner`,
 `status`, `created` and `updated`; timestamps are epoch seconds. Optional `branch`
 and `worktree`, and unknown keys, do not affect the view. Use the owner's full
-agent name. Each mission shows its live owner and descendants, including kind,
-saved `--model` (or `default`), state and latest progress. Other live project
-agents appear under `unassigned`, which is hidden when empty. The project main
-(`@role main`) and its subtree appear first under `pinned`; agents are shown only
-once. A descendant owning an unfinished mission appears with its subtree under that
-mission. Done missions show only their outcome and history; matching live agents
-stay in their parent tree, pinned or unassigned, even when the mission is expanded.
-The web keeps project agents in its separate live-agent section and does not
-include foreign agents solely because they match a done owner name. Names omit the agent and project prefix unless that would be ambiguous.
+agent name. Each unfinished mission shows its live tagged agents and their
+descendants, including kind, saved `--model` (or `default`), state and latest
+progress. Tags come from `tmux-spawn --mission ID` and are scoped to the project.
+Each tagged root appears separately, excluded from its parent's tree. With no
+tagged live agent, the board falls back to a live untagged owner, except main.
+The owner remains responsible for the mission; it does not determine membership.
+
+Other live project agents appear under `unassigned`, hidden when empty. The
+project main (`@role main`) and its remaining subtree appear first under `pinned`;
+each agent appears only once. Done missions show only outcome and history,
+leaving live agents in their parent tree, pinned or unassigned. The web uses the
+same mission grouping, with unattached agents in its live-agent section.
+Names omit the agent and project prefix unless that would be ambiguous.
 
 Done missions show the last `done` log text as a dimmed outcome line, when present.
 Only the three most recently completed missions are expanded by default; earlier
 ones are folded into a count and ID list. Completion log timestamps determine
 recency, falling back to the mission update time when no completion exists.
 `--all` expands every mission and can be combined with `--watch`. An unfinished
-mission whose owner is no longer live shows a highlighted `owner gone` line with
+mission with neither a live owner nor a live tagged agent shows a highlighted `owner gone` line with
 the latest log text, when present. `open` requires a live pane, so the board does
 not offer it for absent owners. All lines fit the pane width.
 
@@ -542,6 +546,9 @@ shows live agents. The legacy `board.md` is ignored; no mission CLI is needed.
 project contains `project`, `missions` (all records for that view, including
 status, owner, title, timestamps and full `log` lines) and live `agents` trees
 with `children`, pane, name, parent, kind, model, project, role, status and activity.
+Each agent also has `mission` (its pane tag) and `board_mission` (its displayed
+mission, including inherited membership). Mission records include `owner_live`
+and `tagged_live` booleans. Each pane appears once in the project agents tree.
 Combine it with `--running` or `--projects`; the default remains the current
 project. Done folding and log tails only affect presentation, not JSON history.
 

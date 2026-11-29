@@ -354,7 +354,8 @@ END {
 
 # Board records are generated from the same snapshot and saved session args.
 $1=="B" { board_project=$2; board_width=$3+0; board_missing=$4; next }
-$1=="M" { missions[++nm]=$2; mission_title[nm]=$3; mission_owner[nm]=$4; mission_status[nm]=$5; mission_update[nm]=$6; mission_latest[nm]=$8; mission_done[nm]=$9; mission_done_time[nm]=$10+0; mission_history_count[nm]=$11+0; mission_history_open[nm]=$12+0; next }
+$1=="M" { missions[++nm]=$2; mission_title[nm]=$3; mission_owner[nm]=$4; mission_status[nm]=$5; mission_update[nm]=$6; mission_latest[nm]=$8; mission_done[nm]=$9; mission_done_time[nm]=$10+0; mission_history_count[nm]=$11+0; mission_history_open[nm]=$12+0; mission_live[nm]=$13+0; next }
+$1=="T" { board_root[$2]=$3; next }
 $1=="L" {
     i=++log_count[$2]; line=$0
     if (numeric($3) && NF>=6) {
@@ -425,8 +426,8 @@ function board_tree(p, depth, visited, unassigned, pinned_tree, j, child, short,
     for (j=1;j<=np;j++) {
         child=board_order[j]
         if (!board_live(child) || parent[child]!=p || (unassigned && !board_in_project(child))) continue
-        # Only unfinished missions own trees; completed owners stay with their parent.
-        if (pinned_tree && displayed_owner[name[child]]) continue
+        # Each mission root is rendered separately, never inside its parent tree.
+        if (board_root[child]!="") continue
         hidden+=board_tree(child,depth+1,visited,unassigned,pinned_tree)
     }
     if (!show) return hidden+1
@@ -456,7 +457,7 @@ function board_register(n, projectname, short) {
     board_short[n]=short; board_short_count[short]++
 }
 function board_displayed(m) { return mission_status[m]!="done" || expanded[m] || ENVIRON["BOARD_ALL"]=="1" }
-function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix,seen,hidden) {
+function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix,seen,hidden,mission_hidden) {
     # Stable insertion sort uses the shared list rank without changing pane order.
     for (j=1;j<=np;j++) {
         p=order[j]; status=live_status(p); board_rank[p]=rank; k=j
@@ -470,7 +471,9 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix
         if (!board_live(p) || (live_status(p)=="✓ done" && board_role[p]!="main")) continue
         seen=""
         while (board_live(p) && !index(seen,"|" p "|")) {
-            board_keep[p]=1; seen=seen "|" p "|"; p=parent[p]
+            board_keep[p]=1; seen=seen "|" p "|"
+            if (board_root[p]!="") break
+            p=parent[p]
         }
     }
     for (m=1;m<=nm;m++) {
@@ -483,13 +486,11 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix
     }
     for (n in board_short) if (board_short_count[board_short[n]]>1) board_short[n]=n
     for (j=1;j<=donecount && j<=3;j++) expanded[done_order[j]]=1
-    for (m=1;m<=nm;m++)
-        if (mission_status[m]!="done") displayed_owner[mission_owner[m]]=1
     if (board_width<2) board_width=80
     board_line("Mission board · " board_project,"1")
     for (j=1;j<=np;j++) {
         p=board_order[j]
-        if (board_live(p) && board_in_project(p) && board_role[p]=="main") {
+        if (board_live(p) && board_in_project(p) && board_role[p]=="main" && board_root[p]=="") {
             if (!pinned++) { board_line(""); board_line("▸ pinned","1;38;5;180") }
             board_tree(p,0,"",1,1)
         }
@@ -507,12 +508,9 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix
         board_segment(missions[m],"1"); board_segment("  " mission_title[m] "  ")
         board_segment(status,style); board_segment(" · ")
         board_segment(elapsed(now-mission_update[m]) " ago","38;5;240"); board_flush()
-        root=""
-        if (status!="done")
-            for (j=1;j<=np;j++) { p=order[j]; if (board_live(p) && name[p]==mission_owner[m]) { root=p; break } }
         if (status=="done") {
             if (mission_done[m]!="") board_line("  ✓ " mission_done[m],"38;5;240")
-        } else if (root=="") {
+        } else if (!mission_live[m]) {
             board_line("  ⚠ owner gone (" board_short[mission_owner[m]] ")" (mission_latest[m]!="" ? " · last: " mission_latest[m] : ""),"1;30;48;5;214")
         }
         if (mission_history_open[m] && !mission_history_count[m]) board_line("  no history yet","38;5;245")
@@ -521,7 +519,9 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix
             if (mission_history_open[m]) board_wrap(prefix,mission_log[missions[m],j],"38;5;245")
             else board_line(prefix mission_log[missions[m],j],"38;5;245")
         }
-        if (root!="") board_done_summary(board_tree(root,0,""),0)
+        mission_hidden=0
+        for (j=1;j<=np;j++) { p=board_order[j]; if (board_live(p) && board_root[p]==missions[m]) mission_hidden+=board_tree(p,0,"") }
+        board_done_summary(mission_hidden,0)
     }
     if (folded) { board_line(""); board_line("… " folded " earlier done: " ids,"38;5;240") }
     for (j=1;j<=np;j++) { p=board_order[j]; if (board_live(p) && board_in_project(p) && !assigned[p]) { board_line(""); board_line("▸ unassigned","1;38;5;180"); break } }

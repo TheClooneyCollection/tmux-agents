@@ -23,7 +23,7 @@ my @fields = ('P', '#{pane_id}', '#{?@agent,#{@agent},-}', '#{pane_dead}',
  '#{?@msg_waiting_since,#{@msg_waiting_since},-}', '#{window_id}', '#{?@agent_id,#{@agent_id},-}',
  '#{@state_since}', '#{@worked}', '#{@last_turn}', '#{@turns}', '#{@turn_start}', '#{@started}',
  '#{?@member,#{@member},0}', '#{?@tracked,#{@tracked},0}', '#{?@shell,#{@shell},0}',
- '-', '-', '-', '-', '#{pane_width}', '#{@role}');
+ '-', '-', '-', '-', '#{pane_width}', '#{@role}', '#{@mission}');
 open my $tmux, '-|', 'tmux', 'list-panes', '-a', '-F', join("\t", @fields) or die "tmux: $!\n";
 my @rows;
 while (<$tmux>) { chomp; push @rows, [split /\t/, $_, -1]; }
@@ -88,10 +88,10 @@ for my $line (@data) {
  next unless $v[0] eq 'A';
  my $r=$row_by_pane{$v[1]};
  my $status=$r->[4] ne '-' ? 'permission' : $r->[12] ne '-' ? 'message waiting' : $r->[22] ne '1' ? '-' : $r->[5] eq 'needs_you' ? 'needs you' : $r->[5] =~ /^(idle|done|working)$/ ? $r->[5] : ($view eq 'running' ? '-' : 'working');
- $agents{$v[1]}={pane=>$v[1],name=>$r->[2],parent=>$r->[6],kind=>$v[2],model=>$v[3],project=>$v[4],role=>$v[5],status=>$status,activity=>$r->[8]};
+ $agents{$v[1]}={pane=>$v[1],name=>$r->[2],parent=>$r->[6],kind=>$v[2],model=>$v[3],project=>$v[4],role=>$v[5],mission=>$r->[30] // '',status=>$status,activity=>$r->[8]};
 }
 # Running keeps active nodes and their ancestors, never idle sibling branches.
-my (%running_panes, %running_owners, %running_projects);
+my (%running_panes, %running_owners, %running_projects, %running_missions);
 for my $pane (keys %agents) {
  my $r=$agents{$pane};
  next unless $r->{status} =~ /^(working|needs you|permission|message waiting)$/;
@@ -100,6 +100,7 @@ for my $pane (keys %agents) {
   $running_panes{$p}=1;
   $running_owners{$agents{$p}{name}}=1;
   $running_projects{$agents{$p}{project}}=1;
+  $running_missions{$agents{$p}{project}}{$agents{$p}{mission}}=1 if $agents{$p}{mission};
   $p=$agents{$p}{parent};
  }
 }
@@ -153,9 +154,28 @@ if (opendir my $dir, $mission_dir) {
   push @missions, { %record };
  }
 }
-@missions=grep { $_->{status} ne 'done' && $running_owners{$_->{owner}} } @missions if $view eq 'running';
+@missions=grep { $_->{status} ne 'done' && ($running_owners{$_->{owner}} || $running_missions{$project}{$_->{id}}) } @missions if $view eq 'running';
 next if $view eq 'running' && !@missions && !$running_projects{$project};
 @missions=sort { $b->{created} <=> $a->{created} || substr($b->{id},1) <=> substr($a->{id},1) } @missions;
+# Resolve mission roots once for terminal, JSON and web. Tags are project-local;
+# owner fallback supports older panes, but never pulls in main or another mission.
+my %roots;
+for my $mission (@missions) {
+ my @tagged=sort grep { $agents{$_}{project} eq $project && $agents{$_}{mission} eq $mission->{id} } keys %agents;
+ my ($owner)=sort grep { $agents{$_}{name} eq $mission->{owner} } keys %agents;
+ $mission->{owner_live}=defined($owner) ? JSON::PP::true : JSON::PP::false;
+ $mission->{tagged_live}=@tagged ? JSON::PP::true : JSON::PP::false;
+ next if $mission->{status} eq 'done';
+ my @candidates=@tagged;
+ if (!@tagged && defined($owner) && $agents{$owner}{role} ne 'main' && !$agents{$owner}{mission}) {
+  @candidates=($owner);
+ }
+ for my $pane (@candidates) {
+  next if $view eq 'running' && !$running_panes{$pane};
+  $roots{$pane} //= $mission->{id};
+ }
+}
+for my $pane (sort keys %roots) { push @data,join("\t",'T',$pane,$roots{$pane}); }
 # Match board_short: strip the kind and the complete mission project prefix,
 # and retain full names when different authors/agents would share a label.
 my (%short_names, %short_counts);
@@ -177,7 +197,7 @@ for my $mission (@missions) {
 }
 for my $record (@missions) {
  my $history_open=index($ENV{BOARD_EXPANDED}//'',"|$project/$record->{id}|")>=0 ? 1 : 0;
- push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)},scalar(@{$record->{log}}),$history_open);
+ push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)},scalar(@{$record->{log}}),$history_open,($record->{owner_live} || $record->{tagged_live} ? 1 : 0));
  my @lines=@{$record->{log}};
  my $limit=$ENV{BOARD_LOG} || 0;
  $limit=scalar(@lines) if $history_open;
@@ -186,7 +206,7 @@ for my $record (@missions) {
 
 }
 push @data,join("\t",'B',$project,$width,$missing);
-push @boards,{project=>$project, missions=>\@missions, data=>[@data]};
+push @boards,{project=>$project, missions=>\@missions, roots=>{%roots}, data=>[@data]};
 }
 my @keys;
 for my $board (@boards) {
@@ -225,23 +245,29 @@ store(\%projects,$cache) if $cache;
 if (($ENV{BOARD_JSON}//0) == 1) {
  for my $board (@boards) {
   my %included;
-  my %owners=map { $_->{owner}=>1 } grep { $_->{status} ne 'done' } @{$board->{missions}};
+  my %roots=%{$board->{roots}};
   for my $pane (keys %agents) {
    next if $view eq 'running' && !$running_panes{$pane};
    my $p=$pane; my %seen;
    while ($agents{$p} && !$seen{$p}++) {
-    if ($agents{$p}{project} eq $board->{project} || $owners{$agents{$p}{name}}) { $included{$pane}=1; last }
+    if ($agents{$p}{project} eq $board->{project} || $roots{$p}) { $included{$pane}=1; last }
     $p=$agents{$p}{parent};
    }
   }
   my %seen;
   my $tree; $tree=sub {
    my ($p)=@_; return () if $seen{$p}++;
-   return { %{$agents{$p}}, children=>[map { $tree->($_) } sort grep { $included{$_} && $agents{$_}{parent} eq $p } keys %agents] };
+   my $ancestor=$p; my %walk; my $mission='';
+   while ($agents{$ancestor} && !$walk{$ancestor}++) {
+    if ($roots{$ancestor}) { $mission=$roots{$ancestor}; last; }
+    $ancestor=$agents{$ancestor}{parent};
+   }
+   return { %{$agents{$p}}, board_mission=>$mission, children=>[map { $tree->($_) } sort grep { $included{$_} && !$roots{$_} && $agents{$_}{parent} eq $p } keys %agents] };
   };
-  my @roots=map { $tree->($_) } sort grep { !$included{$agents{$_}{parent}} } keys %included;
+  my @roots=map { $tree->($_) } sort grep { $roots{$_} || !$included{$agents{$_}{parent}} } keys %included;
   push @roots,map { $tree->($_) } sort grep { !$seen{$_} } keys %included;
   $board->{agents}=\@roots;
+  delete $board->{roots};
  }
  # Snapshot strings originate as UTF-8 bytes; decode before JSON escaping.
  my $json=JSON::PP->new->canonical->encode({view=>$view,projects=>\@boards});

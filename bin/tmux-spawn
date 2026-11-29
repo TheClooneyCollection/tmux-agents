@@ -47,7 +47,7 @@ arguments cannot be reliably distinguished from task text.
   --plain       silence the plain-spawn warning inside a chain
   --mission ID  name by mission (kind-project-mN) and log the spawn
                 --name/--exact override; collisions get -2, -3, ...
-                transfer owner only for designer/interface or without --role
+                tag the agent for the mission; keep its existing owner
   --open        open the new agent for the user
   --member      start a long-lived member (top-level callers only); --done keeps it
   --exact       use --name verbatim, without its agent/directory prefix
@@ -562,6 +562,8 @@ if [ -n "$resume$resume_id" ]; then
     adopt "$pane" "$parent" "$resume"
   fi
   [ "$kind" = claude ] || tmux set-option -p -t "$pane" @codex_thread "$sid"
+  saved_mission="$(record_get "$resume_id" mission)"
+  [ -z "$saved_mission" ] || tmux set-option -p -t "$pane" @mission "$saved_mission"
   agent_restore_work "$pane" "$resume_id"
   record_set "$resume_id" name "$resume"
   record_set "$resume_id" closed ""
@@ -703,6 +705,7 @@ record_set "$agent_id" parent "$(ensure_agent_id "$owner")"
 record_set "$agent_id" parent_name "$owner_name"
 record_set "$agent_id" depth "$spawn_depth"
 [ "$member" -eq 0 ] || record_set "$agent_id" member 1
+[ -z "$mission" ] || record_set "$agent_id" mission "$mission"
 [ -z "$agent_args_encoded" ] || record_set "$agent_id" cli_args "$agent_args_encoded"
 
 split_gate="tmux-agents-spawn-$$-$RANDOM-$RANDOM"
@@ -732,6 +735,7 @@ else
 fi
 
 [ -z "$role" ] || tmux set-option -p -t "$pane" @role "$role"
+[ -z "$mission" ] || tmux set-option -p -t "$pane" @mission "$mission"
 if full_agent_kind "$agent"; then
   if [ -z "$task" ]; then agent_start_work "$pane" idle
   else agent_start_work "$pane" working; fi
@@ -742,11 +746,8 @@ fi
 if [ -n "$for_name" ]; then
   tmux set-option -p -t "$pane" @activity "waiting for its first task from $owner_name"
 fi
-# Publish ownership before releasing a child that may immediately log progress.
+# Log membership before releasing a child that may immediately log progress.
 if [ -n "$mission" ]; then
-  case "$role" in
-    ''|designer|interface) "$here/tmux-agents" mission set --from "$me" "$mission" --owner "$name" ;;
-  esac
   "$here/tmux-agents" mission log --from "$name" "$mission" "spawned $name (${role:-none})" --kind progress
 fi
 # Complete every pane-state write before a fast child can exit and clear it.
