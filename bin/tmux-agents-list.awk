@@ -225,6 +225,12 @@ function live_status(p, status) {
     return status
 }
 END {
+    if (ENVIRON["BOARD_HINT"]!="") {
+        board_width=ENVIRON["BOARD_COLUMNS"]+0
+        if (board_width<2) board_width=80
+        board_wrap("",ENVIRON["BOARD_HINT"],"2")
+        exit
+    }
     if (ENVIRON["LIST_PREVIEW"]=="1") {
         preview_width=ENVIRON["FZF_PREVIEW_COLUMNS"]
         if (!numeric(preview_width) || preview_width<2) preview_width=40
@@ -348,7 +354,7 @@ END {
 
 # Board records are generated from the same snapshot and saved session args.
 $1=="B" { board_project=$2; board_width=$3+0; board_missing=$4; next }
-$1=="M" { missions[++nm]=$2; mission_title[nm]=$3; mission_owner[nm]=$4; mission_status[nm]=$5; mission_update[nm]=$6; mission_latest[nm]=$8; mission_done[nm]=$9; mission_done_time[nm]=$10+0; next }
+$1=="M" { missions[++nm]=$2; mission_title[nm]=$3; mission_owner[nm]=$4; mission_status[nm]=$5; mission_update[nm]=$6; mission_latest[nm]=$8; mission_done[nm]=$9; mission_done_time[nm]=$10+0; mission_history_count[nm]=$11+0; mission_history_open[nm]=$12+0; next }
 $1=="L" {
     i=++log_count[$2]; line=$0
     if (numeric($3) && NF>=6) {
@@ -381,11 +387,28 @@ function board_flush( fitted, remaining, j, part, style, out, clipped) {
     board_count=0; board_text=""
 }
 function board_line(s, style) { board_segment(s,style); board_flush() }
+# Wrap whole UTF-8 characters using the same cell widths as row fitting.
+function board_wrap(prefix, text, style, indent, part, room) {
+    indent=cells(prefix)
+    # On very narrow panes put metadata above the text rather than starving it.
+    if (indent>board_width-2) {
+        board_wrap("",prefix,style)
+        prefix=""; indent=0
+    }
+    do {
+        room=board_width-cells(prefix)
+        part=head(text,room)
+        board_line(prefix part,style)
+        text=substr(text,length(part)+1)
+        prefix=sprintf("%*s",indent,"")
+    } while (text!="")
+}
 function board_tree(p, depth, visited, unassigned, pinned_tree, j, child, short, status, glyph, style, kindprefix, nameproject) {
     if (index(visited,"|" p "|" ) || assigned[p]) return
     visited=visited "|" p "|"; assigned[p]=1
     short=board_short[name[p]]
     status=live_status(p)
+    if (ENVIRON["BOARD_VIEW"]=="running" && perm[p]=="-" && waiting[p]=="-" && state[p]!~/^(working|needs_you|idle|done)$/) status="-"
     style=color(status); sub(/^\033\[/,"",style); sub(/m.*/,"",style)
     glyph=status=="-" ? "·" : substr(status,1,index(status," ")-1)
     sub(/^[^ ]+ /,"",status)
@@ -424,7 +447,7 @@ function board_register(n, projectname, short) {
     board_short[n]=short; board_short_count[short]++
 }
 function board_displayed(m) { return mission_status[m]!="done" || expanded[m] || ENVIRON["BOARD_ALL"]=="1" }
-function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t) {
+function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix) {
     # Stable insertion sort uses the shared list rank without changing pane order.
     for (j=1;j<=np;j++) {
         p=order[j]; status=live_status(p); board_rank[p]=rank; k=j
@@ -462,6 +485,7 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t) {
         board_line("")
         style=status=="active" ? "38;5;117" : status=="needs-decision" ? "1;30;48;5;214" : status=="ready-to-push" ? "38;5;114" : status=="done" ? "38;5;240" : "38;5;245"
         if (ENVIRON["BOARD_PICKER"]=="1") board_segment(ENVIRON["BOARD_SELECTED"]==board_project "/" missions[m] ? "> " : "  ","1;38;5;117")
+        if (ENVIRON["BOARD_PICKER"]=="1" && mission_history_count[m]) board_segment(mission_history_open[m] ? "▾ " : "▸ ","38;5;245")
         board_segment(missions[m],"1"); board_segment("  " mission_title[m] "  ")
         board_segment(status,style); board_segment(" · ")
         board_segment(elapsed(now-mission_update[m]) " ago","38;5;240"); board_flush()
@@ -472,7 +496,12 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t) {
         } else if (root=="") {
             board_line("  ⚠ owner gone (" board_short[mission_owner[m]] ")" (mission_latest[m]!="" ? " · last: " mission_latest[m] : ""),"1;30;48;5;214")
         }
-        for (j=1;j<=log_count[missions[m]];j++) board_line("  " (numeric(log_time[missions[m],j]) ? elapsed(now-log_time[missions[m],j]) " ago · " log_kind[missions[m],j] " · " : "") mission_log[missions[m],j],"38;5;245")
+        if (mission_history_open[m] && !mission_history_count[m]) board_line("  no history yet","38;5;245")
+        for (j=1;j<=log_count[missions[m]];j++) {
+            prefix="  " (numeric(log_time[missions[m],j]) ? elapsed(now-log_time[missions[m],j]) " ago · " log_kind[missions[m],j] " · " : "")
+            if (mission_history_open[m]) board_wrap(prefix,mission_log[missions[m],j],"38;5;245")
+            else board_line(prefix mission_log[missions[m],j],"38;5;245")
+        }
         if (root!="") board_tree(root,0,"")
     }
     if (folded) { board_line(""); board_line("… " folded " earlier done: " ids,"38;5;240") }

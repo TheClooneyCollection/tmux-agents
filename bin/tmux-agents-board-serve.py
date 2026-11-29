@@ -20,6 +20,7 @@ nav{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0}button{font:inherit;padd
 button[aria-pressed=true]{background:#bddcd6;color:#102725}label{display:block}#status,.meta{color:#b9c7d1;font-size:.9rem}
 section{margin:1.8rem 0}article{background:#1a2732;padding:1rem;margin:.7rem 0;border-left:3px solid #80c9bc;border-radius:.3rem;overflow-wrap:anywhere}
 h2{font-size:1.2rem}h3{margin:0 0 .5rem;font-size:1rem}.done{border-color:#73808a;opacity:.8}
+.history{display:grid;gap:.8rem;padding:0;list-style:none}.history li{display:grid;grid-template-columns:5rem 6rem minmax(0,1fr);gap:.5rem;align-items:start}.history .entry-text{white-space:pre-wrap}.history .author{display:block;color:#b9c7d1;font-size:.8rem}@media(max-width:480px){.history li{grid-template-columns:5rem minmax(0,1fr)}.history .entry-text{grid-column:1/-1}}
 summary{cursor:pointer;padding:.7rem 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}ul{padding-left:1.2rem}li{padding:.3rem 0;overflow-wrap:anywhere}
 </style>
 <header><h1>Mission board</h1><p id="status" role="status">Loading…</p>
@@ -32,6 +33,21 @@ const opened=new Set(), board=document.querySelector('#board'), status=document.
 // All external text enters the DOM through textContent, never HTML parsing.
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
 function agents(items){const ul=node('ul');for(const a of items){const li=node('li',`${a.name} · ${a.kind} · ${a.model} · ${a.status}${a.activity==='-'?'':' · '+a.activity}`);if(a.children.length)li.append(agents(a.children));ul.append(li);}return ul;}
+function relativeTime(epoch,now=Date.now()){
+ const seconds=Math.max(0,Math.floor(now/1000-Number(epoch)));
+ for(const [unit,size] of [['d',86400],['h',3600],['m',60],['s',1]])if(seconds>=size||size===1)return `${Math.floor(seconds/size)}${unit} ago`;
+}
+function timestamp(epoch){const e=node('time',relativeTime(epoch));const date=new Date(Number(epoch)*1000);e.dateTime=date.toISOString();e.title=date.toLocaleString();return e;}
+function history(entries,owner){
+ if(!entries.length)return node('p','No history yet.','meta');
+ const list=node('ul',undefined,'history');
+ for(const entry of entries){
+  const row=node('li'), text=node('span',entry.text,'entry-text');
+  if(entry.author!==owner)text.append(node('span',entry.author.replace(/^(?:claude|codex)-[^-]+-/,''),'author'));
+  row.append(timestamp(entry.time),node('span',(entry.kind==='done'?'✓ ':'')+entry.kind,'meta'),text);list.append(row);
+ }
+ return list;
+}
 function render(data){
  const content=document.createDocumentFragment();
  for(const p of data.projects){
@@ -41,19 +57,23 @@ function render(data){
   for(const m of p.missions){
    if(m.status==='done'&&!document.querySelector('#all').checked&&!recent.has(m.id)){hidden++;continue;}
    const article=node('article',undefined,m.status==='done'?'done':'');
-   article.append(node('h3',`${m.id}  ${m.title}`),node('p',`${m.status} · ${m.owner} · updated ${new Date(Number(m.updated)*1000).toLocaleString()}`,'meta'));
+   const meta=node('p',`${m.status} · ${m.owner} · updated `,'meta');meta.append(timestamp(m.updated));
+   article.append(node('h3',`${m.id}  ${m.title}`),meta);
    if(m.done||m.latest)article.append(node('p',m.status==='done'?m.done:m.latest));
+   if(m.entries.length){
    const key=JSON.stringify([p.project,m.id]), details=node('details');details.open=opened.has(key);
-   details.append(node('summary',`History (${m.log.length})`),node('pre',m.log.join('\n')||'No history yet.'));
+   details.append(node('summary',`History (${m.entries.length})`),history(m.entries,m.owner));
    details.addEventListener('toggle',()=>{if(details.isConnected){if(details.open)opened.add(key);else opened.delete(key);}});
-   article.append(details);section.append(article);
+   article.append(details);
+   }else article.append(node('p','No history yet.','meta'));
+   section.append(article);
   }
   if(hidden)section.append(node('p',`${hidden} earlier completed missions hidden`,'meta'));
   if(!p.missions.length)section.append(node('p','No missions in this view.','meta'));
   if(p.agents.length){section.append(node('h3','Live agents'),agents(p.agents));}
   content.append(section);
  }
- if(!data.projects.length)content.append(node('p','No project records yet.'));
+ if(!data.projects.length)content.append(node('p',data.view==='running'?'Nothing running right now':'No project records yet.'));
  board.replaceChildren(content);
 }
 async function refresh(){

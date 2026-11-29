@@ -318,6 +318,33 @@ def names(nodes):
  return [name for n in nodes for name in [n['name'],*names(n['children'])]]
 assert 'claude-project-owner' in names(json.loads(board('--json'))['projects'][0]['agents'])
 fixture.write_text(saved)
+# Running hides inactive siblings, but retains ancestors of active descendants.
+active_names=names(json.loads(board('--json','--running'))['projects'][1]['agents'])
+for suffix in ('owner','child','grand','working','permission','message','needs','main'):
+ assert any(n.endswith('-'+suffix) for n in active_names),(suffix,active_names)
+for suffix in ('idle','free','untracked','interface','worker','linked'):
+ assert not any(n.endswith('-'+suffix) for n in active_names),(suffix,active_names)
+assert 'M4  Offline' not in board('--running')
+# Only one working owner remains, then its entire project disappears on idle,
+# done or unknown, including an idle pinned main and unfinished missions.
+rows=[r.split('\t') for r in saved.splitlines()]
+for r in rows:
+ r[4]=r[12]='-'; r[5]='idle'
+ if r[1]=='%9': r[29]='main'
+ if r[1]=='%0': r[5]='working'; r[6]='-'
+fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
+single=json.loads(board('--json','--running'))['projects']
+assert len(single)==1 and [m['id'] for m in single[0]['missions']]==['M3'],single
+assert names(single[0]['agents'])==['claude-project-owner'],single
+text=board('--running')
+assert 'owner  claude' in text and 'child  codex' not in text and 'main  claude' not in text,text
+for state in ('idle','done','unknown','-'):
+ for r in rows: r[5]=state if r[1]=='%0' else 'idle'
+ fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
+ assert json.loads(board('--json','--running'))['projects']==[],state
+ assert board('--running')=='Nothing running right now\n',state
+ assert 'M3  Mission=title' in board() and 'M4  Offline' in board('--projects'),state
+fixture.write_text(saved)
 assert all(m['status']!='done' for p in json.loads(board('--json','--running'))['projects'] for m in p['missions'])
 for args in [('--log',),('--log','-1'),('--log','abc')]:
  assert subprocess.run([cli,'board',*args],capture_output=True).returncode==2
@@ -334,24 +361,52 @@ def frame(key=None):
  assert b'\x1b[J' in data, data
  return data.decode()
 try:
- initial=frame(); assert '> M3  Mission=title' in initial, initial
- expanded=frame(b'\r'); assert 'First history' in expanded and 'Latest 汉字' in expanded, expanded
+ initial=frame(); assert '> ▸ M3  Mission=title' in initial, initial
+ expanded=frame(b' '); assert '> ▾ M3  Mission=title' in expanded and 'First history' in expanded and 'Latest 汉字' in expanded, expanded
  assert re.search(r'[0-9]+[smhd] ago · progress · First history',expanded),expanded
- folded=frame(b'\r'); assert 'First history' not in folded, folded
+ folded=frame(b'\r'); assert '> ▸ M3  Mission=title' in folded and 'First history' not in folded, folded
  down=frame(b'j'); assert '> M10  Later' in down, down
- up=frame(b'\x1b[A'); assert '> M3  Mission=title' in up, up
+ empty=frame(b'\r'); assert 'no history yet' in empty and '> M10  Later' in empty,empty
+ empty_folded=frame(b'\r'); assert 'no history yet' not in empty_folded,empty_folded
+ up=frame(b'\x1b[A'); assert '> ▸ M3  Mission=title' in up, up
  down=frame(b'\x1b[B'); assert '> M10  Later' in down, down
- up=frame(b'k'); assert '> M3  Mission=title' in up, up
+ up=frame(b'k'); assert '> ▸ M3  Mission=title' in up, up
+ # Expanded long history retains every CJK/combining character and hangs under text.
+ import fcntl, struct, termios, unicodedata
+ long_text='汉字 e\u0301 and wrapped history ' * 8
+ log=root/'project/M3.log'; old_log=log.read_text()
+ log.write_text(f'{int(time.time())}\tauthor\tprogress\t{long_text}\n')
+ narrow=[r.split('\t') for r in saved.splitlines()]
+ for r in narrow: r[28]='44'
+ fixture.write_text('\n'.join('\t'.join(r) for r in narrow)+'\n')
+ fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',8,44,0,0))
+ wrapped=frame(b' ')
+ plain=re.sub(r'\x1b\[[0-9;?]*[a-zA-Z]','',wrapped).replace('\r','').splitlines()
+ def width(text):
+  return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in ('W','F') else 1 for c in text)
+ assert all(width(line)<=44 for line in plain),plain
+ start=next(i for i,line in enumerate(plain) if re.match(r'  [0-9]+[smhd] ago · progress · ',line))
+ prefix=re.match(r'  [0-9]+[smhd] ago · progress · ',plain[start])[0]
+ pieces=[plain[start][len(prefix):]]
+ for line in plain[start+1:]:
+  if not line.startswith(' '*len(prefix)): break
+  pieces.append(line[len(prefix):])
+ assert ''.join(pieces)==long_text,(pieces,long_text)
+ footer=plain[plain.index(next(line for line in plain if line.startswith('a all missions'))):]
+ assert ''.join(footer)=='a all missions · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit',footer
+ folded=frame(b' '); assert 'wrapped history' not in folded,folded
+ log.write_text(old_log); fixture.write_text(saved)
+ fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',40,140,0,0))
  running=frame(b'r'); assert 'Other <task>' in running and 'M10  Later' not in running, running
  projects=frame(b'A'); assert 'Other <task>' in projects and 'M10  Later' in projects, projects
- current=frame(b'p'); assert 'Other <task>' not in current and '> M3  Mission=title' in current, current
+ current=frame(b'p'); assert 'Other <task>' not in current and '> ▸ M3  Mission=title' in current, current
  assert '\x1b[1m' not in current, current
  # Folding earlier completions clamps the picker; the next key moves from that row.
  for n in range(20,25):
   (root/f'project/M{n}.mission').write_text(f'id=M{n}\ntitle=Extra {n}\nowner=absent\nstatus=done\ncreated={n}\nupdated={n}\n')
  frame(b'a')
  for _ in range(6): frame(b'j')
- clamped=frame(b'a'); assert '> M3  Mission=title' in clamped, clamped
+ clamped=frame(b'a'); assert '> ▸ M3  Mission=title' in clamped, clamped
  moved=frame(b'j'); assert '> M10  Later' in moved, moved
  for n in range(20,25): (root/f'project/M{n}.mission').unlink()
  os.write(master,b'q'); assert process.wait(timeout=5)==0
@@ -362,7 +417,7 @@ finally:
 # An empty running view tells the user there is nothing to follow, including in watch.
 (tmp/'empty-panes').write_text('')
 empty_env=dict(os.environ,XDG_STATE_HOME=str(tmp/'empty-state'),BOARD_FIXTURE=str(tmp/'empty-panes'))
-message='No unfinished missions or live agents'
+message='Nothing running right now'
 assert subprocess.check_output([cli,'board','--running'],env=empty_env,text=True)==message+'\n'
 assert json.loads(subprocess.check_output([cli,'board','--running','--json'],env=empty_env,text=True))['projects']==[]
 master, slave=pty.openpty()
@@ -468,11 +523,11 @@ for key, height in ((b'q', 8), (b'q', len(full)+1), (b'\x03', 40), (b'q', 0)):
             rendered = data.split(b'\x1b[H\x1b[2J\x1b[3J')[1:]
             assert len(rendered) >= frames, data
             for refresh in rendered:
-                assert refresh.split(b'\x1b[J')[0] == expected.encode()+b'\x1b[K\r\n'+'a all missions · p current · r running · A projects · ↑↓/jk select · Enter history · q quit'.encode()+b'\x1b[K\r\n', refresh
+                assert refresh.split(b'\x1b[J')[0] == expected.encode()+b'\x1b[K\r\n'+'a all missions · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'.encode()+b'\x1b[K\r\n', refresh
             assert process.poll() is None, data
         else:
             assert not any('more rows' in line for line in lines), lines
-            assert lines == full + ['a all missions · p current · r running · A projects · ↑↓/jk select · Enter history · q quit'], (height, lines, full)
+            assert lines == full + ['a all missions · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'], (height, lines, full)
         calls=Path(os.environ['BOARD_CALLS']).read_text().splitlines()
         assert sum(c.startswith('show-option ') for c in calls)==1, calls
         if not no_project:
