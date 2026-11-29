@@ -15,6 +15,8 @@ The workflow runs runtime and installation checks on macOS and Ubuntu. It pins S
 
 Suites use private tmux sockets and stub agents. Installation checks use temporary homes. The suite runner retains logs and runs all suites even after one fails. It disables the list's wall-clock budget on shared CI runners while retaining the process-count limits; running `tests/list-budget.sh` directly still checks its time budget.
 
+A push to a branch cancels that branch's in-progress CI run (`cancel-in-progress`), so after several quick pushes only the newest commit's run finishes. A cancelled run is not a failure. The newest commit's completed run covers the earlier commits, so watch that one.
+
 The skills check verifies discovery, the real global installation in an isolated home, and handoff to `install.sh --force` in both symlink and copy modes. The pinned skills CLI has no mock or dry-run install; `--list` only discovers skills. `install.sh --dry-run` is separately checked for filesystem changes.
 
 ## Real Codex compatibility probe
