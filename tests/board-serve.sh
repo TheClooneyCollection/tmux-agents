@@ -18,13 +18,23 @@ chmod +x "$tmp/bin/tmux"
 export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" SERVE_FAIL="$tmp/fail"
 cd "$tmp/project"
 python3 - "$here/bin/tmux-agents" "$tmp" <<'PY'
+import errno
+import fcntl
 import http.client
 import json
 import os
+import pty
+import re
 import select
 import socket
+import signal
+import shlex
+import shutil
+import struct
 import subprocess
 import sys
+import termios
+import time
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -105,7 +115,113 @@ try:
 finally:
  process.terminate()
  process.communicate(timeout=5)
-for args in [('--serve','--running'),('--projects','--serve'),('--serve','--all'),('--serve','--log','0'),('--log','2','--serve'),('--serve','invalid'),('--serve','65536'),('--serve','-1'),('--serve','--watch'),('--serve','--json'),('--json','--watch')]:
+for args in [('--serve','--running'),('--projects','--serve'),('--serve','--all'),('--serve','--log','0'),('--log','2','--serve'),('--serve','invalid'),('--serve','65536'),('--serve','-1'),('--serve','--watch','--json'),('--watch','--serve','--log','0'),('--serve','--json'),('--json','--watch')]:
  assert subprocess.run([cli,'board',*args],capture_output=True,timeout=5).returncode!=0,args
-print('PASS: board serve loopback-only binding, Host validation, idle timeout, concurrent fetch, JSON views, read-only routes and shutdown')
+# Observe the actual Python server PID through an executable boundary. The
+# process is still the real HTTP server, while tmux remains the fixture above.
+python=tmp/'bin/python3'
+python.write_text('#!/bin/sh\nprintf "%s\\n" "$$" >"$SERVE_PID"\nexec '+shlex.quote(sys.executable)+' "$@"\n')
+python.chmod(0o755)
+stty=tmp/'bin/stty'
+stty.write_text('#!/bin/sh\nif [ "${WATCH_ERROR:-}" = 1 ]; then echo "fixture terminal failure" >&2; exit 1; fi\nexec '+shlex.quote(shutil.which('stty'))+' "$@"\n')
+stty.chmod(0o755)
+
+def gone(pid):
+ try: os.kill(pid,0)
+ except ProcessLookupError: return True
+ return False
+
+def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current', expected_all=False):
+ master,slave=pty.openpty()
+ fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',30,width,0,0))
+ def terminal():
+  os.setsid()
+  fcntl.ioctl(0,termios.TIOCSCTTY,0)
+ pid_file=tmp/'server.pid'
+ pid_file.unlink(missing_ok=True)
+ env=dict(os.environ, SERVE_PID=str(pid_file), NO_COLOR='1', TMUX_AGENTS_PREFIX='agents')
+ if terminal_error: env['WATCH_ERROR']='1'
+ child=subprocess.Popen([cli,'board',*args],stdin=slave,stdout=slave,stderr=subprocess.PIPE,env=env,preexec_fn=terminal)
+ os.close(slave)
+ data=b''
+ server_pid=None
+ try:
+  if conflict or terminal_error:
+   deadline=time.monotonic()+8
+   while b'\x1b[?25h' not in data and time.monotonic()<deadline:
+    if select.select([master],[],[],.1)[0]:
+     try: data+=os.read(master,65536)
+     except OSError as error:
+      if error.errno==errno.EIO: break
+      raise
+   os.close(master);master=None
+   code=child.wait(timeout=8)
+   errors=child.stderr.read()
+   assert code!=0,(code,data,errors)
+   if conflict:
+    assert b'Address already in use' in errors,errors
+    assert b'\x1b[?25l' not in data and b'\x1b[2J' not in data,data
+   else: assert b'fixture terminal failure' in errors,errors
+  else:
+   deadline=time.monotonic()+8
+   while b'\x1b[J' not in data and time.monotonic()<deadline:
+    if select.select([master],[],[],.1)[0]: data+=os.read(master,65536)
+    assert child.poll() is None,(child.returncode,data,child.stderr.read()) if child.poll() is not None else data
+   assert b'\x1b[J' in data,data
+   plain=re.sub(rb'\x1b\[[0-9;?]*[a-zA-Z]',b'',data).decode()
+   footer=next(line for line in plain.splitlines() if line.startswith('serve '))
+   assert len(footer)<=width,(width,footer)
+   address=re.match(r'serve (127\.0\.0\.1:[0-9]+)',footer)
+   assert address,footer
+   base='http://'+address[1]
+   assert int(address[1].rsplit(':',1)[1])>0,address[1]
+   with urlopen(base+'/board.json',timeout=5) as response:
+    web=json.load(response)
+    assert web['view']=='current',web
+   with urlopen(base+'/board.json?view=projects',timeout=5) as response:
+    assert len(json.load(response)['projects'])==2
+   assert ('Earlier done 6' in plain)==(expected_view!='running'),plain
+   assert ('Other' in plain)==(expected_view!='current'),plain
+   assert bool(re.search(r'M3 +Earlier done 3',plain))==expected_all,plain
+   server_pid=int(pid_file.read_text())
+   assert not gone(server_pid),server_pid
+   if stop=='q': os.write(master,b'q')
+   elif stop=='close':
+    os.close(master);master=None
+   else: child.send_signal(stop)
+   if master is not None:
+    deadline=time.monotonic()+8
+    while b'\x1b[?25h' not in data and time.monotonic()<deadline:
+     if select.select([master],[],[],.1)[0]:
+      try: data+=os.read(master,65536)
+      except OSError as error:
+       if error.errno==errno.EIO: break
+       raise
+    assert b'\x1b[?25h' in data,data
+    os.close(master);master=None
+   code=child.wait(timeout=8)
+   if stop=='close': assert code!=0,(stop,code,data)
+   else: assert code==(0 if stop=='q' else 128+stop),(stop,code,data,child.stderr.read())
+  server_pid=server_pid or int(pid_file.read_text())
+  assert gone(server_pid),f'orphan Python server {server_pid} after {stop}: {data!r}'
+ finally:
+  if master is not None: os.close(master);master=None
+  if child.poll() is None: child.kill();child.wait(timeout=5)
+  if server_pid is None and pid_file.exists(): server_pid=int(pid_file.read_text())
+  if server_pid and not gone(server_pid): os.kill(server_pid,signal.SIGKILL)
+  child.stderr.close()
+
+for n in range(3,7):
+ (missions/f'M{n}.mission').write_text(f'id=M{n}\ntitle=Earlier done {n}\nowner=absent\nstatus=done\ncreated=1\nupdated={n}\n')
+watch(['--watch','1','--serve','0'])
+watch(['--serve','0','--watch','1','--running'],stop=signal.SIGTERM,expected_view='running')
+watch(['--watch','1','--projects','--serve','0'],stop=signal.SIGHUP,expected_view='projects')
+watch(['--all','--serve','0','--watch','1'],stop=signal.SIGINT,expected_all=True)
+watch(['--watch','1','--serve','0'],width=28)
+watch(['--serve','0','--watch','1'],stop='close')
+watch(['--watch','--serve','0'],terminal_error=True)
+with socket.socket() as occupied:
+ occupied.bind(('127.0.0.1',0));occupied.listen()
+ watch(['--serve',str(occupied.getsockname()[1]),'--watch'],conflict=True)
+print('PASS: board serve routes, views, watch flag orders, footer, startup failure and q/INT/TERM/HUP/error server cleanup')
 PY

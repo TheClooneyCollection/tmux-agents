@@ -557,5 +557,11 @@ if prompted. tmux-agents does not invoke or configure Tailscale. The server acce
 Host headers for `127.0.0.1:PORT`, `localhost:PORT` and `*.ts.net` only, rejecting
 other hosts with HTTP 403. Tailscale Serve preserves the incoming Host for HTTP
 backends. Idle connections time out after ten seconds and do not block other clients.
-`--serve` cannot combine with `--watch`, `--json`, `--running`, `--projects`,
-`--all` or `--log`; choose views and history in the page.
+Combine `--watch --serve [PORT]` in either order to run both boards. Watch starts
+only after the server is listening; startup errors exit before opening watch.
+The width-fitted footer shows the listening address, including the chosen port
+when using `0`. Quitting with `q`, Ctrl-C, TERM or HUP, or a watch error, stops
+and reaps the server. With watch, `--running`, `--projects` and `--all` set only
+the terminal's initial view; the web page keeps its own view switcher.
+Without watch, these view flags cannot combine with `--serve`. `--json` and
+`--log` cannot combine with `--serve` in either mode.

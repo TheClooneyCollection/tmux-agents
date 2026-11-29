@@ -19,6 +19,8 @@ phone-friendly HTML page that refreshes every few seconds, with each mission's
 history in a collapsible block. The user exposes it to their tailnet with
 `tailscale serve`; tmux-agents does not configure Tailscale itself.
 
+`board --watch --serve [PORT]` (either flag order) waits for the server to listen before opening the terminal watch, shows its actual address in the width-fitted footer, and stops the server on every watch exit; view flags only set the terminal’s initial view, while `--json` and `--log` remain incompatible with serving.
+
 Rejected: configuring `tailscale serve` from `--serve` (changes machine state
 outside the tool), binding the tailnet address directly (skips Tailscale's
 access controls and HTTPS), and a web-only change that leaves the terminal

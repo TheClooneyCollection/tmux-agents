@@ -68,7 +68,7 @@ tmux-agents board --serve 8765
 tailscale serve --bg http://127.0.0.1:8765
 ```
 
-在另一个终端运行第二条命令，然后用手机打开 Tailscale 输出的 HTTPS 地址。看板仅绑定 `127.0.0.1`（默认端口 `8765`）；tmux-agents 不会自行运行 Tailscale。详见[看板视图与历史](docs/guide.md#mission-board)和 [Tailscale Serve 文档](https://tailscale.com/docs/reference/tailscale-cli/serve)。
+在第一条命令中加入 `--watch` 可同时打开终端看板；底部会显示服务地址，退出 watch 时也会停止服务器。在另一个终端运行第二条命令，然后用手机打开 Tailscale 输出的 HTTPS 地址。看板仅绑定 `127.0.0.1`（默认端口 `8765`）；tmux-agents 不会自行运行 Tailscale。详见[看板视图与历史](docs/guide.md#mission-board)和 [Tailscale Serve 文档](https://tailscale.com/docs/reference/tailscale-cli/serve)。
 
 chain 就是你的团队：一个你直接对话的 main agent，加上它按角色派出的助手。
 
