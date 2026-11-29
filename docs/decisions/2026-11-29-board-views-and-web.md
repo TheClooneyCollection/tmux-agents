@@ -1,0 +1,25 @@
+# Board views, mission history and a web board
+
+The user wants the board to show more than the current project, to follow how a
+mission evolves, and to check it from a phone.
+
+The board has three views. The default stays the current project. `--running`
+shows every project's unfinished missions plus its live agent trees.
+`--projects` lists every project one by one. In `--watch`, `p`, `r` and `A`
+switch between them; `a` still toggles earlier done missions.
+
+Mission history expands on demand. One-shot output takes `--log N` to show each
+mission's last N log lines. In `--watch`, a picker moves between missions with
+the arrow keys or `j`/`k`, and Enter expands or folds that mission's full log.
+This schedules the picker parked on 2026-11-19.
+
+`board --json` emits the same data the terminal renders. `board --serve [PORT]`
+runs a Python standard-library server bound to 127.0.0.1: read-only, a
+phone-friendly HTML page that refreshes every few seconds, with each mission's
+history in a collapsible block. The user exposes it to their tailnet with
+`tailscale serve`; tmux-agents does not configure Tailscale itself.
+
+Rejected: configuring `tailscale serve` from `--serve` (changes machine state
+outside the tool), binding the tailnet address directly (skips Tailscale's
+access controls and HTTPS), and a web-only change that leaves the terminal
+board as is.
