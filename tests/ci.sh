@@ -57,3 +57,52 @@ grep -qx 'LatePending: pending (9)' "$tmp/out"
 grep -qx 'LateCancelled: cancelled (10)' "$tmp/out"
 [ "$(grep -c '^Passing' "$tmp/out")" = 5 ]
 echo 'ok CI success, failure, pending, watch, empty and offline'
+
+# Exercise the real suite runner in a disposable repository with tiny suites.
+mkdir -p "$tmp/runner/ci" "$tmp/runner/tests"
+cp "$here/ci/suites.sh" "$tmp/runner/ci/"
+printf '0 a.sh\n1 b.sh\n2 c.sh\n3 d.sh\n' > "$tmp/runner/ci/shards.txt"
+for name in a b c d unlisted; do
+  printf '#!/bin/bash\n[ ! -t 0 ]\necho %s\n' "$name" > "$tmp/runner/tests/$name.sh"
+done
+for shard in 0 1 2 3; do
+  SHARD="$shard/4" /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/logs-$shard" > "$tmp/out" 2> "$tmp/err"
+  grep -q 'WARNING: unlisted suite unlisted.sh; running in shard 0' "$tmp/err"
+done
+cat "$tmp"/logs-*/summary.txt | sed -n 's/^PASS //p' | sort > "$tmp/actual"
+printf '%s\n' a.sh b.sh c.sh d.sh unlisted.sh > "$tmp/expected"
+cmp "$tmp/expected" "$tmp/actual"
+SHARD='' /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/all" > "$tmp/out"
+grep -q '5 passed; 0 failed' "$tmp/out"
+for bad in 4/4 0/3 invalid 00/4; do
+  if SHARD="$bad" /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/bad" > "$tmp/out" 2>&1; then exit 1; fi
+  grep -q 'SHARD must be' "$tmp/out"
+done
+printf 'exit 7\n' > "$tmp/runner/tests/a.sh"
+if SHARD=0/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/failure" > "$tmp/out" 2>&1; then exit 1; fi
+grep -q 'FAIL a.sh (exit 7)' "$tmp/failure/summary.txt"
+grep -q 'PASS unlisted.sh' "$tmp/failure/summary.txt"
+printf '1 a.sh\n' >> "$tmp/runner/ci/shards.txt"
+if SHARD=0/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/duplicate" > "$tmp/out" 2>&1; then exit 1; fi
+grep -q 'invalid or duplicate shard assignment' "$tmp/out"
+# An empty assignment file still runs every suite in shard 0.
+: > "$tmp/runner/ci/shards.txt"
+SHARD=3/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/empty" > "$tmp/out" 2> "$tmp/err"
+grep -q '0 passed; 0 failed' "$tmp/out"
+if SHARD=0/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/fallback" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+grep -q '4 passed; 1 failed' "$tmp/out"
+# Ensure the committed map covers every real suite once and matches the matrix.
+python3 - "$here" <<'PYTEST'
+import pathlib
+import sys
+root = pathlib.Path(sys.argv[1])
+rows = [line.split() for line in (root / 'ci/shards.txt').read_text().splitlines() if line and not line.startswith('#')]
+names = [row[1] for row in rows]
+assert len(names) == len(set(names)), 'duplicate suite assignment'
+assert set(names) == {path.name for path in (root / 'tests').glob('*.sh')}, 'regenerate ci/shards.txt'
+assert {row[0] for row in rows} == {'0', '1', '2', '3'}
+workflow = (root / '.github/workflows/ci.yml').read_text().split('  suites:', 1)[1].split('  install:', 1)[0]
+for setting in ('fail-fast: false', 'shard: [0, 1, 2, 3]', 'SHARD: ${{ matrix.shard }}/4', 'name: suite-logs-${{ matrix.os }}-${{ matrix.shard }}'):
+    assert setting in workflow, setting
+PYTEST
+echo 'ok suite shards cover every test once, preserve local runs and report failures'
