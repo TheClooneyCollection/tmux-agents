@@ -128,7 +128,7 @@ class Chrome:
           ready();
         })""")
 
-    def capture(self, output, selector):
+    def capture(self, output, selector, viewport=False):
         # The web board fetches its first snapshot asynchronously.
         if selector == 'body':
             self.evaluate("""new Promise((resolve, reject) => {
@@ -148,6 +148,8 @@ class Chrome:
           return {x, y, width: Math.ceil(r.right + scrollX) + pad - x,
             height: Math.ceil(r.bottom + scrollY) + pad - y, scale: 1};
         })()""" % json.dumps(selector))
+        if viewport:
+            clip = self.evaluate('({x:0,y:0,width:innerWidth,height:innerHeight,scale:1})')
         data = self.call('Page.captureScreenshot', {
             'format': 'png', 'captureBeyondViewport': True, 'clip': clip})['data']
         Path(output).write_bytes(base64.b64decode(data))
