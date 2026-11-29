@@ -43,7 +43,7 @@ function history(entries,owner){
  const list=node('ul',undefined,'history');
  for(const entry of entries){
   const row=node('li'), text=node('span',entry.text,'entry-text');
-  if(entry.author!==owner)text.append(node('span',entry.author.replace(/^(?:claude|codex)-[^-]+-/,''),'author'));
+  if(entry.author!==owner)text.append(node('span',entry.short_author,'author'));
   row.append(timestamp(entry.time),node('span',(entry.kind==='done'?'✓ ':'')+entry.kind,'meta'),text);list.append(row);
  }
  return list;

@@ -156,6 +156,25 @@ if (opendir my $dir, $mission_dir) {
 @missions=grep { $_->{status} ne 'done' && $running_owners{$_->{owner}} } @missions if $view eq 'running';
 next if $view eq 'running' && !@missions && !$running_projects{$project};
 @missions=sort { $b->{created} <=> $a->{created} || substr($b->{id},1) <=> substr($a->{id},1) } @missions;
+# Match board_short: strip the kind and the complete mission project prefix,
+# and retain full names when different authors/agents would share a label.
+my (%short_names, %short_counts);
+my @names=(map { $agents{$_}{name} } grep { $view ne 'running' || $running_panes{$_} } keys %agents);
+push @names,map { ($_->{owner}, map { $_->{author} } @{$_->{entries}}) } @missions;
+my $name_project=$project eq 'home' ? '~' : $project;
+for my $name (@names) {
+ next if exists $short_names{$name};
+ (my $short=$name)=~s/^[^-]+-//;
+ $short=index($short,"$name_project-")==0 ? substr($short,length($name_project)+1) : $name;
+ $short_names{$name}=$short;
+ $short_counts{$short}++;
+}
+for my $mission (@missions) {
+ for my $entry (@{$mission->{entries}}) {
+  my $short=$short_names{$entry->{author}};
+  $entry->{short_author}=$short_counts{$short}>1 ? $entry->{author} : $short;
+ }
+}
 for my $record (@missions) {
  my $history_open=index($ENV{BOARD_EXPANDED}//'',"|$project/$record->{id}|")>=0 ? 1 : 0;
  push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)},scalar(@{$record->{log}}),$history_open);
