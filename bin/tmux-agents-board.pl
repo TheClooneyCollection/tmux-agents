@@ -48,7 +48,7 @@ sub row_project {
  return project($r->[9]);
 }
 my ($self)=grep { $_->[1] eq ($ENV{TMUX_PANE}//'') } @rows;
-my $width=$self ? $self->[28] : ($ENV{COLUMNS}//80);
+my $width=$ENV{BOARD_COLUMNS} || ($self ? $self->[28] : ($ENV{COLUMNS}//80));
 my $state=($ENV{XDG_STATE_HOME}||"$ENV{HOME}/.local/state").'/tmux-agents';
 my $socket=(split /,/, $ENV{TMUX}//'')[0] // ''; $socket =~ s{.*/}{};
 my @data;
@@ -208,7 +208,13 @@ if (($ENV{BOARD_JSON}//0) != 1) {
  if ($view eq 'running' && !@boards) {
   print substr('Nothing running right now',0,($width>=2 ? $width : 80)),"\n";
  }
+ my $first=1;
  for my $board (@boards) {
+  unless ($first) {
+   my $rule="─" x ($width>=2 ? $width : 80);
+   print "\n", (($ENV{BOARD_COLOR}//0)==1 ? "\033[2m$rule\033[0m" : $rule), "\n";
+  }
+  $first=0;
   open my $awk,'|-','awk','-f',"$here/tmux-agents-list.awk" or die "awk: $!\n";
   print {$awk} join("\n",@{$board->{data}}),"\n";
   close $awk or die "tmux-agents board: rendering failed\n";

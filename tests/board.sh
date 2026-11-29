@@ -273,6 +273,19 @@ other=root/'other'; other.mkdir()
 def board(*args): return subprocess.check_output([cli,'board',*args],text=True)
 assert 'Other <task>' not in board()
 assert 'Other <task>' in board('--projects')
+# Project boundaries have exactly one blank line and a fitted rule, never edges.
+for args in [('--projects',), ('--running',), ('--projects','--all'), ('--running','--all')]:
+ text=board(*args)
+ assert text.count('─'*140)==1, (args,text)
+ assert '\n\n'+'─'*140+'\nMission board' in text, (args,text)
+ assert not text.startswith('─') and not text.rstrip().endswith('─'),text
+assert '─' not in board() and '─' not in board('--all')
+import os,re
+for width in (2,15,45):
+ text=subprocess.check_output(['perl',str(Path(cli).with_name('tmux-agents-board.pl')),str(Path(cli).parent)],
+  env=dict(os.environ,BOARD_MISSION_DIR=str(root/'project'),BOARD_VIEW='projects',BOARD_COLUMNS=str(width),BOARD_COLOR='1'),text=True)
+ assert text.count('\x1b[2m'+'─'*width+'\x1b[0m')==1,(width,text)
+ assert all(len(line)<=width for line in re.sub(r'\x1b\[[0-9;]*m','',text).splitlines()),(width,text)
 running=board('--running')
 assert 'Other <task>' in running and 'M10  Later' not in running, running
 assert 'outside  codex' in running, running
@@ -334,6 +347,7 @@ for r in rows:
  if r[1]=='%0': r[5]='working'; r[6]='-'
 fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
 single=json.loads(board('--json','--running'))['projects']
+assert '─' not in board('--running')
 assert len(single)==1 and [m['id'] for m in single[0]['missions']]==['M3'],single
 assert names(single[0]['agents'])==['claude-project-owner'],single
 text=board('--running')
@@ -398,9 +412,16 @@ try:
  log.write_text(old_log); fixture.write_text(saved)
  fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',40,140,0,0))
  running=frame(b'r'); assert 'Other <task>' in running and 'M10  Later' not in running, running
+ assert running.count('─'*140)==1,running
  projects=frame(b'A'); assert 'Other <task>' in projects and 'M10  Later' in projects, projects
+ assert projects.count('─'*140)==1,projects
+ expanded=frame(b'a'); assert expanded.count('─'*140)==1,expanded
+ frame(b'a')
+ fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',40,24,0,0))
+ narrow=frame(b'r'); assert narrow.count('─'*24)==1 and '─'*25 not in narrow,narrow
+ fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',40,140,0,0))
  current=frame(b'p'); assert 'Other <task>' not in current and '> ▸ M3  Mission=title' in current, current
- assert '\x1b[1m' not in current, current
+ assert '\x1b[1m' not in current and '─' not in current, current
  # Folding earlier completions clamps the picker; the next key moves from that row.
  for n in range(20,25):
   (root/f'project/M{n}.mission').write_text(f'id=M{n}\ntitle=Extra {n}\nowner=absent\nstatus=done\ncreated={n}\nupdated={n}\n')

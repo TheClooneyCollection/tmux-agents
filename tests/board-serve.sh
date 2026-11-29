@@ -100,6 +100,7 @@ try:
  assert b'name="viewport"' in page and b'3000' in page
  assert b"node('details')" in page and b'textContent=text' in page
  assert b'innerHTML' not in page and malicious.encode() not in page
+ assert b'hr{border:0;border-top:1px solid' in page and b'margin:2rem 0' in page
  assert all(f'data-view="{v}"'.encode() in page for v in ('current','running','projects'))
  current=json.loads(fetch('/board.json')[0])
  assert current['projects'][0]['project']=='tmux-agents',current
@@ -134,6 +135,16 @@ assert(nodes.some(e=>e.className==='author'&&e.textContent==='author'));
 assert(nodes.some(e=>e.className==='author'&&e.textContent==='reviewer'));
 assert(!nodes.some(e=>e.className==='author'&&e.textContent==='agents-reviewer'));
 assert(!nodes.some(e=>e.tag==='script'||e.tag==='pre'));
+assert(!nodes.some(e=>e.tag==='hr'));
+for(const view of ['running','projects']){
+ for(const expanded of [false,true]){
+  target.checked=expanded;
+  render({view,projects:[DATA.projects[0],{project:'other',missions:[],agents:[]},DATA.projects[0]]});
+  assert.deepEqual(target.children[0].children.map(e=>e.tag),['section','hr','section','hr','section']);
+ }
+}
+render(DATA);
+
 const articles=nodes.filter(e=>e.tag==='article');
 assert(articles.some(e=>all(e).some(n=>n.tag==='details')));
 assert(articles.some(e=>!all(e).some(n=>n.tag==='details')&&all(e).some(n=>n.textContent==='No history yet.')));
