@@ -100,6 +100,7 @@ try:
  assert headers['Content-Type']=='text/html; charset=utf-8'
  assert b'name="viewport"' in page and b'3000' in page
  assert b"node('details')" in page and b'textContent=text' in page
+ assert b'id="done-agents"' in page and b"document.querySelector('#done-agents').addEventListener('change',refresh)" in page
  assert b'innerHTML' not in page and malicious.encode() not in page
  assert b'hr{border:0;border-top:1px solid' in page and b'margin:2rem 0' in page
  assert all(f'data-view="{v}"'.encode() in page for v in ('current','running','projects'))
@@ -133,13 +134,27 @@ class Element {
  addEventListener(){}
  set innerHTML(value){throw Error('unsafe HTML');}
 }
-const target=new Element('main');
-const document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),querySelector:()=>target};
+const target=new Element('main'), doneToggle=new Element('input');
+const document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),querySelector:selector=>selector==='#done-agents'?doneToggle:target};
 Date.now=()=>14402000;
 function all(e){return [e,...e.children.flatMap(all)];}
 '''
  checks=r'''
 assert.equal(relativeTime(2),'4h ago');
+function agent(name,status='done',children=[],role=''){return {name,status,children,role,kind:'codex',model:'default',activity:'-'};}
+const foldedData={projects:[{project:'fold',missions:[],agents:[agent('main','done',[agent('finished','done',[agent('nested')]),agent('parent','done',[agent('active','working')]),agent('idle','idle')],'main'),agent('orphan')]}]};
+render(foldedData);
+let folded=all(target).map(e=>e.textContent);
+assert(folded.includes('✓ 2 done')&&folded.includes('✓ 1 done'),folded);
+for(const name of ['main','parent','active','idle'])assert(folded.some(t=>t.startsWith(name+' ·')),folded);
+assert(!folded.some(t=>t.startsWith('finished ·')||t.startsWith('nested ·')||t.startsWith('orphan ·')),folded);
+doneToggle.checked=true;render(foldedData);
+let shown=all(target).map(e=>e.textContent);
+for(const name of ['finished','nested','orphan'])assert(shown.some(t=>t.startsWith(name+' ·')),shown);
+assert(!shown.includes('✓ 2 done')&&!shown.includes('✓ 1 done'),shown);
+doneToggle.checked=false;render(foldedData);
+assert(all(target).some(e=>e.textContent==='✓ 2 done'));
+
 render(DONE_FOREIGN);
 assert(!all(target).some(e=>e.tag==='li'&&e.textContent.startsWith('former-owner ·')));
 render(DONE_LOCAL);

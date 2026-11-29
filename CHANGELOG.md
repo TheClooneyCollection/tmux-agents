@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board views fold done agents into dim count summaries by default, retaining pinned mains and ancestors of active or idle descendants. Watch `d` and the web checkbox reveal them; JSON and mission outcome lines stay unchanged.
+
 - Completed missions no longer claim live agents by owner name. Their outcome/history stays visible while agents remain in their parent tree, pinned or unassigned; web project views also exclude agents matched only by a done owner.
 
 - `tmux-spawn --mission ID` defaults to a mission-specific name such as `codex-tmux-agents-m20`; explicit names still win. Designer/interface and unroled spawns transfer ownership, while workers and other helper roles preserve the mission owner.
