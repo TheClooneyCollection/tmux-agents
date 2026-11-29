@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Put the mission ID before the role in new `tmux-spawn --mission ID` default names, such as `codex-tmux-agents-m23-worker` and `claude-tmux-agents-m22-runner`. Collision suffixes stay last (`codex-tmux-agents-m23-worker-2`); explicit names, live agents and calls without `--mission` are unchanged.
+
 - Run offline CI suites in four balanced shards per OS and split spawn naming coverage into two suites; local full-suite runs remain unchanged.
 
 - Keep the most recently active done agent visible in unfinished missions when all attached agents are done, in terminal and web boards.
