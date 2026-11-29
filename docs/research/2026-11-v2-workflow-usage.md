@@ -12,7 +12,7 @@ Compares the old chain (main, secondary, worker) with the wf2 chain shipped as v
 | Biggest single coordinator | v1 secondary, 146.5M in 7 days | biggest wf2 interface 9.3M, all 13 interfaces 41.4M | one long-lived agent became 13 short ones |
 | Opus share of all tokens | 88.8% | 70.7% since the switch, 62.8% last 7 days | Sonnet and Haiku carry more |
 | Cache write share of all tokens | 2.1% | 4.1% since the switch, 4.5% last 7 days | doubled (more fresh sessions) |
-| Codex tokens, tmux-agents project | 224.1M (11-10..11-16) | 106.3M (11-17..11-29) | see Codex section |
+| Codex tokens, tmux-agents project (account codex-2nd) | 399.1M (7 days) | 97.8M (12 days) | down about 75%, per request about 46% |
 
 Caveat: total usage also fell because the user was less active. All-project daily totals went from 170M to 680M (11-10..11-16) to under 40M on most days after 11-17, and the week of 11-22 was quiet (no transcripts on 11-22, 11-25, 11-26). Raw volume comparisons overstate the effect of the workflow. Average context per request does not depend on how much work was done, so it is the cleaner signal. Other projects (EDControlRoom, starling, project-vision) also moved to interface and designer agents, so the all-project context drop is partly their change too.
 
@@ -109,17 +109,24 @@ Cache read share of all tokens: 97.4% (baseline), 95.2% (since), 94.7% (last 7 d
 
 ## 4. Codex worker usage
 
-Codex is not in Claude transcripts. A cheap local source exists: `rollout-*.jsonl` files under `~/.codex/sessions` and `~/.codex-2nd/sessions` carry `total_token_usage`. Taking the last count per file for sessions whose cwd contains `tmux-agents`, by the date in the file name:
+Codex is not in Claude transcripts. `agents-usage --source codex` reads the Codex rollout files. Rows are per account (`codex`, `codex-2nd`), each with its own total, so the two are shown separately and never added together. Codex input excludes cached input, cache write is always 0 and output includes reasoning. Windows start at 05:03 UTC; there is no end flag, so the before window (11-10 05:03 to 11-17 05:03) is the run since 11-10 minus the run since 11-17.
 
-| Home | Window | Files | Total tokens | Cached input share |
+tmux-agents project only, `--by project`:
+
+| Account | Window | Total tokens | Requests | Tokens per request |
 |---|---|---|---|---|
-| codex-2nd | 11-10..11-16 | 55 | 213.5M | 96.0% |
-| codex-2nd | 11-17..11-29 | 54 | 98.1M | 95.8% |
-| codex-2nd | 11-23..11-29 | 2 | 7.8M | 98.3% |
-| codex | 11-10..11-16 | 6 | 10.7M | 97.1% |
-| codex | 11-17..11-29 | 7 | 8.2M | 95.5% |
+| codex-2nd | before, 7 days | 399.1M | 3,467 | 115k |
+| codex-2nd | after, 12 days (11-17 05:03 to 11-29) | 97.8M | 1,565 | 62k |
+| codex | before, 7 days | 10.7M | 144 | 74k |
+| codex | after, 12 days | 8.2M | 130 | 63k |
 
-Combined Codex for the project: 224.1M before in 7 days, 106.3M after in 13 days. Together with Claude (274M before, 127.7M after) the project went from about 498M in a week to about 234M in 12 days. Same activity caveat applies. Counts are per session file, so a session that spans days lands on its start day.
+codex-2nd is the worker account, and it was the largest single user of the project in the baseline week: 399M against 274M for all Claude agents of the project. Raw tokens are down about 75% and tokens per request are down about 46%, which fits smaller per-task sessions, but the activity caveat from section 3 applies to the raw totals.
+
+Per day for codex-2nd (all projects, mostly tmux-agents): 11-12 68M, 11-13 138M, 11-14 169M, 11-15 533M, 11-16 239M, 11-17 107M, then 0.9M, 32M, 4.8M, 0.3M (11-18..11-21), 52M (11-24), 30M (11-27), 3.9M (11-28). After the redesign day only 11-24 and 11-27 get near the old daily level.
+
+Per-role breakdown is not possible for Codex: in the tmux-agents project nearly all rows are `(unnamed)` (the sessions have no agent record), so workers cannot be told apart from other Codex sessions. The one named row is `codex-tmux-agents-status-grouped-sessions` at 7.8M (162 requests, 48k per request), a single v2-era worker task.
+
+An earlier scan of the rollout files by session start date gave 213M for codex-2nd before and 98M after. The after number agrees; the before number was low because the scan counted a session only on its start day, so long sessions that began before 11-10 were missed. Use the table above.
 
 ## 5. What improved, what got worse, open costs
 
@@ -144,4 +151,4 @@ Not measured:
 
 ## Method
 
-Run from `~` with `.bin/claude-usage`: `--by agent --days 7` and `--by agent --since 2026-11-17`, `--by day --days 30`, `--by model` for both windows, `--by project` for both, `--by project-day --since 2026-11-10`. The baseline is the file in `~/.local/state/tmux-agents/missions/tmux-agents/baseline-2026-11-17.md` (7 days to 11-17). "Last 7 days" is the same command run on 11-29. Role grouping is by agent name: `-wf2-<role>` trial, `-secondary` old chain, role suffix without wf2 later. Codex totals come from a read-only scan of rollout files. Raw outputs were kept in a session scratchpad and are not committed.
+Run from `~` with `.bin/claude-usage`: `--by agent --days 7` and `--by agent --since 2026-11-17`, `--by day --days 30`, `--by model` for both windows, `--by project` for both, `--by project-day --since 2026-11-10`. The baseline is the file in `~/.local/state/tmux-agents/missions/tmux-agents/baseline-2026-11-17.md` (7 days to 11-17). "Last 7 days" is the same command run on 11-29. Role grouping is by agent name: `-wf2-<role>` trial, `-secondary` old chain, role suffix without wf2 later. Codex numbers come from `agents-usage --source codex` (the renamed claude-usage skill, `~/.bin/agents-usage`). Raw outputs were kept in a session scratchpad and are not committed.
