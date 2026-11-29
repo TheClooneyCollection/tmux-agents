@@ -27,16 +27,16 @@ Notes for AI agents working on tmux-agents.
   | `tmux-agent-report`, `tmux-ask`, the skills' messaging rules | `needs-you.sh`, `ask-queue.sh`, `resume-messages.sh` |
   | `tmux-agents` (list, chip, picker) | `list-budget.sh`, `list-scope.sh`, `msg-waiting-ui.sh`, `skill-links.sh`, `preview-header.sh` |
   | spawn role selection (`tmux-spawn --role`) | `tests/spawn-role.sh` |
-  | `tmux-spawn` | `spawn-for.sh`, `spawn-split.sh`, `spawn-names.sh`, `resume-messages.sh`, `sub-auto.sh` |
+  | `tmux-spawn` | `spawn-for.sh`, `spawn-split.sh`, `spawn-names.sh`, `spawn-name-settings.sh`, `resume-messages.sh`, `sub-auto.sh` |
   | member lifecycle (spawn, depth, ownership, dismiss, resume; owner A) | `tests/members.sh` |
   | member UI (list, chip, attention; owner B) | `tests/member-ui.sh` |
-  | user settings or configuration lookup | `settings.sh`, `spawn-names.sh`, `list-budget.sh`, `install.sh`, `install-guard.sh`, `skill-links.sh` |
+  | user settings or configuration lookup | `settings.sh`, `spawn-names.sh`, `spawn-name-settings.sh`, `list-budget.sh`, `install.sh`, `install-guard.sh`, `skill-links.sh` |
   | top-level launcher, shared launch hooks or pins | `tests/launcher.sh`, `tests/start-takeover.sh`, `tests/tracking.sh`, `spawn-for.sh`, `spawn-split.sh`, `settings.sh` |
   | tracked state, untracked rows or message transitions | `tests/tracking.sh`, `needs-you.sh`, `worked-time.sh`, `list-budget.sh`, `preview-header.sh` |
   | skills or installer | `skills.sh`, `install.sh`, `install-guard.sh`, `skill-links.sh` |
   | `tmux-dismiss` | `dismiss.sh` |
   | agent IDs, record migration or identity lookup | `agent-ids.sh`, `lifecycle-ids.sh`, `list-ids.sh`, `live-names.sh` plus the message suites |
-  | naming, rename or target lookup (`lib.sh`, `tmux-rename`, `tmux-connect`) | `rename.sh`, `names.sh`, `live-names.sh`, `spawn-names.sh`, `ask-queue.sh`, `resume-messages.sh` |
+  | naming, rename or target lookup (`lib.sh`, `tmux-rename`, `tmux-connect`) | `rename.sh`, `names.sh`, `live-names.sh`, `spawn-names.sh`, `spawn-name-settings.sh`, `ask-queue.sh`, `resume-messages.sh` |
 
 - CI entry points and dependencies are documented in [ci/README.md](ci/README.md). Run `ci/static.sh` and `ci/docs.py` when changing shell scripts or documentation; `ci/suites.sh` runs all offline suites and keeps their logs. Installation, upgrade and pinned skills CLI checks have separate local entry points.
 - Every fix gets a test that fails without it; every new workflow gets a case in its suite.
@@ -65,7 +65,7 @@ Notes for AI agents working on tmux-agents.
 - **Main is one straight line.** `git log --graph main` must never fork: no merge commits, no squash commits, ever. Every change lands as a fast-forward of the branch's own commits.
   - Before merging, rebase the branch onto the current `origin/main` (`git rebase origin/main`, then `git push --force-with-lease`) so the merge is a pure fast-forward. If main moved after CI ran, let CI rerun on the rebased head.
   - Merge only with `gh pr merge N --rebase`. Never `--merge`, never `--squash`, never a local `git merge` into main. Checking out main and `git merge --ff-only <branch>` is the only acceptable alternative.
-  - The GitHub repo allows only rebase merging, and rulesets on main require linear history and the 7 CI jobs (admins may bypass). Never use `gh pr merge --admin` to skip red or pending CI unless the user says so.
+  - The GitHub repo allows only rebase merging, and rulesets on main require linear history and all required CI jobs (admins may bypass). Never use `gh pr merge --admin` to skip red or pending CI unless the user says so.
   - After merging, confirm with `git log --oneline --graph -5 origin/main` that the graph is still a single line.
 - Release: turn CHANGELOG.md's "Unreleased" into the version (semver: minor for new options or changed behaviour, patch for fixes and docs), run every suite, commit and push, then `gh release create vX.Y.Z --target main` as a separate step. Title it `vX.Y.Z: <concise summary>` (pass `--title`). Before tagging, check new messages, HEAD and existing tags; a hold on the release must be lifted explicitly.
 - Release notes: one or two plain summary sentences, screenshots of visible changes with one-line captions (demo data, uploaded as release assets, kept small, at most about 400px tall as displayed), 3–5 short user-facing bullets, then links to the tagged CHANGELOG.md and previous-tag compare. Keep detailed options and internals in CHANGELOG.md. Use `python3 ci/release-demo.py OUTPUT_DIR` for one terminal and one web shot, following v2.1.0's reference style: full colour from a live `--watch` pane, realistic relative times, a needs-you agent, mission history and nested agents. Extend the recipe's demo scene for the release's visible changes, and inspect every PNG before upload.
