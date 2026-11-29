@@ -10,7 +10,7 @@
 
 - Completed missions no longer claim live agents by owner name. Their outcome/history stays visible while agents remain in their parent tree, pinned or unassigned; web project views also exclude agents matched only by a done owner.
 
-- `tmux-spawn --mission ID` defaults to a mission-specific name such as `codex-tmux-agents-m20`; explicit names still win. All roles keep the mission owner.
+- `tmux-spawn --mission ID` keeps the role in mission-specific names such as `codex-tmux-agents-worker-m23` and `claude-tmux-agents-runner-m22`; calls without a role keep `codex-tmux-agents-m23`. Collision suffixes follow the mission ID, explicit names still win, and live agents are not renamed. All roles keep the mission owner.
 
 - Separate project boards with a spaced, dim terminal-width rule or a web divider. Watch keeps the cached spinner animating and accepts keys while a slow snapshot renders.
 
