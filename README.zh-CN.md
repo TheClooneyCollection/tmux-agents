@@ -41,7 +41,7 @@ Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/age
 <p align="center">在左侧 pane 与 main agent 对话，右侧 pane 的实时看板同步跟进团队的各项任务。</p>
 
 <details>
-<summary>更多截图：agent 之间的消息和 agent 列表</summary>
+<summary>更多截图：agent 之间的消息、agent 列表和网页看板</summary>
 
 <p align="center">
   <img src="docs/message-request.png" width="360" alt="Claude 发出的请求出现在 Codex 的 pane 里">
@@ -56,6 +56,13 @@ Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/age
 </p>
 
 <p align="center"><code>prefix + a</code> 列出你的子 agent，带实时预览。用 popup 打开一个，就能回答它或者给它指示。</p>
+
+<p align="center">
+  <img src="docs/web-board.png" width="480" alt="桌面上的只读网页任务看板">
+  <img src="docs/web-board-phone.png" width="180" alt="手机上的只读网页任务看板">
+</p>
+
+<p align="center">只读网页看板：桌面视图，以及通过 Tailscale 访问的手机视图。</p>
 
 </details>
 

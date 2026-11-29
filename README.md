@@ -41,7 +41,7 @@ Claude and Codex have full support; other agents have [limited support](docs/age
 <p align="center">Talk to your main agent (left pane) while the live board (right pane) tracks the team’s missions.</p>
 
 <details>
-<summary>More screenshots: messages between agents and the agent list</summary>
+<summary>More screenshots: messages between agents, the agent list and the web board</summary>
 
 <p align="center">
   <img src="docs/message-request.png" width="360" alt="A request from Claude arriving in Codex's pane">
@@ -56,6 +56,13 @@ Claude and Codex have full support; other agents have [limited support](docs/age
 </p>
 
 <p align="center"><code>prefix + a</code> lists your sub agents with a live preview. Open one in a popup to answer it or give direction.</p>
+
+<p align="center">
+  <img src="docs/web-board.png" width="480" alt="The read-only web mission board on a desktop">
+  <img src="docs/web-board-phone.png" width="180" alt="The read-only web mission board on a phone">
+</p>
+
+<p align="center">The read-only web board, on a desktop and on a phone over Tailscale.</p>
 
 </details>
 
