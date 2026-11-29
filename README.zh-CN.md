@@ -16,7 +16,7 @@
 
 [English](README.md) | 简体中文
 
-**目录：** [截图](#截图) · [运行团队](#运行团队) · [安装](#安装) · [快速上手](#快速上手) · [配置](#配置) · [常见使用场景](#常见使用场景) · [快捷键](#快捷键) · [命令](#命令) · [参与贡献](#参与贡献)
+**目录：** [核心理念](#核心理念) · [截图](#截图) · [运行团队](#运行团队) · [安装](#安装) · [快速上手](#快速上手) · [配置](#配置) · [常见使用场景](#常见使用场景) · [快捷键](#快捷键) · [命令](#命令) · [参与贡献](#参与贡献)
 
 - **带领团队。** 与 main agent 对话，由它协调[任务及其负责人](docs/guide.md#project-missions)，并按[角色配置](docs/guide.md#sub-agents)选用 worker、reviewer、runner 和 researcher。
 - **掌握任务进展。** [实时看板](docs/guide.md#mission-board)展示每个任务的负责人树、模型、状态和进度：`tmux-agents board --watch`。
@@ -24,6 +24,13 @@
 - **接上之前的工作。** 查看[团队状态](docs/guide.md#status-and-resuming)、交换[静默进度便笺](docs/guide.md#how-messages-flow)，并[重开保存的对话](docs/guide.md#close-and-reopen)。
 
 Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/agents.md)。非常欢迎参与贡献，见[参与贡献](#参与贡献)。
+
+## 核心理念
+
+- **默认安静，随时可追溯。** [看板](docs/guide.md#mission-board)展示每个任务及其 agent 树；在 watch 模式下，按键即可展开任务的完整历史和更早完成的任务，隐藏的 agent 也能从列表中找到。
+- **看得见，管得住。** 每个 agent 都在真实的 tmux pane 中，通过 [`prefix + a`](docs/guide.md#watch-and-navigate) 就能查看，随时打开、回答或调整方向。
+- **运行成本低。** main agent 只负责高层协调，其余工作交给按任务选用合适模型的[角色 agent](docs/guide.md#sub-agents)，进度通过[静默便笺](docs/guide.md#how-messages-flow)传递，无需发送完整回复。
+- **本地、纯文件。** 持久化状态保存在磁盘文件中，工具是运行在 tmux 之上的脚本：没有数据库，也无需单独管理服务。可选的网页看板只在你主动启用时监听端口。
 
 ## 截图
 
