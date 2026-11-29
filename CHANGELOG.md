@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Keep the most recently active done agent visible in unfinished missions when all attached agents are done, in terminal and web boards.
+- Clarify that agents ending a turn waiting for the user must report needs-you, including plain-text questions.
+
 ## v2.2.0
 
 - Logging a mission decision now moves `needs-decision` back to `active`, records the status change and prints it. Other statuses and log kinds stay unchanged.
