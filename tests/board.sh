@@ -261,6 +261,36 @@ for n in list(range(20,25))+list(range(30,35)):
     (missions/f'M{n}.mission').unlink()
     (missions/f'M{n}.log').unlink()
 UX
+# Cross-project views and machine data retain full history, including Unicode.
+python3 - "$here/bin/tmux-agents" "$tmp" <<'VIEWS'
+import json, subprocess, sys
+from pathlib import Path
+cli, tmp = sys.argv[1], Path(sys.argv[2])
+root=tmp/'state/tmux-agents/missions'
+other=root/'other'; other.mkdir()
+(other/'M1.mission').write_text('id=M1\ntitle=Other <task> 汉字\nowner=codex-other-outside\nstatus=active\ncreated=1\nupdated=2\n')
+(root/'project/M3.log').write_text('1\tauthor\tprogress\tFirst history\n2\tauthor\tdecision\tLatest 汉字\n')
+def board(*args): return subprocess.check_output([cli,'board',*args],text=True)
+assert 'Other <task>' not in board()
+assert 'Other <task>' in board('--projects')
+running=board('--running')
+assert 'Other <task>' in running and 'M10  Later' not in running, running
+assert 'outside  codex' in running, running
+short=board('--log','1')
+assert 'Latest 汉字' in short and 'First history' not in short, short
+full=board('--log','100')
+assert 'First history' in full and 'Latest 汉字' in full, full
+snapshot=json.loads(board('--json','--projects'))
+assert [p['project'] for p in snapshot['projects']]==['other','project'], snapshot
+assert snapshot['projects'][0]['missions'][0]['title']=='Other <task> 汉字', snapshot
+mission=next(m for m in snapshot['projects'][1]['missions'] if m['id']=='M3')
+assert mission['log']==['1\tauthor\tprogress\tFirst history','2\tauthor\tdecision\tLatest 汉字'], mission
+assert snapshot['projects'][0]['agents'][0]['name']=='codex-other-outside', snapshot
+assert all(m['status']!='done' for p in json.loads(board('--json','--running'))['projects'] for m in p['missions'])
+for args in [('--log',),('--log','-1'),('--log','abc')]:
+ assert subprocess.run([cli,'board',*args],capture_output=True).returncode==2
+(root/'project/M3.log').unlink()
+VIEWS
 rm "$tmp/state/tmux-agents/missions/project/"*.mission
 "$here/bin/tmux-agents" board > "$tmp/out"
 grep -Fq 'No mission records' "$tmp/out"
