@@ -319,6 +319,8 @@ After the existing `spawned ...` line, stdout includes `role=ROLE agent=AGENT ar
 
 Names shorten under project headings. Search parts, such as `claude tmux interface`, rather than a full hyphenated name. A hidden agent's bell displays an alert; it alone proves neither completion nor a blocker.
 
+A full-screen jump destroys an unattached grouped session (for example, `main-1`) when it has `destroy-unattached` enabled. In that case, `prefix + L` has no last session to return to; use `prefix + s` to choose a session or `prefix + a` to choose an agent.
+
 ### States and worked time
 
 | State | Meaning and next action |
