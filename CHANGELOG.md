@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.1.0 (2026-11-29)
 
 - **Docs:** add matching Core ideas sections to the English and Chinese READMEs, covering traceability, direct control, role-based coordination and local file storage.
 
