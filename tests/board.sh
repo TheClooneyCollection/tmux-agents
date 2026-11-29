@@ -286,6 +286,16 @@ assert snapshot['projects'][0]['missions'][0]['title']=='Other <task> 汉字', s
 mission=next(m for m in snapshot['projects'][1]['missions'] if m['id']=='M3')
 assert mission['log']==['1\tauthor\tprogress\tFirst history','2\tauthor\tdecision\tLatest 汉字'], mission
 assert snapshot['projects'][0]['agents'][0]['name']=='codex-other-outside', snapshot
+# Mission owners and descendants remain present even when their own project differs.
+fixture=tmp/'panes'; saved=fixture.read_text()
+rows=[r.split('\t') for r in saved.splitlines()]
+for r in rows:
+ if r[1]=='%0': r[7]='agents-other'
+fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
+def names(nodes):
+ return [name for n in nodes for name in [n['name'],*names(n['children'])]]
+assert 'claude-project-owner' in names(json.loads(board('--json'))['projects'][0]['agents'])
+fixture.write_text(saved)
 assert all(m['status']!='done' for p in json.loads(board('--json','--running'))['projects'] for m in p['missions'])
 for args in [('--log',),('--log','-1'),('--log','abc')]:
  assert subprocess.run([cli,'board',*args],capture_output=True).returncode==2
@@ -313,6 +323,14 @@ try:
  projects=frame(b'A'); assert 'Other <task>' in projects and 'M10  Later' in projects, projects
  current=frame(b'p'); assert 'Other <task>' not in current and '> M3  Mission=title' in current, current
  assert '\x1b[1m' not in current, current
+ # Folding earlier completions clamps the picker; the next key moves from that row.
+ for n in range(20,25):
+  (root/f'project/M{n}.mission').write_text(f'id=M{n}\ntitle=Extra {n}\nowner=absent\nstatus=done\ncreated={n}\nupdated={n}\n')
+ frame(b'a')
+ for _ in range(6): frame(b'j')
+ clamped=frame(b'a'); assert '> M3  Mission=title' in clamped, clamped
+ moved=frame(b'j'); assert '> M10  Later' in moved, moved
+ for n in range(20,25): (root/f'project/M{n}.mission').unlink()
  os.write(master,b'q'); assert process.wait(timeout=5)==0
 finally:
  if process.poll() is None: process.kill(); process.wait()

@@ -61,6 +61,15 @@ tmux-agents start chain
 tmux-agents board --watch
 ```
 
+To check the read-only board from your phone (Python 3 required):
+
+```sh
+tmux-agents board --serve 8765
+tailscale serve --bg http://127.0.0.1:8765
+```
+
+Run the second command in another terminal, then open Tailscale's printed HTTPS URL on your phone. The board binds only to `127.0.0.1` (default port `8765`); tmux-agents never runs Tailscale itself. See the [board views and history](docs/guide.md#mission-board) and [Tailscale Serve documentation](https://tailscale.com/docs/reference/tailscale-cli/serve).
+
 A chain is your team: one main agent you talk to, plus the helpers it spawns by role.
 
 <p align="center">

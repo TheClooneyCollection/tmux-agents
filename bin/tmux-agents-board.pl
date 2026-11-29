@@ -12,6 +12,7 @@ my ($here) = @ARGV;
 my $mission_dir=$ENV{BOARD_MISSION_DIR} // '';
 (my $project=$mission_dir) =~ s{.*/}{};
 if ($project eq '') {
+ if (($ENV{BOARD_JSON}//0)==1) { print JSON::PP->new->encode({view=>$ENV{BOARD_VIEW}//'current',projects=>[]}),"\n"; exit 0; }
  print 'board: cannot resolve a project for ', (getcwd() // $ENV{PWD} // '.'), "\n";
  exit 0;
 }
@@ -126,7 +127,7 @@ if (opendir my $dir, $mission_dir) {
 }
 @missions=grep { $_->{status} ne 'done' } @missions if $view eq 'running';
 @missions=sort { $b->{created} <=> $a->{created} || substr($b->{id},1) <=> substr($a->{id},1) } @missions;
-for my $record (sort { $b->{created} <=> $a->{created} || substr($b->{id},1) <=> substr($a->{id},1) } @missions) {
+for my $record (@missions) {
  push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)});
  my @lines=@{$record->{log}};
  my $limit=$ENV{BOARD_LOG} || 0;
@@ -169,15 +170,16 @@ if (($ENV{BOARD_JSON}//0) == 1) {
   my @v=split /\t/,$line,-1;
   next unless $v[0] eq 'A';
   my ($r)=grep { $_->[1] eq $v[1] } @rows;
-  my $status=$r->[22] ne '1' ? '-' : $r->[4] ne '-' ? 'permission' : $r->[12] ne '-' ? 'message waiting' : $r->[5];
+  my $status=$r->[4] ne '-' ? 'permission' : $r->[12] ne '-' ? 'message waiting' : $r->[22] ne '1' ? '-' : $r->[5] eq 'needs_you' ? 'needs you' : $r->[5] =~ /^(idle|done)$/ ? $r->[5] : 'working';
   $agents{$v[1]}={pane=>$v[1],name=>$r->[2],parent=>$r->[6],kind=>$v[2],model=>$v[3],project=>$v[4],role=>$v[5],status=>$status,activity=>$r->[8]};
  }
  for my $board (@boards) {
   my %included;
+  my %owners=map { $_->{owner}=>1 } @{$board->{missions}};
   for my $pane (keys %agents) {
    my $p=$pane; my %seen;
    while ($agents{$p} && !$seen{$p}++) {
-    if ($agents{$p}{project} eq $board->{project}) { $included{$pane}=1; last }
+    if ($agents{$p}{project} eq $board->{project} || $owners{$agents{$p}{name}}) { $included{$pane}=1; last }
     $p=$agents{$p}{parent};
    }
   }
