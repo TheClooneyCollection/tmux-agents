@@ -14,6 +14,7 @@ usage: tmux-agents mission COMMAND [--from ME] [arguments]
   show ID [--log N]
   list [--all] [--tsv]
 Statuses: design, plan-ready, active, needs-decision, ready-to-push, done.
+Logging a decision moves needs-decision to active and prints the status change.
 TSV columns: id, status, owner, title, branch, worktree, created, updated.
 Put --from and all options before -- when a title/text starts with --.
 A busy .lock is retried for two seconds, then refused; remove a stale lock only after verifying no writer remains.
@@ -144,6 +145,9 @@ case "$command" in
   set|done|log)
     if [ "$command" = 'done' ]; then keys+=(status); values+=('done'); fi
     now="$(date +%s)"; old_status="$(get status)"; new_status="$old_status"
+    if [ "$command" = log ] && [ "$kind" = decision ] && [ "$old_status" = needs-decision ]; then
+      keys+=(status); values+=(active)
+    fi
     for ((i=0; i<${#keys[@]}; i++)); do
       [ "${keys[i]}" != status ] || new_status="${values[i]}"
     done
@@ -152,8 +156,12 @@ case "$command" in
     if [ "$command" = log ] || [ "$command" = 'done' ]; then
       [ "$command" != 'done' ] || kind='done'
       printf '%s\t%s\t%s\t%s\n' "$now" "$from" "$kind" "${args[1]}" >> "$dir/$id.log"
-    elif [ "$old_status" != "$new_status" ]; then
+    fi
+    if [ "$command" != 'done' ] && [ "$old_status" != "$new_status" ]; then
       printf '%s\t%s\tprogress\tstatus: %s -> %s\n' "$now" "$from" "$old_status" "$new_status" >> "$dir/$id.log"
+      if [ "$command" = log ]; then
+        printf '%s status: %s -> %s\n' "$id" "$old_status" "$new_status"
+      fi
     fi ;;
   show)
     cat "$file"

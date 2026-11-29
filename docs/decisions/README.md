@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-11-29 | [Logging a decision resumes a blocked mission](2026-11-29-decision-clears-needs.md) |
 | 2026-11-29 | [Attach mission agents by tag](2026-11-29-mission-agent-tags.md) |
 | 2026-11-29 | [Fold completed board agents](2026-11-29-board-fold-done.md) |
 | 2026-11-29 | [Completed missions do not own live trees](2026-11-29-done-mission-trees.md) |

@@ -72,6 +72,32 @@ check 'all includes done' test "$(mission list --all | wc -l | tr -d ' ')" = 2
 mission list --tsv > "$tmp/list"
 check 'tsv field order' grep -Fq $'M1\tplan-ready\tbob\tNew=title\\literal\tfeat/mission\t../space dir\t' "$tmp/list"
 for status in design plan-ready active needs-decision ready-to-push 'done'; do mission set M1 --status "$status"; done
+# Logging the user's decision resumes only missions waiting for that decision.
+mission set M1 --status needs-decision
+export MISSION_NOW=400
+check 'decision reports resumed status' test "$(mission log M1 'Use the approved layout' --kind decision)" = 'M1 status: needs-decision -> active'
+check 'decision resumes waiting mission' grep -qx status=active "$dir/M1.mission"
+check 'decision records text and author' grep -qx $'400\ttester\tdecision\tUse the approved layout' "$dir/M1.log"
+check 'decision records usual status entry' grep -qx $'400\ttester\tprogress\tstatus: needs-decision -> active' "$dir/M1.log"
+for status in active design plan-ready ready-to-push 'done'; do
+  mission set M1 --status "$status"
+  before=$(wc -l < "$dir/M1.log")
+  check "decision on $status prints no transition" test -z "$(mission log M1 "Keep $status" --kind decision)"
+  check "decision preserves $status" grep -qx "status=$status" "$dir/M1.mission"
+  check "decision on $status adds only decision entry" test "$(wc -l < "$dir/M1.log")" -eq "$((before + 1))"
+done
+mission set M1 --status needs-decision
+for kind in progress handoff 'done'; do
+  before=$(wc -l < "$dir/M1.log")
+  check "$kind log prints no transition" test -z "$(mission log M1 "Still waiting: $kind" --kind "$kind")"
+  check "$kind preserves needs-decision" grep -qx status=needs-decision "$dir/M1.mission"
+  check "$kind adds only requested entry" test "$(wc -l < "$dir/M1.log")" -eq "$((before + 1))"
+done
+before=$(wc -l < "$dir/M1.log")
+mission done M1 'Completed as before'
+check 'done still completes waiting mission' grep -qx status=done "$dir/M1.mission"
+check 'done still adds only completion entry' test "$(wc -l < "$dir/M1.log")" -eq "$((before + 1))"
+check 'done records completion' grep -q $'\ttester\tdone\tCompleted as before$' "$dir/M1.log"
 check 'invalid status' reject set M1 --status nope
 check 'invalid kind' reject log M1 text --kind nope
 check 'unknown ID' reject show M99
