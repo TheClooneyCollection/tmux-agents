@@ -212,12 +212,50 @@ check 'empty snapshot args suppress option and default' no_model "$snapshot_empt
 unset TMUX_AGENTS_CHAIN_RUNNER TMUX_AGENTS_CHAIN_RUNNER_ARGS
 
 mission_id="$("$B/tmux-agents" mission add --from main 'Spawn mission')"
-role_spawn --role reviewer --name mission-owner --mission "$mission_id"
-mission_owner="$(pane_of claude-project-mission-owner)"
-check 'mission owner starts' wait_ready "$mission_owner"
-"$B/tmux-agents" mission show --from main "$mission_id" --log 3 >"$tmp/mission"
-check 'spawn assigns mission owner' grep -Fq 'claude-project-mission-owner' "$tmp/mission"
-check 'spawn logs canonical role' grep -Fq 'spawned claude-project-mission-owner (reviewer)' "$tmp/mission"
+mission_suffix="m${mission_id#M}"
+# Mission work keeps names distinct from reusable role labels and preserves
+# the interface owner while workers/reviewers/runners join the mission.
+role_spawn --role designer --mission "$mission_id"
+check 'mission replaces designer role name' wait_ready "$(pane_of "claude-project-$mission_suffix")"
+"$B/tmux-agents" mission show --from main "$mission_id" >"$tmp/mission"
+check 'designer takes mission ownership' grep -Fxq "owner=claude-project-$mission_suffix" "$tmp/mission"
+role_spawn --role secondary --member --mission "$mission_id"
+mission_owner="claude-project-$mission_suffix-2"
+check 'mission collision adds suffix for interface' wait_ready "$(pane_of "$mission_owner")"
+"$B/tmux-agents" mission show --from main "$mission_id" >"$tmp/mission"
+check 'interface takes mission ownership' grep -Fxq "owner=$mission_owner" "$tmp/mission"
+role_spawn --role worker --mission "$mission_id"
+check 'worker uses mission name' wait_ready "$(pane_of "codex-project-$mission_suffix")"
+TMUX_AGENTS_NAME_FORMAT=exact role_spawn --role worker --mission "$mission_id"
+check 'implicit mission name keeps prefix and collision suffix' wait_ready "$(pane_of "codex-project-$mission_suffix-2")"
+role_spawn --role reviewer --name mission-review --mission "$mission_id"
+check 'explicit name overrides mission default' wait_ready "$(pane_of claude-project-mission-review)"
+role_spawn --role runner --mission "$mission_id"
+check 'runner uses mission name' wait_ready "$(pane_of "codex-project-$mission_suffix-3")"
+role_spawn --role researcher --mission "$mission_id" --name exact-mission --exact
+check 'exact name overrides mission default' wait_ready "$(pane_of exact-mission)"
+"$B/tmux-agents" mission show --from main "$mission_id" --log 20 >"$tmp/mission"
+check 'helper roles preserve interface ownership' grep -Fxq "owner=$mission_owner" "$tmp/mission"
+check 'helper spawn still logs canonical role' grep -Fq 'spawned claude-project-mission-review (reviewer)' "$tmp/mission"
+"$B/tmux-spawn" --help >"$tmp/help"
+check 'help explains role-specific owner transfer' grep -Fq 'transfer owner only for designer/interface or without --role' "$tmp/help"
+# No-role --mission keeps its existing ownership-transfer behavior. After
+# dismissal, the next mission gets its own label rather than the old owner.
+old_mission="$("$B/tmux-agents" mission add --from main 'Old mission')"
+spawn_agent codex --mission "$old_mission" </dev/null >"$tmp/spawn"
+old_name="codex-project-m${old_mission#M}"
+check 'unroled mission agent starts' wait_ready "$(pane_of "$old_name")"
+"$B/tmux-agents" mission show --from main "$old_mission" >"$tmp/mission"
+check 'unroled mission transfers ownership' grep -Fxq "owner=$old_name" "$tmp/mission"
+"$B/tmux-agents" mission 'done' --from main "$old_mission" 'Old work shipped'
+"$B/tmux-dismiss" --from main "$old_name" >"$tmp/dismiss"
+new_mission="$("$B/tmux-agents" mission add --from main 'New mission')"
+spawn_agent codex --mission "$new_mission" </dev/null >"$tmp/spawn"
+new_name="codex-project-m${new_mission#M}"
+check 'new mission cannot reuse dismissed owner name' wait_ready "$(pane_of "$new_name")"
+check 'old mission name stays absent' test -z "$(pane_of "$old_name")"
+"$B/tmux-agents" mission show --from main "$old_mission" >"$tmp/mission"
+check 'completed mission keeps its original owner' grep -Fxq "owner=$old_name" "$tmp/mission"
 # A headless test server has no client: --open still creates the helper and
 # surfaces the open command's precise error instead of silently ignoring it.
 check 'open surfaces missing client' rejects_with 'no client showing the session' --role reviewer --name open-request --open

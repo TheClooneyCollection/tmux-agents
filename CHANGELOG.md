@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `tmux-spawn --mission ID` defaults to a mission-specific name such as `codex-tmux-agents-m20`; explicit names still win. Designer/interface and unroled spawns transfer ownership, while workers and other helper roles preserve the mission owner.
+
 - Separate project boards with a spaced, dim terminal-width rule or a web divider. Watch keeps the cached spinner animating and accepts keys while a slow snapshot renders.
 
 - `board --running` now shows only active work and its ancestors, hiding idle-only missions and projects consistently in terminal, JSON and web views. Web history uses structured entries, relative timestamps, completion checks and phone-friendly wrapped text. Watch mission rows mark collapsed or expanded history; empty histories show an explicit hint in watch and on the web. Space also toggles history, and expanded logs and footer hints wrap by display width.
