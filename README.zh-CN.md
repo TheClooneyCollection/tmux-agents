@@ -27,7 +27,7 @@ Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/age
 
 ## 核心理念
 
-- **默认安静，随时可追溯。** [看板](docs/guide.md#mission-board)展示每个任务及其 agent 树；在 watch 模式下，按键即可展开任务的完整历史和更早完成的任务，隐藏的 agent 也能从列表中找到。
+- **默认安静，随时可追溯。** [看板](docs/guide.md#mission-board)展示每个任务及其 agent 树；历史、已完成的任务和隐藏的 agent 都只需一个按键。
 - **看得见，管得住。** 每个 agent 都在真实的 tmux pane 中，通过 [`prefix + a`](docs/guide.md#watch-and-navigate) 就能查看，随时打开、回答或调整方向。
 - **运行成本低。** main agent 只负责高层协调，其余工作交给按任务选用合适模型的[角色 agent](docs/guide.md#sub-agents)，进度通过[静默便笺](docs/guide.md#how-messages-flow)传递，无需发送完整回复。
 - **本地、纯文件。** 持久化状态保存在磁盘文件中，工具是运行在 tmux 之上的脚本：没有数据库，也无需单独管理服务。可选的网页看板只在你主动启用时监听端口。
