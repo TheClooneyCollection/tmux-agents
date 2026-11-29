@@ -2,9 +2,15 @@
 """Build release screenshots from live demo panes, without real agents.
 
 Usage: python3 ci/release-demo.py OUTPUT_DIR
+       python3 ci/release-demo.py --window OUTPUT_DIR
+       python3 ci/release-demo.py --record OUTPUT_DIR
 Needs tmux and Chrome (see release-shots.py). Outputs stay under TMPDIR.
 Extend build_scene for the release; keep both agents stubbed and all state private.
+--window replays ci/fixtures/demo-chat.ansi as the main agent's chat in a full
+tmux window; --record is the one run with a real claude that rewrites it.
 """
+import getpass
+import html
 import importlib.util
 import os
 from pathlib import Path
@@ -12,8 +18,11 @@ import re
 import shlex
 import subprocess
 import sys
+import socket
 import tempfile
+import threading
 import time
+import unicodedata
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,9 +30,56 @@ spec = importlib.util.spec_from_file_location('shots', ROOT / 'ci/release-shots.
 shots = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shots)
 
+FIXTURE = ROOT / 'ci/fixtures/demo-chat.ansi'
+WINDOW = (186, 50)  # window cells; the two status rows sit below
+MAIN = 'claude-demo-studio-main'
+NOTICE = 'Theme toggle is wired up; theme tokens next'
+STYLE = """
+set -g base-index 1
+set -g automatic-rename off
+set -g allow-rename off
+set -g default-terminal tmux-256color
+set -sa terminal-features ',xterm-256color:RGB,tmux-256color:RGB'
+set -g pane-border-style fg=colour238
+set -g pane-active-border-style fg=colour245
+set -g status-justify centre
+set -g status-style bg=default,fg=colour245
+set -g status-left ''
+set -g status-right-style fg=colour245,dim
+set -g status-right '| %Y-%m-%d %H:%M |'
+set -g status-right-length 48
+setw -g window-status-current-style fg=white,bold
+setw -g window-status-current-format ' #I #W #F '
+setw -g window-status-style fg=colour245,dim
+setw -g window-status-format ' #I #W #F '
+"""
+FISH = """set -g fish_greeting ''
+set -g fish_history ''
+function fish_prompt
+  set_color magenta; printf demo; set_color brblack; printf @studio
+  set_color normal; printf ' '; set_color cyan; printf '~/demo-studio'
+  set_color normal; printf ' (main|'; set_color green; printf '✓'; set_color normal; printf ')\\n$ '
+end
+function fish_right_prompt; set_color green; date +%H:%M; set_color normal; end
+"""
+PROJECT = {
+    'README.md': '# demo-studio\n\nA small settings app used for tmux-agents demos.\n',
+    'settings.html': '<!doctype html>\n<title>Settings</title>\n<h1>Settings</h1>\n'
+                     '<label><input type="checkbox" id="notifications"> Notifications</label>\n',
+    'CLAUDE.md': f"""# demo-studio
 
-def wait_for(probe, description):
-    deadline = time.monotonic() + 15
+You are {MAIN}, the main agent of a short recorded demo.
+- Reply in English. Keep each reply to a few short sentences.
+- For a feature request, open a mission with `tmux-agents mission add`, then
+  start its worker with `tmux-spawn codex --role worker --mission <ID> "<task>"`.
+- Workers report back with tmux-ask notices. Agents waiting on the user show
+  "needs you" on `tmux-agents board`; read it when asked what is waiting.
+""",
+}
+
+
+def wait_for(probe, description, seconds=15):
+    deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         value = probe()
         if value:
@@ -60,7 +116,7 @@ class Demo:
 
     def start(self):
         # Explicit /bin/sh also protects the first pane before default-shell is set.
-        self.tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'demo',
+        self.tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'agents-demo-studio',
                   '-x', '150', '-y', '50', '-c', str(self.scratch), '/bin/sh')
         self.tmux('set', '-g', 'default-shell', '/bin/sh')
         self.tmux('has-session')
@@ -72,18 +128,27 @@ class Demo:
             self.tmux('set-environment', '-g', key, self.env[key])
         self.tmux('set-environment', '-gu', 'NO_COLOR')
 
-    def agent(self, project, name, state, activity, parent='', mission='', kind='codex'):
+    def agent(self, project, name, state, activity, parent='', mission='', kind='codex', pane=None):
         directory = self.scratch / project
         directory.mkdir(exist_ok=True)
-        pane = self.tmux('new-window', '-d', '-P', '-F', '#{pane_id}',
-                         '-c', str(directory), shlex.quote(self.env['TMUX_SPAWN_BIN'] + '/' + kind))
-        wait_for(lambda: 'DEMO STUB READY' in self.tmux('capture-pane', '-p', '-t', pane),
-                 name + ' stub marker')
+        if not pane:
+            # Like tmux-spawn: one hidden agents-<project> session per project.
+            session = 'agents-' + project
+            if subprocess.run(['tmux', '-L', self.socket, 'has-session', '-t', '=' + session], env=self.env,
+                              stderr=subprocess.DEVNULL).returncode:
+                self.tmux('new-session', '-d', '-s', session, '-c', str(directory), '/bin/sh')
+            pane = self.tmux('new-window', '-d', '-t', session + ':', '-P', '-F', '#{pane_id}',
+                             '-c', str(directory), shlex.quote(self.env['TMUX_SPAWN_BIN'] + '/' + kind))
+            wait_for(lambda: 'DEMO STUB READY' in self.tmux('capture-pane', '-p', '-t', pane),
+                     name + ' stub marker')
         role = name.split('-')[0]
         for key, value in {'@agent': kind + '-' + project + '-' + name,
                            '@tracked': '1', '@state': state, '@activity': activity,
                            '@parent': parent, '@role': role, '@mission': mission}.items():
             self.tmux('set', '-p', '-t', pane, key, value)
+        if state == 'needs_you':
+            # Real asking agents carry this; without it the state migration demotes them.
+            self.tmux('set', '-p', '-t', pane, '@explicit_needs_you', '1')
         return pane
 
     def mission(self, project, number, title, status, owner, minutes, entries=()):
@@ -98,9 +163,9 @@ class Demo:
             f'{now - age * 60}\t{author}\t{kind}\t{text}\n'
             for age, author, kind, text in entries))
 
-    def build_scene(self):
+    def build_scene(self, main=None):
         project = 'demo-studio'
-        main = self.agent(project, 'main', 'working', 'Coordinating the next milestone', kind='claude')
+        main = self.agent(project, 'main', 'working', 'Coordinating the next milestone', kind='claude', pane=main)
         interface = self.agent(project, 'interface-m3', 'working', 'Polishing the welcome flow',
                                main, 'M3', 'claude')
         self.agent(project, 'reviewer-m3', 'needs_you', 'Choose the shorter welcome copy', interface, '', 'claude')
@@ -120,7 +185,7 @@ class Demo:
 
     def capture(self, output):
         command = 'exec ' + shlex.quote(str(ROOT / 'bin/tmux-agents')) + ' board --watch --projects --serve 0'
-        self.board = self.tmux('new-window', '-d', '-P', '-F', '#{pane_id}',
+        self.board = self.tmux('new-window', '-d', '-t', 'agents-demo-studio:', '-P', '-F', '#{pane_id}',
                                '-c', str(self.scratch / 'demo-studio'), command)
         def frame():
             return self.tmux('capture-pane', '-e', '-p', '-t', self.board)
@@ -171,6 +236,154 @@ class Demo:
         else:
             raise RuntimeError('HTTP server survived watch exit')
 
+    def layout(self, main_command):
+        # The user's look, with the real tmux-agents bindings, borders and chip line.
+        conf = self.scratch / 'demo.conf'
+        conf.write_text(f'%hidden TMUX_AGENTS_BIN="{ROOT}/bin"\nsource-file "{ROOT}/tmux/tmux-agents.conf"\n' + STYLE)
+        self.tmux('source-file', str(conf))
+        (self.scratch / 'prompt.fish').write_text(FISH)
+        fish = 'exec fish --no-config -C ' + shlex.quote('source ' + shlex.quote(str(self.scratch / 'prompt.fish')))
+        studio = self.scratch / 'demo-studio'
+        studio.mkdir(exist_ok=True)
+        width, height = WINDOW
+        self.tmux('new-session', '-d', '-s', 'work', '-n', 'home', '-x', str(width), '-y', str(height),
+                  '-c', str(self.scratch), fish)
+        self.tmux('new-window', '-d', '-t', 'work:', '-n', 'demo-trails', '-c', str(self.scratch), fish)
+        main = self.tmux('new-window', '-t', 'work:', '-n', 'demo-studio', '-P', '-F', '#{pane_id}',
+                         '-c', str(studio), main_command)
+        board = self.tmux('split-window', '-h', '-l', '45%', '-t', main, '-P', '-F', '#{pane_id}', '-c', str(studio),
+                          'exec ' + shlex.quote(str(ROOT / 'bin/tmux-agents')) + ' board --watch')
+        self.tmux('split-window', '-v', '-l', '40%', '-t', board, '-c', str(studio), fish)
+        self.tmux('select-pane', '-t', main)
+        # Per window: a global manual window-size crashes tmux 3.5a on new-window.
+        self.tmux('set', '-w', '-t', main, 'window-size', 'manual')
+        self.tmux('resize-window', '-t', main, '-x', str(width), '-y', str(height))
+        return main
+
+    def finish_layout(self, main):
+        interface = self.pane('interface-m3')
+        subprocess.run([str(ROOT / 'bin/tmux-connect'), '--from', main, interface], env=self.env, check=True,
+                       stdout=subprocess.DEVNULL)
+        subprocess.run([str(ROOT / 'bin/tmux-agents'), '--chip-layout', 'on'], env=self.env, check=True)
+        wait_for(lambda: self.tmux('show', '-gv', 'status') == '2', 'chip line')
+
+    def pane(self, suffix):
+        for line in self.tmux('list-panes', '-a', '-F', '#{pane_id} #{@agent}').splitlines():
+            pane, _, name = line.partition(' ')
+            if name.endswith('-' + suffix):
+                return pane
+        raise RuntimeError('No demo agent ' + suffix)
+
+    def record(self, output):
+        studio = self.scratch / 'demo-studio'
+        studio.mkdir()
+        for name, text in PROJECT.items():
+            (studio / name).write_text(text)
+        git = ['git', '-c', 'user.name=demo', '-c', 'user.email=demo@example.com']
+        subprocess.run(['git', 'init', '-q', '-b', 'main'], cwd=studio, check=True)
+        subprocess.run([*git, 'add', '.'], cwd=studio, check=True)
+        subprocess.run([*git, 'commit', '-qm', 'Initial settings page'], cwd=studio, check=True)
+        for key, value in (('PATH', str(ROOT / 'bin') + ':' + os.environ['PATH']), ('COLORTERM', 'truecolor')):
+            self.env[key] = value
+            self.tmux('set-environment', '-g', key, value)
+        main = self.layout('exec ' + os.environ.get('RELEASE_DEMO_CLAUDE', 'claude --append-system-prompt '
+                                                     + shlex.quote('Recorded English demo: reply in English only.')))
+        self.build_scene(main)
+        self.finish_layout(main)
+        known = set(self.tmux('list-panes', '-a', '-F', '#{pane_id}').splitlines())
+        threading.Thread(target=self.send_progress, args=(known,), daemon=True).start()
+        trigger = output / 'capture-now'
+        print('Attach from a plain terminal tab (not inside tmux):\n'
+              f'  env -u TMUX tmux -L {self.socket} attach -t work\n'
+              f'Then: touch {trigger}', flush=True)
+        deadline = time.monotonic() + 3600
+        while not trigger.exists():
+            if time.monotonic() > deadline:
+                raise RuntimeError('No capture within an hour')
+            time.sleep(.5)
+        raw = self.tmux('capture-pane', '-e', '-p', '-t', main)
+        require_colour(raw)
+        clean = scrub(raw, self.scratch)
+        problems = leaks(clean)
+        if problems:
+            (output / 'demo-chat.raw.ansi').write_text(raw)
+            raise RuntimeError('Fixture would leak private text:\n' + '\n'.join(problems))
+        FIXTURE.parent.mkdir(exist_ok=True)
+        FIXTURE.write_text(clean + '\n')
+        print('Wrote ' + str(FIXTURE.relative_to(ROOT)), flush=True)
+
+    def send_progress(self, known):
+        # Turn 2 of the recording: the new worker's progress arrives on its own.
+        def worker():
+            for line in self.tmux('list-panes', '-a', '-F', '#{pane_id} #{@agent} #{@mission}').splitlines():
+                fields = line.split()
+                if fields[0] not in known and len(fields) == 3 and '-worker-' in fields[1]:
+                    return fields[1:]
+        try:
+            name, mission = wait_for(worker, 'a spawned worker', 3600)
+            time.sleep(20)
+            subprocess.run([str(ROOT / 'bin/tmux-agents'), 'mission', 'log', mission, NOTICE,
+                            '--kind', 'progress', '--from', name], env=self.env, check=True, cwd=self.scratch / 'demo-studio')
+            subprocess.run([str(ROOT / 'bin/tmux-ask'), '--from', name, '--notice', MAIN, NOTICE],
+                           env=self.env, check=True, cwd=self.scratch / 'demo-studio')
+            print(f'Sent the progress notice from {name}', flush=True)
+        except Exception as error:  # Shown to the user, who can still finish the turns.
+            print('Progress notice failed: ' + str(error), flush=True)
+
+    def window(self, output):
+        lines = FIXTURE.read_text().rstrip('\n').split('\n')
+        replay = self.scratch / 'chat.ansi'
+        replay.write_text('\x1b[?25l' + '\r\n'.join(lines))
+        main = self.layout('cat ' + shlex.quote(str(replay)) + '; exec sleep 86400')
+        size = self.tmux('display', '-p', '-t', main, '#{pane_width}x#{pane_height}')
+        # capture-pane drops trailing blank rows, so only a taller fixture is wrong.
+        if len(lines) > int(size.split('x')[1]):
+            raise RuntimeError(f'Fixture has {len(lines)} rows but the chat pane is {size}: re-record it')
+        self.build_scene(main)
+        self.window_scene()
+        self.finish_layout(main)
+        # A second private server attaches to the first, so tmux itself draws
+        # borders, headers and both status lines into one capturable pane.
+        outer = self.socket + '-outer'
+        width, height = WINDOW
+        attach = 'exec env -u TMUX tmux -L ' + shlex.quote(self.socket) + ' attach -t work'
+        try:
+            subprocess.run(['tmux', '-L', outer, '-f', '/dev/null', 'new-session', '-d', '-x', str(width),
+                            '-y', str(height + 2), attach], env=self.env, check=True)
+            subprocess.run(['tmux', '-L', outer, 'set', '-g', 'status', 'off'], env=self.env, check=True)
+            def frame():
+                capture = subprocess.check_output(['tmux', '-L', outer, 'capture-pane', '-e', '-p'],
+                                                  env=self.env, text=True)
+                plain = re.sub(r'\x1b\[[0-9;]*m', '', capture)
+                ready = all(text in plain for text in ('q quit', MAIN, 'demo-studio', '$ '))
+                return capture if ready and len(capture.splitlines()) >= height + 2 else None
+            wait_for(frame, 'composed window')
+            time.sleep(1.5)  # One more chip and board refresh.
+            capture = wait_for(frame, 'composed window')
+        finally:
+            subprocess.run(['tmux', '-L', outer, 'kill-server'], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, check=False)
+        require_colour(capture)
+        (output / 'window.ansi').write_text(capture)
+        page = self.scratch / 'window.html'
+        page.write_text(window_html(capture, 'demo-studio'))
+        with tempfile.TemporaryDirectory(dir=self.scratch, prefix='web-') as chrome:
+            browser = shots.Chrome(chrome)
+            try:
+                browser.open(page.as_uri(), 1800, 1200)
+                browser.call('Emulation.setDeviceMetricsOverride', {
+                    'width': 1800, 'height': 1200, 'deviceScaleFactor': 2, 'mobile': False})
+                browser.capture(output / 'window.png', '#shot')
+            finally:
+                browser.close()
+
+    def window_scene(self):
+        # What the recorded chat did: M4 and its worker, plus the worker's progress note.
+        self.agent('demo-studio', 'worker-m4', 'working', 'Adding theme tokens', self.pane('main'), 'M4')
+        self.mission('demo-studio', 'M4', 'Dark mode toggle on settings page', 'active', MAIN, 1, [
+            (3, MAIN, 'progress', 'spawned codex-demo-studio-worker-m4 (worker)'),
+            (1, 'codex-demo-studio-worker-m4', 'progress', NOTICE)])
+
     def close(self):
         # On a rendering error, give watch its normal cleanup path before killing our server.
         if self.board:
@@ -184,8 +397,98 @@ class Demo:
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
+def scrub(capture, scratch):
+    home = str(Path.home())
+    for path in sorted({str(scratch), os.path.realpath(scratch)}, key=len, reverse=True):
+        capture = capture.replace(path, '~')
+    capture = capture.replace(home, '~').replace('/…~', '~')
+    for word, demo in ((getpass.getuser(), 'demo'), (socket.gethostname().split('.')[0], 'studio')):
+        # Whole words only: a short hostname also hides inside ordinary words.
+        capture = re.sub(r'\b' + re.escape(word) + r'\b', demo, capture, flags=re.IGNORECASE)
+    return capture
+
+
+def leaks(capture):
+    plain = re.sub(r'\x1b\[[0-9;]*m', '', capture)
+    words = ['/Users/', '/private/', '/var/folders', '/tmp/', getpass.getuser(),
+             socket.gethostname().split('.')[0], 'clooney', 'release-demo-']
+    projects = Path.home() / 'Source/Projects'
+    if projects.is_dir():
+        words += [p.name for p in projects.iterdir() if len(p.name) >= 6 and not p.name.startswith('tmux-agents')]
+    return [f'{n}: {line.strip()}' for n, line in enumerate(plain.splitlines(), 1) for word in words
+            if re.search(edge(word[0]) + re.escape(word.lower()) + edge(word[-1]), line.lower())]
+
+
+def edge(char):
+    return r'\b' if char.isalnum() else ''
+
+
+def window_html(capture, title):
+    """Render a tmux client capture cell by cell, framed as a macOS terminal window."""
+    fg, bg = '#c0caf5', '#24283b'
+    rows, style = [], {}
+    def css():
+        colour, back = style.get('fg', fg), style.get('bg')
+        if style.get('reverse'):
+            colour, back = back or bg, colour
+        parts = ['color:' + colour] + (['background:' + back] if back else [])
+        parts += [rule for key, rule in (('bold', 'font-weight:bold'), ('dim', 'opacity:.55'),
+                                         ('italic', 'font-style:italic'), ('underline', 'text-decoration:underline'))
+                  if style.get(key)]
+        return ';'.join(parts)
+    for line in capture.split('\n'):
+        out = []
+        for part in re.split(r'(\x1b\[[0-9;]*m)', line):
+            if part.startswith('\x1b['):
+                codes = [int(x or 0) for x in part[2:-1].split(';')]
+                while codes:
+                    code = codes.pop(0)
+                    flag = {1: ('bold', 1), 2: ('dim', 1), 3: ('italic', 1), 4: ('underline', 1), 7: ('reverse', 1),
+                            23: ('italic', 0), 24: ('underline', 0), 27: ('reverse', 0)}.get(code)
+                    if code == 0:
+                        style.clear()
+                    elif flag:
+                        style[flag[0]] = flag[1]
+                    elif code == 22:
+                        style.pop('bold', None)
+                        style.pop('dim', None)
+                    elif 30 <= code <= 37 or 90 <= code <= 97:
+                        style['fg'] = shots.color(code - 30 if code < 90 else code - 82)
+                    elif 40 <= code <= 47 or 100 <= code <= 107:
+                        style['bg'] = shots.color(code - 40 if code < 100 else code - 92)
+                    elif code in (39, 49):
+                        style.pop('fg' if code == 39 else 'bg', None)
+                    elif code in (38, 48) and codes:
+                        key, mode = ('fg' if code == 38 else 'bg'), codes.pop(0)
+                        if mode == 5 and codes:
+                            style[key] = shots.color(codes.pop(0))
+                        elif mode == 2 and len(codes) >= 3:
+                            style[key] = '#%02x%02x%02x' % tuple(codes[:3])
+                            del codes[:3]
+                continue
+            if not part:
+                continue
+            # Pin every non-ASCII glyph to its cell width so borders stay aligned.
+            text = ''.join(html.escape(ch) if ord(ch) < 128 else
+                           '<b class="c%d">%s</b>' % (2 if unicodedata.east_asian_width(ch) in 'WF' else 1,
+                                                      html.escape(ch)) for ch in part)
+            out.append(f'<span style="{css()}">{text}</span>')
+        rows.append(''.join(out))
+    width = WINDOW[0]
+    dots = ''.join(f'<i style="background:{c}"></i>' for c in ('#ff5f57', '#febc2e', '#28c840'))
+    return f"""<!doctype html><meta charset="utf-8"><style>
+body{{margin:0;background:#000}}#shot{{display:inline-block;padding:48px}}
+.win{{background:{bg};border-radius:12px;border:1px solid #4a4e5e;box-shadow:0 20px 60px #000c;overflow:hidden}}
+.bar{{display:flex;align-items:center;gap:8px;height:30px;padding:0 12px;color:#c0caf5;font:600 14px -apple-system,sans-serif}}
+.bar i{{width:12px;height:12px;border-radius:50%}}.bar span{{margin-left:12px}}
+pre{{margin:0;padding:0 8px 10px;width:{width}ch;color:{fg};font:14px/1.32 Menlo,monospace;white-space:pre}}
+b{{display:inline-block;font-weight:inherit;text-align:center;overflow:visible}}.c1{{width:1ch}}.c2{{width:2ch}}
+</style><div id="shot"><div class="win"><div class="bar">{dots}<span>{html.escape(title)}</span></div><pre>{chr(10).join(rows)}</pre></div></div>"""
+
+
 def main():
-    output = Path(sys.argv[1]).resolve()
+    mode = sys.argv[1] if sys.argv[1:2] in (['--window'], ['--record']) else ''
+    output = Path(sys.argv[2 if mode else 1]).resolve()
     if not any(output.is_relative_to(Path(p).resolve()) for p in (tempfile.gettempdir(), '/tmp')):
         raise SystemExit('Keep release outputs under TMPDIR or /tmp')
     output.mkdir(parents=True, exist_ok=True)
@@ -193,8 +496,13 @@ def main():
         demo = Demo(Path(scratch))
         try:
             demo.start()
-            demo.build_scene()
-            demo.capture(output)
+            if mode == '--record':
+                demo.record(output)
+            elif mode == '--window':
+                demo.window(output)
+            else:
+                demo.build_scene()
+                demo.capture(output)
         finally:
             demo.close()
     print('Captured and cleaned up: ' + str(output))

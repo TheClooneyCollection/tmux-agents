@@ -24,6 +24,10 @@ for capture in ('plain board', '\x1b[1mbold only\x1b[0m'):
         raise AssertionError('Release recipe accepted a colourless capture')
 for capture in ('\x1b[36mactive', '\x1b[1;38;5;180mpinned', '\x1b[38;2;12;34;56mtruecolour'):
     demo.require_colour(capture)
+scrubbed = demo.scrub('/tmp/demo-x/demo-studio progress', Path('/tmp/demo-x'))
+assert scrubbed == '~/demo-studio progress', scrubbed
+assert demo.leaks('see /Users/someone/project') and not demo.leaks(scrubbed)
+assert not demo.leaks(Path('ci/fixtures/demo-chat.ansi').read_text()), 'Chat fixture leaks private text'
 clean = shots.terminal_html('\x1b[31mMission one\x1b[0m\n\nMission two')
 padded = shots.terminal_html('\x1b[31mMission one\x1b[0m\n\nMission two\n \x1b[0m\n\x1b[39m\n')
 assert clean == padded, 'ANSI-only trailing rows must not enlarge the capture'
@@ -58,5 +62,7 @@ if [ "${RELEASE_DEMO_TEST:-0}" = 1 ]; then
   python3 ci/release-demo.py "$demo_output"
   test -s "$demo_output/focused-board.png"
   test -s "$demo_output/web-board.png"
+  python3 ci/release-demo.py --window "$demo_output"
+  test -s "$demo_output/window.png"
   echo 'PASS: live release demo workflow and cleanup'
 fi

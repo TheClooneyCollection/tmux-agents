@@ -21,19 +21,23 @@ import time
 from urllib.parse import urlparse
 
 
+COLORS = ['#24283b', '#f7768e', '#9ece6a', '#e0af68', '#7aa2f7',
+          '#bb9af7', '#7dcfff', '#c0caf5', '#565f89', '#f7768e',
+          '#9ece6a', '#e0af68', '#7aa2f7', '#bb9af7', '#7dcfff', '#ffffff']
+
+
+def color(index):
+    if index < 16:
+        return COLORS[index]
+    if index >= 232:
+        value = 8 + (index - 232) * 10
+        return '#{0:02x}{0:02x}{0:02x}'.format(value)
+    index -= 16
+    levels = [0, 95, 135, 175, 215, 255]
+    return '#%02x%02x%02x' % (levels[index // 36], levels[index // 6 % 6], levels[index % 6])
+
+
 def terminal_html(text):
-    colors = ['#24283b', '#f7768e', '#9ece6a', '#e0af68', '#7aa2f7',
-              '#bb9af7', '#7dcfff', '#c0caf5', '#565f89', '#f7768e',
-              '#9ece6a', '#e0af68', '#7aa2f7', '#bb9af7', '#7dcfff', '#ffffff']
-    def color(index):
-        if index < 16:
-            return colors[index]
-        if index >= 232:
-            value = 8 + (index - 232) * 10
-            return '#{0:02x}{0:02x}{0:02x}'.format(value)
-        index -= 16
-        levels = [0, 95, 135, 175, 215, 255]
-        return '#%02x%02x%02x' % (levels[index // 36], levels[index // 6 % 6], levels[index % 6])
     # ANSI resets on otherwise blank rows must not keep terminal padding alive.
     lines = text.splitlines()
     while lines and not re.sub(r'\x1b\[[0-9;]*m', '', lines[-1]).strip():
