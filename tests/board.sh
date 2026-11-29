@@ -359,6 +359,23 @@ finally:
  if process.poll() is None: process.kill(); process.wait()
  os.close(master)
  assert not process.stderr.read()
+# An empty running view tells the user there is nothing to follow, including in watch.
+(tmp/'empty-panes').write_text('')
+empty_env=dict(os.environ,XDG_STATE_HOME=str(tmp/'empty-state'),BOARD_FIXTURE=str(tmp/'empty-panes'))
+message='No unfinished missions or live agents'
+assert subprocess.check_output([cli,'board','--running'],env=empty_env,text=True)==message+'\n'
+assert json.loads(subprocess.check_output([cli,'board','--running','--json'],env=empty_env,text=True))['projects']==[]
+master, slave=pty.openpty()
+process=subprocess.Popen([cli,'board','--watch','30'],env=empty_env,stdin=slave,stdout=slave,stderr=subprocess.PIPE)
+os.close(slave)
+try:
+ frame()
+ assert message in frame(b'r')
+ os.write(master,b'q');assert process.wait(timeout=5)==0
+finally:
+ if process.poll() is None: process.kill();process.wait()
+ os.close(master)
+ assert not process.stderr.read()
 (root/'project/M3.log').unlink()
 VIEWS
 rm "$tmp/state/tmux-agents/missions/project/"*.mission

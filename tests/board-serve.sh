@@ -53,13 +53,17 @@ try:
   assert select.select([silent],[],[],12)[0], 'idle connection did not time out'
   assert silent.recv(1)==b'', 'idle connection was not closed'
  # UDP connect only selects a route; it sends no packet to this reserved address.
- with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as route:
-  route.connect(('192.0.2.1',9)); local_address=route.getsockname()[0]
- assert not local_address.startswith('127.'), local_address
  try:
-  with socket.create_connection((local_address,port),timeout=2): pass
- except ConnectionRefusedError: pass
- else: raise AssertionError(f'board accepts non-loopback connection at {local_address}')
+  with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as route:
+   route.connect(('192.0.2.1',9)); local_address=route.getsockname()[0]
+ except OSError as error:
+  print(f'SKIP: non-loopback binding check has no usable local route: {error}')
+ else:
+  assert not local_address.startswith('127.'), local_address
+  try:
+   with socket.create_connection((local_address,port),timeout=2): pass
+  except ConnectionRefusedError: pass
+  else: raise AssertionError(f'board accepts non-loopback connection at {local_address}')
  for host in (f'127.0.0.1:{port}',f'localhost:{port}','board.tail123.ts.net','board.tail123.ts.net:443'):
   with urlopen(Request(base+'/',headers={'Host':host}),timeout=5) as response: assert response.status==200,host
  for host in ('evil.example','board.tail123.ts.net.evil.example','evilts.net','ts.net','user@board.ts.net',f'127.0.0.1:{port+1}'):
