@@ -45,7 +45,7 @@ arguments cannot be reliably distinguished from task text.
                 (without --name: <agent>-<dir>-<N>)
   --role ROLE   choose agent, args and default name; see tmux-agents chain-config --args
   --plain       silence the plain-spawn warning inside a chain
-  --mission ID  append mission to role name (kind-project-role-mN); log spawn
+  --mission ID  put mission before role name (kind-project-mN-role); log spawn
                 --name/--exact override; collisions get -2, -3, ...
                 tag the agent for the mission; keep its existing owner
   --open        open the new agent for the user
@@ -659,10 +659,10 @@ spawn_depth="$((depth + 1))"
 cwd="$(tmux display-message -p -t "$self" '#{pane_current_path}')"
 kind="$(name_kind_for "$agent")" || die "unknown agent '$agent': not a configured profile or executable on PATH"
 if [ -n "$mission" ] && [ "$name_given" -eq 0 ]; then
-  # Keep the implicit role name and append the mission before collision suffixes.
+  # Put the mission before the implicit role name; keep collision suffixes last.
   # The validated ID is M followed by digits (Bash 3.2 has no ${var,,}).
   mission_prefix="$(name_for "$kind" "$cwd")"
-  name="$(unique_name "${mission_prefix%-*}-${name:+$name-}m${mission#M}")"
+  name="$(unique_name "${mission_prefix%-*}-m${mission#M}${name:+-$name}")"
 elif [ -n "$name" ]; then
   name="$(format_given_name "$kind" "$cwd" "$name" "$exact")"
   name="$(unique_name "$name")"

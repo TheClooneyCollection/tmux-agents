@@ -15,16 +15,29 @@ TMUX_AGENTS_NAME_FORMAT=prefixed expect_spawn flag-wins claude claude --exact --
 tmux set -gu @tmux_agents_name_format
 TMUX_AGENTS_NAME_FORMAT=exact expect_spawn env-default codex codex --name env-default
 expect_spawn codex-project-default codex codex --name default
-# Mission IDs append to the implicit role name, before collision suffixes.
+# Mission IDs precede the implicit role name; collision suffixes stay last.
 mission_id="$("$B/tmux-agents" mission add --from main 'Role names stay visible')"
-mission_suffix="m${mission_id#M}"
-expect_spawn "codex-project-worker-$mission_suffix" codex codex --role worker --mission "$mission_id"
-expect_spawn "claude-project-runner-$mission_suffix" claude claude --role runner --mission "$mission_id"
-expect_spawn "codex-project-$mission_suffix" codex codex --mission "$mission_id"
-expect_spawn "codex-project-worker-$mission_suffix-2" codex codex --role worker --mission "$mission_id"
-TMUX_AGENTS_NAME_FORMAT=exact expect_spawn "codex-project-worker-$mission_suffix-3" codex codex --role worker --mission "$mission_id"
+mission_name="m${mission_id#M}"
+expect_spawn "codex-project-$mission_name-worker" codex codex --role worker --mission "$mission_id"
+expect_spawn "claude-project-$mission_name-runner" claude claude --role runner --mission "$mission_id"
+expect_spawn "codex-project-$mission_name" codex codex --mission "$mission_id"
+expect_spawn "codex-project-$mission_name-worker-2" codex codex --role worker --mission "$mission_id"
+TMUX_AGENTS_NAME_FORMAT=exact expect_spawn "codex-project-$mission_name-worker-3" codex codex --role worker --mission "$mission_id"
 expect_spawn codex-project-mission-custom codex codex --role worker --mission "$mission_id" --name mission-custom
 expect_spawn mission-exact codex codex --role worker --mission "$mission_id" --name mission-exact --exact
+FZF_PROMPT='agents · all windows> ' "$B/tmux-agents" --list | tr '\0' '\n' >"$tmp/list"
+check 'picker retains mission before role' grep -Fq "codex·$mission_name-worker" "$tmp/list"
+"$B/tmux-dismiss" --from main "claude-project-$mission_name-runner" >"$tmp/dismiss"
+spawn --resume "claude-project-$mission_name-runner" >"$tmp/resume"
+check 'resume keeps mission before role' ready "$(pane_of "claude-project-$mission_name-runner")" claude
+# Previously assigned names stay intact when new mission agents start and resume.
+legacy_name="claude-project-runner-$mission_name"
+expect_spawn "$legacy_name" claude claude --name "$legacy_name" --exact --mission "$mission_id"
+expect_spawn "codex-project-$mission_name-worker-4" codex codex --role worker --mission "$mission_id"
+check 'existing role-first mission name stays live' ready "$(pane_of "$legacy_name")" claude
+"$B/tmux-dismiss" --from main "$legacy_name" >"$tmp/dismiss"
+spawn --resume "$legacy_name" >"$tmp/resume"
+check 'resume preserves old role-first mission name' ready "$(pane_of "$legacy_name")" claude
 # Depth reads the live option, with the invocation environment taking priority.
 TMUX_AGENTS_DEPTH=2 check 'default depth limit is two' reject codex --name depth-default
 tmux set -g @tmux_agents_max_depth 1
