@@ -6,6 +6,7 @@ import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from urllib.parse import parse_qs, urlsplit
 
 PAGE = r'''<!doctype html>
@@ -123,12 +124,20 @@ def make_handler(board_command):
     return Handler
 
 
+class BoardHTTPServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # The listener uses a numeric loopback address. HTTPServer's getfqdn
+        # adds an unnecessary resolver dependency before announcing readiness.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def main():
     port = int(sys.argv[1])
     if not 0 <= port <= 65535:
         raise ValueError('port must be between 0 and 65535')
     command = Path(__file__).resolve().with_name('tmux-agents-board')
-    with ThreadingHTTPServer(('127.0.0.1', port), make_handler(command)) as server:
+    with BoardHTTPServer(('127.0.0.1', port), make_handler(command)) as server:
         print(f'Mission board: http://127.0.0.1:{server.server_port}', flush=True)
         try:
             server.serve_forever()

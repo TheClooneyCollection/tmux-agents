@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Loopback HTTP lifecycle, read-only routes, full JSON history and snapshot failure.
+# Loopback HTTP lifecycle without DNS, read-only routes, history and startup diagnostics.
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-board-serve.XXXXXX")"
@@ -40,6 +40,12 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 cli, tmp=sys.argv[1],Path(sys.argv[2])
+# Real child servers must start even when reverse DNS is unavailable. This
+# would fail in HTTPServer.server_bind before the numeric-loopback override.
+site=tmp/'python-site';site.mkdir()
+(site/'sitecustomize.py').write_text('import socket\ndef unavailable(*args):\n raise RuntimeError("reverse DNS must not be needed")\nsocket.getfqdn = unavailable\n')
+os.environ['PYTHONPATH']=str(site)+os.pathsep+os.environ.get('PYTHONPATH','')
+os.environ['PYTHONFAULTHANDLER']='1'
 missions=tmp/'state/tmux-agents/missions/project'
 malicious='<script>alert("mission")</script> 汉字 & history'
 (missions/'M1.mission').write_text(f'id=M1\ntitle={malicious}\nowner=absent\nstatus=active\ncreated=1\nupdated=2\n')
@@ -135,6 +141,58 @@ def gone(pid):
  except ProcessLookupError: return True
  return False
 
+def startup_diagnostics(child, pid_file):
+ # Capture the blocked state before SIGABRT changes it. Diagnostic failures
+ # must not hide the original assertion; every external probe has a bound.
+ def probe(command, display=True):
+  print('diagnostic: '+shlex.join(command),file=sys.stderr,flush=True)
+  try:
+   result=subprocess.run(command,capture_output=True,text=True,timeout=5)
+   if display or result.returncode: print(result.stdout+result.stderr,file=sys.stderr,flush=True)
+   return result.stdout
+  except (OSError,subprocess.TimeoutExpired) as error:
+   print(f'diagnostic failed: {error}',file=sys.stderr,flush=True)
+   return ''
+ snapshot=probe(['ps','-axo','pid,ppid,pgid,stat,wchan,command'],display=False)
+ rows=[]
+ for line in snapshot.splitlines():
+  fields=line.split(None,2)
+  if len(fields)==3 and fields[0].isdigit() and fields[1].isdigit():
+   rows.append((int(fields[0]),int(fields[1]),line))
+ descendants={child.pid}
+ while True:
+  expanded=descendants|{pid for pid,parent,_ in rows if parent in descendants}
+  if expanded==descendants: break
+  descendants=expanded
+ print('board process tree (pid,ppid,pgid,stat,wchan,command):',file=sys.stderr)
+ for pid,_,line in rows:
+  if pid in descendants: print(line,file=sys.stderr)
+ fifos=list(tmp.glob('tmux-agents-board-projects.*.ready'))
+ if shutil.which('lsof') and fifos: probe(['lsof',*[str(path) for path in fifos]])
+ # Hold error files open across the board's EXIT cleanup, which unlinks them
+ # as soon as the aborted server closes the readiness FIFO.
+ errors=[]
+ for path in tmp.glob('tmux-agents-board-projects.*.error'):
+  try: errors.append((path,path.open()))
+  except OSError as error: print(f'{path}: {error}',file=sys.stderr)
+ try:
+  try:
+   server_pid=int(pid_file.read_text())
+   os.kill(server_pid,signal.SIGABRT)
+  except (OSError,ValueError) as error:
+   print(f'cannot abort server: {error}',file=sys.stderr)
+  # communicate drains stderr while waiting, including a stack copied by the
+  # board itself. It also bounds a server that remains blocked after SIGABRT.
+  try:
+   _,stderr=child.communicate(timeout=5)
+   print(f'board stderr: {stderr!r}',file=sys.stderr)
+  except subprocess.TimeoutExpired as error:
+   print(f'board still running after SIGABRT; stderr: {error.stderr!r}',file=sys.stderr)
+  for path,stream in errors:
+   print(f'{path}:\n{stream.read()}',file=sys.stderr,flush=True)
+ finally:
+  for _,stream in errors: stream.close()
+
 def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current', expected_all=False, startup_signal=None):
  master,slave=pty.openpty()
  fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',30,width,0,0))
@@ -147,7 +205,7 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
  pid_file.unlink(missing_ok=True)
  cleanup_file=tmp/'server.cleanup'
  cleanup_file.unlink(missing_ok=True)
- env=dict(os.environ, SERVE_PID=str(pid_file), SERVE_CLEANUP=str(cleanup_file), NO_COLOR='1', TMUX_AGENTS_PREFIX='agents')
+ env=dict(os.environ, TMPDIR=str(tmp), SERVE_PID=str(pid_file), SERVE_CLEANUP=str(cleanup_file), NO_COLOR='1', TMUX_AGENTS_PREFIX='agents')
  if terminal_error: env['WATCH_ERROR']='1'
  gate=tmp/'startup-gate'
  gate.unlink(missing_ok=True);os.mkfifo(gate)
@@ -220,6 +278,7 @@ kill() {
    while b'\x1b[J' not in data and time.monotonic()<deadline:
     if select.select([master],[],[],.1)[0]: data+=os.read(master,65536)
     assert child.poll() is None,(child.returncode,data,child.stderr.read()) if child.poll() is not None else data
+   if b'\x1b[J' not in data: startup_diagnostics(child,pid_file)
    assert b'\x1b[J' in data,('server wrapper reached; no complete frame after gate release',args,child.poll(),pid_file.read_text(),data)
    plain=re.sub(rb'\x1b\[[0-9;?]*[a-zA-Z]',b'',data).decode()
    footer=next(line for line in plain.splitlines() if line.startswith('serve '))
