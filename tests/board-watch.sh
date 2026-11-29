@@ -192,8 +192,12 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
             process.kill()
             process.wait()
             raise
-    assert code == (130 if quit_signal else 0), (code, data, process.stderr.read())
-    assert process.stderr.read() == b'', data
+    stderr = process.stderr.read()
+    context = {'height': height, 'width': width, 'watch': watch,
+               'extra': extra, 'quit_signal': quit_signal, 'toggle': toggle,
+               'all_missions': all_missions, 'code': code, 'stderr': stderr}
+    assert code == (130 if quit_signal else 0), (context, data)
+    assert stderr == b'', ('unexpected board stderr', context, data)
     if env.get('NO_COLOR'):
         assert re.search(rb'\x1b\[[0-9;]*m', data) is None, data
     if env.get('TEST_BLOCK_EXIT'):
