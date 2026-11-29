@@ -26,3 +26,11 @@ After upgrading Codex CLI and before a release, run `ci/codex-probe.sh` locally 
 By default it probes `~/.codex` and `codex-2nd` when that profile is present in `TMUX_AGENTS_CODEX_HOMES`. Repeat `--profile NAME` to select homes explicitly, and use `--binary PATH`, `--model MODEL` or `--timeout SECONDS` to select the CLI binary, model or per-profile time bound. The header prints the selected `tmux-agents` path and this checkout's `git describe`. It uses only a private `tmux -L` socket, a fake receiver and a harmless stub child; it removes that server, its message queue and temporary files on exit. Codex itself may need network access; the probe does not install, update or contact other agents.
 
 The session runs `codex exec`, whose originator is `codex_exec`. `tmux-spawn` launches an interactive Codex TUI, so its tool surface may differ. Treat this probe as an exec-path check; it does not claim to cover TUI-specific tool availability.
+
+## Release screenshots
+
+Run `python3 ci/release-demo.py /tmp/release-review` before drafting release notes. It builds a backdated demo-studio scene and a second project on a private tmux socket, verifies stub agents, captures a live `--watch --serve` pane with ANSI colour, and renders terminal and web PNGs through `release-shots.py`. It needs Chrome (`CHROME_BIN` overrides the macOS default); it stops the watch and HTTP server and removes demo state on exit. Outputs are `focused-board.ansi`, `focused-board.png` and `web-board.png`.
+
+Extend `Demo.build_scene` for the release's visible changes. Follow v2.1.0's colour and realistic scene; inspect both PNGs and choose an HTML image width that displays each at most about 400px tall. Keep output under TMPDIR, upload the PNGs as release assets only after review, and link those asset URLs in the notes. `CLICOLOR_FORCE` and `FORCE_COLOR` do not enable board colour in redirected output: use the live pane capture.
+
+Run `RELEASE_DEMO_TEST=1 bash tests/release-shots.sh </dev/null` to check the complete local recipe, including colour, scene content and server cleanup; the default suite checks colour rejection and PNG sizing without starting tmux.
