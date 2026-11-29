@@ -27,7 +27,7 @@ Claude and Codex have full support; other agents have [limited support](docs/age
 
 ## Core ideas
 
-- **Calm by default, yet always traceable.** The [board](docs/guide.md#mission-board) shows each mission and its agent tree; full mission history and earlier done missions are a key away in watch mode, and hidden agents are accessible from the agent list.
+- **Calm by default, yet always traceable.** The [board](docs/guide.md#mission-board) shows each mission and its agent tree; history, done missions and hidden agents are a key away.
 - **Visible and steerable.** Every agent is a real tmux pane you can see ([`prefix + a`](docs/guide.md#watch-and-navigate)), open, answer or redirect at any time.
 - **Cheap to run.** The main agent only coordinates at a high level. The rest of the work goes to [role agents](docs/guide.md#sub-agents) on models sized for each job, and progress travels as [quiet notes](docs/guide.md#how-messages-flow), not full replies.
 - **Local and plain.** Persistent state is files on disk and the tools are scripts on top of tmux: no database or separate service to manage. The optional web board listens only when you ask for it.
