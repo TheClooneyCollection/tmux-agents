@@ -114,7 +114,7 @@ A Claude/Codex main receives the chain request; other executables receive no ini
 
 Inspect all seven roles and model arguments with `tmux-agents chain-config --args --sources`; roles accept Claude, Codex, configured profiles or executable basenames on PATH. `tmux-agents status` includes the resolved roles. All seven agents and their args are snapshotted at chain launch and forwarded to descendants; `@role main` identifies the main pane. A main started outside the chain launcher claims it with `tmux-agents role main --from ME`, so the board pins its tree. See [Chain roles](configuration.md#chain-roles) for settings and precedence.
 
-Main tracks independent missions without a cap using `tmux-agents mission add TITLE`, `show ID`, `list` and `tmux-agents board --watch`. Only the owner writes a mission; main may set any mission. `tmux-spawn --role designer --mission ID --open "brief"` validates the mission, assigns its new owner, logs the spawn and opens the pane for the user. After plan approval, `--role interface --member --mission ID` transfers ownership to the interface; its workers use `--role worker` without taking ownership.
+Main tracks independent missions without a cap using `tmux-agents mission add TITLE`, `show ID`, `list` and `tmux-agents board --watch`. Only the owner writes a mission; main may set any mission. `tmux-spawn --role designer --mission ID --open "brief"` validates the mission, assigns its new owner, logs the spawn and opens the pane for the user. After plan approval, `--role interface --member --mission ID` transfers ownership to the interface; its workers use `--role worker --mission ID` without taking ownership.
 
 `tmux-agents mission set ID --status S [--notify PEER] [--notice]` changes state and optionally sends a note, or a notice with `--notice`. The default notification is `ID status: old -> new`. `mission done ID "report path or summary" [--notify NAME]` marks done, logs completion and optionally sends a note. `tmux-ask --note PEER --mission ID "progress"` and `tmux-agent-report --mission ID "progress"` also append local mission progress; `mission log ID TEXT --kind K` remains available. Routine updates are notes; send the awaited completion reply separately. Main dismisses the team only after that reply, once changes are landed and checks complete. See the [chain skill](../skills/agent-chain/SKILL.md#missions) for the approval and landing flow.
 
@@ -266,29 +266,29 @@ Message markers separate agent text from any user draft submitted with it. Agent
 Agents use `tmux-spawn --role ROLE` for chain helpers so configured agents, profiles and model arguments are honored:
 
 ```sh
-tmux-spawn --role reviewer --name auth-review 'Review src/auth.ts'
+tmux-spawn --role reviewer --mission M5 'Review src/auth.ts'
 ```
 
-Use the same direct stdin or quoted positional brief forms as messages. Put positional task text before `-- ARGS` when also passing agent arguments.
+Use an existing mission ID for mission work. Use the same direct stdin or quoted positional brief forms as messages. Put positional task text before `-- ARGS` when also passing agent arguments.
 
 ### Start a helper
 
 Without `--role` or an explicit agent, helpers inherit the named caller's recorded agent kind and Codex profile, ahead of the calling process's environment. Without a recorded kind, the pinned agent or configured `CODEX_HOME` supplies the default. Plain `codex` uses its default home. Use a bare agent selector only for a user-requested agent override; `--role R WORD` accepts only `claude`, `codex` or configured profiles; other executables use a leading AGENT selector. For other executables, a supplied spawn task is not sent: use the printed full name and resend the actual brief with `tmux-ask` once the agent is at its prompt. See [manual task delivery](agents.md#sending-the-first-task). They open hidden, one window each in a project session such as `agents-api`. Use the full name printed by spawn; [naming rules](#renaming-agents) apply.
 
-`tmux-spawn --role ROLE` selects a role's configured agent, model arguments and name; `--name` overrides the name. A positional agent wins over the role agent and warns when role args are dropped. `-- ARGS` replaces role args; bare `--` clears them. Roles apply only to new helpers, not main or resumed agents. Inspect them with `tmux-agents status` or `tmux-agents chain-config --args --sources`. The new pane records its canonical role in `@role`.
+`tmux-spawn --role ROLE` selects a role's configured agent, model arguments and name; `--mission ID` replaces the default role name with `<kind>-<project>-<lowercase ID>` (for example `codex-tmux-agents-m20`), adding `-2`, `-3`, ... on collision. Explicit `--name` and `--exact` retain precedence. Without `--mission`, naming stays unchanged. A positional agent wins over the role agent and warns when role args are dropped. `-- ARGS` replaces role args; bare `--` clears them. Roles apply only to new helpers, not main or resumed agents. Inspect them with `tmux-agents status` or `tmux-agents chain-config --args --sources`. The new pane records its canonical role in `@role`.
 
 Pass agent CLI arguments after `--`. They follow the flags tmux-agents adds, work with `--split`, `--member` and `--for`, and are saved for `--resume`. On resume, omit `--` to reuse saved args, supply `-- ARGS...` to replace and save them, or use a bare `--` to clear them:
 
 ```sh
-tmux-spawn --role reviewer --name auth-review -- --model fable
-tmux-spawn --role worker --name auth-tests -- --model MODEL
+tmux-spawn --role reviewer --mission M5 -- --model fable
+tmux-spawn --role worker --mission M5 -- --model MODEL
 ```
 
 `--` now always separates agent arguments; it no longer introduces task text. Put positional task text before `--`, or use stdin. A lone multi-word value after `--` produces a warning when it looks like the former task form; arbitrary positional arguments cannot be identified reliably.
 
 | Spawn option | Effect |
 | --- | --- |
-| `--mission ID` | Validate the mission first, make the new agent its owner and log `spawned NAME (role)`. |
+| `--mission ID` | Validate the mission, use its ID for the default name and log `spawned NAME (role)`. Transfer ownership only for designer/interface (including secondary) or calls without `--role`; other roles preserve the existing owner. |
 | `--open` | Open the new agent for the user after spawn. |
 | `--plain` | Silence the warning about inheriting an agent instead of selecting a role. |
 | `--split PEER` | Place the helper visibly beside a named pane, using the caller's directory. |

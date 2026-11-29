@@ -107,11 +107,11 @@ Whenever you would start a sub agent (your built-in Agent/Task tool, spawned or 
 Use `--role` for chain helpers so the configured agent, account and model are honored:
 
 ```sh
-tmux-spawn --role worker --name auth-tests 'Add tests for src/auth.ts and report the results.'
+tmux-spawn --role worker --mission M5 'Add tests for src/auth.ts and report the results.'
 tmux-spawn --role designer --mission M5 --open 'Discuss the approved goal and write its plan.'
 ```
 
-`--mission ID` validates the mission before spawning, assigns the new agent as owner and logs `spawned NAME (role)`. Use it for mission ownership transfers, not for every worker on the same mission. `--open` shows the new pane to the user. `--role` records the canonical role in `@role`; `secondary` becomes `interface`.
+`--mission ID` validates the mission, defaults the name to `<kind>-<project>-<lowercase ID>` (with collision suffixes) and logs `spawned NAME (role)`. Pass it for mission work. Only designer/interface or calls without `--role` transfer ownership; other roles keep the existing owner. Explicit `--name`/`--exact` override mission naming. Without `--mission`, naming stays unchanged. `--open` shows the new pane to the user. `--role` records the canonical role in `@role`; `secondary` becomes `interface`.
 
 Inspect the resolution line after `spawned ...`: `role=ROLE agent=AGENT args="ARGS" source=SRC`. Sources are `default`, `option`, `chain`, `positional` or `inherited`. A plain spawn prints `role=none agent=KIND args="" source=inherited`. Without `--role` or an explicit agent, chain callers get an inheritance warning; `--plain` silences it. Use a bare AGENT only when the user asks for a different agent. `--role R WORD` accepts only `claude`, `codex` or configured profiles as the override; use a leading AGENT for another executable. The override replaces the role agent and warns if role args are dropped; `-- ARGS` supplies replacement args (bare `--` clears them).
 
