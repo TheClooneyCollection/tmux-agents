@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-11-30 | [Interface preambles for spawned agents](2026-11-30-role-preamble.md) |
 | 2026-11-29 | [Four CI suite shards](2026-11-29-ci-suite-shards.md) |
 | 2026-11-29 | [Keep user waits visible](2026-11-29-waiting-user-visible.md) |
 | 2026-11-29 | [Logging a decision resumes a blocked mission](2026-11-29-decision-clears-needs.md) |
