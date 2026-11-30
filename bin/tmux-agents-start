@@ -4,7 +4,8 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 usage() {
-  echo 'usage: tmux-agents start AGENT [--name NAME [--exact]] [-- ARGS...]'
+  echo 'usage: tmux-agents start AGENT [--name NAME [--exact]] [--role ROLE] [-- ARGS...]'
+  echo '       tmux-agents start ROLE [--name NAME] [-- ARGS...]'
   echo '       tmux-agents start chain [DIR] [--target session[:index]] [--name NAME] [--main AGENT] [--main-resume ID] [--interface AGENT (alias --secondary)] [--worker AGENT] [--designer AGENT] [--reviewer AGENT] [--runner AGENT] [--researcher AGENT]'
 }
 case "${1:-}" in -h|--help) usage; exit 0 ;; '') usage >&2; exit 1 ;; esac
@@ -30,6 +31,7 @@ unset TMUX_START_CHAIN_RESUME
 kind="$1"; shift
 name="" window="" target="" dir="$PWD"
 explicit_exact=0
+start_role=""
 if [ "$kind" = chain ]; then
   have_dir=0
   role_args=()
@@ -81,14 +83,41 @@ For env/option/default choices, apply applicable CLAUDE.md/AGENTS.md member pref
   if full_agent_kind "$kind"; then set -- "$prompt"
   else set --; start_chain_work=0; fi
 else
+  role_launch=""
+  case "$kind" in
+    main|designer|interface|secondary|worker|reviewer|runner|researcher)
+      chain_role_canon "$kind" role_launch
+      start_role="$role_launch"
+      chain_roles_resolve "$role_launch"
+      role_agent_var="chain_$role_launch"
+      kind="${!role_agent_var}"
+      start_name_exact=1 ;;
+  esac
+  agent_args_given=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --name) [ -n "${2:-}" ] || die '--name needs a name'; name="$2"; shift 2 ;;
+      --role)
+        [ -n "${2:-}" ] && [[ $2 != --* ]] || die '--role needs a role'
+        chain_role_canon "$2" start_role; shift 2 ;;
       --exact) start_name_exact=1; explicit_exact=1; shift ;;
-      --) shift; break ;;
+      --) agent_args_given=1; shift; break ;;
       *) die "unknown launcher argument '$1' (agent arguments follow --)" ;;
     esac
   done
+  if [ -n "$role_launch" ]; then
+    [ "$start_role" = "$role_launch" ] || die '--role conflicts with the selected role'
+    if [ -z "$name" ]; then
+      project="${dir##*/}"
+      name="${project:-root}-$role_launch"
+    fi
+    if [ "$agent_args_given" = 0 ]; then
+      role_args_var="chain_${role_launch}_args"
+      agent_args=()
+      read -r -a agent_args <<< "${!role_args_var}"
+      set -- ${agent_args[@]+"${agent_args[@]}"}
+    fi
+  fi
 fi
 [ "$explicit_exact" != 1 ] || [ -n "$name" ] || die '--exact requires --name'
 name_kind_for "$kind" >/dev/null || die "unknown agent '$kind': not a configured profile or executable on PATH"
@@ -166,7 +195,7 @@ agent_id="$(new_agent_id)"
 # Only clean our identity: a replacement must never be erased by an old exit.
 # shellcheck disable=SC2329
 finish() {
-  local resume_kind resume_name resume_sid
+  local resume_kind resume_name resume_sid resume_role
   if [ -n "${chain_delivery_pid:-}" ]; then
     kill "$chain_delivery_pid" 2>/dev/null || true
     wait "$chain_delivery_pid" 2>/dev/null || true
@@ -175,9 +204,10 @@ finish() {
     resume_kind="$(record_get "$agent_id" kind)"
     resume_name="$(record_get "$agent_id" name)"
     resume_sid="$(record_get "$agent_id" id)"
+    resume_role="$(tmux show-option -pqv -t "$pane" @role)"
     clear_agent "$pane"
     tmux set-option -p -t "$pane" @resume_shell 1
-    print_top_level_resume_hint "$resume_kind" "$resume_name" "$resume_sid"
+    print_top_level_resume_hint "$resume_kind" "$resume_name" "$resume_sid" "$resume_role"
   fi
   launch_env_restore
 }
@@ -190,7 +220,8 @@ elif [ -n "$name" ]; then
   name="$(unique_name "$name")"
 else name="$(name_for "$prefix" "$dir")"; fi
 set_name "$pane" "$name"
-[ "${TMUX_START_CHAIN_ROLE:-}" != main ] || tmux set-option -p -t "$pane" @role main
+[ "${TMUX_START_CHAIN_ROLE:-}" != main ] || start_role=main
+[ -z "$start_role" ] || tmux set-option -p -t "$pane" @role "$start_role"
 unset TMUX_START_CHAIN_ROLE
 record_set "$agent_id" name "$name"
 record_set "$agent_id" kind "$kind"

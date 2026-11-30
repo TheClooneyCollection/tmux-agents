@@ -129,6 +129,8 @@ cd tmux-agents
 3. 告诉 main 你的目标，例如“给 parser 加测试，并安排 review”，在看板上看它建立任务、派出助手。
 4. 按 `prefix + a` 预览某个助手，或打开它给出指示。
 
+用 `tmux-agents start main` 在当前 pane 启动配置的 main，或用 `tmux-agents start main -- --resume ID` 恢复 Claude 会话。按角色启动时使用配置的 agent 和参数，名称固定为 `<project>-<role>`；`--name NAME` 可覆盖名称，`-- ARGS` 可替换角色参数。要指定 agent，使用 `tmux-agents start AGENT --role ROLE`。
+
 用 `tmux-agents chain-config --args` 查看配置的角色和模型参数。详见[启动方式](docs/guide.md#starting-agents)。
 
 每天重开项目及其 main agent 时，运行 `tmux-agents main-sequence`，按[配置顺序打开项目](docs/guide.md#project-launchers)，并通过各自的 `resume=` 设置恢复 main 对话。

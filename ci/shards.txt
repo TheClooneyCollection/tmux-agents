@@ -9,6 +9,7 @@
 0 fzf-fields.sh
 0 install-guard.sh
 0 member-ui.sh
+0 missing-role.sh
 0 mission.sh
 0 notes-hooks.sh
 0 preview-header.sh

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Launch a configured role directly with `tmux-agents start main` (or another role), using its agent, arguments and exact `<project>-<role>` name. `--name` overrides the name; explicit `-- ARGS` replaces role arguments. `start AGENT --role ROLE` also assigns a role, and exit resume commands retain it.
+- Warn on stderr in status and explicit needs-you when a tracked caller has no role, with a command to claim it. Hookless panes with roles get a shorter `start ROLE` relaunch suggestion.
+
 - Keep same-mission workers nested under their done or idle parent in every terminal and web board view. Done parents with active descendants stay visible and do not contribute to folded done counts.
 
 - Warn in `tmux-agents status` and `tmux-agent-report --needs-you` when a tracked pane lacks launcher hook configuration, with a relaunch command to restore automatic state updates.

@@ -91,10 +91,13 @@ Runtime discovery is unchanged: empty account maps still fall back to tmux setti
 From a tmux shell:
 
 ```sh
-tmux-agents start AGENT [--name NAME [--exact]] [-- AGENT ARGS]
+tmux-agents start AGENT [--name NAME [--exact]] [--role ROLE] [-- AGENT ARGS]
+tmux-agents start ROLE [--name NAME] [-- AGENT ARGS]
 ```
 
 Choose `claude`, `codex`, a configured Codex profile or an executable basename on PATH; profiles take precedence over same-named executables. The launcher names the pane. For Claude/Codex it pins identity and supplies turn tracking without editing global agent configuration. Other executables have [limited support](agents.md), without automatic tracking, permission setup or resume. It keeps the agent's permission defaults. Arguments after `--` pass through unchanged, including resume arguments; top-level sessions cannot be reopened with `tmux-spawn --resume`.
+
+`start main` (or designer, interface, worker, reviewer, runner, researcher) uses the configured role agent and arguments and names the pane `<project>-<role>` exactly, with project taken from the current directory basename. `--name` overrides that exact name; `secondary` aliases interface. Arguments after `--` replace role defaults; a bare `--` clears them. `start AGENT --role ROLE` assigns the role without changing the selected agent or supplying role arguments. Both forms validate roles like `tmux-agents role ROLE`. Status and explicit needs-you warn on stderr when a tracked caller has no role; claim it with `tmux-agents role ROLE --from NAME`. Exit resume hints preserve the role.
 
 Plain Claude/Codex launches start idle. Incoming requests, progress reports or turn-start hooks start work; opaque agent arguments do not change the initial state. Agents without tracking show `-` and no worked time, but can still exchange messages. Codex shell wrappers pin identity only; prefer `start` for tracking.
 
@@ -408,7 +411,7 @@ Agent commands below use actual names for `ME`/`PEER`. See each command's `--hel
 
 | Command | Purpose |
 | --- | --- |
-| `tmux-agents start AGENT [-- AGENT ARGS]` | Launch an independent agent; Claude/Codex have tracking. |
+| `tmux-agents start AGENT [--role ROLE] [-- AGENT ARGS]` | Launch an independent agent; Claude/Codex have tracking. |
 | `tmux-agents start chain [DIR] [--target session[:index]] [--name NAME] [--main AGENT] [--main-resume ID] [--interface AGENT] [--worker AGENT] [--designer AGENT] [--reviewer AGENT] [--runner AGENT] [--researcher AGENT]` | Start a chain in a new window. |
 | `tmux-agents chain [DIR]` | Pick or launch a project chain. |
 | `tmux-agents main-sequence` | Open or edit configured project windows. |
