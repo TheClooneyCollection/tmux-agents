@@ -46,9 +46,12 @@ tmux -L "$sock" set -g default-shell /bin/sh
 cleanup() { local status=$?; if [ "$status" != 0 ]; then
   cat "$tmp/warn" "$tmp/command-warnings" 2>/dev/null || true
   tmux -L "$sock" list-windows -a 2>/dev/null || true
+  tmux -L "$sock" list-panes -a -F '#{session_name}:#{window_index} pane=#{pane_id} dead=#{pane_dead} command=#{pane_current_command} agent=#{@agent_id} resume_shell=#{@resume_shell}' 2>/dev/null || true
+  printf 'Last returned-shell observation: %s\n' "${shell_observation:-not checked}" >&2
 fi
 cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
+trap 'printf "FAIL main-sequence-restore line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 wait_file() { local i; for ((i=0;i<200;i++)); do [ ! -s "$1" ] || return 0; sleep .05; done; return 1; }
 
 export TMUX_MAIN_SEQUENCE_CONFIG="$tmp/projects"
@@ -239,9 +242,31 @@ for option in owner pane shell command resume; do
 done
 TMUX_MAIN_SEQUENCE_SESSION=outside "$B/tmux-agents" main-sequence --no-attach
 [ "$(tmux show-option -wqv -t "$adopt_pane" @main_sequence_resume)" = "$next_id" ]
-tmux send-keys -t "$adopt_pane" C-c
-returned_to_shell() { [ -z "$(tmux display -p -t "$adopt_pane" '#{@agent_id}')" ]; }
+# EOF lets the cat stub exit normally. SIGINT can terminate the outer
+# noninteractive launch shell too, after its child has cleared @agent_id.
+returned_to_shell() {
+  local target="${1:-$adopt_pane}" marks
+  if ! marks="$(tmux display -p -t "$target" '#{pane_dead}|#{@agent_id}|#{@resume_shell}|#{pane_current_command}' 2>/dev/null)"; then
+    shell_observation="$target missing"
+    return 1
+  fi
+  shell_observation="$target $marks"
+  # pane_current_command may report bash, sh or dash for /bin/sh. The next
+  # assertion proves shell readiness by executing input, not by guessing a name.
+  [ "${marks%|*}" = '0||1' ]
+}
+# Regression: a failed lookup is not an empty-agent returned shell.
+if adopt_pane=%999999999 returned_to_shell; then
+  echo 'FAIL missing pane was accepted as a returned shell' >&2
+  exit 1
+fi
+tmux send-keys -t "$adopt_pane" C-d
 wait_for returned_to_shell
+# Verify the shell actually handles input, rather than racing launcher cleanup.
+tmux send-keys -t "$adopt_pane" -l "printf 'returned\n' > '$tmp/returned-shell-ready'"
+tmux send-keys -t "$adopt_pane" Enter
+wait_file "$tmp/returned-shell-ready"
+[ "$(cat "$tmp/returned-shell-ready")" = returned ]
 tmux rename-window -t "$adopt_pane" adopted-shell
 wait_for contains "name=adopted-shell role=main resume=$next_id"
 echo 'PASS adopted mains retain the saved conversation after agent exit and window rename'
