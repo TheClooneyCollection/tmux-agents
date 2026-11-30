@@ -125,4 +125,38 @@ check 'profile launch retains exact role name' test "$(tmux show -pqv -t "$profi
 check 'profile launch sets worker role' test "$(tmux show -pqv -t "$profile" @role)" = worker
 check 'profile role args passed' grep -Fxq env-model "$tmp/$profile.args"
 check 'profile home pinned' grep -Fq "$tmp/profile" "$tmp/$profile.args"
+# Claude role templates use the final pane name, including collision suffixes.
+"$B/tmux-agents" chain-config set main claude -- --name '{name}' --remote-control '{name}' > "$tmp/configured"
+for variant in fresh resume collision explicit empty; do
+  extra='--name template'
+  case "$variant" in
+    resume) extra='--name resumed -- --resume saved-conversation' ;;
+    collision) extra='--name template' ;;
+    explicit) extra='--name explicit -- --name literal-{name}' ;;
+    empty) extra='--name cleared --' ;;
+  esac
+  p="$(tmux new-window -d -P -F '#{pane_id}' -c "$tmp" "'$B/tmux-agents' start main $extra; exec cat")"
+  check "Claude template $variant launches" wait_marker "$p"
+  actual="$(tmux show -pqv -t "$p" @agent)"
+  python3 - "$tmp/$p.args" "$actual" "$variant" <<'PYTEST'
+import sys
+args=open(sys.argv[1]).read().splitlines()
+name,variant=sys.argv[2:]
+if variant in ('fresh','resume','collision'):
+    assert args[args.index('--name')+1]==name,args
+    assert args[args.index('--remote-control')+1]==name,args
+    if variant=='resume': assert args[-2:]==['--resume','saved-conversation'],args
+    if variant=='collision': assert name!='template',name
+elif variant=='explicit':
+    assert args[-2:]==['--name','literal-{name}'],args
+    assert '--remote-control' not in args,args
+else: assert '--remote-control' not in args and '--name' not in args,args
+PYTEST
+  check "Claude template $variant argv" test "$?" = 0
+done
+tmux set -g @tmux_agents_chain_main codex
+tmux set -g @tmux_agents_chain_main_args '--model {name}'
+p="$(tmux new-window -d -P -F '#{pane_id}' -c "$tmp" "'$B/tmux-agents' start main; exec cat")"
+check 'Codex template fixture launches' wait_marker "$p"
+check 'Codex role args remain literal' grep -Fxq '{name}' "$tmp/$p.args"
 exit "$fail"

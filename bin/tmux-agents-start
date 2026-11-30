@@ -32,6 +32,7 @@ kind="$1"; shift
 name="" window="" target="" dir="$PWD"
 explicit_exact=0
 start_role=""
+role_template_count=0
 if [ "$kind" = chain ]; then
   have_dir=0
   role_args=()
@@ -111,11 +112,16 @@ else
       project="${dir##*/}"
       name="${project:-root}-$role_launch"
     fi
-    if [ "$agent_args_given" = 0 ]; then
+    # A resume-only Claude invocation keeps role defaults, so configured
+    # conversation/Remote Control names also apply when reopening a main.
+    resume_only=0
+    if [ "$kind" = claude ] && [ "$#" = 2 ] && [ "$1" = --resume ]; then resume_only=1; fi
+    if [ "$agent_args_given" = 0 ] || [ "$resume_only" = 1 ]; then
       role_args_var="chain_${role_launch}_args"
       agent_args=()
       read -r -a agent_args <<< "${!role_args_var}"
-      set -- ${agent_args[@]+"${agent_args[@]}"}
+      role_template_count=${#agent_args[@]}
+      set -- ${agent_args[@]+"${agent_args[@]}"} "$@"
     fi
   fi
 fi
@@ -220,6 +226,15 @@ elif [ -n "$name" ]; then
   name="$(unique_name "$name")"
 else name="$(name_for "$prefix" "$dir")"; fi
 set_name "$pane" "$name"
+if [ "$kind" = claude ] && [ "$role_template_count" -gt 0 ]; then
+  expanded_args=() index=0
+  for arg in "$@"; do
+    if [ "$index" -lt "$role_template_count" ]; then arg="${arg//\{name\}/$name}"; fi
+    expanded_args+=("$arg")
+    index=$((index + 1))
+  done
+  set -- "${expanded_args[@]}"
+fi
 [ "${TMUX_START_CHAIN_ROLE:-}" != main ] || start_role=main
 [ -z "$start_role" ] || tmux set-option -p -t "$pane" @role "$start_role"
 unset TMUX_START_CHAIN_ROLE

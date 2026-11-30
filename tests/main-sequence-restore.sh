@@ -71,6 +71,7 @@ wait_for() {
 }
 contains() { grep -q -- "$1" "$TMUX_MAIN_SEQUENCE_CONFIG"; }
 absent() { ! contains "$1"; }
+"$B/tmux-agents" chain-config set main claude -- --name '{name}' --remote-control '{name}' >/dev/null
 "$B/tmux-agents" main-sequence --no-attach
 main="$(tmux display -p -t main:0.0 '#{pane_id}')"
 other="$(tmux display -p -t main:1.0 '#{pane_id}')"
@@ -84,6 +85,8 @@ python3 - "$tmp/$main.args" "$id" <<'CHECK'
 import sys
 args=open(sys.argv[1],'rb').read().split(b'\0')[:-1]
 assert args[-2:]==[b'--resume',sys.argv[2].encode()],args
+assert args[args.index(b'--name')+1]==args[args.index(b'--remote-control')+1]
+assert b'{name}' not in args
 CHECK
 [ "$(tmux list-panes -t main:0 -F '#{pane_id}' | wc -l | tr -d ' ')" = 3 ]
 tmux list-panes -t main:0 -F '#{pane_left} #{pane_top} #{pane_width} #{pane_height}' > "$tmp/layout"
