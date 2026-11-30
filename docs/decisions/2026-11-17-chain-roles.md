@@ -11,7 +11,7 @@ The dotfiles chain asked this chain to reduce the waste. A design agent produced
 ## Discussion log
 
 1. **Rotation.** The plan rotated the secondary when a request left the tree clean. The user pointed out that several things run at once, so one secondary would never be idle. Decision: one secondary + worker pair per mission, dismissed at mission end; other missions are unaffected. Each mission has its own worktree; landing is one at a time (rebase, `--ff-only`).
-2. **Keeping main on top.** With many pairs, main needs one place to look: a mission board (one row per mission, each secondary edits only its row), mission tags on messages, batched user decisions.
+2. **Keeping main on top.** With many pairs, main needs one place to look: a mission board (one row per mission, each secondary edits only its row), plain-text mission labels at the start of messages, batched user decisions.
 3. **No mission cap.** Main proposed three concurrent missions. The user: "sometimes we were running 10 workers all at once." No cap.
 4. **Split the roles.** The user observed main mostly chats, while the secondary mixes delegation, long design sessions and running many commands. Proposed roles: main, interface, designer/planner (UI/UX and engineering), command runner, worker, plus an occasional strong model (Fable) for review or design. Each role gets its own agent type and model.
 5. **Main's additions.** Prefer scripts over an LLM command runner (a script costs no tokens); keep a Haiku runner for ad-hoc runs and CI watching. Add a researcher (Sonnet) that reads the codebase and returns a summary. Configure roles in one table and spawn with `--role`. The Sonnet interface makes no judgment calls. Track usage per role. Only main is long-lived.

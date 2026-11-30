@@ -501,7 +501,7 @@ done
 
 [ -n "$target" ] || [ "$reply" -eq 1 ] || { usage >&2; exit 1; }
 [ "$note" -eq 0 ] || [ "$((reply + notice))" -eq 0 ] || die '--note conflicts with --reply and --notice'
-[ -z "$mission" ] || [ "$note" -eq 1 ] || die '--mission requires --note'
+[ -z "$mission" ] || [ "$note" -eq 1 ] || die '--mission requires --note; for requests, start the message with [M<N> ...]'
 [ "$summary_given" -eq 0 ] || [ "$message_file_given" -eq 0 ] || die "--summary conflicts with --message-file"
 # Read-only preflight before retaining a summary or publishing a note.
 if [ -n "$mission" ]; then
