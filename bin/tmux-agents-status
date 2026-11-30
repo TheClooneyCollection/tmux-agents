@@ -18,7 +18,7 @@ done
 [ -n "$FROM_PANE" ] || trusted_pane || die 'untrusted pane: pass --from ME'
 require_tmux
 # Empty fields are deliberate: awk preserves them, unlike read with tab IFS.
-snapshot="$(tmux list-panes -a -F '#{pane_id}	#{@agent}	#{@role}	#{@parent}	#{pane_current_command}	#{@state}	#{@state_since}	#{@perm_since}	#{@msg_waiting_since}	#{pane_dead}	#{@tracked}	#{@shell}	#{@peers}	#{@agent_id}	#{pane_current_path}	#{session_name}:#{window_index}.#{pane_index}	#{@activity}')"
+snapshot="$(tmux list-panes -a -F '#{pane_id}	#{@agent}	#{@role}	#{@parent}	#{pane_current_command}	#{@state}	#{@state_since}	#{@perm_since}	#{@msg_waiting_since}	#{pane_dead}	#{@tracked}	#{@shell}	#{@peers}	#{@agent_id}	#{pane_current_path}	#{session_name}:#{window_index}.#{pane_index}	#{@activity}	#{@launch_hooks}')"
 # Grouped sessions list shared panes more than once; keep their first row.
 pane_field() { printf '%s\n' "$snapshot" | awk -F '\t' -v p="$1" -v field="$2" '$1==p {print $field; exit}'; }
 # Saved kinds preserve configured profile names and avoid displaying node/cat.
@@ -89,6 +89,7 @@ END {
     printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",f[p,2],p,f[p,5],f[p,16],status(p),since(p),(waiting[p]!=""?waiting[p]:"-")
   }
 }'
+warn_launch_hooks "$(pane_field "$self" 11)" "$(pane_field "$self" 18)" "$name"
 if [ -n "$peer" ]; then tmux capture-pane -p -t "$target" | tail -n 5; exit 0; fi
 printf 'roles:\n'
 "$here/tmux-agents-chain-config" --args --sources

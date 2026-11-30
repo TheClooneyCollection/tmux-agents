@@ -70,6 +70,8 @@ printf '{"id":1,"at":%s,"from_name":"worker","message_id":"maabb","text":"PRIVAT
 find "$XDG_STATE_HOME" -type f -exec cksum {} \; | sort > "$tmp/before"
 tmux show-options -p -t %0 > "$tmp/options-before"
 run > "$tmp/out"
+grep -q 'WARNING: launch hooks not verified' "$tmp/out"
+grep -q 'tmux-agents start' "$tmp/out"
 grep -q '^you: claude-project-main (%0) role=main parent=- depth=0' "$tmp/out"
 grep -q 'waiting on codex-project-secondary' "$tmp/out"
 grep -q '^roles:' "$tmp/out"
@@ -131,6 +133,9 @@ git add -f HANDOFF.md
 run > "$tmp/out"
 grep -q 'HANDOFF.md: WARNING: tracked' "$tmp/out"
 if grep -q PRIVATE "$tmp/out"; then exit 1; fi
+"$here/bin/tmux-agent-report" --from claude-project-main --needs-you 'Await answer' > "$tmp/report" 2> "$tmp/warning"
+grep -q 'WARNING: launch hooks not verified' "$tmp/warning"
+[ "$(tmux show-option -pqv -t %0 @state)" = needs_you ]
 # Legacy pane names are literal, even when they contain awk escape sequences.
 caller='claude-project-\name'
 peer='codex-project-\target'
