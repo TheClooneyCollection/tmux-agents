@@ -40,6 +40,11 @@ print(($color ? "\033[38;5;117m" : ''), "$glyph worker", ($color ? "\033[0m" : '
 print "last row\n";
 print $ENV{BOARD_SHOW_DONE} eq '1' ? "finished helper\n" : "✓ 1 done\n";
 print "view=$ENV{BOARD_VIEW}\n" if $ENV{TEST_BLOCK};
+if ($ENV{TEST_VIEWS}) {
+    print "view=$ENV{BOARD_VIEW} cursor=$ENV{BOARD_CURSOR}\n";
+    open my $selection, '>', $ENV{BOARD_SELECTION_FILE} or die $!;
+    print {$selection} "M1 3\n"; close $selection;
+}
 if ($ENV{TEST_TOGGLE}) {
     print $ENV{BOARD_ALL} eq '1' ? "M1 Earlier mission\n  ✓ Shipped earlier mission\n" : "… 1 earlier done: M1\n";
 }
@@ -70,10 +75,11 @@ assert result.returncode == 0 and b'\x1b' not in result.stdout, result
 assert '⠿'.encode() in result.stdout, result.stdout
 assert b'a all missions' not in result.stdout, result.stdout
 help_text = subprocess.check_output([board, '--help'])
+assert b'current view key returns to previous view' in help_text, help_text
 assert b'a toggles all missions' in help_text and b'q or Ctrl-C' in help_text, help_text
 
 
-def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, toggle=False, all_missions=False, width=100):
+def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, toggle=False, all_missions=False, width=100, initial_view=None):
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', height, width, 0, 0))
     original_terminal = termios.tcgetattr(slave)
@@ -85,7 +91,7 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
     env = dict(base, **(extra or {}))
     if toggle:
         env['TEST_TOGGLE'] = '1'
-    process = subprocess.Popen([board] + (['--watch', '30' if toggle else '1'] if watch else []) + (['--all'] if all_missions else []),
+    process = subprocess.Popen([board] + (['--watch', '30' if toggle or initial_view else '1'] if watch else []) + (['--all'] if all_missions else []) + (['--' + initial_view] if initial_view and initial_view != 'current' else []),
                                stdin=slave, stdout=slave, stderr=subprocess.PIPE,
                                env=env, preexec_fn=terminal)
     os.close(slave)
@@ -106,6 +112,26 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
                 data += chunk
         assert ready(data), data
     try:
+        if initial_view:
+            collect(lambda d: b'\x1b[J' in d)
+            keys = {'current': b'p', 'running': b'r', 'projects': b'A'}
+            other = next(view for view in keys if view != initial_view)
+            third = next(view for view in keys if view not in (initial_view, other))
+            # A fresh current-key press preserves selection; the following j
+            # produces a frame even though the first key intentionally does not.
+            actions = [(b'j', initial_view, 1),
+                       (keys[initial_view] + b'j', initial_view, 2),
+                       (keys[other], other, 0), (b'j', other, 1),
+                       (keys[other], initial_view, 0),
+                       (keys[other], other, 0),
+                       (keys[third], third, 0), (b'j', third, 1),
+                       (keys[third], other, 0),
+                       (keys[other], third, 0)]
+            for key, view, cursor in actions:
+                start = len(data)
+                os.write(master, key)
+                expected = f'view={view} cursor={cursor}'.encode()
+                collect(lambda d: expected in d[start:] and b'\x1b[J' in d[start:].split(expected, 1)[-1])
         if toggle:
             collect(lambda d: b'\x1b[J' in d)
             expanded = all_missions
@@ -146,7 +172,7 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
                 with gate.open('w') as release: release.write('continue\n')
                 collect(lambda d: b'view=running' in d[start:] and b'\x1b[J' in d[start:])
                 assert b'view=current' not in data[start:].split(b'\x1b[2J')[-1],data[start:]
-        if watch and not toggle and not env.get('TEST_BLOCK_EXIT'):
+        if watch and not toggle and not initial_view and not env.get('TEST_BLOCK_EXIT'):
             collect(lambda d: d.count(b'\x1b[J') >= (3 if env.get('TEST_FAIL') else 2))
             # Examine a complete data-refresh interval, excluding refresh clears.
             interval = data.split(b'\x1b[H\x1b[2J\x1b[3J')[1].split(b'\x1b[J', 1)[1]
@@ -207,6 +233,9 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
         else: raise AssertionError(f'renderer {pid} survived watch exit')
     assert not list(Path(temp).glob('tmux-agents-board-projects.*')), 'watch left cache/frame files behind'
     return data
+
+for initial_view in ('current', 'running', 'projects'):
+    run(initial_view=initial_view, extra={'TEST_VIEWS': '1', 'NO_COLOR': '1'})
 
 gate=Path(temp)/'render-gate'
 os.mkfifo(gate)

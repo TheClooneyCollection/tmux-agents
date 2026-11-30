@@ -491,7 +491,11 @@ Lists use numeric ID order; allocation also reserves IDs with surviving log file
 Run `tmux-agents board` to print the current project's missions and live agents,
 or `tmux-agents board --watch` to keep a pane updated every two seconds.
 `--watch SECS` changes the interval (positive whole seconds); press `q` or Ctrl-C
-to quit. Press `p` for the current project, `r` for active work across projects, or `A` for every project in sequence. The one-shot
+to quit. Press `p` for the current project, `r` for active work across projects, or `A` for every project in sequence.
+Pressing the current view's key returns to the previous view; repeated presses
+alternate between the two views. Before the first switch, the current view's key
+does nothing, including when starting with `--running` or `--projects`. Each
+switch resets the selection to the first row. The one-shot
 flags are `--running` and `--projects`. Projects are the directories under the
 missions state directory. Multiple projects are separated by a blank line and a dim
 terminal-width rule, or a spaced horizontal divider on the web. A single project has no divider. Arrow keys or `j`/`k` select a mission; Enter or Space expands

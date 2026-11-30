@@ -6,7 +6,8 @@ mission evolves, and to check it from a phone.
 The board has three views. The default stays the current project. `--running`
 shows only working, needs-you, permission or message-waiting agents, retaining their ancestors; unfinished missions require an active agent in their owner tree, and projects without active agents are omitted.
 `--projects` lists every project one by one. In `--watch`, `p`, `r` and `A`
-switch between them; `a` still toggles earlier done missions.
+switch between them; `a` still toggles earlier done missions. The current view key
+now [returns to the previous view](2026-11-30-board-view-toggle.md).
 
 Mission history expands on demand. One-shot output takes `--log N` to show each
 mission's last N log lines. In `--watch`, a picker moves between missions with
