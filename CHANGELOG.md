@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Migrate bare Claude/Codex project commands to configured role mains, including the home window; native resume command rows also retain their conversation IDs.
+
 - Preserve configured main-sequence projects that have never had a window in the current session; `--add-missing` opens pending projects before saving, while later closing an opened window still removes its row.
 
 - Expand `{name}` in configured Claude role arguments to the final pane name; resume-only role launches retain those defaults for conversation and Remote Control naming.

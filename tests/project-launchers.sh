@@ -255,3 +255,37 @@ tmux set -g default-shell /bin/sh
 grep -Fxq "$tmp/two words" "$tmp/choices"
 grep -Fxq "$tmp/alpha" "$tmp/choices"
 echo 'PASS picker reads command-bearing records without shifting later directories'
+
+# Bare legacy agent commands become configured mains, including HOME. Other
+# command rows keep their shell semantics; parsing never evaluates the command.
+export TMUX_MAIN_SEQUENCE_CONFIG="$tmp/bare-mains" TMUX_MAIN_SEQUENCE_SESSION=bare-mains
+cat > "$TMUX_MAIN_SEQUENCE_CONFIG" <<CFG
+~ name=bare-claude command=claude
+$tmp/alpha name=bare-codex command=codex
+$tmp/alpha name=codex-resume 'command=codex resume $id'
+$tmp/alpha name=custom 'command=claude --model custom'
+CFG
+"$B/tmux-agents-project-config" records "$TMUX_MAIN_SEQUENCE_CONFIG" "$TMUX_MAIN_SEQUENCE_CONFIG" > "$tmp/bare-records"
+python3 - "$tmp/bare-records" "$id" <<'PYTEST'
+import sys
+fields=open(sys.argv[1],'rb').read().split(b'\0')[:-1]
+rows=[fields[i:i+5] for i in range(0,len(fields),5)]
+assert [(r[2],r[3],r[4]) for r in rows[:3]]==[
+    (b'0',b'',b''),(b'0',b'',b''),(b'0',sys.argv[2].encode(),b'')],rows
+assert rows[3][2:]==[b'1',b'',b'claude --model custom'],rows
+PYTEST
+# The two bare forms both use the configured main agent, rather than preserving
+# a hardcoded executable from old command lines.
+head -2 "$TMUX_MAIN_SEQUENCE_CONFIG" > "$tmp/bare-start"
+export TMUX_MAIN_SEQUENCE_CONFIG="$tmp/bare-start"
+"$B/tmux-agents" main-sequence --no-attach
+for target in bare-mains:0 bare-mains:1; do
+  pane="$(tmux display -p -t "$target.0" '#{pane_id}')"
+  wait_file "$tmp/$pane.args"
+  tmux capture-pane -p -t "$pane" | grep -q 'FAKE claude'
+  [ "$(tmux display -p -t "$pane" '#{@role}')" = main ]
+  [ "$(tmux list-panes -t "$target" -F '#{pane_id}' | wc -l | tr -d ' ')" = 3 ]
+done
+grep -q 'name=bare-claude role=main resume=' "$TMUX_MAIN_SEQUENCE_CONFIG"
+grep -q 'name=bare-codex role=main resume=' "$TMUX_MAIN_SEQUENCE_CONFIG"
+echo 'PASS bare Claude/Codex commands migrate to fresh configured mains and save their new IDs'

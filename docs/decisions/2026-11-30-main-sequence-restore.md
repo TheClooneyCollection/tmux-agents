@@ -4,7 +4,7 @@ The configured project list had fallen behind the user's open windows and main c
 
 The user chose automatic persistence of window order, names, directories and each main's latest agent session ID. Session-group hooks observe window creation, rename, close and movement; existing launcher and session-ID report hooks observe clear, resume and relaunch. Writes are serialized and atomic. Invalid input must leave the last configuration untouched. No manual save command is needed.
 
-Main rows use `DIR name=NAME role=main resume=ID`. Legacy `resume=` rows and exact `command=claude --resume ID` rows become main rows. Other commands and shell rows retain their meaning. Launch through `tmux-agents start main`, passing the saved resume ID using the selected agent's CLI syntax. A missing ID starts fresh.
+Main rows use `DIR name=NAME role=main resume=ID`. Legacy `resume=` rows, bare `command=claude` / `command=codex` rows and native Claude/Codex resume commands become main rows. Bare commands start fresh with the configured main agent; subsequent session-ID reports save their new conversation. Other commands and shell rows retain their meaning. Launch through `tmux-agents start main`, passing the saved resume ID using the selected agent's CLI syntax. A missing ID starts fresh.
 
 Every main window, including HOME, has the main on the left, its project board above a plain default shell on the right. Start the loopback web board once per sequence, with a configurable port; reuse an existing board listener. A user-configured startup command runs once per sequence for personal integrations. Personal commands such as network publishing do not belong in the implementation.
 
