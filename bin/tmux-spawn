@@ -10,7 +10,7 @@ interface_preamble() {
     tag="$mission interface"
     mission_arg=" --mission $mission"
   fi
-  printf '%s\n' "[$tag] Load agent-chain. Dispatch, don't implement: one tmux-spawn --role worker$mission_arg per part, each in its own worktree; reviewer before landing; never commit on main."
+  printf '%s\n' "[$tag] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE$mission_arg: a worker per part, each in its own worktree; a reviewer before landing; runners for commands and CI. Never commit directly on main."
 }
 
 settings_get MAX_DEPTH TMUX_AGENTS_MAX_DEPTH @tmux_agents_max_depth 2
