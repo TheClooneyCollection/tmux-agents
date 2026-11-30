@@ -4,6 +4,15 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 
+interface_preamble() {
+  local mission="$1" tag=interface mission_arg=""
+  if [ -n "$mission" ]; then
+    tag="$mission interface"
+    mission_arg=" --mission $mission"
+  fi
+  printf '%s\n' "[$tag] Load agent-chain. Dispatch, don't implement: one --role worker$mission_arg per part, each in its own worktree; reviewer before landing; never commit on main."
+}
+
 settings_get MAX_DEPTH TMUX_AGENTS_MAX_DEPTH @tmux_agents_max_depth 2
 
 usage() {
@@ -638,6 +647,8 @@ if [ "$member" -eq 1 ]; then
 fi
 
 [ "$depth" -lt "$MAX_DEPTH" ] || die "spawn depth limit ($MAX_DEPTH) reached; do this task yourself"
+
+[ "$role" != interface ] || [ -z "$task" ] || task="$(interface_preamble "$mission")"$'\n'"$task"
 
 # --for: the sub agent belongs to OWNER, which must be connected to us.
 # It starts without a task; the brief goes to OWNER, who sends the first one.
