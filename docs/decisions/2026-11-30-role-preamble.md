@@ -28,4 +28,4 @@ The preamble names workers, reviewers and runners because interfaces dispatch al
 - Skill-only wording (option B): a task-shaped brief may never trigger the skill.
 - Preambles for all six roles: leaves get rules from their spawner's brief.
 - An opt-out flag: the interface role always carries its preamble when a brief is supplied.
-- Dedupe on an existing tag: a mission tag alone does not supply role rules.
+- Dedupe on an existing text prefix: a mission label alone does not supply role rules.

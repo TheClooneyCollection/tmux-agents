@@ -173,6 +173,9 @@ tmux set -p -t "$pane" @agent receiver
 tmux set -p -t "$pane" @agent_id "$receiver"
 notes --keep-unread >"$tmp/read"
 grep -q 'arrived while closed' "$tmp/read" || fail 'reopened inbox'
+# Request callers get the plain-text mission label syntax instead of a note-only flag.
+reject "$B/tmux-ask" --from sender --mission M3 receiver 'request work'
+grep -Fq -- '--mission requires --note; for requests, start the message with [M<N> ...]' "$tmp/error" || fail "request mission guidance: $(cat "$tmp/error")"
 # Mission progress is written to the local store and the note remains readable.
 mission_id="$("$B/tmux-agents-mission" add --from sender 'Note progress')"
 ask --any --mission "$mission_id" receiver 'mission progress'
