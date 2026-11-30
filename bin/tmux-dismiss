@@ -10,6 +10,7 @@ target=""
 usage() {
   echo "usage: tmux-dismiss [--from ME] [--keep-children] <name> | --done"
   echo "Closes the whole subtree deepest first; session records are kept for --resume."
+  echo "A relaunched parent may also close orphans left by its earlier same-named instance."
 }
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -29,7 +30,9 @@ fi
 require_tmux
 ensure_agent_ids
 closer=""
+closer_name=""
 [ -z "$FROM_PANE" ] || closer="$(self_pane)"
+[ -z "$closer" ] || closer_name="$(pane_name "$closer")"
 
 close_pane() {
   local pane="$1" name child
@@ -39,6 +42,7 @@ close_pane() {
     for child in $(tmux list-panes -a -F '#{pane_id} #{@parent}' | awk -v p="$pane" '$2 == p {print $1}'); do
       pane_alive "$child" || continue
       tmux set-option -pu -t "$child" @parent
+      tmux set-option -pu -t "$child" @orphan_of
     done
   fi
   if [ "$(tmux show-option -pqv -t "$pane" @shell)" != 1 ]; then
@@ -55,10 +59,10 @@ close_pane() {
 }
 
 if [ "$done_only" -eq 1 ]; then
-  candidates="$(tmux list-panes -a -F '#{pane_id} #{@parent}' | awk 'NF == 2 && !seen[$1]++ {print $1}')"
+  candidates="$(tmux list-panes -a -F '#{pane_id} #{@parent} #{@orphan_of}' | awk 'NF >= 2 && !seen[$1]++ {print $1}')"
   selected=" "
   for pane in $candidates; do
-    [ -z "$closer" ] || pane_is_descendant "$pane" "$closer" || continue
+    [ -z "$closer" ] || pane_is_descendant "$pane" "$closer" "$closer_name" || continue
     if [ "$(tmux show-option -pqv -t "$pane" @member)" = 1 ]; then
       echo "skipped $(pane_name "$pane") ($pane): member"
       continue
@@ -109,7 +113,7 @@ else
   pane="$(find_pane "$target")"
   if [ -z "$pane" ] || ! pane_alive "$pane"; then die "no agent named '$target'"; fi
   if [ -n "$closer" ]; then
-    pane_is_descendant "$pane" "$closer" \
+    pane_is_descendant "$pane" "$closer" "$closer_name" \
       || die "'$target' is not your descendant; you can only close your sub agents and their descendants"
   fi
   if [ "$keep_children" -eq 1 ]; then panes="$pane"; else panes="$(pane_subtree "$pane")"; fi
