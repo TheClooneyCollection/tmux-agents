@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Let a relaunched parent dismiss helpers detached by its earlier same-named instance, including their descendants. Unrelated peers remain protected, and `--keep-children` still relinquishes ownership.
+
 - Launch a configured role directly with `tmux-agents start main` (or another role), using its agent, arguments and exact `<project>-<role>` name. `--name` overrides the name; explicit `-- ARGS` replaces role arguments. `start AGENT --role ROLE` also assigns a role, and exit resume commands retain it.
 - Warn on stderr in status and explicit needs-you when a tracked caller has no role, with a command to claim it. Hookless panes with roles get a shorter `start ROLE` relaunch suggestion.
 

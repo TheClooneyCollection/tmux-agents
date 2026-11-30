@@ -64,11 +64,47 @@ tree() {
   if ! ready "$secondary" || ! ready "$worker" || ! ready "$child"; then echo "ABORT: stubs not ready"; exit 1; fi
 }
 records="$XDG_STATE_HOME/tmux-agents/$(basename "$S")/sessions"
+# A top-level parent exits to its shell, then returns under the same name.
+start_parent() {
+  orphan_parent="$(tmux new-window -d -P -F '#{pane_id}' -c "$tmp" "'$B/tmux-agents-start' claude --name orphan-parent --exact; touch '$tmp/parent-exited'; exec cat")"
+  ready "$orphan_parent" || { echo 'ABORT: parent stub not ready'; exit 1; }
+}
+start_parent
+"$B/tmux-spawn" claude --from orphan-parent --exact --name orphan assist </dev/null >/dev/null
+orphan="$(pane_of orphan)"
+"$B/tmux-spawn" claude --from orphan --exact --name orphan-child assist </dev/null >/dev/null
+orphan_child="$(pane_of orphan-child)"
+if ! ready "$orphan" || ! ready "$orphan_child"; then echo 'ABORT: orphan stubs not ready'; exit 1; fi
+tmux send-keys -t "$orphan_parent" C-d
+for ((i=0; i<100; i++)); do [ ! -f "$tmp/parent-exited" ] || break; sleep .05; done
+check 'parent launcher returned to shell' test -f "$tmp/parent-exited"
+check 'exited parent leaves helper detached' test -z "$(tmux show -pqv -t "$orphan" @parent)"
+start_parent
+# A peer link alone must never authorize closing someone else's orphan.
+tmux set -p -t "$orphan" @peer_names main
+check 'unrelated caller cannot close orphan' reject --from main orphan
+check 'unrelated caller cannot close orphan descendant' reject --from main orphan-child
+check 'relaunched parent can close orphan descendant' "$B/tmux-dismiss" --from orphan-parent orphan-child
+check 'orphan descendant closed' gone "$orphan_child"
+"$B/tmux-spawn" claude --from orphan --exact --name orphan-child assist </dev/null >/dev/null
+orphan_child="$(pane_of orphan-child)"
+ready "$orphan_child" || { echo 'ABORT: orphan child stub not ready'; exit 1; }
+check 'relaunched parent can close orphan subtree' "$B/tmux-dismiss" --from orphan-parent orphan
+check 'orphan root closed' gone "$orphan"
+check 'orphan subtree closed' gone "$orphan_child"
+# Clean failed-regression fixtures without masking assertions.
+[ -z "$(pane_of orphan)" ] || "$B/tmux-dismiss" orphan >/dev/null
+"$B/tmux-dismiss" orphan-parent >/dev/null
 tree
 check 'worker belongs to secondary via --for' test "$(tmux show -pqv -t "$worker" @parent)" = "$secondary"
 check 'child belongs to worker' test "$(tmux show -pqv -t "$child" @parent)" = "$worker"
 check 'self dismissal refused' reject --from main main
 check 'ancestor dismissal refused' reject --from child secondary
+tmux set -pu -t "$secondary" @parent
+tmux set -p -t "$secondary" @orphan_of child
+check 'orphan name does not authorize closing an ancestor' reject --from child secondary
+tmux set -p -t "$secondary" @parent %0
+tmux set -pu -t "$secondary" @orphan_of
 spawn --exact --name stranger assist
 stranger="$(pane_of stranger)"
 check 'unrelated dismissal refused' reject --from stranger worker
@@ -134,6 +170,7 @@ check 'direct grandchild dismissal closes its child' gone "$child"
 check 'grandchild dismissal leaves its parent' alive "$secondary"
 "$B/tmux-dismiss" secondary >/dev/null
 tree
+tmux set -p -t "$worker" @orphan_of main
 "$B/tmux-dismiss" --from main --keep-children secondary >"$tmp/closed"
 check 'keep-children closes target' gone "$secondary"
 check 'keep-children preserves direct child' alive "$worker"
@@ -144,6 +181,9 @@ check 'former ancestor cannot close unowned subtree' reject --from main worker
 check 'plain user dismissal closes subtree root' gone "$worker"
 check 'plain user dismissal closes subtree child' gone "$child"
 tree
+# Bulk cleanup also recognizes a detached root owned by a previous main.
+tmux set -pu -t "$secondary" @parent
+tmux set -p -t "$secondary" @orphan_of main
 tmux set -p -t "$secondary" @state "done"
 tmux set -p -t "$worker" @state waiting
 tmux set -p -t "$child" @state working

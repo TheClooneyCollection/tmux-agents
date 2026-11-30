@@ -1160,14 +1160,18 @@ _agent_work() {
 
 # Takeover and exit share state cleanup; only takeover retains connections.
 clear_agent() {
-  local pane="$1" keep_connections="${2:-0}" other key
+  local pane="$1" keep_connections="${2:-0}" other key name
+  name="$(pane_name "$pane")"
   record_closed "$pane"
   note_closed "$pane"
   for other in $(tmux list-panes -a -F '#{pane_id}'); do
     [ "$keep_connections" = 1 ] || remove_word "$other" @peers "$pane"
-    [ "$(tmux show-options -pqv -t "$other" @parent)" != "$pane" ] || tmux set-option -pu -t "$other" @parent
+    if [ "$(tmux show-options -pqv -t "$other" @parent)" = "$pane" ]; then
+      [ -z "$name" ] || tmux set-option -p -t "$other" @orphan_of "$name"
+      tmux set-option -pu -t "$other" @parent
+    fi
   done
-  for key in agent agent_id tracked launch_hooks parent member role mission peers peer_names closed state state_since worked last_turn turns turn_start turn_work turn_active started perm_since codex_startup_wait msg_waiting_since work_closed work_restored activity attention_since explicit_needs_you asking codex_thread resume_shell notes_idle_since notes_digest_at notes_digest_sent_at turn_began last_delivered last_requester; do
+  for key in agent agent_id tracked launch_hooks parent orphan_of member role mission peers peer_names closed state state_since worked last_turn turns turn_start turn_work turn_active started perm_since codex_startup_wait msg_waiting_since work_closed work_restored activity attention_since explicit_needs_you asking codex_thread resume_shell notes_idle_since notes_digest_at notes_digest_sent_at turn_began last_delivered last_requester; do
     case "$key" in agent|peers|peer_names) [ "$keep_connections" != 1 ] || continue ;; esac
     tmux set-option -pu -t "$pane" "@$key" 2>/dev/null || true
   done
@@ -1240,8 +1244,9 @@ record_closed() {
 
 # Follow exact pane IDs to a live owner. A missing higher ancestor does not
 # revoke ownership already established, but reachable cycles still reject it.
+# Dismiss alone supplies $3 to accept a detached root's original owner name.
 pane_is_descendant() {
-  local child="$1" ancestor="$2" cursor="$1" seen=" " found=1
+  local child="$1" ancestor="$2" orphan_owner="${3:-}" cursor="$1" parent seen=" " found=1
   [ "$child" != "$ancestor" ] || return 1
   pane_alive "$ancestor" && pane_alive "$child" || return 1
   while [ -n "$cursor" ]; do
@@ -1251,7 +1256,14 @@ pane_is_descendant() {
     pane_alive "$cursor" || return "$found"
     seen="$seen$cursor "
     [ "$cursor" != "$ancestor" ] || found=0
-    cursor="$(tmux show-options -pqv -t "$cursor" @parent)" || return 1
+    parent="$(tmux show-options -pqv -t "$cursor" @parent)" || return 1
+    if [ -z "$parent" ] && [ -n "$orphan_owner" ] &&
+      [ "$(tmux show-options -pqv -t "$cursor" @orphan_of)" = "$orphan_owner" ]; then
+      # A same-named instance nested below this root cannot close its ancestor.
+      pane_is_descendant "$ancestor" "$child" && return 1
+      found=0
+    fi
+    cursor="$parent"
   done
   return "$found"
 }
