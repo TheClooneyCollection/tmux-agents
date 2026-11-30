@@ -123,6 +123,20 @@ try:
  assert [a['name'] for a in done_local['projects'][0]['agents']]==['former-owner'],done_local
  fixture.write_text('');(missions/'M2.mission').write_text(done_record)
 
+ # Serve the real snapshot for a done tagged parent with two working tagged children.
+ nested=[]
+ for n,parent,state in [(10,'-','done'),(11,'%10','working'),(12,'%10','working'),(13,'%10','done'),(14,'%13','done')]:
+  r=pane.copy(); r[1]=f'%{n}'; r[2]=f'tagged{n}'; r[6]=parent; r[5]=state; r.append('M1'); nested.append(r)
+ fixture.write_text('\n'.join('\t'.join(r) for r in nested)+'\n')
+ nested_views=[]
+ for view in ('current','running','projects'):
+  snapshot=json.loads(fetch('/board.json?view='+view)[0])
+  project=next(p for p in snapshot['projects'] if p['project']=='tmux-agents')
+  parent=next(a for a in project['agents'] if a['pane']=='%10')
+  assert {'%11','%12'} <= {a['pane'] for a in parent['children']},parent
+  nested_views.append(snapshot)
+ fixture.write_text('')
+
  # Execute the served UI against a minimal DOM, recording text as literal text.
  script=page.decode().split('<script>')[1].split('</script>')[0].split('async function refresh()')[0]
  dom=r'''
@@ -141,6 +155,18 @@ function all(e){return [e,...e.children.flatMap(all)];}
 '''
  checks=r'''
 assert.equal(relativeTime(2),'4h ago');
+for(const data of NESTED_VIEWS){
+ render(data);
+ const parent=all(target).find(e=>e.tag==='li'&&e.textContent.startsWith('tagged10 ·'));
+ assert(parent,all(target).map(e=>e.textContent));
+ assert(parent.textContent.includes(' · done'));
+ assert.equal(parent.className,'agent-done');
+ const children=parent.children.find(e=>e.tag==='ul');
+ for(const name of ['tagged11','tagged12'])assert(children.children.some(e=>e.textContent.startsWith(name+' ·')));
+ const counts=all(target).filter(e=>/^✓ [0-9]+ done$/.test(e.textContent)).map(e=>e.textContent);
+ assert.deepEqual(counts,data.view==='running'?[]:['✓ 2 done']);
+}
+
 function agent(name,status='done',children=[],role=''){return {name,status,children,role,kind:'codex',model:'default',activity:'-'};}
 const foldedData={projects:[{project:'fold',missions:[],agents:[agent('main','done',[agent('finished','done',[agent('nested')]),agent('parent','done',[agent('active','working')]),agent('idle','idle')],'main'),agent('orphan')]}]};
 render(foldedData);
@@ -219,7 +245,7 @@ assert(all(target).some(e=>e.textContent==='Nothing running right now'));
  if node is None:
   print('SKIP: board web DOM rendering check needs Node.js; HTTP and JSON checks still run')
  else:
-  subprocess.run([node,'-e',dom+script+'\nconst DATA='+json.dumps(current)+';const MALICIOUS='+json.dumps(malicious)+';const DONE_FOREIGN='+json.dumps(done_foreign)+';const DONE_LOCAL='+json.dumps(done_local)+';'+checks],check=True)
+  subprocess.run([node,'-e',dom+script+'\nconst DATA='+json.dumps(current)+';const MALICIOUS='+json.dumps(malicious)+';const DONE_FOREIGN='+json.dumps(done_foreign)+';const DONE_LOCAL='+json.dumps(done_local)+';const NESTED_VIEWS='+json.dumps(nested_views)+';'+checks],check=True)
  # Like terminal labels, ambiguous short author names stay fully qualified.
  log=missions/'M1.log'; saved_log=log.read_text()
  log.write_text(saved_log+'3\tcodex-tmux-agents-reviewer\tprogress\tAnother reviewer\n')

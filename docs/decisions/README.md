@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-11-30 | [Preserve done parents with active descendants](2026-11-30-board-done-parent.md) |
 | 2026-11-30 | [Needs-you can stick after the user answers](2026-11-30-needs-you-can-stick.md) |
 | 2026-11-30 | [Board view keys return to the previous view](2026-11-30-board-view-toggle.md) |
 | 2026-11-30 | [Interface preambles for spawned agents](2026-11-30-role-preamble.md) |
