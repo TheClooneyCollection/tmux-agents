@@ -169,6 +169,8 @@ cd tmux-agents
 
 ## 命令
 
+`tmux-spawn` 的任务说明只选一种来源：位置参数、stdin 或 `--message-file`。位置参数与非空 stdin 同时提供会报错；空 stdin 可以使用，仍打开但尚无数据的管道不会导致等待。见[任务说明传递](docs/agents.md#sending-the-first-task)。
+
 agent 会替你运行消息和助手管理命令。每个命令都支持 `--help`；详见[命令参考](docs/guide.md#commands)。实现细节见 [DESIGN.md](DESIGN.md)。
 
 ## 参与贡献
