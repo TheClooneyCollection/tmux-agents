@@ -104,6 +104,8 @@ Commands are not agent tasks or conversations: no task delivery, delegation, per
 
 Whenever you would start a sub agent (your built-in Agent/Task tool, spawned or delegated agents, parallel workers), use `tmux-spawn` instead. The user wants every sub agent in its own tmux pane so they can read its full history and approve its permissions.
 
+`--role interface` prepends a one-line preamble (`[M5 interface] Load agent-chain. ...`) to the brief.
+
 Use `--role` for chain helpers so the configured agent, account and model are honored:
 
 ```sh
