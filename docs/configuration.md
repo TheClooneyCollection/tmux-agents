@@ -172,6 +172,14 @@ The main keeps its agent permission defaults. Claude/Codex interface (secondary 
 
 Message length is not a setting. `tmux-ask` always pastes ordinary messages in full. `--summary TEXT` with a positional or stdin body creates a retained attachment for `tmux-read`; retention is fixed at 7 days. See [message delivery](guide.md#how-messages-flow).
 
+For Claude role launches, configure conversation and Remote Control names together:
+
+```sh
+tmux-agents chain-config set main claude -- --name '{name}' --remote-control '{name}'
+```
+
+`start main` expands `{name}` to the final pane name. Claude `start main -- --resume ID` retains these defaults, so main-sequence resumes receive both names too. Other explicit arguments replace the defaults; a bare `--` clears them. Codex arguments are not expanded. The setter prints the tmux.conf lines to keep this preference across server restarts.
+
 ## Project launchers
 
 `main-sequence` and `chain` share `${XDG_CONFIG_HOME:-$HOME/.config}/tmux-agents/projects`, falling back to `~/.config/tmux-main-sequence/projects` only while the new file is absent. An explicit config setting overrides both. Writes preserve fallback content in the new file, leaving the old one untouched. See [Project launchers](guide.md#project-launchers) for fields and editing commands.
