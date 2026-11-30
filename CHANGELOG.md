@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refuse positional spawn tasks combined with non-empty stdin instead of silently losing the stdin brief. Empty stdin and open idle pipes remain valid.
+
 - Let a relaunched parent dismiss helpers detached by its earlier same-named instance, including their descendants. Unrelated peers remain protected, and `--keep-children` still relinquishes ownership.
 
 - Launch a configured role directly with `tmux-agents start main` (or another role), using its agent, arguments and exact `<project>-<role>` name. `--name` overrides the name; explicit `-- ARGS` replaces role arguments. `start AGENT --role ROLE` also assigns a role, and exit resume commands retain it.

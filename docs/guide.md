@@ -274,7 +274,7 @@ Agents use `tmux-spawn --role ROLE` for chain helpers so configured agents, prof
 tmux-spawn --role reviewer --mission M5 'Review src/auth.ts'
 ```
 
-Use an existing mission ID for mission work. Use the same direct stdin or quoted positional brief forms as messages. Put positional task text before `-- ARGS` when also passing agent arguments.
+Use an existing mission ID for mission work. Use the same direct stdin or quoted positional brief forms as messages. Put positional task text before `-- ARGS` when also passing agent arguments. Choose one [brief source](agents.md#sending-the-first-task): positional text plus non-empty stdin is rejected without waiting for idle pipes.
 
 ### Start a helper
 

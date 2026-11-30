@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tmux-spawn --message-file on an isolated server.
+# tmux-spawn brief sources, conflicts and --message-file on an isolated server.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 B="$here/bin"
@@ -8,6 +8,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-spawn-message-file.XXXXXX")"
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/codex" <<'STUB'
 #!/bin/sh
+printf '%s\n' "$@"
 echo 'FAKE codex'
 exec cat
 STUB
@@ -55,6 +56,68 @@ for ((i = 0; i < 80; i++)); do
 done
 [ "$ready" = 1 ] || { cat "$tmp/screen" >&2; fail 'literal multiline file task reaches spawned agent'; }
 if grep -Fq 'ignored task stdin payload' "$tmp/screen"; then fail 'stdin is ignored when a task file is supplied'; fi
+
+# Exercise brief sources through the launcher, including pipes whose writer stays open.
+TMUX_PANE=%0 python3 - "$B/tmux-spawn" <<'PYTEST'
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+launcher = sys.argv[1]
+
+def spawn(label, positional, *, data=None, stream=None, conflict=False):
+    command = [launcher, "codex", "--from", "main", "--name", label]
+    if positional is not None:
+        command.append(positional)
+    result = subprocess.run(command, input=data, stdin=stream, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, timeout=10)
+    if conflict:
+        assert result.returncode != 0, (label, result.stdout, result.stderr)
+        assert b"stdin conflicts with positional task text" in result.stderr, (label, result.stderr)
+        assert b"spawned " not in result.stdout, (label, result.stdout)
+    else:
+        assert result.returncode == 0, (label, result.stdout, result.stderr)
+        assert b"spawned codex " in result.stdout, (label, result.stdout)
+        pane = subprocess.check_output(["tmux", "list-panes", "-a", "-F", "#{pane_id} #{@agent}"])
+        target = next(line.split()[0].decode() for line in pane.splitlines()
+                      if line.split()[1].endswith(("-" + label).encode()))
+        # Wait for the stub marker, then verify the exact brief in its screen.
+        deadline = time.monotonic() + 5
+        while True:
+            screen = subprocess.check_output(["tmux", "capture-pane", "-p", "-J", "-S", "-100", "-t", target])
+            expected = positional.encode() if positional else (data or b"").strip()
+            if b"FAKE codex" in screen and expected in screen:
+                break
+            assert time.monotonic() < deadline, (label, screen)
+            time.sleep(0.05)
+    print("ok: brief source", label)
+
+spawn("both", "one line", data=b"full brief\nsecond line\n", conflict=True)
+spawn("empty-positional", "", data=b"full brief", conflict=True)
+spawn("newline", "one line", data=b"\n", conflict=True)
+with tempfile.TemporaryFile() as brief:
+    brief.write(b"full file brief\n")
+    brief.seek(0)
+    spawn("redirected-file", "one line", stream=brief, conflict=True)
+spawn("empty-pipe", "positional brief", data=b"")
+with open(os.devnull, "rb") as empty:
+    spawn("devnull", "positional brief", stream=empty)
+spawn("stdin-only", None, data=b"complete stdin brief\n")
+# Preload a pipe without closing its writer: checking must not wait for EOF.
+for label, payload in [("idle-pipe", b""), ("open-content", b"full brief")]:
+    reader, writer = os.pipe()
+    try:
+        if payload:
+            os.write(writer, payload)
+        spawn(label, "positional brief", stream=reader, conflict=bool(payload))
+        if not payload:
+            spawn("empty-positional-idle", "", stream=reader)
+    finally:
+        os.close(reader)
+        os.close(writer)
+PYTEST
 
 reject() {
   if TMUX_PANE=%0 "$B/tmux-spawn" codex "$@" </dev/null >"$tmp/error" 2>&1; then return 1; fi

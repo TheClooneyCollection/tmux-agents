@@ -28,7 +28,7 @@ usage: tmux-spawn [AGENT] [options...] [task...]
 
 By default, starts a sub agent in its own window of the project's hidden session
 (agents-<project>), names it, connects it to this pane, and hands it
-the task (positional text, stdin if none, or --message-file) as a tmux-ask request. It
+the task (positional text, stdin, or --message-file) as a tmux-ask request. It
 replies with tmux-ask --reply when done. The agent defaults to the
 same kind and configured Codex profile as the caller, in auto mode
 (Claude --permission-mode auto, Codex approvals_reviewer=auto_review). Set @tmux_agents_sub_auto or
@@ -37,7 +37,8 @@ Other executable command names on PATH are accepted without agent-specific
 flags or an initial task; send their first task with tmux-ask at their prompt.
 Every word after -- is an agent argument; -- no longer introduces task text.
 To combine a task with agent args, supply the task on stdin. Positional task
-text also works; --message-file remains available for compatibility. A lone
+text also works; it conflicts with non-empty stdin (checked without waiting).
+Empty stdin is allowed; --message-file remains available for compatibility. A lone
 multi-word value after -- warns because it may be old task text; arbitrary
 arguments cannot be reliably distinguished from task text.
 
@@ -351,7 +352,22 @@ fi
 [ "$here_resume" -eq 0 ] || [ -z "$split_target" ] || die "--here cannot be combined with --split"
 size_re='^([1-9]|[1-9][0-9])%$'
 [[ $split_size =~ $size_re ]] || die "--size must be a percentage from 1% to 99%"
-[ -n "$message_file" ] || { [ "$list_closed" -eq 1 ] || [ -n "$resume$resume_id" ] || [ -n "$task" ] || [ -t 0 ] || task="$(cat)"; }
+if [ -z "$message_file$resume$resume_id" ] && [ "$list_closed" -eq 0 ] && [ ! -t 0 ]; then
+  if [ "$task_arg_given" -eq 1 ]; then
+    # Probe one available byte, not a line or EOF: an inherited pipe may stay open.
+    # select also reports EOF as readable, so require an actual byte from sysread.
+    if /usr/bin/perl -e '
+      my $ready = "";
+      vec($ready, fileno(STDIN), 1) = 1;
+      exit 1 unless select($ready, undef, undef, 0) > 0;
+      exit((sysread(STDIN, my $byte, 1) || 0) > 0 ? 0 : 1);
+    '; then
+      die "stdin conflicts with positional task text; supply the task using only one source"
+    fi
+  else
+    task="$(cat)"
+  fi
+fi
 
 # A single multi-word positional value after `--` was a common old task form.
 # It is still passed through unchanged, but warn that it now reaches the agent.

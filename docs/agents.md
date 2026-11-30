@@ -28,6 +28,8 @@ An executable on PATH is not necessarily an interactive coding agent. It must ac
 
 ## Sending the first task
 
+For `tmux-spawn`, choose one brief source: positional text, stdin, or `--message-file`. Positional text plus non-empty stdin is an error; empty stdin is allowed, and an open idle pipe is not awaited.
+
 For an unknown executable, a task supplied to `tmux-spawn` is **not sent**. The existing spawn result explains the manual step. Keep the task text: once the new agent is visibly at its input prompt, the sender must resend the actual brief with `tmux-ask`, using the full assigned name. There is no automatic first-task delivery when the prompt appears.
 
 For example, replace `my-agent`, `ME` and `PEER` with the executable, sender name and full name printed by spawn:
