@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v2.4.0 (2026-11-30)
+
 - Migrate bare Claude/Codex project commands to configured role mains, including the home window; native resume command rows also retain their conversation IDs.
 
 - Preserve configured main-sequence projects that have never had a window in the current session; `--add-missing` opens pending projects before saving, while later closing an opened window still removes its row.
@@ -10,21 +12,16 @@
 
 - Automatically save main-sequence window order, names, directories and current main conversations; restore role-aware mains with a project board and shell, plus configurable web-board and startup integration.
 
-- Refuse positional spawn tasks combined with non-empty stdin instead of silently losing the stdin brief. Empty stdin and open idle pipes remain valid.
-
-- Let a relaunched parent dismiss helpers detached by its earlier same-named instance, including their descendants. Unrelated peers remain protected, and `--keep-children` still relinquishes ownership.
-
 - Launch a configured role directly with `tmux-agents start main` (or another role), using its agent, arguments and exact `<project>-<role>` name. `--name` overrides the name; explicit `-- ARGS` replaces role arguments. `start AGENT --role ROLE` also assigns a role, and exit resume commands retain it.
-- Warn on stderr in status and explicit needs-you when a tracked caller has no role, with a command to claim it. Hookless panes with roles get a shorter `start ROLE` relaunch suggestion.
-
 - Keep same-mission workers nested under their done or idle parent in every terminal and web board view. Done parents with active descendants stay visible and do not contribute to folded done counts.
-
-- Warn in `tmux-agents status` and `tmux-agent-report --needs-you` when a tracked pane lacks launcher hook configuration, with a relaunch command to restore automatic state updates.
-
 - Board watch view keys (`p`, `r`, `A`) return to the previous view when pressed for the current view. Before the first switch they leave the current view and selection unchanged.
-
-- `tmux-spawn --role interface` prepends a one-line preamble so interfaces load agent-chain and dispatch workers, reviewers and runners instead of implementing. It forbids committing directly on main without prescribing a project-specific landing command.
-- agent-chain: idle or done agents need a request to act; notes wait until they next work.
+- Let a relaunched parent dismiss helpers detached by its earlier same-named instance, including their descendants. Unrelated peers remain protected, and `--keep-children` still relinquishes ownership.
+- Refuse positional spawn tasks combined with non-empty stdin instead of silently losing the stdin brief. Empty stdin and open idle pipes remain valid.
+- Warn in `tmux-agents status` and `tmux-agent-report --needs-you` when a tracked pane lacks launcher hooks or a role, with a command to restore automatic state updates or claim the role. Panes with a role get a shorter `start ROLE` relaunch suggestion.
+- `tmux-spawn --role interface` prepends a one-line preamble naming `tmux-spawn` and the agent-chain skill, so interfaces dispatch workers, reviewers and runners instead of implementing. It forbids committing directly on main without prescribing a project-specific landing command.
+- Clarify that mission labels such as `[M3 title]` belong in request text; `tmux-ask --mission` is for `--note` progress logging. Using it on a request now explains how to add the text label.
+- agent-chain: idle or done agents need a request to act; notes wait until they next work. Author release guidance delegates cross-project follow-ups to those projects' agents.
+- Document a known case where needs-you can remain after an answer, with ordinary progress reporting as a workaround; the investigation is recorded without changing state behavior.
 
 ## v2.3.0 (2026-11-29)
 
