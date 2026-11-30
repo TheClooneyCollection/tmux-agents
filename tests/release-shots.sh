@@ -28,6 +28,7 @@ scrubbed = demo.scrub('/tmp/demo-x/demo-studio progress', Path('/tmp/demo-x'))
 assert scrubbed == '~/demo-studio progress', scrubbed
 assert demo.leaks('see /Users/someone/project') and not demo.leaks(scrubbed)
 assert not demo.leaks(Path('ci/fixtures/demo-chat.ansi').read_text()), 'Chat fixture leaks private text'
+assert 'Update available!' not in Path('ci/fixtures/demo-chat.ansi').read_text(), 'Chat fixture shows a stale update banner'
 clean = shots.terminal_html('\x1b[31mMission one\x1b[0m\n\nMission two')
 padded = shots.terminal_html('\x1b[31mMission one\x1b[0m\n\nMission two\n \x1b[0m\n\x1b[39m\n')
 assert clean == padded, 'ANSI-only trailing rows must not enlarge the capture'
