@@ -129,6 +129,8 @@ In tmux:
 3. Give the main a goal, such as “add parser tests and arrange a review”. Watch it open missions and spawn helpers on the board.
 4. Press `prefix + a` to preview a helper, or open it to give direction.
 
+Use `tmux-agents start main` to launch the configured main in the current pane, or `tmux-agents start main -- --resume ID` to resume Claude. Role launches use the configured agent and arguments with the exact name `<project>-<role>`; `--name NAME` overrides it and `-- ARGS` replaces role arguments. For an explicit agent, use `tmux-agents start AGENT --role ROLE`.
+
 Check configured roles and model arguments with `tmux-agents chain-config --args`. See [starting agents](docs/guide.md#starting-agents).
 
 For daily use, reopen your projects and their main agents with `tmux-agents main-sequence`, which opens [configured projects in order](docs/guide.md#project-launchers) and resumes each main using its `resume=` setting.

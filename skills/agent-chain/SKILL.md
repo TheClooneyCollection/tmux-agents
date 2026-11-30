@@ -46,6 +46,8 @@ Interface is main's `--member` at depth 1. Its workers, reviewer and runner are 
 
 ## Resuming as main
 
+To relaunch the configured main from its shell, use `tmux-agents start main -- --resume ID` for Claude, or `tmux-agents start main -- resume ID` for Codex. This restores the main role and the exact `<project>-main` name; use `--name NAME` to retain a different label.
+
 After a clear, "resume main role" (or a HANDOFF.md naming you main) restores your main role in this chain. The separately maintained wrap-up skill reads HANDOFF.md; this skill restores the role and dispatch flow. Run `tmux-agents status`, then brief a designer or interface for each new mission using the flow below. For a small mission, ask the user once whether to dispatch it or do it directly.
 
 ## Starting the chain (main agent)

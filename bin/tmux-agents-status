@@ -89,7 +89,8 @@ END {
     printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",f[p,2],p,f[p,5],f[p,16],status(p),since(p),(waiting[p]!=""?waiting[p]:"-")
   }
 }'
-warn_launch_hooks "$(pane_field "$self" 11)" "$(pane_field "$self" 18)" "$name"
+warn_launch_hooks "$(pane_field "$self" 11)" "$(pane_field "$self" 18)" "$name" "$(pane_field "$self" 3)"
+warn_missing_role "$(pane_field "$self" 11)" "$(pane_field "$self" 3)" "$name" >&2
 if [ -n "$peer" ]; then tmux capture-pane -p -t "$target" | tail -n 5; exit 0; fi
 printf 'roles:\n'
 "$here/tmux-agents-chain-config" --args --sources

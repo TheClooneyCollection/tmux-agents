@@ -248,7 +248,8 @@ if [ "$needs_you" -eq 1 ]; then
     }
   text="$(printf '%s' "$*" | tr '\n\t' '  ' | cut -c1-60)"
   [ -n "${text//[[:space:]]/}" ] || { usage >&2; exit 1; }
-  warn_launch_hooks 1 "$(tmux show-option -pqv -t "$pane" @launch_hooks)" "$(pane_name "$pane")" >&2
+  warn_launch_hooks 1 "$(tmux show-option -pqv -t "$pane" @launch_hooks)" "$(pane_name "$pane")" "$(tmux show-option -pqv -t "$pane" @role)" >&2
+  warn_missing_role 1 "$(tmux show-option -pqv -t "$pane" @role)" "$(pane_name "$pane")" >&2
   turn_needs_you "$pane" "$text"
   # A top-level agent may be the first pane requiring a chip on this server.
   "$(dirname "$0")/tmux-agents" --chip-layout on >/dev/null 2>&1 || true

@@ -114,7 +114,7 @@ check 'real turn-start starts clock' test -n "$(info "$new" turn_start)"
 TMUX_PANE="$new" TMUX_AGENTS_PINNED=1 "$B/tmux-agents" status > "$tmp/hooked-status"
 "$B/tmux-agent-report" --from "$(pane_name "$new")" --needs-you 'Await answer' > "$tmp/hooked-report" 2> "$tmp/hooked-warning"
 check 'launcher status has no hook warning' test "$(grep -c 'WARNING: launch hooks not verified' "$tmp/hooked-status")" = 0
-check 'launcher needs-you has no hook warning' test ! -s "$tmp/hooked-warning"
+check 'launcher needs-you has no hook warning' test "$(grep -c 'WARNING: launch hooks not verified' "$tmp/hooked-warning")" = 0
 "$B/tmux-agent-report" --from "$(pane_name "$new")" 'Continue' >/dev/null
 aid="$(info "$new" agent_id)"
 # Notice turns now contribute real elapsed time; preserve their accrued total.

@@ -1202,19 +1202,22 @@ verify_resume_shell() {
 }
 
 print_top_level_resume_hint() {
-  local kind="$1" name="$2" sid="${3:-}"
+  local kind="$1" name="$2" sid="${3:-}" role="${4:-}" role_arg=""
   full_agent_kind "$kind" || return 0
   # Names and conversation IDs are opaque data, but the launcher and agent
   # CLIs accept these values as single shell tokens. Avoid emitting a command
   # if a corrupted record could inject shell syntax.
   valid_name "$name" || return 0
   case "$sid" in *[!A-Za-z0-9._:-]*) sid="" ;; esac
+  case "$role" in
+    main|designer|interface|worker|reviewer|runner|researcher) role_arg=" --role $role" ;;
+  esac
   if [ "$kind" = claude ]; then
-    printf 'Resume this session with: tmux-agents start %s --name %s --exact -- --resume' \
-      "$kind" "$name"
+    printf 'Resume this session with: tmux-agents start %s --name %s --exact%s -- --resume' \
+      "$kind" "$name" "$role_arg"
   else
-    printf 'Resume this session with: tmux-agents start %s --name %s --exact -- resume' \
-      "$kind" "$name"
+    printf 'Resume this session with: tmux-agents start %s --name %s --exact%s -- resume' \
+      "$kind" "$name" "$role_arg"
   fi
   [ -z "$sid" ] || printf ' %s' "$sid"
   printf '\n'
@@ -1625,7 +1628,17 @@ launch_env_restore() {
 # Callers supply their snapshot fields; only status and explicit needs-you warn.
 warn_launch_hooks() {
   [ "$1" = 1 ] && [ "$2" != 1 ] || return 0
-  printf 'WARNING: launch hooks not verified; needs-you may stay set after an answer. Relaunch with: tmux-agents start <agent> --name %q --exact -- <resume arguments>\n' "$3"
+  case "${4:-}" in
+    main|designer|interface|worker|reviewer|runner|researcher)
+      printf 'WARNING: launch hooks not verified; needs-you may stay set after an answer. Relaunch with: tmux-agents start %s --name %q -- <resume arguments>\n' "$4" "$3" ;;
+    *) printf 'WARNING: launch hooks not verified; needs-you may stay set after an answer. Relaunch with: tmux-agents start <agent> --name %q --exact -- <resume arguments>\n' "$3" ;;
+  esac
+}
+
+# Explicit role metadata is authoritative; names do not establish a chain role.
+warn_missing_role() {
+  [ "$1" = 1 ] && [ -z "$2" ] || return 0
+  printf 'WARNING: no role assigned; set it with: tmux-agents role ROLE --from %q\n' "$3"
 }
 
 # build_agent_command KIND spawn|start [SESSION_ID] [new|resume].
