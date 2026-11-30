@@ -71,6 +71,8 @@ suffix_is() {
   python3 - "$(args_file "$pane")" "$@" <<'PY'
 import pathlib, sys
 actual = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[:-1]
+# A supplied task follows the CLI options as one request argument.
+actual = [arg for arg in actual if not arg.startswith(b"[request from ")]
 expected = [value.encode() for value in sys.argv[2:]]
 assert actual[-len(expected):] == expected, (actual, expected)
 PY
@@ -100,6 +102,62 @@ role_spawn() {
   "$B/tmux-spawn" --from main "$@" </dev/null >"$tmp/spawn"
 }
 
+# Assert the delivered request body, independently of CLI flag placement.
+# Invoked indirectly by check().
+# shellcheck disable=SC2329
+body_starts() {
+  local pane="$1" expected="$2"
+  python3 - "$(args_file "$pane")" "$expected" <<'PYBODY'
+import pathlib, sys
+args = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")
+requests = [arg.decode() for arg in args if arg.startswith(b"[request from ")]
+assert len(requests) == 1, requests
+body = requests[0].split("\n", 1)[1]
+assert body.startswith(sys.argv[2] + "\n"), (body, sys.argv[2])
+PYBODY
+}
+# Invoked indirectly by check().
+# shellcheck disable=SC2329
+no_preamble() { ! grep -Fq 'Load agent-chain.' "$(args_file "$1")"; }
+# Wait for this particular forwarded brief, not a count of queue files.
+# Invoked indirectly by check().
+# shellcheck disable=SC2329
+owner_received() {
+  local pane="$1" expected="$2"
+  python3 - "$SPAWN_ARGS_LOG/${pane#%}.input" "$expected" <<'PYOWNER'
+import pathlib, sys, time
+path = pathlib.Path(sys.argv[1])
+deadline = time.monotonic() + 5
+actual = ""
+while time.monotonic() < deadline:
+    actual = path.read_text() if path.exists() else ""
+    if sys.argv[2] in actual:
+        break
+    time.sleep(0.05)
+else:
+    raise AssertionError((actual, sys.argv[2]))
+PYOWNER
+}
+interface_line="[interface] Load agent-chain. Dispatch, don't implement: one --role worker per part, each in its own worktree; reviewer before landing; never commit on main."
+role_spawn --role interface --name empty-interface
+empty_interface="$(pane_of claude-project-empty-interface)"
+check 'empty interface starts' wait_ready "$empty_interface"
+check 'empty interface gets no preamble' no_preamble "$empty_interface"
+role_spawn --role interface --name exact-interface --exact 'Dispatch this plan'
+exact_interface="$(pane_of exact-interface)"
+check 'exact interface starts' wait_ready "$exact_interface"
+check 'explicit exact name retains interface preamble without mission' body_starts "$exact_interface" "$interface_line"$'\n''Dispatch this plan'
+printf 'Dispatch file plan\n' >"$tmp/interface-task"
+role_spawn --role interface --name file-interface --message-file "$tmp/interface-task"
+file_interface="$(pane_of claude-project-file-interface)"
+check 'interface with message file starts' wait_ready "$file_interface"
+check 'message file receives interface preamble' body_starts "$file_interface" "$interface_line"$'\n''Dispatch file plan'
+role_spawn --role interface --name forwarded-interface --for exact-interface 'Dispatch forwarded plan'
+forwarded_interface="$(pane_of claude-project-forwarded-interface)"
+check 'forwarded interface starts' wait_ready "$forwarded_interface"
+check 'forwarded interface starts without a preamble or task' no_preamble "$forwarded_interface"
+check 'owner receives preamble under brief heading' owner_received "$exact_interface" "My brief for it:"$'\n'"$interface_line"$'\n''Dispatch forwarded plan'
+
 role_spawn --role runner
 check 'default resolution printed separately' grep -Fxq 'role=runner agent=claude args="--model haiku" source=default' "$tmp/spawn"
 runner="$(pane_of claude-project-runner)"
@@ -118,10 +176,11 @@ role_spawn --role reviewer
 reviewer="$(pane_of claude-project-reviewer)"
 check 'reviewer starts Claude stub' wait_ready "$reviewer"
 check 'reviewer uses default model' no_model "$reviewer"
-role_spawn --role secondary
+role_spawn --role secondary 'Dispatch alias plan'
 interface="$(pane_of claude-project-interface)"
 check 'secondary alias uses interface name' wait_ready "$interface"
 check 'secondary pane role canonicalized' test "$(tmux show-options -pqv -t "$interface" @role)" = interface
+check 'secondary gets interface preamble' body_starts "$interface" "$interface_line"$'\n''Dispatch alias plan'
 check 'secondary alias uses interface args' suffix_is "$interface" --model sonnet
 
 spawn_agent codex --role runner --name different </dev/null >"$tmp/spawn" 2>"$tmp/warning"
@@ -181,15 +240,19 @@ check 'unknown word after role requires quoted task' rejects_with 'quote the tas
 role_spawn --role worker --name quoted-task 'git rebase onto main'
 quoted="$(pane_of codex-project-quoted-task)"
 check 'quoted task retains configured worker' wait_ready "$quoted"
+check 'worker task remains unchanged' body_starts "$quoted" 'git rebase onto main'
+check 'worker gets no preamble' no_preamble "$quoted"
 check 'quoted command text reaches agent prompt' grep -Fq 'git rebase onto main' "$(args_file "$quoted")"
 TMUX_AGENTS_CODEX_HOMES="extra=$tmp/profile" role_spawn --role worker extra --name role-profile
 check 'profile after role remains supported' wait_ready "$(pane_of codex-project-role-profile)"
 
 tmux set-option -p -t %0 @role main
 record_set "$(pane_agent_id %0)" kind claude
-"$B/tmux-spawn" --from main --name plain </dev/null >"$tmp/spawn" 2>"$tmp/warning"
+"$B/tmux-spawn" --from main --name plain 'Plain task' </dev/null >"$tmp/spawn" 2>"$tmp/warning"
 plain="$(pane_of claude-project-plain)"
 check 'plain spawn starts' wait_ready "$plain"
+check 'no-role task remains unchanged' body_starts "$plain" 'Plain task'
+check 'no-role task gets no preamble' no_preamble "$plain"
 check 'plain chain warning' grep -Fxq 'tmux-spawn: no --role; inheriting claude. Use --role ROLE to follow chain-config (or --plain to silence)' "$tmp/warning"
 check 'plain resolution' grep -Fxq 'role=none agent=claude args="" source=inherited' "$tmp/spawn"
 "$B/tmux-spawn" --from main --plain --name quiet </dev/null >"$tmp/spawn" 2>"$tmp/warning"
@@ -213,6 +276,12 @@ unset TMUX_AGENTS_CHAIN_RUNNER TMUX_AGENTS_CHAIN_RUNNER_ARGS
 
 mission_id="$("$B/tmux-agents" mission add --from main 'Spawn mission')"
 mission_name="m${mission_id#M}"
+mission_line="[$mission_id interface] Load agent-chain. Dispatch, don't implement: one --role worker --mission $mission_id per part, each in its own worktree; reviewer before landing; never commit on main."
+role_spawn --role interface --mission "$mission_id" --name mission-preamble "[$mission_id task] Dispatch mission plan"
+mission_interface="$(pane_of claude-project-mission-preamble)"
+check 'mission interface starts' wait_ready "$mission_interface"
+check 'mission preamble is first body line even with existing mission tag' body_starts "$mission_interface" "$mission_line"$'\n'"[$mission_id task] Dispatch mission plan"
+
 # Mission work keeps names distinct from reusable role labels and preserves
 # the owner while designers/interfaces/workers/reviewers/runners join the mission.
 role_spawn --role designer --mission "$mission_id"
