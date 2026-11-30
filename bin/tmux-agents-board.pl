@@ -175,6 +175,18 @@ for my $mission (@missions) {
   $roots{$pane} //= $mission->{id};
  }
 }
+# A tag attaches a tree to a mission; it does not flatten every tagged child.
+# Keep a separate root only when its nearest attached ancestor belongs elsewhere.
+for my $pane (sort keys %roots) {
+ my $p=$agents{$pane}{parent}; my %seen=($pane=>1);
+ while ($agents{$p} && !$seen{$p}++) {
+  if ($roots{$p}) {
+   delete $roots{$pane} if $roots{$p} eq $roots{$pane};
+   last;
+  }
+  $p=$agents{$p}{parent};
+ }
+}
 for my $pane (sort keys %roots) { push @data,join("\t",'T',$pane,$roots{$pane}); }
 # Keep one last report in unfinished missions whose entire attached tree is done.
 # Resolve once so terminal and web use the same candidate, including nested tags.

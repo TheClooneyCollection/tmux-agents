@@ -157,9 +157,10 @@ data=json.loads(board('--json'))['projects'][0]
 nodes=flat(data['agents'])
 assert len({a['pane'] for a in nodes})==len(nodes),nodes
 roots={a['pane']:a for a in data['agents']}
-assert roots['%0']['mission']==roots['%4']['mission']=='M3',roots
-assert roots['%0']['board_mission']==roots['%4']['board_mission']=='M3',roots
-assert '%4' not in [a['pane'] for a in flat(roots['%0']['children'])],roots
+child=next(a for a in roots['%0']['children'] if a['pane']=='%4')
+assert roots['%0']['mission']==child['mission']=='M3',roots
+assert roots['%0']['board_mission']==child['board_mission']=='M3',roots
+assert '%4' not in roots,roots
 assert next(a for a in nodes if a['pane']=='%9')['board_mission']=='',nodes
 # Folded tagged roots contribute only to their mission, even when nested.
 saved_rows=[r.copy() for r in rows]
@@ -179,6 +180,24 @@ assert 'tagged80  codex' in section(expanded,'M3  '),expanded
 tagged_json=flat(json.loads(board('--json'))['projects'][0]['agents'])
 assert len({a['pane'] for a in tagged_json})==len(tagged_json),tagged_json
 assert all(a['board_mission']=='M3' for a in tagged_json if a['pane'] in ('%80','%81')),tagged_json
+# Same-mission tags preserve a done interface above two active workers in every view.
+fold_rows=[r.copy() for r in rows]
+worker=rows[-1].copy(); worker[1]='%82'; worker[2]='codex-project-tagged82'
+rows.append(worker)
+for parent_state,state,perm,waiting in [('done','working','-','-'),('done','needs_you','-','-'),('done','done','123','-'),('done','done','-','123'),('idle','working','-','-')]:
+ for r in rows:
+  if r[1]=='%80': r[5]=parent_state
+  if r[1] in ('%81','%82'): r[5]=state; r[4]=perm; r[12]=waiting
+ save()
+ for view in [(),('--running',),('--projects',)]:
+  text=section(board(*view),'M3  ')
+  assert ('  ✓ tagged80  codex' if parent_state=='done' else '  ○ tagged80  codex') in text,text
+  assert all(any(line.startswith('    ') and f'tagged{n}  codex' in line for line in text.splitlines()) for n in (81,82)),text
+  assert '✓ 1 done' not in text and '✓ 2 done' not in text,text
+  project=next(p for p in json.loads(board('--json',*view))['projects'] if p['project']=='project')
+  parent=next(a for a in project['agents'] if a['pane']=='%80')
+  assert {a['pane'] for a in parent['children']}=={'%81','%82'},parent
+rows=fold_rows; save()
 # An unfinished all-done mission keeps its newest report, including a nested child.
 active_rows=[r.copy() for r in rows]
 for r in rows:
