@@ -182,10 +182,28 @@ def main():
     if not 0 <= port <= 65535:
         raise ValueError('port must be between 0 and 65535')
     command = Path(__file__).resolve().with_name('tmux-agents-board')
+    if '--ensure' in sys.argv[2:]:
+        # Another sequence may already own this board listener. An unrelated
+        # listener must still report a bind failure instead of being accepted.
+        from urllib.request import urlopen
+        try:
+            with urlopen(f'http://127.0.0.1:{port}/', timeout=2) as response:
+                if response.read() == PAGE.encode():
+                    return
+        except OSError:
+            pass
     with BoardHTTPServer(('127.0.0.1', port), make_handler(command)) as server:
         print(f'Mission board: http://127.0.0.1:{server.server_port}', flush=True)
         try:
-            server.serve_forever()
+            if '--session' in sys.argv[2:]:
+                session = sys.argv[sys.argv.index('--session') + 1]
+                server.timeout = 1
+                while subprocess.run(['tmux', 'has-session', '-t', session],
+                                     stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL).returncode == 0:
+                    server.handle_request()
+            else:
+                server.serve_forever()
         except KeyboardInterrupt:
             pass
 

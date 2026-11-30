@@ -7,6 +7,7 @@ use Cwd qw(abs_path);
 use File::Basename qw(dirname basename);
 use File::Path qw(make_path);
 use File::Temp qw(tempfile);
+use Fcntl qw(:flock);
 my ($mode, $read, $write, @args) = @ARGV;
 die "project config: missing arguments\n" unless defined $write;
 sub canonical {
@@ -20,12 +21,21 @@ sub quote_token {
     $s =~ s/'/'\\''/g;
     return "'$s'";
 }
+# Serialize editors and hook snapshots; read only after acquiring the lock.
+my $lock;
+if ($mode ne 'list' && $mode ne 'records') {
+    make_path(dirname($write));
+    open $lock, '>>', "$write.lock" or die "$write.lock: $!\n";
+    flock($lock, LOCK_EX) or die "lock: $!\n";
+    $read = $write if -f $write;
+}
 my @lines;
 if (-f $read) {
     open my $in, '<', $read or die "$read: $!\n";
     @lines = <$in>;
     close $in;
 }
+my $original = join("", @lines);
 my @records;
 for my $i (0..$#lines) {
     my $line = $lines[$i];
@@ -36,7 +46,7 @@ for my $i (0..$#lines) {
     while ($line =~ /\G(\s+|(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s#'"\\])+)/gc) { $body .= $1; }
     my $rest = substr($line, pos($line) // 0);
     if ($rest =~ /^#/) { $comment = $rest; $comment =~ s/\r?\n$//; }
-    elsif ($rest =~ /\S/) { warn "$read:".($i+1).": malformed quoting; ignored\n"; next; }
+    elsif ($rest =~ /\S/) { die "$read:".($i+1).": malformed quoting; config unchanged\n"; }
     my @tokens = shellwords($body);
     next unless @tokens;
     my $dir = canonical(shift @tokens);
@@ -47,24 +57,101 @@ for my $i (0..$#lines) {
         elsif ($field eq 'shell') { $shell = 1; }
         elsif ($field =~ /^command=(.*)$/s) { $command = $1; $shell = 1; }
         elsif ($field =~ /^resume=(.*)$/s) { $resume = $1; }
+        elsif ($field eq 'role=main') { }
         else { warn "$read:".($i+1).": unknown field '$field'; ignored\n"; }
     }
+    # Only the old bare Claude resume command is a main, not arbitrary shell code.
+    my @record_tokens = shellwords($body);
+    if ($command =~ /^claude\s+--resume\s+([a-zA-Z0-9-]+)\s*$/) {
+        $resume = $1 unless length $resume;
+        $command = ''; $shell = 0;
+        @record_tokens = grep { $_ ne 'shell' && $_ ne 'role=main' && !/^(?:command|resume)=/ } @record_tokens;
+        push @record_tokens, 'role=main', "resume=$resume";
+    }
     push @records, {line=>$i, dir=>$dir, name=>$name, shell=>$shell, resume=>$resume, command=>$command,
-                    tokens=>[shellwords($body)], comment=>$comment};
+                    tokens=>\@record_tokens, comment=>$comment};
 }
 if ($mode eq 'list') { die "usage: main-sequence list\n" if @args; print @lines; exit; }
 if ($mode eq 'records') {
     for my $r (@records) { print join("\0", @$r{qw(dir name shell resume command)}), "\0"; }
     exit;
 }
-if ($mode eq 'add') {
+if ($mode eq 'live') {
+    my ($session, $sessions) = @args;
+    die "live snapshot requires session and records directory\n" unless defined $sessions;
+    my $sep = "\t";
+    my @fields = qw(window_id window_index window_name pane_id pane_current_path @role @agent_id @main_sequence_owner @main_sequence_pane @main_sequence_shell @main_sequence_command @main_sequence_resume);
+    my $format = join($sep, map { "#{$_}" } @fields);
+    open my $panes, '-|', 'tmux', 'list-panes', '-s', '-t', $session, '-F', $format or die "snapshot: $!\n";
+    my (%windows, @order);
+    while (<$panes>) {
+        chomp;
+        my @v = split /$sep/, $_, -1;
+        die "invalid live window fields (".scalar(@v).", ".unpack("H*", $_)."); config unchanged\n" unless @v == @fields;
+        my %v; @v{@fields} = @v;
+        my $id = $v{window_id};
+        push @order, $id unless exists $windows{$id};
+        push @{$windows{$id}}, \%v;
+    }
+    close $panes or die "tmux snapshot failed; config unchanged\n";
+    die "empty live snapshot; config unchanged\n" unless @order;
+    # Keep standalone comments; inline comments follow matching project rows.
+    my @saved = grep { /^\s*(?:#|$)/ } @lines;
+    for my $id (@order) {
+        my @panes = @{$windows{$id}};
+        if ($panes[0]->{'@main_sequence_owner'} ne $session) {
+            system('tmux', 'set-option', '-w', '-t', $id, '@main_sequence_owner', $session) == 0
+                or die "window disappeared during snapshot; config unchanged\n";
+        }
+        my ($p) = grep { $_->{'@role'} eq 'main' } @panes;
+        ($p) = grep { $_->{pane_id} eq $_->{'@main_sequence_pane'} } @panes unless $p;
+        $p //= $panes[0];
+        my $dir = canonical($p->{pane_current_path});
+        my ($old) = grep { $_->{name} eq $p->{window_name} && $_->{dir} eq $dir } @records;
+        my $shell = $p->{'@main_sequence_shell'};
+        $shell = $old ? $old->{shell} : 1 unless length $shell;
+        $shell = 0 if $p->{'@role'} eq 'main';
+        my $command = $p->{'@main_sequence_command'};
+        $command = $old->{command} if !length($command) && $old && $shell;
+        my $resume = $p->{'@main_sequence_resume'};
+        $resume = $old->{resume} if !length($resume) && $old;
+        my $agent = $p->{'@agent_id'};
+        if (!$shell && $agent =~ /^a[0-9a-f]{12}$/ && open my $rec, '<', "$sessions/$agent") {
+            while (<$rec>) { chomp; $resume = $1 if /^id=(.+)$/; }
+            close $rec;
+        }
+        # Remember adopted windows too, so a returned shell or later rename
+        # does not discard the last known main conversation or command.
+        my %metadata = (
+            '@main_sequence_pane' => $p->{pane_id},
+            '@main_sequence_shell' => $shell,
+            '@main_sequence_command' => $shell ? $command : '',
+            '@main_sequence_resume' => $shell ? '' : $resume,
+        );
+        for my $key (sort keys %metadata) {
+            next if $p->{$key} eq $metadata{$key};
+            system('tmux', 'set-option', '-w', '-t', $id, $key, $metadata{$key}) == 0
+                or die "window disappeared during snapshot; config unchanged\n";
+        }
+        $dir =~ s{^\Q$ENV{HOME}\E(?=/|$)}{~};
+        my @tokens = ($dir, "name=$p->{window_name}");
+        push @tokens, $shell ? (length($command) ? "command=$command" : 'shell') : 'role=main';
+        push @tokens, "resume=$resume" if !$shell && length $resume;
+        die "project fields cannot contain control characters\n" if grep { /[\r\n\t]/ } @tokens;
+        my $line = join(' ', map { quote_token($_) } @tokens);
+        $line .= " $old->{comment}" if $old && length $old->{comment};
+        push @saved, "$line\n";
+    }
+    @lines = @saved;
+    exit if -f $write && join("", @lines) eq $original;
+} elsif ($mode eq 'add') {
     my $dir = shift @args;
     die "usage: main-sequence add DIR [name=NAME] [shell] [command=CMD] [resume=ID] [--at N]\n" unless defined $dir && length $dir;
     my (@fields, $at);
     while (@args) {
         my $field = shift @args;
         if ($field eq '--at') { $at = shift @args; die "--at requires a position\n" unless defined $at; }
-        elsif ($field eq 'shell' || $field =~ /^(?:name|resume|command)=.+$/s) { push @fields, $field; }
+        elsif ($field eq 'shell' || $field eq 'role=main' || $field =~ /^(?:name|resume|command)=.+$/s) { push @fields, $field; }
         else { die "unknown project field '$field'\n"; }
     }
     die "project fields cannot contain newlines\n" if grep { /[\r\n]/ } ($dir, @fields);

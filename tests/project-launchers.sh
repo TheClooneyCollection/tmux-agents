@@ -32,6 +32,7 @@ unset TMUX TMUX_PANE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH CLAUD
 unset TMUX_MAIN_SEQUENCE_SESSION TMUX_MAIN_SEQUENCE_CONFIG TMUX_MAIN_SEQUENCE_AGENT TMUX_CHAIN_SCAN_ROOT
 unset TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_STATE_HOME="$tmp/state"
+export TMUX_AGENTS_BOARD_PORT=0
 export TEST_LOG="$tmp" TMUX_SPAWN_BIN="$tmp/bin" PATH="$tmp/bin:$PATH"
 export TMUX_MAIN_SEQUENCE_SOCKET="$sock"
 tmux -L "$sock" -f /dev/null new-session -d -s test cat
@@ -42,7 +43,11 @@ export TMUX="$socket,1,0"
 tmux -L "$sock" set -g default-shell /bin/sh
 . "$here/tests/helpers/cleanup.sh"
 # shellcheck disable=SC2329
-cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
+cleanup() { local status=$?; if [ "$status" != 0 ]; then
+  cat "$tmp/warn" "$tmp/command-warnings" 2>/dev/null || true
+  tmux -L "$sock" list-windows -a 2>/dev/null || true
+fi
+cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 wait_file() { local i; for ((i=0;i<200;i++)); do [ ! -s "$1" ] || return 0; sleep .05; done; return 1; }
 # With no file, there are no implicit home/blog windows or session.
@@ -78,19 +83,20 @@ grep -q 'ambiguous project' "$tmp/error"
 grep -q 'line 2:' "$tmp/error"
 grep -q 'line 3:' "$tmp/error"
 "$B/tmux-agents" main-sequence set home resume=11111111-1111-4111-8111-111111111111 > "$tmp/out" 2>/dev/null
-grep -q '^~ name=home resume=' "$tmp/out"
+grep -q '^~ name=home role=main resume=' "$tmp/out"
 new_config="$XDG_CONFIG_HOME/tmux-agents/projects"
 [ -f "$new_config" ]
 if grep -q 'resume=' "$config"; then exit 1; fi
 grep -q '^# keep this comment' "$new_config"
 grep -q '# keep inline' "$new_config"
 "$B/tmux-agents" main-sequence unset home resume > "$tmp/out" 2>/dev/null
-[ "$(cat "$tmp/out")" = '~ name=home' ]
-cmp "$config" "$new_config"
+[ "$(cat "$tmp/out")" = '~ name=home role=main' ]
+grep -q 'ignored-field' "$config"
+[ "$(grep -c 'role=main' "$new_config")" = 2 ]
 echo 'PASS ambiguous edit candidates, targeted set/unset, comments and fallback migration'
-printf '%s name=later shell\n' "$tmp/alpha" >> "$new_config"
 "$B/tmux-agents" main-sequence --no-attach 2>/dev/null
 [ "$(tmux list-windows -t =main | wc -l | tr -d ' ')" = 4 ]
+printf '%s name=later shell\n' "$tmp/alpha" >> "$new_config"
 "$B/tmux-agents" main-sequence --add-missing --no-attach 2>/dev/null
 [ "$(tmux display -p -t main:4 '#{window_name}')" = later ]
 echo 'PASS existing sessions unchanged until --add-missing'
@@ -108,7 +114,7 @@ wait_file "$tmp/$pane.args"
 python3 - "$tmp/$pane.args" "$id" <<'PY'
 import sys
 args=open(sys.argv[1],'rb').read().split(b'\0')[:-1]
-assert args[0]==b'resume' and args[-2]==sys.argv[2].encode(),args
+assert args[-2:]==[b'resume',sys.argv[2].encode()],args
 PY
 if tmux has-session -t =option-session 2>/dev/null; then exit 1; fi
 echo 'PASS session/config env precedence and resume pass-through'

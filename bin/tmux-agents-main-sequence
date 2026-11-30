@@ -8,7 +8,7 @@ usage() {
   cat <<'HELP'
 usage: tmux-agents main-sequence [--add-missing] [--no-attach]
        tmux-agents main-sequence list
-       tmux-agents main-sequence add DIR [name=NAME] [shell] [command=CMD] [resume=ID] [--at N]
+       tmux-agents main-sequence add DIR [name=NAME] [role=main] [shell] [command=CMD] [resume=ID] [--at N]
        tmux-agents main-sequence set DIR|NAME resume=ID|command=CMD
        tmux-agents main-sequence unset DIR|NAME resume|command
 
@@ -19,12 +19,16 @@ Settings: TMUX_MAIN_SEQUENCE_SESSION / _CONFIG / _AGENT / _SOCKET.
 Config: ${XDG_CONFIG_HOME:-$HOME/.config}/tmux-agents/projects;
 fallback: ~/.config/tmux-main-sequence/projects. No built-in projects.
 --at N inserts before project N (1-based); omitted means append.
-Lines: DIR [name=NAME] [shell] [command=CMD] [resume=ID]. Quote paths/values with spaces.
+Lines: DIR [name=NAME] [role=main] [shell] [command=CMD] [resume=ID]. Quote paths/values with spaces.
+Main windows autosave order, names, directories and current session IDs.
+Main layout: left main, top-right board, bottom-right shell.
 command= runs in the default shell, then leaves an interactive shell.
 shell and command= open plain windows and ignore resume= with a warning.
 HELP
 }
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+caller_inside=0
+[ -z "${TMUX:-}" ] || caller_inside=1
 projects_settings
 case "${1:-}" in
   set|unset|add|list) operation="$1"; shift; exec "$here/tmux-agents-project-config" "$operation" "$projects_read" "$projects_write" "$@" ;;
@@ -47,13 +51,21 @@ attach_session() {
   [ "$attach" = 1 ] || return 0
   while tmux has-session -t "=$projects_session-$number" 2>/dev/null; do number=$((number + 1)); done
   client_id="$(tmux new-session -d -t "$session_id" -s "$projects_session-$number" -P -F '#{session_id}')"
-  if [ -n "${TMUX:-}" ] && [ -z "$projects_socket" ]; then
+  projects_hooks "$client_id" "$session_id"
+  if [ "$caller_inside" = 1 ] && [ -z "$projects_socket" ]; then
     tmux set-option -t "$client_id" destroy-unattached on \; switch-client -t "$client_id"
   else
     tmux set-option -t "$client_id" destroy-unattached on \; attach-session -t "$client_id"
   fi
 }
-if [ -n "$session_id" ] && [ "$add_missing" = 0 ]; then attach_session; exit 0; fi
+if [ -n "$session_id" ] && [ "$add_missing" = 0 ]; then
+  projects_records >/dev/null
+  projects_enable "$session_id"
+  projects_services "$session_id"
+  "$here/tmux-agents-project-sync" "$session_id"
+  attach_session
+  exit 0
+fi
 # Materialize records first so parser failures never become an empty config.
 records="$(mktemp "${TMPDIR:-/tmp}/tmux-projects.XXXXXX")"
 trap 'rm -f "$records"' EXIT
@@ -61,11 +73,22 @@ projects_records > "$records"
 [ -s "$records" ] || { printf 'main-sequence: no configured projects; nothing to open\n' >&2; exit 0; }
 if [ -z "$session_id" ]; then fresh=1; fi
 index=0 first_pane="" bootstrap=""
+[ -z "$session_id" ] || tmux set-option -t "$session_id" @main_sequence_busy 1
 while IFS= read -r -d '' dir && IFS= read -r -d '' name && IFS= read -r -d '' shell && IFS= read -r -d '' resume && IFS= read -r -d '' command; do
   if [ ! -d "$dir" ]; then printf 'main-sequence: skipping missing directory: %s\n' "$dir" >&2; continue; fi
   if [ -z "$session_id" ]; then
     # Temporary bootstrap occupies no final configured index or window name.
     session_id="$(tmux new-session -d -s "$projects_session" -c "$dir" -P -F '#{session_id}' 'exec cat')"
+    # A named server may have been absent when settings were resolved. Pin
+    # child helpers only after new-session has successfully created it.
+    tmux has-session -t "$session_id"
+    socket_path="$(tmux display -p -t "$session_id" '#{socket_path}')"
+    [ -n "$socket_path" ] || die 'missing project socket path'
+    if [ -n "$projects_socket" ]; then
+      case "$socket_path" in */default) die 'unsafe named project socket' ;; esac
+    fi
+    export TMUX="$socket_path"
+    tmux set-option -t "$session_id" @main_sequence_busy 1
     bootstrap="$(tmux display -p -t "$session_id:" '#{pane_id}')"
     tmux set-option -t "$session_id" base-index 0
     tmux set-option -t "$session_id" renumber-windows off
@@ -97,8 +120,17 @@ while IFS= read -r -d '' dir && IFS= read -r -d '' name && IFS= read -r -d '' sh
       tmux set-option -w -t "$pane" automatic-rename off
       tmux set-option -w -t "$pane" allow-rename off
     else
-      pane="$(projects_start_chain "$dir" "$session_id:$destination" "$name" "$resume")"
+      if [ -n "$projects_agent" ]; then
+        pane="$(projects_start_chain "$dir" "$session_id:$destination" "$name" "$resume")"
+        shell=1 command="$projects_agent"
+      else
+        pane="$(projects_start_main "$dir" "$session_id:$destination" "$name" "$resume" "$session_id")"
+      fi
     fi
+    tmux set-option -w -t "$pane" @main_sequence_owner "$session_id"
+    tmux set-option -w -t "$pane" @main_sequence_pane "$pane"
+    tmux set-option -w -t "$pane" @main_sequence_shell "$shell"
+    tmux set-option -w -t "$pane" @main_sequence_command "$command"
     [ -n "$first_pane" ] || first_pane="$pane"
     if [ -n "$bootstrap" ]; then tmux kill-pane -t "$bootstrap"; bootstrap=""; fi
   fi
@@ -106,4 +138,8 @@ while IFS= read -r -d '' dir && IFS= read -r -d '' name && IFS= read -r -d '' sh
 done < "$records"
 [ -n "$session_id" ] || exit 0
 if [ "$fresh" = 1 ] && [ -n "$first_pane" ]; then tmux select-window -t "$first_pane"; fi
+projects_enable "$session_id"
+tmux set-option -t "$session_id" @main_sequence_busy 0
+"$here/tmux-agents-project-sync" "$session_id"
+projects_services "$session_id"
 attach_session
