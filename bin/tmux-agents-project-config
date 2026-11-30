@@ -61,13 +61,15 @@ for my $i (0..$#lines) {
         elsif ($field eq 'role=main') { }
         else { warn "$read:".($i+1).": unknown field '$field'; ignored\n"; }
     }
-    # Only the old bare Claude resume command is a main, not arbitrary shell code.
+    # Bare agent launches (including native resume forms) become role mains;
+    # arbitrary shell code and commands with other arguments keep their meaning.
     my @record_tokens = shellwords($body);
-    if ($command =~ /^claude\s+--resume\s+([a-zA-Z0-9-]+)\s*$/) {
-        $resume = $1 unless length $resume;
+    if ($command =~ /^(?:claude(?:\s+--resume\s+([a-zA-Z0-9-]+))?|codex(?:\s+resume\s+([a-zA-Z0-9-]+))?)\s*$/) {
+        $resume = $1 // $2 // '' unless length $resume;
         $command = ''; $shell = 0;
         @record_tokens = grep { $_ ne 'shell' && $_ ne 'role=main' && !/^(?:command|resume)=/ } @record_tokens;
-        push @record_tokens, 'role=main', "resume=$resume";
+        push @record_tokens, 'role=main';
+        push @record_tokens, "resume=$resume" if length $resume;
     }
     push @records, {line=>$i, dir=>$dir, name=>$name, shell=>$shell, resume=>$resume, command=>$command,
                     tokens=>\@record_tokens, comment=>$comment};
