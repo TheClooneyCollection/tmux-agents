@@ -133,7 +133,7 @@ cd tmux-agents
 
 用 `tmux-agents chain-config --args` 查看配置的角色和模型参数。详见[启动方式](docs/guide.md#starting-agents)。
 
-每天重开项目及其 main agent 时，运行 `tmux-agents main-sequence`，按[配置顺序打开项目](docs/guide.md#project-launchers)，并通过各自的 `resume=` 设置恢复 main 对话。
+每天重开项目及其 main agent 时，运行 `tmux-agents main-sequence`，它会[自动保存窗口顺序与当前 main 对话](docs/guide.md#project-launchers)，恢复后在每个 main 旁边显示项目看板和 shell。
 
 ## 配置
 

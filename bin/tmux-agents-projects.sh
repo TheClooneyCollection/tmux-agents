@@ -8,6 +8,12 @@ projects_settings() {
     # Called by the sourcing launchers.
     # shellcheck disable=SC2329
     tmux() { command tmux -L "$projects_socket" "$@"; }
+    if tmux has-session 2>/dev/null; then
+      local socket
+      socket="$(tmux display -p '#{socket_path}')"
+      case "$socket" in ''|*/default) die 'unsafe named project socket' ;; esac
+      export TMUX="$socket"
+    fi
     unset _TMUX_SETTINGS_LOADED
   fi
   settings_get projects_session TMUX_MAIN_SEQUENCE_SESSION @tmux_agents_main_sequence_session main
@@ -50,4 +56,66 @@ projects_start_chain() {
   else
     "$here/tmux-agents" "${args[@]}"
   fi
+}
+
+# One quoting boundary for tmux's shell-command strings (also supports fish).
+projects_quote() {
+  local value escape="'\\''"
+  for value in "$@"; do printf "'%s' " "${value//\'/$escape}"; done
+}
+projects_hooks() {
+  local target="$1" owner="$2" hook command
+  command="$(projects_quote env "HOME=$HOME" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "TMUX=$(tmux display -p '#{socket_path}')" "$here/tmux-agents-project-sync" "$owner")"
+  for hook in window-linked window-unlinked window-renamed session-window-changed client-session-changed after-new-window; do
+    tmux set-hook -t "$target" "${hook}[46]" "run-shell -b $(projects_quote "$command")"
+  done
+}
+projects_enable() {
+  local owner="$1" id group name pane
+  tmux set-option -t "$owner" @main_sequence_read "$projects_read"
+  tmux set-option -t "$owner" @main_sequence_write "$projects_write"
+  while IFS='|' read -r id name group; do
+    if [ "$id" = "$owner" ] || [ "$group" = "$projects_session" ]; then projects_hooks "$id" "$owner"; fi
+  done < <(tmux list-sessions -F '#{session_id}|#{session_name}|#{session_group}')
+  while IFS= read -r pane; do
+    tmux set-option -w -t "$pane" @main_sequence_owner "$owner"
+  done < <(tmux list-windows -t "$owner" -F '#{pane_id}')
+}
+projects_start_main() {
+  local dir="$1" target="$2" name="$3" resume="$4" owner="$5" pane board gate command shell main_kind
+  local args=("$here/tmux-agents" start main)
+  if [ -n "$resume" ]; then
+    main_kind="$("$here/tmux-agents" chain-config main)"
+    if [ "$main_kind" != claude ] && full_agent_kind "$main_kind"; then
+      args+=(-- resume "$resume")
+    else args+=(-- --resume "$resume"); fi
+  fi
+  gate="main-sequence-$$-$RANDOM"
+  shell="$(tmux show-option -gv default-shell)"
+  command="$(projects_quote env "HOME=$HOME" "PATH=$PATH" "TMUX_SPAWN_BIN=${TMUX_SPAWN_BIN:-}" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "TMUX_AGENTS_CHAIN_MAIN=${TMUX_AGENTS_CHAIN_MAIN:-}" "CODEX_HOME=${CODEX_HOME:-$HOME/.codex}" "CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "TMUX_AGENTS_CODEX_HOMES=${TMUX_AGENTS_CODEX_HOMES:-}" "${args[@]}")"
+  # Use /bin/sh for control flow even when the user's default shell is fish.
+  command="tmux wait-for '$gate'; $command; exec $(projects_quote "$shell")"
+  pane="$(tmux new-window -d -t "$target" -n "$name" -c "$dir" -P -F '#{pane_id}' /bin/sh -c "$command")"
+  tmux set-option -w -t "$pane" automatic-rename off
+  tmux set-option -w -t "$pane" allow-rename off
+  tmux set-option -w -t "$pane" @main_sequence_owner "$owner"
+  tmux set-option -w -t "$pane" @main_sequence_pane "$pane"
+  tmux set-option -w -t "$pane" @main_sequence_shell 0
+  tmux set-option -w -t "$pane" @main_sequence_resume "$resume"
+  board="$(tmux split-window -h -d -t "$pane" -c "$dir" -P -F '#{pane_id}' env "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "$here/tmux-agents" board --watch)"
+  tmux split-window -v -d -t "$board" -c "$dir"
+  tmux select-pane -t "$pane"
+  tmux wait-for -S "$gate"
+  printf '%s\n' "$pane"
+}
+projects_services() {
+  local owner="$1" port startup command
+  [ "$(tmux show-option -qv -t "$owner" @main_sequence_services)" != 1 ] || return 0
+  settings_get port TMUX_AGENTS_BOARD_PORT @tmux_agents_board_port 8765
+  settings_get startup TMUX_MAIN_SEQUENCE_STARTUP @tmux_agents_main_sequence_startup ''
+  [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -le 65535 ] || die 'board port must be between 0 and 65535'
+  tmux set-option -t "$owner" @main_sequence_services 1
+  command="$(projects_quote env "HOME=$HOME" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "TMUX=$(tmux display -p '#{socket_path}')" python3 "$here/tmux-agents-board-serve.py" "$port" --ensure --session "$owner")"
+  tmux run-shell -b "$command"
+  [ -z "$startup" ] || tmux run-shell -b "$startup"
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Automatically save main-sequence window order, names, directories and current main conversations; restore role-aware mains with a project board and shell, plus configurable web-board and startup integration.
+
 - Refuse positional spawn tasks combined with non-empty stdin instead of silently losing the stdin brief. Empty stdin and open idle pipes remain valid.
 
 - Let a relaunched parent dismiss helpers detached by its earlier same-named instance, including their descendants. Unrelated peers remain protected, and `--keep-children` still relinquishes ownership.

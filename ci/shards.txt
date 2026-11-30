@@ -87,3 +87,4 @@
 3 start-takeover.sh
 3 sub-exit.sh
 3 tracking.sh
+0 main-sequence-restore.sh

@@ -25,7 +25,9 @@ set -g @tmux_agents_name_format exact
 | `@tmux_agents_main_sequence_session` | `TMUX_MAIN_SEQUENCE_SESSION` | `main` | Project base/group session; client sessions use `NAME-N` |
 | `@tmux_agents_projects_config` | `TMUX_MAIN_SEQUENCE_CONFIG` | XDG config path | Shared project file; see below |
 | `@tmux_agents_chain_scan_root` | `TMUX_CHAIN_SCAN_ROOT` | none | Optional Git scan root for the project picker |
-| `@tmux_agents_main_sequence_agent` | `TMUX_MAIN_SEQUENCE_AGENT` | none | Legacy custom shell command instead of `start chain` |
+| `@tmux_agents_main_sequence_agent` | `TMUX_MAIN_SEQUENCE_AGENT` | none | Legacy custom shell command instead of the main launcher |
+| `@tmux_agents_board_port` | `TMUX_AGENTS_BOARD_PORT` | `8765` | Loopback web board port started by main-sequence; `0` chooses a free port |
+| `@tmux_agents_main_sequence_startup` | `TMUX_MAIN_SEQUENCE_STARTUP` | none | User shell command run once per main-sequence session |
 | `@tmux_agents_main_sequence_socket` | `TMUX_MAIN_SEQUENCE_SOCKET` | current server | Named tmux socket (`-L`) for project launchers |
 | `@tmux_agents_max_depth` | `TMUX_AGENTS_MAX_DEPTH` | `2` | Maximum sub agent depth |
 | `@tmux_agents_codex_homes` | `TMUX_AGENTS_CODEX_HOMES` | `none` | Extra accounts as `PROFILE=CODEX_HOME` pairs |

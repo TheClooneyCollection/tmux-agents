@@ -64,6 +64,12 @@ try:
   with urlopen(base+path,timeout=10) as response:
    return response.read(),response.headers
  port=int(base.rsplit(':',1)[1])
+ # Automatic sequence startup reuses the actual board listener without owning it.
+ helper=str(Path(cli).with_name('tmux-agents-board-serve.py'))
+ ensured=subprocess.run([sys.executable,helper,str(port),'--ensure'],capture_output=True,text=True,timeout=5)
+ assert ensured.returncode==0,(ensured.stdout,ensured.stderr)
+ assert process.poll() is None,'ensuring a board terminated the existing server'
+
  # A connected client that sends no HTTP bytes cannot block the next client.
  with socket.create_connection(('127.0.0.1',port),timeout=2) as silent:
   with urlopen(base+'/',timeout=2) as response: assert response.status==200

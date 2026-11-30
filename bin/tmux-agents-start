@@ -242,6 +242,7 @@ if [ "$kind" = claude ]; then
 fi
 [ -z "$chain_resume" ] || sid="$chain_resume"
 record_set "$agent_id" id "$sid"
+"$here/tmux-agents-project-sync" --pane "$pane" "$sid" || true
 tmux set-option -p -t "$pane" @member 0
 if full_agent_kind "$kind"; then
   tmux set-option -p -t "$pane" @tracked 1

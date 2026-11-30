@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Internal session hook and launcher callback. Never discovers a user's server.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/lib.sh"
+if [ "${1:-}" = --pane ]; then
+  pane="$2" sid="${3:-}"
+  owner="$(tmux show-option -wqv -t "$pane" @main_sequence_owner)"
+  [ -n "$owner" ] || exit 0
+  [ "$(tmux show-option -pqv -t "$pane" @role)" = main ] || exit 0
+  tmux set-option -w -t "$pane" @main_sequence_pane "$pane"
+  tmux set-option -w -t "$pane" @main_sequence_shell 0
+  [ -z "$sid" ] || tmux set-option -w -t "$pane" @main_sequence_resume "$sid"
+else
+  owner="$1"
+fi
+[ "$(tmux show-option -qv -t "$owner" @main_sequence_busy)" != 1 ] || exit 0
+read_path="$(tmux show-option -qv -t "$owner" @main_sequence_read)"
+write_path="$(tmux show-option -qv -t "$owner" @main_sequence_write)"
+[ -n "$read_path" ] && [ -n "$write_path" ] || exit 0
+"$here/tmux-agents-project-config" live "$read_path" "$write_path" "$owner" "$(sessions_dir)"

@@ -225,6 +225,7 @@ EOF
   n="$(pane_agent_id "$pane")"
   if [ -n "$n" ] && [ -f "$(sessions_dir)/$n" ] && [ "$(record_get "$n" id)" != "$thread" ]; then
     record_set "$n" id "$thread"
+    "$(dirname "$0")/tmux-agents-project-sync" --pane "$pane" "$thread" || true
   fi
 fi
 
@@ -287,6 +288,7 @@ case "$turn" in
       if [ -n "$n" ] && [ "$(record_get "$n" kind)" = claude ] &&
           [ "$(record_get "$n" id)" != "$session_id" ]; then
         record_set "$n" id "$session_id"
+        "$(dirname "$0")/tmux-agents-project-sync" --pane "$pane" "$session_id" || true
       fi
     fi
     turn_begin "$pane" "$prompt" prompt

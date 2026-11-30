@@ -1,0 +1,244 @@
+#!/usr/bin/env bash
+# Live autosave, role-aware restart, group isolation and startup services.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+B="$here/bin"
+sock="tmux-agents-restore-$$"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-project-launchers.XXXXXX")"
+tmp="$(cd "$tmp" && pwd -P)"
+mkdir -p "$tmp/bin" "$tmp/home/.config/tmux-main-sequence" "$tmp/alpha" "$tmp/two words" "$tmp/scan/one/.git" "$tmp/scan/group/two/.git" "$tmp/scan/one/nested/.git" "$tmp/scan/tree" "$tmp/home/Source/Projects/implicit/.git"
+printf 'gitdir: x\n' > "$tmp/scan/tree/.git"
+for kind in claude codex; do
+  cat > "$tmp/bin/$kind" <<'STUB'
+#!/usr/bin/env bash
+printf 'FAKE %s\n' "${0##*/}"
+printf '%s\0' "$@" > "$TEST_LOG/$TMUX_PANE.args"
+exec cat
+STUB
+  chmod +x "$tmp/bin/$kind"
+done
+cat > "$tmp/bin/fzf" <<'STUB'
+#!/usr/bin/env bash
+filter=''
+while [ $# -gt 0 ]; do
+  if [ "$1" = --filter ]; then filter="$2"; shift; fi
+  shift
+done
+cat > "$TEST_LOG/choices"
+grep -F -m 1 -- "$filter" "$TEST_LOG/choices"
+STUB
+chmod +x "$tmp/bin/fzf"
+unset TMUX TMUX_PANE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH CLAUDECODE
+unset TMUX_MAIN_SEQUENCE_SESSION TMUX_MAIN_SEQUENCE_CONFIG TMUX_MAIN_SEQUENCE_AGENT TMUX_CHAIN_SCAN_ROOT
+unset TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_STATE_HOME="$tmp/state"
+export TMUX_AGENTS_BOARD_PORT=0
+export TEST_LOG="$tmp" TMUX_SPAWN_BIN="$tmp/bin" PATH="$tmp/bin:$PATH"
+export TMUX_MAIN_SEQUENCE_SOCKET="$sock"
+tmux -L "$sock" -f /dev/null new-session -d -s test cat
+tmux -L "$sock" has-session || exit 1
+socket="$(tmux -L "$sock" display -p '#{socket_path}')"
+case "$socket" in ''|*/default) echo unsafe >&2; exit 1 ;; esac
+export TMUX="$socket,1,0"
+tmux -L "$sock" set -g default-shell /bin/sh
+. "$here/tests/helpers/cleanup.sh"
+# shellcheck disable=SC2329
+cleanup() { local status=$?; if [ "$status" != 0 ]; then
+  cat "$tmp/warn" "$tmp/command-warnings" 2>/dev/null || true
+  tmux -L "$sock" list-windows -a 2>/dev/null || true
+fi
+cleanup_test_server || return; rm -rf "$tmp"; }
+trap cleanup EXIT
+wait_file() { local i; for ((i=0;i<200;i++)); do [ ! -s "$1" ] || return 0; sleep .05; done; return 1; }
+
+export TMUX_MAIN_SEQUENCE_CONFIG="$tmp/projects"
+# Expansion belongs to the configured startup command.
+# shellcheck disable=SC2016
+export TMUX_MAIN_SEQUENCE_STARTUP='printf "startup\n" >> "$TEST_LOG/startup"'
+id=11111111-1111-4111-8111-111111111111
+next_id=22222222-2222-4222-8222-222222222222
+printf '%s\n' "~ name=home resume=$id" "$tmp/alpha name=old 'command=claude --resume $id'" "$tmp/two\\ words name=plain shell" > "$TMUX_MAIN_SEQUENCE_CONFIG"
+# Editing a legacy resume row normalizes it before changing the ID.
+"$B/tmux-agents" main-sequence set old "resume=$next_id" > "$tmp/migration"
+grep -q "role=main resume=$next_id" "$tmp/migration"
+"$B/tmux-agents" main-sequence set old "resume=$id" >/dev/null
+wait_for() {
+  local i
+  for ((i=0;i<200;i++)); do if "$@"; then return 0; fi; sleep .05; done
+  echo "FAIL condition: $*" >&2
+  cat "$TMUX_MAIN_SEQUENCE_CONFIG" >&2
+  return 1
+}
+contains() { grep -q -- "$1" "$TMUX_MAIN_SEQUENCE_CONFIG"; }
+absent() { ! contains "$1"; }
+"$B/tmux-agents" main-sequence --no-attach
+main="$(tmux display -p -t main:0.0 '#{pane_id}')"
+other="$(tmux display -p -t main:1.0 '#{pane_id}')"
+wait_file "$tmp/$main.args"
+wait_file "$tmp/$other.args"
+for pane in "$main" "$other"; do
+  tmux capture-pane -p -t "$pane" | grep -q 'FAKE claude'
+  [ "$(tmux display -p -t "$pane" '#{@role}')" = main ]
+done
+python3 - "$tmp/$main.args" "$id" <<'CHECK'
+import sys
+args=open(sys.argv[1],'rb').read().split(b'\0')[:-1]
+assert args[-2:]==[b'--resume',sys.argv[2].encode()],args
+CHECK
+[ "$(tmux list-panes -t main:0 -F '#{pane_id}' | wc -l | tr -d ' ')" = 3 ]
+tmux list-panes -t main:0 -F '#{pane_left} #{pane_top} #{pane_width} #{pane_height}' > "$tmp/layout"
+python3 - "$tmp/layout" <<'CHECK'
+import sys
+main,board,shell=[list(map(int,l.split())) for l in open(sys.argv[1])]
+assert main[0]==0 and abs(main[2]-board[2])<=1,(main,board)
+assert board[0]==shell[0] and board[0]>main[0] and board[1]<shell[1],(board,shell)
+assert main[3]>board[3] and main[3]>shell[3],(main,board,shell)
+CHECK
+contains 'name=old role=main resume='
+wait_file "$tmp/startup"
+"$B/tmux-agents" main-sequence --no-attach
+[ "$(cat "$tmp/startup")" = startup ]
+echo 'PASS role-aware resume, legacy command migration, home layout and one startup per session'
+
+# Real launch/report recording boundary, including /clear in the same pane.
+printf '{"session_id":"%s","prompt":"hello"}\n' "$next_id" | "$B/tmux-agent-report" --pane "$main" --turn-start
+wait_for contains "name=home role=main resume=$next_id"
+tmux rename-window -t main:0 renamed
+wait_for contains "name=renamed role=main resume=$next_id"
+# The board/plain shell must not replace the main conversation or directory.
+plain="$(tmux display -p -t main:0.2 '#{pane_id}')"
+printf '{"session_id":"wrong","prompt":"hello"}\n' | "$B/tmux-agent-report" --pane "$plain" --turn-start
+contains "name=renamed role=main resume=$next_id"
+# Reordering within the session, including a swap that doesn't change selection.
+tmux move-window -s main:1 -t main:5
+last_is_old() { [ "$(tail -1 "$TMUX_MAIN_SEQUENCE_CONFIG")" = "$tmp/alpha name=old role=main resume=$id" ]; }
+wait_for last_is_old
+tmux swap-window -s main:0 -t main:5
+# tmux does not notify every swap. The next window switch saves the snapshot.
+tmux select-window -t main:2
+first_is_old() { [ "$(head -1 "$TMUX_MAIN_SEQUENCE_CONFIG")" = "$tmp/alpha name=old role=main resume=$id" ]; }
+wait_for first_is_old
+tmux new-window -d -t main:7 -n newly-created -c "$tmp/alpha"
+wait_for contains 'name=newly-created shell'
+tmux kill-window -t main:7
+wait_for absent 'name=newly-created'
+echo 'PASS clear/session-ID hook, main-only selection, rename, move, swap, create and close autosave'
+
+# A second client shares the windows and gets the same session-scoped hooks.
+# Use the launcher's attachment path with a tmux wrapper intercepting attach only.
+mkdir "$tmp/client-bin"
+real_tmux="$(command -v tmux)"
+printf '#!/bin/sh\ncase "$*" in *attach-session*) exit 0 ;; esac\nexec "%s" "$@"\n' "$real_tmux" > "$tmp/client-bin/tmux"
+chmod +x "$tmp/client-bin/tmux"
+PATH="$tmp/client-bin:$PATH" "$B/tmux-agents" main-sequence
+# The detached group client exists because the wrapper skipped attach/destroy.
+tmux rename-window -t main-1:5 through-client
+wait_for contains "name=through-client role=main resume=$next_id"
+cp "$TMUX_MAIN_SEQUENCE_CONFIG" "$tmp/saved"
+tmux new-window -d -t test -n unrelated -c "$tmp/alpha"
+# Explicit hook sync on the unrelated session must not acquire a config.
+"$B/tmux-agents-project-sync" 'test'
+cmp "$tmp/saved" "$TMUX_MAIN_SEQUENCE_CONFIG"
+# A no-change hook must leave the existing file/inode intact.
+python3 - "$B/tmux-agents-project-sync" "$TMUX_MAIN_SEQUENCE_CONFIG" <<'CHECK'
+import os,subprocess,sys
+before=os.stat(sys.argv[2])
+subprocess.run([sys.argv[1],'main'],check=True)
+after=os.stat(sys.argv[2])
+assert (before.st_ino,before.st_mtime_ns)==(after.st_ino,after.st_mtime_ns)
+CHECK
+echo 'PASS grouped client hooks, unrelated session isolation and unchanged snapshot no-op'
+
+# Malformed disk state fails closed even when a valid live session exists.
+printf "'unterminated\n" > "$TMUX_MAIN_SEQUENCE_CONFIG"
+cp "$TMUX_MAIN_SEQUENCE_CONFIG" "$tmp/broken"
+if "$B/tmux-agents-project-sync" main 2> "$tmp/error"; then exit 1; fi
+cmp "$tmp/broken" "$TMUX_MAIN_SEQUENCE_CONFIG"
+grep -q 'malformed quoting' "$tmp/error"
+if "$B/tmux-agents" main-sequence add "$tmp/alpha" 2>/dev/null; then exit 1; fi
+cmp "$tmp/broken" "$TMUX_MAIN_SEQUENCE_CONFIG"
+cp "$tmp/saved" "$TMUX_MAIN_SEQUENCE_CONFIG"
+echo 'PASS malformed config preserves bytes for both autosave and edits'
+
+# Restart from the persisted file: terminate only the test sequence sessions.
+# Disable hooks so this simulates a sudden loss without orderly closing saves.
+for session in main main-1; do
+  for hook in window-linked window-unlinked window-renamed session-window-changed client-session-changed after-new-window; do
+    tmux set-hook -u -t "$session" "${hook}[46]"
+  done
+done
+tmux kill-session -t =main-1
+tmux kill-session -t =main
+"$B/tmux-agents" main-sequence --no-attach
+restored="$(tmux display -p -t main:2.0 '#{pane_id}')"
+wait_file "$tmp/$restored.args"
+tmux capture-pane -p -t "$restored" | grep -q 'FAKE claude'
+python3 - "$tmp/$restored.args" "$next_id" <<'CHECK'
+import sys
+args=open(sys.argv[1],'rb').read().split(b'\0')[:-1]
+assert args[-2:]==[b'--resume',sys.argv[2].encode()],args
+CHECK
+[ "$(tmux list-windows -t main -F '#{window_name}')" = $'old\nplain\nthrough-client' ]
+echo 'PASS power-loss restart restores saved order, names, directories and latest main session ID'
+
+# Cold boot: the selected named server does not exist at settings-read time.
+cleanup_test_server
+rm -f "$tmp"/%*.args
+unset TMUX TMUX_PANE
+SHELL=/bin/sh "$B/tmux-agents" main-sequence --no-attach
+tmux -L "$sock" has-session || exit 1
+socket="$(tmux -L "$sock" display -p '#{socket_path}')"
+case "$socket" in ''|*/default) echo unsafe >&2; exit 1 ;; esac
+export TMUX="$socket"
+[ "$(tmux list-windows -t main -F '#{window_name}')" = $'old\nplain\nthrough-client' ]
+boot_pane="$(tmux display -p -t main:2.0 '#{pane_id}')"
+wait_file "$tmp/$boot_pane.args"
+wait_for contains "name=through-client role=main resume=$next_id"
+echo 'PASS cold boot pins snapshot helpers to the newly created named server'
+
+# Codex reports its replacement thread through the same stable agent identity.
+export TMUX_MAIN_SEQUENCE_CONFIG="$tmp/codex-projects" TMUX_MAIN_SEQUENCE_SESSION=codex-sequence
+printf '%s name=codex-main role=main\n' "$tmp/alpha" > "$TMUX_MAIN_SEQUENCE_CONFIG"
+TMUX_AGENTS_CHAIN_MAIN=codex "$B/tmux-agents" main-sequence --no-attach
+codex_pane="$(tmux display -p -t codex-sequence:0.0 '#{pane_id}')"
+wait_file "$tmp/$codex_pane.args"
+tmux capture-pane -p -t "$codex_pane" | grep -q 'FAKE codex'
+codex_agent="$(tmux display -p -t "$codex_pane" '#{@agent_id}')"
+"$B/tmux-agent-report" --agent-id "$codex_agent" --codex-notify "{\"type\":\"agent-turn-complete\",\"thread-id\":\"$next_id\",\"input-messages\":[\"hello\"],\"last-assistant-message\":\"done\"}"
+wait_for contains "name=codex-main role=main resume=$next_id"
+echo 'PASS Codex thread notification saves the current main conversation'
+
+# A plain-shell caller must attach, even though helpers pin TMUX internally.
+# The wrapper routes every command to our private socket, never default.
+mkdir "$tmp/outside-bin"
+cat > "$tmp/outside-bin/tmux" <<'STUB'
+#!/bin/sh
+case "$*" in
+  *attach-session*) printf 'attached\n' > "$TEST_LOG/outside-attach"; exit 0 ;;
+  *switch-client*) echo 'outside caller incorrectly switched a client' >&2; exit 1 ;;
+esac
+exec "$TEST_REAL_TMUX" -L "$TEST_SOCKET" "$@"
+STUB
+chmod +x "$tmp/outside-bin/tmux"
+export TEST_REAL_TMUX="$real_tmux" TEST_SOCKET="$sock"
+tmux set-environment -g TEST_REAL_TMUX "$real_tmux"
+tmux set-environment -g TEST_SOCKET "$sock"
+TMUX='' TMUX_MAIN_SEQUENCE_SOCKET='' TMUX_MAIN_SEQUENCE_SESSION=outside PATH="$tmp/outside-bin:$PATH" "$B/tmux-agents" main-sequence
+[ "$(cat "$tmp/outside-attach")" = attached ]
+echo 'PASS fresh standalone callers attach instead of switching a nonexistent client'
+
+# Adopt an existing main without sequence metadata, then retain its conversation
+# when the agent returns to a shell and the user renames that window.
+adopt_pane="$(tmux display -p -t outside:0.0 '#{pane_id}')"
+wait_file "$tmp/$adopt_pane.args"
+for option in owner pane shell command resume; do
+  tmux set-option -wu -t "$adopt_pane" "@main_sequence_$option"
+done
+TMUX_MAIN_SEQUENCE_SESSION=outside "$B/tmux-agents" main-sequence --no-attach
+[ "$(tmux show-option -wqv -t "$adopt_pane" @main_sequence_resume)" = "$next_id" ]
+tmux send-keys -t "$adopt_pane" C-c
+returned_to_shell() { [ -z "$(tmux display -p -t "$adopt_pane" '#{@agent_id}')" ]; }
+wait_for returned_to_shell
+tmux rename-window -t "$adopt_pane" adopted-shell
+wait_for contains "name=adopted-shell role=main resume=$next_id"
+echo 'PASS adopted mains retain the saved conversation after agent exit and window rename'
