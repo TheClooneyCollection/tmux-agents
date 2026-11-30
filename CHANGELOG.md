@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `tmux-spawn --role interface` prepends a one-line preamble so interfaces load agent-chain and dispatch instead of implementing.
+- agent-chain: idle or done agents need a request to act; notes wait until they next work.
 
 ## v2.3.0 (2026-11-29)
 
