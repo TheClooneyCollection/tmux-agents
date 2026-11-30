@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Board watch view keys (`p`, `r`, `A`) return to the previous view when pressed for the current view. Before the first switch they leave the current view and selection unchanged.
+
 - `tmux-spawn --role interface` prepends a one-line preamble so interfaces load agent-chain and dispatch workers, reviewers and runners instead of implementing. It forbids committing directly on main without prescribing a project-specific landing command.
 - agent-chain: idle or done agents need a request to act; notes wait until they next work.
 

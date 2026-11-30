@@ -3,11 +3,11 @@
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
 serve=0 port=8765 view_options=0 log_option=0
-watch=0 interval=2 BOARD_ALL=0 BOARD_SHOW_DONE=0 BOARD_VIEW=current BOARD_JSON=0 BOARD_LOG=0
+watch=0 interval=2 BOARD_ALL=0 BOARD_SHOW_DONE=0 BOARD_VIEW=current BOARD_PREV_VIEW='' BOARD_JSON=0 BOARD_LOG=0
 usage() { echo 'usage: tmux-agents board [--all] [--running|--projects] [--json] [--log N] [--watch [SECS]] [--serve [PORT]]'; }
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --help|-h) printf "%s\n" "$(usage)" 'Show the three most recently completed missions; --all expands earlier done missions.' 'Watch keys: p current, r running, A projects; j/k or arrows select; Enter/Space history; a toggles all missions; d toggles done agents; q or Ctrl-C quits.'; exit 0 ;;
+    --help|-h) printf "%s\n" "$(usage)" 'Show the three most recently completed missions; --all expands earlier done missions.' 'Watch keys: p current, r running, A projects (current view key returns to previous view; no previous view leaves it unchanged); j/k or arrows select; Enter/Space history; a toggles all missions; d toggles done agents; q or Ctrl-C quits.'; exit 0 ;;
     --serve) serve=1; shift
       if [ "$#" -gt 0 ] && [[ "$1" != --* ]]; then port="$1"; shift; fi ;;
     --running) view_options=1; BOARD_VIEW=running; shift ;;
@@ -144,14 +144,25 @@ watch_key() {
   ' "$1"
 }
 handle_key() {
-  local selected count
+  local selected count next_view
   case "$1" in
     q) exit 0 ;;
     d) BOARD_SHOW_DONE=$((1 - BOARD_SHOW_DONE)); return 0 ;;
     a) BOARD_ALL=$((1 - BOARD_ALL)); return 0 ;;
-    p) BOARD_VIEW=current; BOARD_CURSOR=0; return 0 ;;
-    r) BOARD_VIEW=running; BOARD_CURSOR=0; return 0 ;;
-    A) BOARD_VIEW=projects; BOARD_CURSOR=0; return 0 ;;
+    p|r|A)
+      case "$1" in
+        p) next_view=current ;;
+        r) next_view=running ;;
+        A) next_view=projects ;;
+      esac
+      if [ "$next_view" = "$BOARD_VIEW" ]; then
+        [ -n "$BOARD_PREV_VIEW" ] || return 1
+        next_view=$BOARD_PREV_VIEW
+      fi
+      BOARD_PREV_VIEW=$BOARD_VIEW
+      BOARD_VIEW=$next_view
+      BOARD_CURSOR=0
+      return 0 ;;
     j|$'\033[B'|k|$'\033[A'|enter|' ')
       selected='' count=0
       if [ -f "$BOARD_SELECTION_FILE" ]; then read -r selected count <"$BOARD_SELECTION_FILE" || true; fi
