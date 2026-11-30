@@ -8,6 +8,7 @@ use File::Basename qw(dirname basename);
 use File::Path qw(make_path);
 use File::Temp qw(tempfile);
 use Fcntl qw(:flock);
+use JSON::PP;
 my ($mode, $read, $write, @args) = @ARGV;
 die "project config: missing arguments\n" unless defined $write;
 sub canonical {
@@ -95,6 +96,16 @@ if ($mode eq 'live') {
     }
     close $panes or die "tmux snapshot failed; config unchanged\n";
     die "empty live snapshot; config unchanged\n" unless @order;
+    # Session-local history distinguishes a closed window from a configured
+    # project that has never been opened. It disappears with the tmux session.
+    open my $history, '-|', 'tmux', 'show-option', '-qv', '-t', $session, '@main_sequence_seen'
+        or die "session history: $!\n";
+    my $history_text = do { local $/; <$history> } // '';
+    close $history or die "session history unavailable; config unchanged\n";
+    chomp $history_text;
+    my $seen = length($history_text) ? eval { decode_json($history_text) } : {};
+    die "invalid session history; config unchanged\n" unless ref($seen) eq 'HASH';
+    my (@live_keys, %live_lines, %key_for_window);
     # Keep standalone comments; inline comments follow matching project rows.
     my @saved = grep { /^\s*(?:#|$)/ } @lines;
     for my $id (@order) {
@@ -107,6 +118,10 @@ if ($mode eq 'live') {
         ($p) = grep { $_->{pane_id} eq $_->{'@main_sequence_pane'} } @panes unless $p;
         $p //= $panes[0];
         my $dir = canonical($p->{pane_current_path});
+        my $key = join("\0", $dir, $p->{window_name});
+        push @live_keys, $key;
+        $seen->{$key} = $id;
+        $key_for_window{$id} = $key;
         my ($old) = grep { $_->{name} eq $p->{window_name} && $_->{dir} eq $dir } @records;
         my $shell = $p->{'@main_sequence_shell'};
         $shell = $old ? $old->{shell} : 1 unless length $shell;
@@ -140,7 +155,32 @@ if ($mode eq 'live') {
         die "project fields cannot contain control characters\n" if grep { /[\r\n\t]/ } @tokens;
         my $line = join(' ', map { quote_token($_) } @tokens);
         $line .= " $old->{comment}" if $old && length $old->{comment};
-        push @saved, "$line\n";
+        $live_lines{$key} = "$line\n";
+    }
+    # Keep unopened rows next to their preceding surviving configured window,
+    # while the relative order of live windows always follows tmux.
+    my (%pending_after, $anchor);
+    $anchor = '';
+    for my $record (@records) {
+        my $key = join("\0", $record->{dir}, $record->{name});
+        if (exists $live_lines{$key}) { $anchor = $key; next; }
+        if ($seen->{$key}) {
+            # A rename keeps a pending row beside the same window.
+            $anchor = $key_for_window{$seen->{$key}} if exists $key_for_window{$seen->{$key}};
+            next;
+        }
+        my $pending = $lines[$record->{line}];
+        $pending .= "\n" unless $pending =~ /\n$/;
+        push @{$pending_after{$anchor}}, $pending;
+    }
+    push @saved, @{$pending_after{''} // []};
+    for my $key (@live_keys) {
+        push @saved, $live_lines{$key}, @{$pending_after{$key} // []};
+    }
+    my $updated_history = JSON::PP->new->canonical->encode($seen);
+    if ($updated_history ne $history_text) {
+        system('tmux', 'set-option', '-t', $session, '@main_sequence_seen', $updated_history) == 0
+            or die "cannot retain session history; config unchanged\n";
     }
     @lines = @saved;
     exit if -f $write && join("", @lines) eq $original;
