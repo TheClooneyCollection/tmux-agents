@@ -111,6 +111,11 @@ check 'notice turn ends idle' test "$(info "$new" state)" = idle
 printf '%s\n' '{"prompt":"perform the task"}' | "$B/tmux-agent-report" --pane "$new" --turn-start
 check 'real turn-start wakes idle launcher' test "$(info "$new" state)" = working
 check 'real turn-start starts clock' test -n "$(info "$new" turn_start)"
+TMUX_PANE="$new" TMUX_AGENTS_PINNED=1 "$B/tmux-agents" status > "$tmp/hooked-status"
+"$B/tmux-agent-report" --from "$(pane_name "$new")" --needs-you 'Await answer' > "$tmp/hooked-report" 2> "$tmp/hooked-warning"
+check 'launcher status has no hook warning' test "$(grep -c 'WARNING: launch hooks not verified' "$tmp/hooked-status")" = 0
+check 'launcher needs-you has no hook warning' test ! -s "$tmp/hooked-warning"
+"$B/tmux-agent-report" --from "$(pane_name "$new")" 'Continue' >/dev/null
 aid="$(info "$new" agent_id)"
 # Notice turns now contribute real elapsed time; preserve their accrued total.
 prior_work="$(info "$new" worked)"
@@ -127,6 +132,7 @@ done
 tmux send-keys -t "$new" exit Enter
 for ((i=0;i<100;i++)); do tmux capture-pane -p -t "$new" | grep -q SHELL_RETURN && break; sleep .05; done
 check 'child exit clears identity' test -z "$(info "$new" agent_id)"
+check 'child exit clears launch provenance' test -z "$(info "$new" launch_hooks)"
 check 'child exit clears tracking' test -z "$(info "$new" tracked)"
 for marker in turn_began last_delivered; do
   check "exit clears $marker before shell reuse" test -z "$(info "$new" "$marker")"
