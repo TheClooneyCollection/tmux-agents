@@ -245,3 +245,26 @@ wait_for returned_to_shell
 tmux rename-window -t "$adopt_pane" adopted-shell
 wait_for contains "name=adopted-shell role=main resume=$next_id"
 echo 'PASS adopted mains retain the saved conversation after agent exit and window rename'
+
+# An edited config may include a project that has never had a window. A hook
+# saves live changes but must retain that pending row in its configured position.
+mkdir "$tmp/skills"
+"$B/tmux-agents" main-sequence add "$tmp/skills" --at 2 >/dev/null
+# Simulate the first takeover of an existing session without saved history.
+tmux set-option -u -t outside @main_sequence_seen
+TMUX_MAIN_SEQUENCE_SESSION=outside "$B/tmux-agents" main-sequence --no-attach
+tmux rename-window -t "$adopt_pane" adopted-renamed
+wait_for contains "name=adopted-renamed role=main resume=$next_id"
+contains "$tmp/skills"
+[ "$(sed -n '2p' "$TMUX_MAIN_SEQUENCE_CONFIG")" = "$tmp/skills" ]
+[ "$(tmux list-windows -t outside -F '#{window_name}')" = adopted-renamed ]
+TMUX_MAIN_SEQUENCE_SESSION=outside "$B/tmux-agents" main-sequence --add-missing --no-attach
+skills_pane="$(tmux display -p -t outside:1.0 '#{pane_id}')"
+wait_file "$tmp/$skills_pane.args"
+tmux capture-pane -p -t "$skills_pane" | grep -q 'FAKE claude'
+[ "$(tmux display -p -t "$skills_pane" '#{pane_current_path}')" = "$tmp/skills" ]
+[ "$(tmux display -p -t "$skills_pane" '#{@role}')" = main ]
+contains 'name=skills role=main'
+tmux kill-window -t outside:1
+wait_for absent 'name=skills'
+echo 'PASS unopened configured rows survive takeover/hooks; add-missing opens them before saving; later close removes them'

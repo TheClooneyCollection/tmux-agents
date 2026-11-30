@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve configured main-sequence projects that have never had a window in the current session; `--add-missing` opens pending projects before saving, while later closing an opened window still removes its row.
+
 - Expand `{name}` in configured Claude role arguments to the final pane name; resume-only role launches retain those defaults for conversation and Remote Control naming.
 
 - Automatically save main-sequence window order, names, directories and current main conversations; restore role-aware mains with a project board and shell, plus configurable web-board and startup integration.
