@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep terminal watch exits quiet when a quit signal interrupts painting, while preserving ordinary write errors and exit status.
+
 - Show hidden members in the default agent list with their owner, respecting window scope and the configured session prefix. Visible members still require `ctrl-a`; ordinary chip counts and done cleanup continue to exclude members.
 - Pick a project from a searchable web board popover, ordered by attention and active missions. Distinguish empty projects from unknown links.
 - Share scope, project, layout and open mission in canonical URLs; browser Back/Forward restores the complete board state, including legacy links.
