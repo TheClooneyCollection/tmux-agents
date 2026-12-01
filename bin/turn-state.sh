@@ -6,7 +6,10 @@ turn_event() {
   perl -MFcntl=:flock -e '
     my ($lock, @cmd) = @ARGV;
     open(my $fh, ">>", $lock) or die "$!";
+    $SIG{ALRM} = sub { die "lock timeout after 5 seconds: $lock\n" };
+    alarm 5;
     flock($fh, LOCK_EX) or die "$!";
+    alarm 0;
     system(@cmd); exit($? == -1 ? 1 : $? >> 8);
   ' "$dir/.turn-$1.lock" /bin/bash -c '. "$1"; shift; _turn_event "$@"' turn \
     "$(dirname "${BASH_SOURCE[0]}")/lib.sh" "$@"

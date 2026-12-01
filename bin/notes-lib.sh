@@ -17,9 +17,20 @@ _notes_store() {
   perl -MJSON::PP -MTime::HiRes=time -MFcntl=:flock -MEncode=decode -e '
     use strict; use warnings;
     my ($dir, $mode, @args) = @ARGV;
+    my $text;
+    if ($mode eq "write") {
+      $SIG{ALRM} = sub { die "note stdin timed out after 2 seconds\n" };
+      alarm 2;
+      $text = do {local $/; <STDIN>};
+      alarm 0;
+      die "empty note\n" unless defined($text) && length($text);
+    }
     umask 0077;
     open(my $lock, ">>", "$dir/.lock") or die "notes lock: $!\n";
+    $SIG{ALRM} = sub { die "lock timeout after 5 seconds: $dir/.lock\n" };
+    alarm 5;
     flock($lock, LOCK_EX) or die "notes lock: $!\n";
+    alarm 0;
     my $now = time;
     sub atomic {
       my ($path, $value) = @_;
@@ -63,8 +74,6 @@ _notes_store() {
       # Publication time is display/filter data; sequence is the read boundary.
       $at = time unless defined($at) && length($at);
       die "invalid note timestamp\n" unless $at =~ /^\d+(?:\.\d+)?$/;
-      my $text = do {local $/; <STDIN>};
-      die "empty note\n" unless defined($text) && length($text);
       die "note already exists\n" if grep {$_->{message_id} eq $message_id} @notes;
       # Reserve first: an interrupted publication may leave a gap, never reuse.
       my $id = $sequence + 1;

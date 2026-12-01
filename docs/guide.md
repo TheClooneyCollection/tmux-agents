@@ -261,6 +261,8 @@ tmux-ask --reply --summary 'Review complete; details retained.' -- 'Full report 
 Validation results and remaining work.'
 ```
 
+For `tmux-ask` and `tmux-spawn`, positional text conflicts with immediately available non-empty stdin. Empty stdin and open idle pipes are accepted without waiting. Stdin-only input must reach EOF within two seconds, including when a producer sends data but leaves its pipe open. A timeout rejects the whole body. `--message-file` still ignores stdin. Inputs are read and validated before identity or queue locks; lock acquisition fails after five seconds with the lock path. A single `tmux-ask` argument that is not a known recipient fails with `missing recipient`; supply the recipient before the body, or use `--reply -- "body"`.
+
 `--summary TEXT` retains the full stdin or positional body for seven days and delivers the summary plus `Read the full message here: tmux-read <id>`. It works for requests, replies, notices and quiet notes. Without it, the message is sent in full. Existing `--message-file PATH` input remains compatible; routine messages need no temporary file.
 
 In Codex code mode, `exec_command` is still a shell tool: JavaScript does not bypass shell parsing or sandbox permissions. Quote shell metacharacters as data and run one tmux command per tool call. If a socket permission denial persists, retry only that command with narrowly escalated permissions.

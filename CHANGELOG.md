@@ -2,6 +2,8 @@
 
 ## v2.6.0 (2026-12-01)
 
+- Read message and spawn input before queue locks, reject missing recipients, and bound stdin reads to two seconds. Positional messages accept idle pipes without waiting and reject conflicting stdin. Identity and queue lock waits fail after five seconds with the lock path.
+
 - Resolve mission document and worktree paths from the caller's current directory, reject missing files or directories, and preserve document roots. Register docs during mission creation too; unavailable web docs now explain why and link back to their dossier.
 
 - Show role emoji and short names in web mission chips, explain their status markers in a legend, label dossier timeline entries with author chips, and filter timelines by Team member. Main stays out of mission rows; overflow chips open the full team.

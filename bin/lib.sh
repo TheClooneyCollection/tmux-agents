@@ -30,6 +30,32 @@ require_tmux() {
   die "no tmux server running"
 }
 
+# Positional bodies never wait for an inherited pipe to close.
+stdin_has_data() {
+  [ ! -t 0 ] || return 1
+  perl -e '
+    my $ready = "";
+    vec($ready, fileno(STDIN), 1) = 1;
+    exit 1 unless select($ready, undef, undef, 0) > 0;
+    exit((sysread(STDIN, my $byte, 1) || 0) > 0 ? 0 : 1);
+  '
+}
+
+# Bound the complete read, including a producer that writes but never closes.
+# Preserve trailing newlines and propagate timeout instead of sending a prefix.
+read_message_stdin() {
+  local destination="$1" contents
+  contents="$(perl -e '
+    $SIG{ALRM} = sub { die "stdin timed out after 2 seconds; supply positional text or --message-file, or close stdin\n" };
+    alarm 2;
+    local $/;
+    my $body = <STDIN>;
+    alarm 0;
+    print defined($body) ? $body : "", "\1";
+  ')" || return $?
+  printf -v "$destination" '%s' "${contents%$'\001'}"
+}
+
 # Read one bounded UTF-8/text message without interpreting it as shell input.
 # Set destination by name because this library supports Bash 3.2.
 read_message_file() {
@@ -45,7 +71,7 @@ read_message_file() {
   if contents="$(perl -MFcntl=:DEFAULT -e '
     use Fcntl qw(:mode);
     my ($path, $maximum) = @ARGV;
-    sysopen(my $fh, $path, O_RDONLY | O_NOFOLLOW)
+    sysopen(my $fh, $path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
       or die "--message-file is not readable\n";
     my @stat = stat($fh);
     S_ISREG($stat[2]) or die "--message-file must name a regular file\n";
@@ -416,7 +442,10 @@ migrate_turn_state() {
   perl -MFcntl=:flock -e '
     my ($dir, $lib) = @ARGV;
     open(my $lock, ">>", "$dir/.state-migration.lock") or die "$!";
+    $SIG{ALRM} = sub { die "lock timeout after 5 seconds: $dir/.state-migration.lock\n" };
+    alarm 5;
     flock($lock, LOCK_EX) or die "$!";
+    alarm 0;
     system("/bin/bash", "-c", q{. "$1"; _migrate_turn_state_locked}, "migration", $lib);
     exit($? == -1 ? 1 : $? >> 8);
   ' "$dir" "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -970,7 +999,10 @@ record_set() {
   perl -MFcntl=:flock -e '
     my ($dir, $id, $key, $value) = @ARGV;
     open(my $lock, ">>", "$dir/.record-$id.lock") or die "$!";
+    $SIG{ALRM} = sub { die "lock timeout after 5 seconds: $dir/.record-$id.lock\n" };
+    alarm 5;
     flock($lock, LOCK_EX) or die "$!";
+    alarm 0;
     my %v;
     if (open(my $in, "<", "$dir/$id")) {
       while (<$in>) { chomp; my ($k, $v) = split /=/, $_, 2; $v{$k} = $v if defined $v }
@@ -1011,7 +1043,10 @@ _agent_work() {
     die "invalid pane" unless $pane =~ /^%[0-9]+$/;
     die "invalid clock" if length($now) && $now !~ /^[0-9]+$/;
     open(my $lock, ">>", "$dir/.work-$pane.lock") or die "$!";
+    $SIG{ALRM} = sub { die "lock timeout after 5 seconds: $dir/.work-$pane.lock\n" };
+    alarm 5;
     flock($lock, LOCK_EX) or die "$!";
+    alarm 0;
     $now = time unless length $now;
     my @keys = qw(state state_since worked last_turn turns turn_start turn_work turn_active started perm_since msg_waiting_since work_closed work_restored agent_id agent attention_since codex_startup_wait activity);
     my $format = "#{pane_id}\t" . join("\t", map { "\#{\@$_}" } @keys);
@@ -1132,7 +1167,10 @@ _agent_work() {
       my $id = $v{agent_id} || ($op eq "restore" ? $value : "");
       exit 0 unless defined($id) && $id =~ /^a[0-9a-f]{12}$/;
       open(my $rl, ">>", "$dir/.record-$id.lock") or die "$!";
+      $SIG{ALRM} = sub { die "lock timeout after 5 seconds: $dir/.record-$id.lock\n" };
+      alarm 5;
       flock($rl, LOCK_EX) or die "$!";
+      alarm 0;
       my %r;
       if (open(my $rec, "<", "$dir/$id")) {
         while (<$rec>) { chomp; my ($k, $val) = split /=/, $_, 2; $r{$k} = $val if defined $val }
@@ -1301,13 +1339,25 @@ agent_identity_lock() {
   local root
   root="/tmp/tmux-agents-$(id -u)/queue"
   mkdir -p "$root"
+  (
+    exec 9>>"$root/.identity.lock"
+    identity_lock_fd "$root/.identity.lock" "$mode" 9 || exit $?
+    exec "$@"
+  )
+}
+
+# Inherit the shell's open file description so its lock remains held after
+# this helper exits. A shared lock can have multiple holders; do not report a
+# stale PID as its owner.
+identity_lock_fd() {
   perl -MFcntl=:flock -e '
-    $^F = 255;
-    my ($path, $mode) = splice @ARGV, 0, 2;
-    open(my $lock, ">>", $path) or die "$path: $!";
-    flock($lock, $mode eq "exclusive" ? LOCK_EX : LOCK_SH) or die "flock: $!";
-    exec @ARGV; die "exec: $!";
-  ' "$root/.identity.lock" "$mode" "$@"
+    my ($path, $mode, $fd) = @ARGV;
+    open(my $lock, "+<&=$fd") or die "$path: $!";
+    $SIG{ALRM} = sub { die "lock timeout after 5 seconds: $path (holder PID unavailable)\n" };
+    alarm 5;
+    flock($lock, $mode eq "exclusive" ? LOCK_EX : LOCK_SH) or die "$path: $!";
+    alarm 0;
+  ' "$1" "$2" "$3"
 }
 
 # Called under the identity lock. Authorization belongs to the caller.
@@ -1569,7 +1619,10 @@ agent_sweep_closed() {
     for my $id (sort keys %candidate) {
       next if $live{$candidate{$id}};
       open(my $lock, ">>", "$dir/.record-$id.lock") or die "$!";
+      $SIG{ALRM} = sub { die "lock timeout after 5 seconds: $dir/.record-$id.lock\n" };
+      alarm 5;
       flock($lock, LOCK_EX) or die "$!";
+      alarm 0;
       my %r=read_record("$dir/$id");
       next if $r{closed} || ($r{pane} // "") ne $candidate{$id};
       $r{closed}=$now;
@@ -1768,7 +1821,10 @@ clear_shell_command() {
   perl -MFcntl=:flock -e '
     my ($dir, $id) = @ARGV;
     open my $lock, ">>", "$dir/.lock" or die $!;
+    $SIG{ALRM} = sub { die "lock timeout after 5 seconds: $dir/.lock\n" };
+    alarm 5;
     flock($lock, LOCK_EX) or die $!;
+    alarm 0;
     my $pane = "";
     if (open my $record, "<", "$dir/$id.record") {
       while (<$record>) { $pane = $1 if /^pane=(%[0-9]+)$/; }
@@ -1806,7 +1862,10 @@ disown_shell_commands() {
     my ($dir, $owner) = @ARGV;
     umask 0077;
     open my $lock, ">>", "$dir/.lock" or die $!;
+    $SIG{ALRM} = sub { die "lock timeout after 5 seconds: $dir/.lock\n" };
+    alarm 5;
     flock($lock, LOCK_EX) or die $!;
+    alarm 0;
     opendir my $entries, $dir or die $!;
     while (my $name = readdir $entries) {
       next unless $name =~ /^c[0-9a-f]{12}\.record$/;
@@ -1848,7 +1907,10 @@ with_lock() {
     my $path = shift @ARGV;
     my $blocking = shift @ARGV;
     open(my $lock, ">>", $path) or die "$path: $!";
+    $SIG{ALRM} = sub { die "lock timeout after 5 seconds: $path (holder PID unavailable)\n" };
+    alarm 5 if $blocking;
     flock($lock, LOCK_EX | ($blocking ? 0 : LOCK_NB)) or exit 75;
+    alarm 0;
     truncate($lock, 0) or die "truncate: $!";
     seek($lock, 0, 0); print $lock "$$\n";
     $lock->flush();
