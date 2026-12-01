@@ -24,7 +24,7 @@ sub quote_token {
 }
 # Serialize editors and hook snapshots; read only after acquiring the lock.
 my $lock;
-if ($mode ne 'list' && $mode ne 'records') {
+if ($mode ne 'list' && $mode ne 'records' && $mode ne 'diff') {
     make_path(dirname($write));
     open $lock, '>>', "$write.lock" or die "$write.lock: $!\n";
     flock($lock, LOCK_EX) or die "lock: $!\n";
@@ -78,6 +78,120 @@ if ($mode eq 'list') { die "usage: main-sequence list\n" if @args; print @lines;
 if ($mode eq 'records') {
     for my $r (@records) { print join("\0", @$r{qw(dir name shell resume command)}), "\0"; }
     exit;
+}
+sub short_path {
+    my ($path) = @_;
+    $path =~ s{^\Q$ENV{HOME}\E(?=/|$)}{~};
+    return $path;
+}
+if ($mode eq 'diff') {
+    my ($group, $sessions, $json) = @args;
+    open my $list, '-|', 'tmux', 'list-sessions', '-F', '#{session_id}|#{session_name}|#{session_group}'
+        or die "main-sequence diff: $!\n";
+    my ($base, $member);
+    while (<$list>) {
+        chomp;
+        my ($id, $name, $g) = split /\|/, $_, -1;
+        $base = $id if $name eq $group;
+        $member //= $id if $g eq $group;
+    }
+    close $list or die "main-sequence diff: cannot read sessions\n";
+    my $session = $base // $member;
+    die "main-sequence diff: no live session group '$group'\n" unless defined $session;
+    my @fields = qw(window_id window_index window_name pane_id pane_current_path @role @agent_id @main_sequence_pane @main_sequence_command pane_dead);
+    open my $panes, '-|', 'tmux', 'list-panes', '-s', '-t', $session, '-F', join("\t", map { "#{$_}" } @fields)
+        or die "main-sequence diff: $!\n";
+    my %windows;
+    while (<$panes>) {
+        chomp;
+        my @v = split /\t/, $_, -1;
+        die "main-sequence diff: invalid pane fields\n" unless @v == @fields;
+        my %v; @v{@fields} = @v;
+        push @{$windows{$v{window_id}}}, \%v;
+    }
+    close $panes or die "main-sequence diff: cannot read panes\n";
+    my @live;
+    for my $window (sort { $windows{$a}[0]{window_index} <=> $windows{$b}[0]{window_index} } keys %windows) {
+        my @p = @{$windows{$window}};
+        my @mains = grep { $_->{'@role'} eq 'main' && length($_->{'@agent_id'}) && $_->{pane_dead} ne '1' } @p;
+        my ($p) = @mains;
+        ($p) = grep { $_->{pane_id} eq $_->{'@main_sequence_pane'} } @p unless $p;
+        $p //= $p[0];
+        my ($resume, $turns, $record) = ('', '', 0);
+        my $agent = $p->{'@agent_id'};
+        if (@mains && $agent =~ /^a[0-9a-f]{12}$/ && open my $rec, '<', "$sessions/$agent") {
+            $record = 1;
+            while (<$rec>) { chomp; $resume = $1 if /^id=(.*)$/; $turns = $1 if /^turns=(.*)$/; }
+            close $rec;
+        }
+        push @live, {name=>$p->{window_name}, dir=>canonical($p->{pane_current_path}),
+            index=>0+$p->{window_index}, position=>scalar(@live)+1, main_count=>scalar(@mains),
+            resume=>$resume, turns=>$turns, record=>$record, command=>$p->{'@main_sequence_command'}};
+    }
+    my (%used, @rows);
+    for my $i (0..$#records) {
+        my $c = $records[$i];
+        # Prefer exact names; a unique directory also makes renames legible.
+        my @candidates = grep { !$used{$_} && $live[$_]{name} eq $c->{name} } 0..$#live;
+        if (!@candidates) {
+            my @same_dir = grep { !$used{$_} && $live[$_]{dir} eq $c->{dir} } 0..$#live;
+            @candidates = @same_dir if @same_dir == 1 && !grep { $_->{name} eq $live[$same_dir[0]]{name} } @records;
+        }
+        my ($j) = @candidates;
+        my $l = defined($j) ? $live[$j] : undef;
+        $used{$j} = 1 if defined $j;
+        my (@issues, @notes, $hint);
+        if (!$l) { push @issues, 'missing live window'; }
+        else {
+            push @issues, "order: config ".($i+1).", live $l->{position}" if $i+1 != $l->{position};
+            push @issues, "name: config $c->{name}, live $l->{name}" if $c->{name} ne $l->{name};
+            push @issues, 'directory: config '.short_path($c->{dir}).', live '.short_path($l->{dir}) if $c->{dir} ne $l->{dir};
+            if ($c->{shell}) {
+                push @notes, length($c->{command}) ? "command=$c->{command}" : 'shell';
+                push @notes, 'resume ignored (plain window)' if length $c->{resume};
+                push @issues, 'role: config plain window, live main' if $l->{main_count};
+                push @issues, "command: config ".($c->{command} || 'none').", live ".($l->{command} || 'unknown') if $c->{command} ne $l->{command};
+            } else {
+                push @issues, 'role=main missing (shell/command window)' unless $l->{main_count};
+                push @issues, 'multiple live main agents' if $l->{main_count} > 1;
+                my $unknown = !$l->{main_count} ? 'unknown (no main)' : !$l->{record} ? 'unknown (no record)' : $l->{turns} eq '0' ? 'unknown (no turn yet)' : 'unknown (record has no id)';
+                if (!length($l->{resume}) || $c->{resume} ne $l->{resume}) {
+                    push @issues, 'resume: config '.($c->{resume} || 'none').', live '.($l->{resume} || $unknown);
+                    $hint = 'tmux-agents main-sequence set '.quote_token($c->{name}).' resume='.quote_token($l->{resume}) if length $l->{resume};
+                } else { push @notes, 'resume ok'; }
+            }
+        }
+        push @rows, {name=>$c->{name}, directory=>$c->{dir}, index=>$l ? $l->{index} : undef,
+            config_position=>$i+1, live=>$l, config=>{map { $_=>$c->{$_} } qw(name dir shell command resume)},
+            match=>@issues ? JSON::PP::false : JSON::PP::true, issues=>\@issues, notes=>\@notes, hint=>$hint};
+    }
+    for my $j (0..$#live) {
+        next if $used{$j};
+        my $l = $live[$j];
+        push @rows, {name=>$l->{name}, directory=>$l->{dir}, index=>$l->{index}, config_position=>undef,
+            live=>$l, config=>undef, match=>JSON::PP::false, issues=>['not in config'], notes=>[], hint=>undef};
+    }
+    @rows = sort { (defined($a->{index}) ? $a->{index} : 1e12) <=> (defined($b->{index}) ? $b->{index} : 1e12) } @rows;
+    my $matches = grep { $_->{match} } @rows;
+    my $different = @rows - $matches;
+    if (defined $json) {
+        print JSON::PP->new->canonical->encode({session=>$group, config=>$read, rows=>\@rows, match=>$matches, differ=>$different}), "\n";
+    } else {
+        my ($nw, $dw) = (0, 0);
+        for my $r (@rows) {
+            my $dir = short_path($r->{directory});
+            $r->{display_dir} = $dir;
+            $nw = length($r->{name}) if length($r->{name}) > $nw;
+            $dw = length($dir) if length($dir) > $dw;
+        }
+        for my $r (@rows) {
+            printf "%s %3s %-*s  %-*s  %s\n", $r->{match} ? "\xE2\x9C\x93" : "\xE2\x9C\x97",
+                defined($r->{index}) ? $r->{index} : '-', $nw, $r->{name}, $dw, $r->{display_dir},
+                join('; ', @{$r->{issues}}, @{$r->{notes}}, $r->{hint} ? "fix: $r->{hint}" : ());
+        }
+        print "$matches match, $different differ\n";
+    }
+    exit($different ? 1 : 0);
 }
 if ($mode eq 'live') {
     my ($session, $sessions) = @args;

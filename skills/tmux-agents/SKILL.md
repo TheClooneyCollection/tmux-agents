@@ -39,6 +39,8 @@ A supplied spawn task is **not sent**. Read the printed result, retain the actua
 
 ## Commands
 
+When the user says "compare live and config" / "对比 live 和 config", run `tmux-agents main-sequence diff` (read-only; `--json` for structured output).
+
 - `tmux-agents chain-config [ROLE] [--main AGENT] [--interface AGENT] [--worker AGENT] [--designer AGENT] [--reviewer AGENT] [--runner AGENT] [--researcher AGENT] [--args] [--sources]`: query main, designer, interface, worker, reviewer, runner or researcher; `secondary` aliases interface (also `--secondary`). TSV is role/agent, then args (`-` when empty) and source when requested. A role alone prints its agent. Read standalone as data, never `eval`; no `--from` needed. See agent-chain for instruction-file preferences and launcher snapshots.
 - `tmux-agents chain-config set ROLE AGENT [-- ARGS]`: update live role defaults and print persistent tmux.conf lines; existing chain snapshots stay unchanged. Only the user or main runs this setter; Codex prompts for approval. Args are space-separated words without shell quoting.
 - `tmux-agents ci [--watch] [REF]`: summarize GitHub Actions for a commit (default HEAD), optionally waiting for completion.
