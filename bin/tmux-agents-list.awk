@@ -354,7 +354,7 @@ END {
 
 # Board records are generated from the same snapshot and saved session args.
 $1=="B" { board_project=$2; board_width=$3+0; board_missing=$4; next }
-$1=="M" { missions[++nm]=$2; mission_title[nm]=$3; mission_owner[nm]=$4; mission_status[nm]=$5; mission_update[nm]=$6; mission_latest[nm]=$8; mission_done[nm]=$9; mission_done_time[nm]=$10+0; mission_history_count[nm]=$11+0; mission_history_open[nm]=$12+0; mission_live[nm]=$13+0; next }
+$1=="M" { missions[++nm]=$2; mission_title[nm]=$3; mission_owner[nm]=$4; mission_status[nm]=$5; mission_update[nm]=$6; mission_latest[nm]=$8; mission_done[nm]=$9; mission_done_time[nm]=$10+0; mission_history_count[nm]=$11+0; mission_history_open[nm]=$12+0; mission_live[nm]=$13+0; mission_goal[nm]=$14; next }
 $1=="F" { board_keep[$2]=1; next }
 $1=="T" { board_root[$2]=$3; next }
 $1=="L" {
@@ -509,6 +509,7 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix
         board_segment(missions[m],"1"); board_segment("  " mission_title[m] "  ")
         board_segment(status,style); board_segment(" · ")
         board_segment(elapsed(now-mission_update[m]) " ago","38;5;240"); board_flush()
+        if (mission_goal[m]!="") board_line("  " mission_goal[m],"38;5;245")
         if (status=="done") {
             if (mission_done[m]!="") board_line("  ✓ " mission_done[m],"38;5;240")
         } else if (!mission_live[m]) {

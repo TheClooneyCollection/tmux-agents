@@ -125,7 +125,7 @@ reject ask receiver --summary '' "$body"
 reject ask receiver --summary short --summary duplicate "$body"
 grep -q 'only be used once' "$tmp/error" || fail 'duplicate summary error'
 reject ask receiver --summary short --message-file "$tmp/missing" "$body"
-grep -q 'conflicts' "$tmp/error" || fail 'file conflict error'
+grep -q 'cannot also take positional text' "$tmp/error" || fail 'file conflict error'
 reject ask receiver --summary short </dev/null
 grep -q 'empty message' "$tmp/error" || fail 'empty body error'
 # One quoted multi-line positional argument keeps shell syntax literal. Verify
@@ -161,6 +161,26 @@ ask --note --mission "$mission" --summary 'mission summary' receiver "$body"
 "$B/tmux-notes" --from receiver --keep-unread >"$tmp/notes"
 grep -q 'mission summary' "$tmp/notes" || fail 'summary note missing'
 if grep -q 'retained detail' "$tmp/notes"; then fail 'note leaked full body'; fi
+# Mission requests and replies can link summaries without becoming quiet notes.
+ask --mission "$mission" --summary 'mission request report' receiver "$body"
+f="$(find_message 'mission request report')"
+id="$(sed -n 's/^Read the full message here: tmux-read //p' "$f")"
+[ "$("$B/tmux-read" "$id")" = "$body" ] || fail 'mission request report body'
+printf '%s' "$body" > "$tmp/report-file"
+ask --mission "$mission" --summary 'mission file report' --message-file "$tmp/report-file" receiver
+f="$(find_message 'mission file report')"
+id="$(sed -n 's/^Read the full message here: tmux-read //p' "$f")"
+[ "$("$B/tmux-read" "$id")" = "$body" ] || fail 'mission file report body'
+ask --mission "$mission" --message-file "$tmp/report-file" receiver 'legacy mission report'
+python3 - "$(mission_directory)/$mission.log" <<'PYREPORT'
+import json, sys
+from pathlib import Path
+entries=[line.split('\t',3) for line in Path(sys.argv[1]).read_text().splitlines()]
+reports=[json.loads(e[3]) for e in entries if e[2]=='report']
+assert {r['summary'] for r in reports}=={'mission summary','mission request report','mission file report','legacy mission report'},reports
+assert all(r['expires']-r['time']==604800 and r['source']=='report' for r in reports),reports
+assert not any(e[2]=='progress' and 'mission request report' in e[3] for e in entries),entries
+PYREPORT
 report='A full mission report longer than the sixty characters shown in the activity chip.'
 "$B/tmux-agent-report" --from sender --mission "$mission" "$report"
 "$B/tmux-agents-mission" show --from sender "$mission" >"$tmp/mission"
