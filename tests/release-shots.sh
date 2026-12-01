@@ -63,6 +63,9 @@ if [ "${RELEASE_DEMO_TEST:-0}" = 1 ]; then
   python3 ci/release-demo.py "$demo_output"
   test -s "$demo_output/focused-board.png"
   test -s "$demo_output/web-board.png"
+  for view in list lanes dossier dossier-worker legend; do
+    test -s "$demo_output/web-$view.png"
+  done
   python3 ci/release-demo.py --window "$demo_output"
   test -s "$demo_output/window.png"
   echo 'PASS: live release demo workflow and cleanup'

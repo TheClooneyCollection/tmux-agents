@@ -166,18 +166,29 @@ class Demo:
     def build_scene(self, main=None):
         project = 'demo-studio'
         main = self.agent(project, 'main', 'working', 'Coordinating the next milestone', kind='claude', pane=main)
-        interface = self.agent(project, 'interface-m3', 'working', 'Polishing the welcome flow',
+        interface = self.agent(project, 'interface-m3', 'working', 'A+B integrated; reviewer and runner running',
                                main, 'M3', 'claude')
-        self.agent(project, 'reviewer-m3', 'needs_you', 'Choose the shorter welcome copy', interface, '', 'claude')
-        self.agent(project, 'worker-m3', 'working', 'Building the first-run checklist', interface, 'M3')
-        self.agent(project, 'runner-m3', 'working', 'Checking the welcome flow', interface, 'M3')
-        self.agent(project, 'worker-m3-2', 'done', 'Checklist checks passed', interface, 'M3')
-        self.agent(project, 'designer-m2', 'idle', 'Two navigation options ready', main, 'M2', 'claude')
+        self.agent(project, 'designer-m3', 'idle', 'Three-step welcome plan approved', main, 'M3', 'claude')
+        self.agent(project, 'reviewer-m3', 'needs_you', 'Choose the shorter welcome copy', interface, 'M3', 'claude')
+        self.agent(project, 'worker-m3', 'idle', 'Worker A: checklist integrated', interface, 'M3')
+        self.agent(project, 'runner-m3', 'working', 'Suite green; preparing push checks', interface, 'M3')
+        self.agent(project, 'worker-m3-2', 'done', 'Worker B: theme tokens integrated', interface, 'M3')
+        self.agent(project, 'worker-m2', 'working', 'Building the navigation shell', main, 'M2')
+        self.agent(project, 'worker-m2-2', 'working', 'Checking keyboard navigation', main, 'M2')
         self.mission(project, 'M3', 'A friendlier first run', 'active', 'claude-demo-studio-interface-m3', 4, [
-            (16, 'claude-demo-studio-interface-m3', 'decision', 'Keep setup to three short steps'),
-            (9, 'codex-demo-studio-worker-m3', 'progress', 'First-run checklist is ready for review'),
-            (4, 'claude-demo-studio-reviewer-m3', 'progress', 'Choose the shorter welcome copy')])
-        self.mission(project, 'M2', 'Simpler navigation', 'plan-ready', 'claude-demo-studio-designer-m2', 9)
+            (16, 'claude-demo-studio-designer-m3', 'decision', 'Keep setup to three short steps'),
+            (15, 'claude-demo-studio-interface-m3', 'progress', 'Spawned workers A and B'),
+            (13, 'codex-demo-studio-worker-m3', 'progress', 'Worker A: checklist ready for integration'),
+            (12, 'claude-demo-studio-interface-m3', 'progress', 'A integrated; waiting on B'),
+            (10, 'codex-demo-studio-worker-m3-2', 'progress', 'Worker B: theme tokens ready for integration'),
+            (9, 'claude-demo-studio-interface-m3', 'progress', 'A+B integrated; reviewer and runner running'),
+            (8, 'codex-demo-studio-worker-m3', 'progress', 'Worker A: integration checks passed'),
+            (7, 'codex-demo-studio-runner-m3', 'progress', 'Suite green; waiting for reviewer'),
+            (5, 'claude-demo-studio-reviewer-m3', 'progress', 'Review complete; choose the shorter welcome copy'),
+            (4, 'claude-demo-studio-interface-m3', 'progress', 'Ready-to-push after the copy decision')])
+        self.mission(project, 'M2', 'Simpler navigation', 'active', 'codex-demo-studio-worker-m2', 9, [
+            (14, 'codex-demo-studio-worker-m2', 'progress', 'Navigation shell ready; keyboard support next'),
+            (9, 'codex-demo-studio-worker-m2-2', 'progress', 'Keyboard navigation checks running')])
         self.mission(project, 'M1', 'Quick-start guide', 'done', 'claude-demo-studio-main', 16, [
             (16, 'claude-demo-studio-main', 'done', 'Quick-start guide published')])
         self.agent('demo-trails', 'main', 'working', 'Preparing the next route review', kind='claude')
@@ -215,14 +226,11 @@ class Demo:
                   const ready=()=>{if(document.querySelector('article'))return resolve();
                     if(Date.now()>end)return reject('Demo board did not load');setTimeout(ready,20)};ready();
                 })""")
-                browser.evaluate("document.querySelector('details').open=true")
+                browser.evaluate("document.querySelector('#theme').value='light'; document.querySelector('#theme').dispatchEvent(new Event('change'))")
                 if not browser.evaluate("document.body.textContent.includes('Show done agents')"):
                     raise RuntimeError('Web done-agent toggle missing')
-                # Keep the controls and first complete mission card, without tiny full-page text.
-                height = browser.evaluate("Math.ceil(document.querySelector('article').getBoundingClientRect().bottom + scrollY + 8)")
-                browser.call('Emulation.setDeviceMetricsOverride', {
-                    'width': 1100, 'height': height, 'deviceScaleFactor': 1, 'mobile': False})
-                browser.capture(output / 'web-board.png', 'body', viewport=True)
+                browser.evaluate("document.querySelector('#done-agents').click()")
+                self.web_shots(browser, output)
             finally:
                 browser.close()
         self.tmux('send-keys', '-t', self.board, 'q')
@@ -235,6 +243,49 @@ class Demo:
             pass
         else:
             raise RuntimeError('HTTP server survived watch exit')
+
+    def web_shots(self, browser, output):
+        """Capture real controls and check the visible team/filter flow before saving."""
+        def capture(name, selector='body', width=1100, height=820):
+            browser.call('Emulation.setDeviceMetricsOverride', {
+                'width': width, 'height': height, 'deviceScaleFactor': 1, 'mobile': False})
+            if selector == '#dossier':
+                browser.evaluate("{const d=document.querySelector('#dossier'), h=d.querySelector('.team').previousElementSibling; d.scrollTop+=h.getBoundingClientRect().top-d.getBoundingClientRect().top-80}")
+                visible = browser.evaluate("[...document.querySelectorAll('#dossier .team-chip')].every(e=>{const r=e.getBoundingClientRect();return r.top>=65&&r.bottom<=innerHeight})")
+                if not visible:
+                    raise RuntimeError('All six team chips must be visible below the sticky header')
+            browser.evaluate("document.activeElement?.blur()")
+            text = browser.evaluate("document.body.innerText")
+            problems = leaks(text)
+            if problems:
+                raise RuntimeError('Web screenshot leaks private text: ' + repr(problems))
+            browser.capture(output / name, selector, viewport=selector == 'body')
+
+        capture('web-list.png')
+        capture('web-board.png')
+        browser.evaluate("document.querySelector('[data-mode=lanes]').click()")
+        capture('web-lanes.png', height=900)
+        browser.evaluate("document.querySelector('[data-mode=list]').click(); document.querySelector('article .mission-title').click()")
+        if browser.evaluate("document.querySelectorAll('#dossier .team-chip').length") != 6:
+            raise RuntimeError('M3 dossier must show all six team members')
+        entries = browser.evaluate("document.querySelector('#dossier .history').innerText")
+        for text in ('Spawned workers A and B', 'A integrated; waiting on B',
+                     'A+B integrated; reviewer and runner running', 'Suite green; waiting for reviewer',
+                     'Ready-to-push'):
+            if text not in entries:
+                raise RuntimeError('Missing handoff: ' + text)
+        browser.call('Emulation.setDeviceMetricsOverride', {
+            'width': 1100, 'height': 1100, 'deviceScaleFactor': 1, 'mobile': False})
+        browser.evaluate("document.querySelector('#dossier .team').previousElementSibling.scrollIntoView()")
+        capture('web-dossier.png', '#dossier', height=1100)
+        browser.evaluate("document.querySelector('[data-person=codex-demo-studio-worker-m3]').click()")
+        filtered = browser.evaluate("document.querySelector('#dossier .history').innerText")
+        if 'Worker A: checklist ready' not in filtered or 'Worker A: integration checks passed' not in filtered or 'Worker B:' in filtered:
+            raise RuntimeError('Worker A filter did not isolate both Worker A entries')
+        browser.evaluate("document.querySelector('#dossier .team').previousElementSibling.scrollIntoView()")
+        capture('web-dossier-worker.png', '#dossier', height=680)
+        browser.evaluate("document.querySelector('#close-dossier').click(); document.querySelector('.legend').open=true")
+        capture('web-legend.png', 'header', height=820)
 
     def layout(self, main_command):
         # The user's look, with the real tmux-agents bindings, borders and chip line.
@@ -378,6 +429,8 @@ class Demo:
                 browser.close()
 
     def window_scene(self):
+        # Keep the recorded idle M2 designer alongside the new demo workers.
+        self.agent('demo-studio', 'designer-m2', 'idle', 'Two navigation options ready', self.pane('main'), 'M2', 'claude')
         # What the recorded chat did: M4 and its worker, plus the worker's progress note.
         self.agent('demo-studio', 'worker-m4', 'working', 'Adding theme tokens', self.pane('main'), 'M4')
         self.mission('demo-studio', 'M4', 'Dark mode toggle on settings page', 'active', MAIN, 1, [
