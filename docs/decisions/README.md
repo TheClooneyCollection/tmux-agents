@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-12-01 | [Web board project picker and URL state](2026-12-01-board-project-picker.md) |
 | 2026-12-01 | [Read caller input before queue locks](2026-12-01-input-before-queue-locks.md) |
 | 2026-12-01 | [Resolve mission paths from the caller](2026-12-01-mission-paths.md) |
 | 2026-12-01 | [Empty attention lanes and missing agent roles](2026-12-01-board-attention-and-role-fallback.md) |

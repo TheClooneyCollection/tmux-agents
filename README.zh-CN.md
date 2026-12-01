@@ -75,6 +75,8 @@ tmux-agents start chain
 tmux-agents board --watch
 ```
 
+选择项目、Running 或 All projects；URL 会保留当前范围、布局和打开的任务详情，可分享链接，也可用浏览器前进／后退恢复。
+
 网页看板提供 **List**（列表）、**Lanes**（状态分栏）和 **Timeline**（代理时间线），共用浅色／深色主题；代理以表情头像与简称展示；任务详情包含目标、Team 成员时间线筛选和可直接阅读的文档。
 
 用 `mission add/set --doc PATH` 注册已有文档，用 `--worktree PATH` 指定工作树；两者均从当前目录解析路径。[任务指南](docs/guide.md#project-missions)说明路径存储和删除方式。网页文档无法打开时会解释原因，并提供返回任务详情的链接。
