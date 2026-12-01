@@ -137,11 +137,13 @@ if (opendir my $dir, $mission_dir) {
  closedir $dir;
  for my $file (@files) {
   open my $mission,'<',"$mission_dir/$file" or next;
-  my %record; my @docs; my %doc;
+  my %record; my @docs; my %doc; my %doc_roots;
   while (<$mission>) {
    chomp; my ($key,$value)=split /=/,$_,2;
    if ($key eq 'doc' && defined $value) {
     push @docs,{path=>$value,source=>'set'} unless $doc{$value}++;
+   } elsif ($key eq 'doc-root' && defined $value && $value =~ /^(repo|worktree):(.*)$/) {
+    $doc_roots{$2}=$1;
    } else { $record{$key}=$value if defined $value; }
   }
   close $mission;
@@ -185,7 +187,9 @@ if (opendir my $dir, $mission_dir) {
     }
    }
    for my $file (@files) {
-    my $d=board_doc($file->{path},$file->{source},$repo,$worktree,$file->{source} eq 'log');
+    my $d=$file->{source} eq 'set' && $doc_roots{$file->{path}}
+      ? {path=>$file->{path},root=>$doc_roots{$file->{path}},source=>'set'}
+      : board_doc($file->{path},$file->{source},$repo,$worktree,$file->{source} eq 'log');
     push @docs,$d if $d && !$doc{"$d->{root}/$d->{path}"}++;
    }
    my %reports;

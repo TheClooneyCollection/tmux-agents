@@ -485,10 +485,25 @@ ready-to-push and done. `list` hides done missions unless `--all` is supplied. T
 columns are id, status, owner, title, branch, worktree, created and updated, without
 a header. `show` includes fields and the last five log entries by default.
 
-Register plans, reports and decisions with `mission set ID --doc PATH`, repeated
-for several files. `--remove-doc PATH` removes an explicit link; adding the same
-path twice is idempotent. Goals use an optional `goal=` key; docs use repeated
-`doc=` keys, so older records remain readable. `mission log ID "Question?"
+Register plans, reports and decisions with `mission set ID --doc PATH` or
+`mission add TITLE --doc PATH`, repeated for several files. Paths resolve from
+the caller's current directory, including subfolders. Documents must exist;
+missing-file errors name the absolute path checked. Stored document paths are
+relative to the mission worktree when inside it, otherwise to the repository.
+`add` and `set` accept `--worktree PATH`: the directory must exist and is stored
+as an absolute, canonical path. Older relative worktree records still resolve
+from the repository root. To register a document that exists only in another
+worktree, pass its path from your current directory and record that worktree.
+
+`--remove-doc PATH` matches the stored path, even if the file is missing or the
+old entry was incorrect; adding the same path twice is idempotent. Goals use an optional `goal=` key; docs use repeated
+`doc=` keys with accompanying `doc-root=repo:PATH` or
+`doc-root=worktree:PATH` markers to distinguish same-named files. Older records
+remain readable. The web document reader explains missing files, unregistered
+documents, missing worktrees and non-Markdown files in the board theme, with a
+link back to the dossier. It never exposes absolute paths outside the root.
+
+`mission log ID "Question?"
 --kind decision-request` supplies the question shown while the mission or its crew
 needs a decision.
 

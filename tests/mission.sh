@@ -40,6 +40,7 @@ dir="$XDG_STATE_HOME/tmux-agents/missions/project"
 check 'default owner' grep -qx owner=tester "$dir/M1.mission"
 check 'default status' grep -qx status=design "$dir/M1.mission"
 check 'same creation/update time' test "$(sed -n 's/created=//p' "$dir/M1.mission")" = "$(sed -n 's/updated=//p' "$dir/M1.mission")"
+mkdir -p ../x "../space dir"
 check 'next ID with options' test "$(mission add Other --goal 'Ship usable board' --owner alice --status active --branch feat/x --worktree ../x)" = M2
 check 'add stores goal' grep -Fqx 'goal=Ship usable board' "$dir/M2.mission"
 check 'one owner field' test "$(grep -c '^owner=' "$dir/M2.mission")" = 1
@@ -71,7 +72,7 @@ mission set M2 --status 'done'
 check 'list hides done' test "$(mission list | wc -l | tr -d ' ')" = 1
 check 'all includes done' test "$(mission list --all | wc -l | tr -d ' ')" = 2
 mission list --tsv > "$tmp/list"
-check 'tsv field order' grep -Fq $'M1\tplan-ready\tbob\tNew=title\\literal\tfeat/mission\t../space dir\t' "$tmp/list"
+check 'tsv field order' grep -Fq $'M1\tplan-ready\tbob\tNew=title\\literal\tfeat/mission\t'"$(cd '../space dir' && pwd -P)"$'\t' "$tmp/list"
 for status in design plan-ready active needs-decision ready-to-push 'done'; do mission set M1 --status "$status"; done
 # Logging the user's decision resumes only missions waiting for that decision.
 mission set M1 --status needs-decision
@@ -169,21 +170,46 @@ check 'writer retries then acquires released lock' test "$(mission add Contended
 check 'contention reached retry boundary' test -s "$MISSION_POLLS"
 check 'retried writer releases lock' test ! -d "$dir/.lock"
 rm "$tmp/stubs/sleep"
+mkdir -p docs
+touch 'docs/a b.md' 'docs/c=d\literal.md'
+mission set M1 --worktree ..
 mission set M1 --goal 'Readable=goal\literal' --doc 'docs/a b.md' --doc 'docs/c=d\literal.md' --doc 'docs/a b.md'
 mission show M1 --log 0 > "$tmp/metadata"
 check 'show goal literally' grep -Fqx 'goal=Readable=goal\literal' "$tmp/metadata"
-check 'show docs literally' grep -Fqx 'doc=docs/c=d\literal.md' "$tmp/metadata"
+check 'show docs literally' grep -Fqx 'doc=sub/docs/c=d\literal.md' "$tmp/metadata"
 check 'duplicate doc is idempotent' test "$(grep -c '^doc=' "$tmp/metadata")" = 2
 mission set M1 --title Retained
 check 'unrelated edit preserves docs' test "$(grep -c '^doc=' "$dir/M1.mission")" = 2
-mission set M1 --goal '' --remove-doc 'docs/a b.md' --remove-doc absent
+mission set M1 --goal '' --remove-doc 'sub/docs/a b.md' --remove-doc absent
 check 'clear goal' grep -qx goal= "$dir/M1.mission"
 check 'remove only selected doc' test "$(grep -c '^doc=' "$dir/M1.mission")" = 1
-check 'remaining doc literal' grep -Fqx 'doc=docs/c=d\literal.md' "$dir/M1.mission"
+check 'remaining doc literal' grep -Fqx 'doc=sub/docs/c=d\literal.md' "$dir/M1.mission"
 check 'empty doc rejected' reject set M1 --doc ''
 check 'doc newline rejected' reject set M1 --doc $'bad\npath'
 check 'goal newline rejected' reject set M1 --goal $'bad\ngoal'
-check 'doc add rejected' reject add Bad --doc path
+check 'missing doc add rejected' reject add Bad --doc missing.md
+check 'missing file error names caller absolute path' grep -Fq "$PWD/missing.md" "$tmp/err"
+check 'missing worktree rejected' reject set M1 --worktree ../missing
+check 'missing worktree add rejected' reject add Bad --worktree ../missing
+check 'worktree stored canonically' grep -Fqx "worktree=$(cd .. && pwd -P)" "$dir/M1.mission"
+saved="$(cat "$dir/M1.mission")"
+check 'missing doc set rejected atomically' reject set M1 --title Changed --doc docs/absent.md
+check 'failed addition preserves record' test "$(cat "$dir/M1.mission")" = "$saved"
+check 'add accepts existing doc from subfolder' test "$(mission add 'With doc' --doc 'docs/a b.md')" = M17
+check 'add resolves doc relative to repo' grep -Fqx 'doc=sub/docs/a b.md' "$dir/M17.mission"
+printf 'doc=old/wrong/path.md\n' >> "$dir/M1.mission"
+mission set M1 --remove-doc old/wrong/path.md
+check 'remove missing legacy entry by stored path' test "$(grep -c '^doc=' "$dir/M1.mission")" = 1
+ln -s "$tmp/linked" "$tmp/worktree-alias"
+touch "$tmp/linked/branch.md"
+mission set M17 --doc ../../linked/branch.md --worktree ../../worktree-alias
+check 'symlink worktree stored canonically regardless of option order' grep -Fqx "worktree=$(cd "$tmp/linked" && pwd -P)" "$dir/M17.mission"
+check 'branch-only doc relative to worktree' grep -Fqx 'doc=branch.md' "$dir/M17.mission"
+check 'branch-only doc root' grep -Fqx 'doc-root=worktree:branch.md' "$dir/M17.mission"
+touch "$tmp/outside.md"
+mission set M17 --doc ../../outside.md
+check 'outside doc stored relative to repo' grep -Fqx 'doc=../outside.md' "$dir/M17.mission"
+check 'outside doc retains repo root for containment checks' grep -Fqx 'doc-root=repo:../outside.md' "$dir/M17.mission"
 mission log M1 'Which design?' --kind decision-request
 check 'decision request logged' grep -q $'\tdecision-request\tWhich design?$' "$dir/M1.log"
 check 'no real agent or tmux invocation'  test ! -e "$MISSION_CALLS"

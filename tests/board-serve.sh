@@ -364,7 +364,7 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
  (repo/'docs/large.md').write_bytes(b'x'*(module.DOC_LIMIT+1))
  (repo/'docs/link.md').symlink_to(outside)
  worktree=tmp/'doc-worktree';worktree.mkdir();(worktree/'work.md').write_text('# Worktree')
- files=['docs/plan.md','docs/next.md','docs/not-markdown.txt','docs/large.md','docs/link.md','../outside.md']
+ files=['docs/missing.md','docs/plan.md','docs/next.md','docs/not-markdown.txt','docs/large.md','docs/link.md','../outside.md']
  docs=[dict(path=path,root='repo',source='set') for path in files]+[dict(path='work.md',root='worktree',source='set')]
  report='m123456789abc';expiry=int(time.time())+600
  reports=tmp/'state/tmux-agents/doc-test/messages';reports.mkdir(parents=True)
@@ -396,6 +396,31 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
   assert document_response(report=report)[0]==200
   for params in [dict(path=path) for path in ['docs/private.md','../outside.md',str(outside),'docs/link.md','docs/not-markdown.txt','docs/large.md','docs/../docs/plan.md']]+[dict(report=r) for r in [expired,linked,'m000000000000','../outside']]+[dict(path='work.md',root='repo')]:
    assert document_response(**params)[0]==404,params
+  for params,reason in [
+   (dict(path='docs/private.md'),'This document is not registered for M49'),
+   (dict(path='docs/missing.md'),'File not found at docs/missing.md (root: repo)'),
+   (dict(path='docs/not-markdown.txt'),'Not a Markdown file'),
+   (dict(path='docs/link.md'),'This document is outside its registered root'),
+   (dict(path='../outside.md'),'This document is outside its registered root'),
+   (dict(path='docs/large.md'),'This document could not be read'),
+   (dict(report=expired),'This report is not registered or has expired')]:
+   code,reason_page=document_response(**params,view='timeline')
+   assert code==404 and reason in reason_page,(params,code,reason_page)
+   assert 'Back to mission dossier' in reason_page and 'view=timeline' in reason_page
+   assert 'board-theme' in reason_page and str(tmp) not in reason_page
+  def update_doc_snapshot():
+   stub.write_text('#!/usr/bin/env python3\nprint('+repr(json.dumps(doc_data))+')\n')
+  doc_mission['worktree']=''
+  update_doc_snapshot()
+  code,reason_page=document_response(path='work.md',root='worktree')
+  assert code==404 and 'M49 has no worktree recorded' in reason_page
+  doc_mission['worktree']='../doc-worktree'
+  update_doc_snapshot()
+  assert document_response(path='work.md',root='worktree')[0]==200
+  (worktree/'work.md').unlink()
+  code,reason_page=document_response(path='work.md',root='worktree')
+  assert code==404 and 'File not found at work.md (root: worktree)' in reason_page
+  assert str(tmp) not in reason_page
   old_report=reports/(report+'.txt')
   os.utime(old_report,(1,1));assert document_response(report=report)[0]==404
   os.utime(old_report,None)

@@ -47,6 +47,7 @@ git('checkout','-qb','feat/data')
 (repo/'docs/guide.md').write_text('guide\n'); (repo/'CHANGELOG.md').write_text('change\n')
 git('add','.'); git('commit','-qm','Add dossier docs'); head=git('rev-parse','--short=7','HEAD')
 assert mission('add','Dossier','--goal','Explain the work','--branch','feat/data','--worktree',str(repo))=='M1'
+(repo/'docs/manual.md').write_text('manual')
 mission('set','M1','--doc','docs/manual.md','--doc','docs/guide.md')
 mission('log','M1',f'Base {base}; ignore deadbee')
 mission('set','M1','--status','needs-decision')
@@ -91,7 +92,9 @@ assert {c['sha'] for c in snapshot()['M1']['commits']}=={base,second}
 mission('set','M1','--status','active')
 rows[0][5]='idle'; Path(os.environ['BOARD_FIXTURE']).write_text('\t'.join(rows[0])+'\n')
 assert snapshot()['M1']['needs_you'] is False and snapshot()['M1']['ask']==''
-mission('set','M1','--worktree',str(tmp/'missing'))
+# An old record may point at a worktree that has since disappeared.
+missing=tmp/'missing'; missing.mkdir()
+mission('set','M1','--worktree',str(missing)); missing.rmdir()
 assert snapshot()['M1']['commits']==[]
 assert all(d['source']=='set' for d in snapshot()['M1']['docs'])
 # Old records outside Git still supply every field with empty Git data.
@@ -122,6 +125,19 @@ mission('set','M1','--worktree',str(linked))
 mission('log','M1','docs/worktree.md')
 assert dict(path='docs/worktree.md',root='worktree',source='log') in snapshot()['M1']['docs']
 # More than 50 branch commits never grows the public list beyond its cap.
+# Caller is a subfolder; a branch-only document lives in a different worktree.
+sub=repo/'sub';sub.mkdir()
+subprocess.check_call([cli,'mission','set','M1','--from','claude-project-main','--worktree','../../linked','--doc','../../linked/docs/worktree.md'],cwd=sub)
+assert snapshot()['M1']['worktree']==str(linked.resolve())
+assert dict(path='docs/worktree.md',root='worktree',source='set') in snapshot()['M1']['docs']
+# A same-named repo file must stay rooted at repo even when worktree has it too.
+(repo/'docs/worktree.md').write_text('repo copy')
+mission('set','M1','--doc','docs/worktree.md')
+assert dict(path='docs/worktree.md',root='repo',source='set') in snapshot()['M1']['docs']
+# Legacy relative worktrees still resolve relative to repo.
+record=tmp/'state/tmux-agents/missions/project/M1.mission'
+record.write_text(record.read_text().replace('worktree='+str(linked.resolve()),'worktree=../linked'))
+assert dict(path='docs/worktree.md',root='repo',source='set') in snapshot()['M1']['docs']
 mission('set','M1','--worktree',str(repo)); git('branch','-f','main',base)
 for n in range(55): git('commit','-qm',f'Bounded {n}','--allow-empty')
 assert len(snapshot()['M1']['commits'])==50
