@@ -79,7 +79,7 @@ Before ending a turn waiting for the user, run `tmux-agent-report --from <you> -
 
 Follow the [message rules](../tmux-agents/SKILL.md#receiving-a-message): notes by default in both directions, replies for awaited results, requests for decisions (state the default and what is blocked). Main does not restate interface messages the user already sees.
 
-When an idle or done agent needs to act, send a request, not a note; it reads notes only when it next works.
+When an agent needs to act, send a `tmux-ask` request, including corrections or scope changes while it is working. Notes are for FYI/progress requiring no action; they do not interrupt ongoing work.
 
 Pass long briefs and reports directly: Claude uses quoted heredoc stdin; Codex one quoted multi-line argument. Add `--summary` for large reports so the receiver gets a summary and retained `tmux-read` pointer. Copy the exact reply command from the generated request footer. Codex uses `tmux-ask --reply -- "answer"`; Claude uses `tmux-ask --reply NAME` with quoted heredoc stdin. Nameless replies are safe only with a single open request; otherwise name the requester. Forward the original pointer and message kind, not the body. Keep each tmux command standalone.
 

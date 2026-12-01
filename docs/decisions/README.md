@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-11-30 | [Send corrections to working agents as requests](2026-11-30-corrections-as-requests.md) |
 | 2026-11-30 | [Name Claude conversations and Remote Control sessions after the pane](2026-11-30-claude-role-name.md) |
 | 2026-11-30 | [Restore the live main sequence after power loss](2026-11-30-main-sequence-restore.md) |
 | 2026-11-30 | [Refuse conflicting spawn briefs](2026-11-30-spawn-brief-conflict.md) |
