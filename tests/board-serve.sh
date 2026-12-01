@@ -148,7 +148,7 @@ try:
  dom=r'''
 const assert=require('assert');
 class Element {
- constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.dataset={};this.style={setProperty(){}};this.events={};this.attrs={};this.scrollTop=0;this.isConnected=true;}
+ constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.dataset={};this.style={setProperty(key,value){this[key]=value;}};this.events={};this.attrs={};this.scrollTop=0;this.isConnected=true;}
  append(...children){this.children.push(...children);}
  replaceChildren(...children){this.children=children;}
  addEventListener(name,fn){this.events[name]=fn;}
@@ -224,9 +224,16 @@ for(const button of modes){
  failFetch=true;await refresh();assert(texts(elements.get('dossier-body')).includes('Updated goal'));assert(elements.get('status').textContent.startsWith('Refresh failed'));failFetch=false;
  elements.get('close-dossier').events.click();assert(!elements.get('dossier').open);assert(document.activeElement.dataset.mission);
  elements.get('all').checked=true;elements.get('all').events.change();assert(texts(target).includes('Old completion'));elements.get('all').checked=false;elements.get('all').events.change();
- if(button.dataset.mode==='lanes'){const lanes=all(target).filter(e=>e.className?.startsWith('lane lane-'));assert(texts(lanes[0]).includes('Build the board'));assert(texts(lanes[2]).includes('Ready mission'));assert(texts(lanes[3]).includes('Today completion'));}
+ if(button.dataset.mode==='lanes'){const lanes=all(target).filter(e=>e.className?.startsWith('lane lane-'));assert(texts(lanes[0]).includes('Build the board'));assert.equal(lanes[0].className,'lane lane-needs');assert(texts(lanes[0]).includes('Needs you · 1'));assert(!texts(lanes[0]).includes('Nothing needs you right now'));assert(texts(lanes[2]).includes('Ready mission'));assert(texts(lanes[3]).includes('Today completion'));}
  if(button.dataset.mode==='timeline'){assert(!all(target).some(e=>e.className==='agent-name'&&e.textContent==='reviewer'));doneToggle.checked=true;doneToggle.events.change();assert(all(target).some(e=>e.className==='agent-name'&&e.textContent==='reviewer'));doneToggle.checked=false;doneToggle.events.change();}
 }
+// Clearing attention returns the needs lane to neutral without hiding its heading.
+modes[1].events.click();
+responseData={...fixture,projects:[{...fixture.projects[0],missions:[{...active,needs_you:false},ready,today]}]};await refresh();
+const emptyNeeds=all(target).find(e=>e.className==='lane lane-needs lane-empty');
+assert(emptyNeeds);assert(texts(emptyNeeds).includes('Needs you · 0'));assert(texts(emptyNeeds).includes('Nothing needs you right now'));
+assert(!texts(emptyNeeds).includes('Build the board'));
+responseData=fixture;await refresh();assert(all(target).some(e=>e.className==='lane lane-needs'));
 // A reader expands today's completed group and older work independently per project.
 modes[0].events.click();responseData=fixture;await refresh();
 let doneGroup=all(target).find(e=>e.dataset.fold==='done:'+project.project);
@@ -240,6 +247,18 @@ const portrait=all(target).find(e=>e.dataset.agent==='worker');portrait.events.c
 assert(!elements.get('agent-info').hidden);assert(elements.get('agent-identity').textContent.includes('worker · worker · codex · working'));
 assert(portrait.className.includes('working'));elements.get('close-agent-info').events.click();assert(elements.get('agent-info').hidden);
 const waitingPortrait=avatar({...active.crew[0],status:'needs you'});assert(waitingPortrait.className.includes('needs-you'));
+// Legacy names infer roles; explicit roles win and unrecognizable names stay neutral.
+for(const [name,role,initial] of [['worker-m25','worker','Wo'],['codex-project-m52-worker-2','worker','Wo'],['reviewer-m25','reviewer','Rv'],['runner-m25','runner','Ru'],['designer-m25','designer','De'],['interface-m25','interface','In'],['researcher-m25','researcher','Re'],['project-main','main','Ma']]){
+ const inferred=avatar(agent(name,'gone',[],'contributor'));assert.equal(inferred.textContent,initial);assert(inferred.title.includes(` · ${role} · `));assert.equal(inferred.style['--role-ink'],`var(--role-${role})`);
+}
+assert.equal(avatar(agent('worker-m25','gone',[],'reviewer')).textContent,'Rv');
+for(const name of ['legacy-agent','woodworker-m25','main-helper']){
+ const unknown=avatar(agent(name));assert.equal(unknown.textContent,'?');assert(unknown.title.includes('role not recorded'));assert.equal(unknown.attrs['aria-label'],unknown.title);assert.equal(unknown.style['--role-ink'],undefined);assert.equal(unknown.style['--role-bg'],undefined);
+}
+const authors={...ready,crew:undefined,entries:[{author:'worker-m25',time:1,text:'Built it',kind:'progress'},{author:'legacy-agent',time:2,text:'Helped',kind:'progress'}]};
+for(const mission of [authors,{...authors,crew:[agent('worker-m25','gone',[],'contributor'),agent('legacy-agent')]}]){
+ const dossier=texts(dossierContent({...project,agents:[]},mission));assert(dossier.includes('worker · 1'));assert(dossier.includes('role not recorded · 1'));assert(!dossier.includes('contributor · 1'));
+}
 // Last-hour axis clips old work, keeps finished endpoints, and only extends working bars.
 const now=Date.now()/1000;
 const recent={...active,needs_you:false,entries:[{author:'finished',kind:'decision',time:now-8000,text:'Old decision'}],crew:[
@@ -265,6 +284,12 @@ render({view:'running',projects:[]});assert(texts(target).includes('Nothing runn
   print('SKIP: board web DOM rendering check needs Node.js; HTTP and JSON checks still run')
  else:
   subprocess.run([node,'-e',dom+script+'\nconst DATA='+json.dumps(current)+';const MALICIOUS='+json.dumps(malicious)+';const DONE_FOREIGN='+json.dumps(done_foreign)+';const DONE_LOCAL='+json.dumps(done_local)+';const NESTED_VIEWS='+json.dumps(nested_views)+';'+checks],check=True)
+ # Empty attention uses the neutral lane palette; unknown avatars inherit neutral tokens.
+ css=page.decode()
+ assert '.lane-needs:not(.lane-empty){background:var(--needs-solid);color:var(--needs-on)}' in css
+ assert '.lane-needs.lane-empty>h3{color:var(--muted)}' in css
+ assert '.lane{min-width:0;background:var(--lane-done)' in css
+ assert '.avatar{--role-ink:var(--muted);--role-bg:var(--track)' in css
  # Text contrast applies to both themes across panels, lanes and callouts.
  def luminance(color):
   values=[int(color[i:i+2],16)/255 for i in (1,3,5)]
