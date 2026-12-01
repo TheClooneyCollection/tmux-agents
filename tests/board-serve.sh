@@ -153,7 +153,7 @@ class Element {
  replaceChildren(...children){this.children=children;}
  addEventListener(name,fn){this.events[name]=fn;}
  setAttribute(name,value){this.attrs[name]=value;}
- querySelectorAll(selector){return all(this).filter(e=>selector==='[data-mission]'&&e.dataset.mission);}
+ querySelectorAll(selector){return all(this).filter(e=>(selector==='[data-mission]'&&e.dataset.mission)||(selector==='[data-agent]'&&e.dataset.agent)||selector==='details'&&e.tag==='details');}
  focus(){document.activeElement=this;}
  showModal(){this.open=true;}
  close(){this.open=false;this.events.close?.();}
@@ -161,10 +161,10 @@ class Element {
 }
 function all(e){return [e,...e.children.flatMap(all)];}
 function texts(e){return all(e).map(e=>e.textContent);}
-const elements=new Map(['board','status','dossier','dossier-body','dossier-label','theme','all','done-agents','close-dossier'].map(id=>[id,new Element(id)]));
+const elements=new Map(['board','status','dossier','dossier-body','dossier-label','theme','all','done-agents','close-dossier','agent-info','agent-identity','close-agent-info'].map(id=>[id,new Element(id)]));
 const modes=['list','lanes','timeline'].map(mode=>{const b=new Element('button');b.dataset.mode=mode;return b;});
 const scopes=['current','running','projects'].map(view=>{const b=new Element('button');b.dataset.view=view;return b;});
-const document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),querySelector:s=>elements.get(s.slice(1)),querySelectorAll:s=>s==='[data-mode]'?modes:scopes,documentElement:new Element('html')};
+const document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),querySelector:s=>elements.get(s.slice(1)),querySelectorAll:s=>s==='[data-mode]'?modes:scopes,documentElement:new Element('html'),body:new Element('body')};
 const target=elements.get('board'),doneToggle=elements.get('done-agents');
 const memory=new Map([['board-view','lanes']]);
 const localStorage={getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)};
@@ -225,8 +225,32 @@ for(const button of modes){
  elements.get('close-dossier').events.click();assert(!elements.get('dossier').open);assert(document.activeElement.dataset.mission);
  elements.get('all').checked=true;elements.get('all').events.change();assert(texts(target).includes('Old completion'));elements.get('all').checked=false;elements.get('all').events.change();
  if(button.dataset.mode==='lanes'){const lanes=all(target).filter(e=>e.className?.startsWith('lane lane-'));assert(texts(lanes[0]).includes('Build the board'));assert(texts(lanes[2]).includes('Ready mission'));assert(texts(lanes[3]).includes('Today completion'));}
- if(button.dataset.mode==='timeline'){assert(!all(target).some(e=>e.className==='agent-label'&&e.textContent==='reviewer'));doneToggle.checked=true;doneToggle.events.change();assert(all(target).some(e=>e.className==='agent-label'&&e.textContent==='reviewer'));doneToggle.checked=false;doneToggle.events.change();}
+ if(button.dataset.mode==='timeline'){assert(!all(target).some(e=>e.className==='agent-name'&&e.textContent==='reviewer'));doneToggle.checked=true;doneToggle.events.change();assert(all(target).some(e=>e.className==='agent-name'&&e.textContent==='reviewer'));doneToggle.checked=false;doneToggle.events.change();}
 }
+// A reader expands today's completed group and older work independently per project.
+modes[0].events.click();responseData=fixture;await refresh();
+let doneGroup=all(target).find(e=>e.dataset.fold==='done:'+project.project);
+assert(doneGroup&&!doneGroup.open);doneGroup.open=true;await refresh(); // Refresh can precede the browser’s asynchronous toggle event.
+assert(all(target).find(e=>e.dataset.fold==='done:'+project.project).open);
+let earlier=all(target).find(e=>e.className==='earlier-toggle');assert.equal(earlier.textContent,'+ 1 earlier done');earlier.events.click();
+assert(texts(target).includes('Old completion'));await refresh();assert(texts(target).includes('Old completion'));
+all(target).find(e=>e.className==='earlier-toggle').events.click();assert(!texts(target).includes('Old completion'));
+// Avatar taps show identity rather than forcing a mission open; role tokens agree everywhere.
+const portrait=all(target).find(e=>e.dataset.agent==='worker');portrait.events.click();
+assert(!elements.get('agent-info').hidden);assert(elements.get('agent-identity').textContent.includes('worker · worker · codex · working'));
+assert(portrait.className.includes('working'));elements.get('close-agent-info').events.click();assert(elements.get('agent-info').hidden);
+const waitingPortrait=avatar({...active.crew[0],status:'needs you'});assert(waitingPortrait.className.includes('needs-you'));
+// Last-hour axis clips old work, keeps finished endpoints, and only extends working bars.
+const now=Date.now()/1000;
+const recent={...active,needs_you:false,entries:[{author:'finished',kind:'decision',time:now-8000,text:'Old decision'}],crew:[
+ {name:'finished',short:'finished',role:'worker',status:'done',first:now-7200,last:now-1800},
+ {name:'live',short:'live',role:'worker',status:'working',first:now-900,last:now-100},
+ {name:'old',short:'old',role:'worker',status:'done',first:now-10000,last:now-8000}]};
+doneToggle.checked=true;const chart=timeline([recent],project);doneToggle.checked=false;
+const bars=all(chart).filter(e=>e.className?.startsWith('bar '));assert.equal(bars.length,2);
+const finished=bars.find(e=>e.className==='bar done');assert.equal(finished.style.left,'0%');assert.equal(finished.style.width,'50%');
+const live=bars.find(e=>e.className==='bar working');assert.equal(live.style.left,'75%');assert.equal(live.style.width,'25%');
+assert(!all(chart).some(e=>e.className==='mark'));assert(texts(chart).includes('Agents · last hour'));
 for(const button of scopes){button.events.click();await new Promise(resolve=>setImmediate(resolve));assert.equal(button.attrs['aria-pressed'],'true');}
 // Missing future fields produce usable dossiers and derive log authors.
 const fallback=dossierContent(project,base);assert(texts(fallback).includes(base.title));assert(texts(fallback).includes('No docs recorded.'));assert(texts(fallback).includes('No commits recorded.'));assert(texts(fallback).includes(MALICIOUS));
@@ -248,7 +272,7 @@ render({view:'running',projects:[]});assert(texts(target).includes('Nothing runn
  for theme_rule in re.findall(r':root(?:\[data-theme=dark\])?\{([^}]+)',page.decode())[:2]:
   tokens=dict(re.findall(r'--([\w-]+):(#[0-9a-f]+)',theme_rule))
   tokens={k:('#'+''.join(c*2 for c in v[1:]) if len(v)==4 else v) for k,v in tokens.items()}
-  for fg,bg in [('ink','bg'),('ink','panel'),('muted','bg'),('muted','panel'),('muted','track'),('needs','needs-bg'),('run','run-bg'),('design','design-bg'),('accent','bg')]:
+  for fg,bg in [('ink','bg'),('ink','panel'),('muted','bg'),('muted','panel'),('muted','track'),('needs','needs-bg'),('run','run-bg'),('design','design-bg'),('accent','bg'),('needs-on','needs-solid'),('run','lane-run'),('design','lane-ready'),('muted','lane-done')]+[(f'role-{role}',f'role-{role}-bg') for role in ['main','designer','interface','worker','reviewer','runner','researcher']]:
    a,b=sorted([luminance(tokens[fg]),luminance(tokens[bg])]);ratio=(b+.05)/(a+.05)
    assert ratio>=7,(fg,bg,ratio,tokens)
  # Registered Markdown and report reading use the same HTTP handler with a stub snapshot.
