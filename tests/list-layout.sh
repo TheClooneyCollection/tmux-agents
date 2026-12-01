@@ -237,6 +237,11 @@ tmux set -p -t "$parent" @agent "$owner_full"
 record_set "$closed" member 1
 FZF_PROMPT='agents · all windows> ' TMUX_AGENTS_LIST_FIELDS=1 "$B/tmux-agents" --list >"$tmp/members-sub"
 FZF_PROMPT='all · all windows> ' TMUX_AGENTS_LIST_FIELDS=1 "$B/tmux-agents" --list >"$tmp/members-all"
+# Moving the same member into a visible session changes only list visibility.
+child_window="$(tmux display-message -p -t "$child" '#{window_id}')"
+tmux move-window -s "$child_window" -t work:
+FZF_PROMPT='agents · all windows> ' TMUX_AGENTS_LIST_FIELDS=1 "$B/tmux-agents" --list >"$tmp/members-visible-sub"
+FZF_PROMPT='all · all windows> ' TMUX_AGENTS_LIST_FIELDS=1 "$B/tmux-agents" --list >"$tmp/members-visible-all"
 python3 - "$tmp" "$child" "$closed" "$owner_full" "$project" <<'PYMEMBER'
 import pathlib,re,sys
 root,child,closed,owner,project=sys.argv[1:]
@@ -251,11 +256,14 @@ def rows(file):
     return result
 def compact(label): return label if len(label)<=26 else label[:11]+'…'+label[-14:]
 sub,allrows=rows('members-sub'),rows('members-all')
-assert child not in sub and child in allrows,(sub,allrows)
+assert child in sub and child in allrows,('hidden member must appear in both views',sub,allrows)
+visible_sub,visible_all=rows('members-visible-sub'),rows('members-visible-all')
+assert child not in visible_sub and child in visible_all,('visible member requires all view',visible_sub,visible_all)
 localowner=owner.replace('claude-'+project+'-','claude·',1)
-assert allrows[child][0].endswith('member of '+compact(localowner)),allrows[child]
-assert '45s · worked 1h5m' in allrows[child][1],allrows[child]
-for data in (sub,allrows):
+for data in (sub,allrows,visible_all):
+    assert data[child][0].endswith('member of '+compact(localowner)),data[child]
+    assert '45s · worked 1h5m' in data[child][1],data[child]
+for data in (sub,allrows,visible_sub,visible_all):
     row=data['closed:'+closed]
     assert row[0].endswith('member of '+compact(owner)),row
     assert '13h · worked 1h20m' in row[1],row
