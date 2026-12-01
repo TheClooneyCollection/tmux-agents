@@ -35,15 +35,40 @@ span.avatar{display:inline-grid;place-items:center;line-height:1}.avatar.emoji{f
 .who.small{padding:1px 7px 1px 1px;gap:4px}.who.small .avatar{width:18px;height:18px;font-size:10px}.who.small .avatar.working::after{width:5px;height:5px;border-width:1px}.who.small .who-name{font-size:11px}
 .timeline-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:24px}.timeline-head h3{margin:0}.filter-chip{max-width:100%;border:1px solid var(--accent);color:var(--accent);background:var(--panel);border-radius:99px;font-size:12px;padding:3px 9px;overflow-wrap:anywhere;text-align:left}
 .history.people li{grid-template-columns:4.5rem minmax(0,1fr)}.entry-body{display:flex;flex-direction:column;gap:4px;min-width:0}.entry-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.history.people .entry-text{grid-column:auto}.history.people .decision .entry-body{border-left:3px solid var(--design);padding-left:8px}.history.people li.decision{border-left:0;padding-left:0}
+/* Scope segment: Project ▾ carries the chosen name. */
+.seg button.pick{display:inline-flex;align-items:center;gap:5px;max-width:15em}.pick .pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.pick .caret{font-size:11px}
+.pick .pdot{width:8px;height:8px;border-radius:50%;background:var(--needs-solid);flex-shrink:0}
+.controls{position:relative}
+/* Shared picker rows */
+.picker-list{list-style:none;margin:0;padding:4px 0;overflow:auto}
+.prow{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:4px 10px;align-items:center;width:100%;text-align:left;border:0;border-radius:8px;background:none;padding:9px 10px;color:var(--ink)}
+.prow:hover,.prow:focus-visible{background:var(--track)}.prow[aria-checked=true]{background:var(--track)}
+.prow .check{font-weight:800;color:var(--accent);text-align:center}.prow .pn{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prow .counts{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);white-space:nowrap}
+.nbadge{font-size:11px;font-weight:750;padding:1px 7px;border-radius:99px;background:var(--needs-solid);color:var(--needs-on)}
+.start-tag{grid-column:2;font-size:11px;color:var(--muted);font-weight:500}
+.pfilter{display:block;width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.pfoot{font-size:12px;color:var(--muted);padding:8px 10px 2px;margin:0;border-top:1px solid var(--line)}
+.pmatch{padding:10px;color:var(--muted);font-size:13px;margin:0}
+/* A + B desktop: popover */
+.popover{position:absolute;z-index:60;top:calc(100% + 6px);left:0;width:min(360px,calc(100vw - 28px));max-height:min(70vh,520px);display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.22)}
+.popover h2{font-size:13px;color:var(--muted);margin:2px 10px 0;font-weight:650}
+
+@media(max-width:600px){.popover{position:fixed;top:var(--pop-top,120px)!important;left:14px!important;right:14px;width:auto}}
+
+.empty-state{border:1px dashed var(--line);border-radius:12px;padding:22px 18px;margin:20px 0;background:var(--panel);max-width:640px}
+.empty-state h2{margin:0 0 6px}.empty-state p{margin:0 0 14px;color:var(--muted)}.empty-state .acts{display:flex;gap:8px;flex-wrap:wrap}
+.empty-state .acts button{padding:8px 14px;border-radius:99px}.empty-state .acts .primary{background:var(--accent);color:var(--panel);border-color:var(--accent);font-weight:650}
 </style>
 <header><div class="top"><h1>Mission board</h1><label>Theme <select id="theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
-<div class="controls"><nav class="seg" aria-label="View mode"><button data-mode="list" aria-pressed="true">List</button><button data-mode="lanes" aria-pressed="false">Lanes</button><button data-mode="timeline" aria-pressed="false">Timeline</button></nav><nav class="seg" aria-label="Project scope"><button data-view="current" aria-pressed="true">Current project</button><button data-view="running" aria-pressed="false">Running</button><button data-view="projects" aria-pressed="false">All projects</button></nav></div>
+<div class="controls"><nav class="seg" aria-label="View mode"><button data-mode="list" aria-pressed="true">List</button><button data-mode="lanes" aria-pressed="false">Lanes</button><button data-mode="timeline" aria-pressed="false">Timeline</button></nav><nav class="seg" aria-label="Project scope"><button id="pick" class="pick" data-view="project" aria-pressed="true" aria-haspopup="dialog" aria-expanded="false" aria-label="Select project"><span class="pdot" hidden></span><span class="pname">Project</span><span class="caret">▾</span></button><button data-view="running" aria-pressed="false">Running</button><button data-view="all" aria-pressed="false">All projects</button></nav><div id="picker"></div></div>
 <div class="toggles"><label><input id="all" type="checkbox"> Show earlier completed missions</label><label><input id="done-agents" type="checkbox"> Show done agents</label></div><details class="legend"><summary>What the avatars mean</summary><div id="avatar-legend"></div></details><p id="status" role="status">Loading…</p></header>
 <div class="app"><main id="board"></main></div>
 <div id="agent-info" class="agent-info" role="status" hidden><p id="agent-identity"></p><button id="close-agent-info">Close agent details</button></div>
 <dialog id="dossier" aria-labelledby="dossier-title"><div class="sheet-top"><span id="dossier-label" class="id">Mission dossier</span><button id="close-dossier" autofocus>Close</button></div><div id="dossier-body" class="sheet-body"></div></dialog>
 <script>
-let view='current', mode='list', refreshing=false, snapshot=null, selection=null, lastOpener=null, agentOpener=null, personFilter=null;
+let view='project', mode='list', refreshing=false, snapshot=null, selection=null, lastOpener=null, agentOpener=null, personFilter=null;
+let scopeProject='',startProject='',projectIndex=[],hiddenProjects=0,initialized=false,restoring=false,pickerOpen=false,pickerFilter='',desiredMission=null;
 const earlierProjects=new Set(), opened=new Set(), board=document.querySelector('#board'), status=document.querySelector('#status'), sheet=document.querySelector('#dossier');
 // Snapshot strings are always text, never parsed markup or filesystem URLs.
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
@@ -123,14 +148,14 @@ function timeline(ms,p){
  if(!rows.size)box.append(node('p','No participant activity in this scope.','empty'));box.append(node('p','Last hour · Bars: first to latest activity · Hatched end: working · Diamonds: decisions · Rings: needs you','timeline-legend'));return box;
 }
 function render(data){
- const content=document.createDocumentFragment();content.append(attention(data.projects));let first=true;
+ const content=document.createDocumentFragment();if(view==='project'&&!data.projects.some(p=>p.missions.length)){content.append(projectEmpty(data.known!==false));board.replaceChildren(content);return;}content.append(attention(data.projects));let first=true;
  for(const p of data.projects){if(!first)content.append(node('hr'));first=false;const section=node('section'),ms=selectedMissions(p),heading=node('div',undefined,'project-head');heading.append(node('h2',p.project),node('span',`${ms.length} missions`,'meta'));section.append(heading);
   if(mode==='lanes'){const lanes=node('div',undefined,'lanes');for(const [id,title,test] of [['needs','Needs you',m=>needs(m,p)],['running','Running',m=>!needs(m,p)&&['active','design'].includes(m.status)],['ready','Ready for you',m=>!needs(m,p)&&['plan-ready','ready-to-push'].includes(m.status)],['done',document.querySelector('#all').checked?'Done':'Done today',m=>!needs(m,p)&&m.status==='done']]){const lane=node('div',undefined,'lane lane-'+id),items=ms.filter(test);if(!items.length)lane.className+=' lane-empty';lane.append(node('h3',`${title} · ${items.length}`));for(const m of items)lane.append(card(m,p));if(!items.length)lane.append(node('p',id==='needs'?'Nothing needs you right now':'Nothing here','empty'));lanes.append(lane);}section.append(lanes);}
   else{if(mode==='timeline')section.append(timeline(ms,p));section.append(missionList(ms,p));}
   const earlier=p.missions.filter(m=>m.status==='done'&&!doneToday(m)).length;if(earlier&&!document.querySelector('#all').checked){const toggle=node('button',`${earlierProjects.has(p.project)?'−':'+'} ${earlier} earlier done`,'earlier-toggle');toggle.addEventListener('click',()=>{if(earlierProjects.has(p.project))earlierProjects.delete(p.project);else earlierProjects.add(p.project);redraw();});section.append(toggle);}if(!p.missions.length)section.append(node('p','No missions in this view.','empty'));
   const unattached=(p.agents||[]).filter(a=>!a.board_mission);if(unattached.length){section.append(node('h3','Live agents'),agents(unattached));}content.append(section);
  }
- if(!data.projects.length)content.append(node('p',data.view==='running'?'Nothing running right now':'No project records yet.','empty'));board.replaceChildren(content);
+ if(!data.projects.length)content.append(node('p',data.view==='running'?'Nothing running right now':'No project records yet','empty'));board.replaceChildren(content);
 }
 function dossierContent(p,m){
  const box=node('div');const title=node('h2',m.title);title.id='dossier-title';box.append(title,node('span',`${p.project} / ${m.id}`,'meta'));
@@ -146,28 +171,86 @@ function dossierContent(p,m){
 }
 function rememberFolds(root){for(const e of root.querySelectorAll('details')){if(e.dataset.fold){if(e.open)opened.add(e.dataset.fold);else opened.delete(e.dataset.fold);}}}
 function paintDossier(p,m){rememberFolds(sheet);const scroll=sheet.scrollTop,active=document.activeElement,focusKey=active?.parentElement?.dataset?.fold,href=active?.getAttribute?.('href'),person=active?.dataset?.person,clearPerson=active?.dataset?.clearPerson;document.querySelector('#dossier-body').replaceChildren(dossierContent(p,m));document.querySelector('#dossier-label').textContent=`${p.project} / ${m.id}`;if(person||clearPerson){const target=(clearPerson?[...sheet.querySelectorAll('[data-clear-person]')].find(e=>e.dataset.clearPerson===clearPerson):null)||[...sheet.querySelectorAll('[data-person]')].find(e=>e.dataset.person===(person||clearPerson));target?.focus({preventScroll:true});}else if(focusKey){[...sheet.querySelectorAll('details')].find(e=>e.dataset.fold===focusKey)?.querySelector('summary')?.focus({preventScroll:true});}else if(href){[...sheet.querySelectorAll('a')].find(e=>e.getAttribute('href')===href)?.focus({preventScroll:true});}sheet.scrollTop=scroll;}
-function openDossier(p,m,button){if(selection?.key!==keyFor(p,m))personFilter=null;selection={key:keyFor(p,m),p,m};lastOpener=button;paintDossier(p,m);sheet.showModal();sheet.scrollTop=0;}
+function openDossier(p,m,button){if(selection?.key!==keyFor(p,m))personFilter=null;selection={key:keyFor(p,m),p,m};lastOpener=button;paintDossier(p,m);if(!sheet.open)sheet.showModal();sheet.scrollTop=0;desiredMission=[p.project,m.id];commit();}
 function redraw(){if(!snapshot)return;rememberFolds(board);const y=window.scrollY,focused=document.activeElement,mission=focused?.dataset?.mission,agent=focused?.dataset?.agent;render(snapshot);if(selection){for(const p of snapshot.projects){const m=p.missions.find(m=>keyFor(p,m)===selection.key);if(m){selection={...selection,p,m};break;}}paintDossier(selection.p,selection.m);}if(mission&&!sheet.open){const replacement=[...board.querySelectorAll('[data-mission]')].find(e=>e.dataset.mission===mission);replacement?.focus({preventScroll:true});}if(agent){[...(sheet.open?sheet:board).querySelectorAll('[data-agent]')].find(e=>e.dataset.agent===agent)?.focus({preventScroll:true});}window.scrollTo(0,y);}
-async function refresh(){
- if(refreshing)return;refreshing=true;const requestedView=view;
- try{const response=await fetch('/board.json?view='+requestedView,{cache:'no-store'});if(!response.ok)throw new Error('Board unavailable');const data=await response.json();if(requestedView!==view)return;snapshot=data;redraw();const url=new URL(location.href);if(!selection&&url.searchParams.has('mission')){for(const p of data.projects){const m=p.missions.find(m=>m.id===url.searchParams.get('mission')&&p.project===url.searchParams.get('project'));if(m){openDossier(p,m,null);url.searchParams.delete('mission');window.history.replaceState(null,'',url);break;}}}status.textContent='Updated '+new Date().toLocaleTimeString()+' · refreshes every 3 seconds';}
- catch(error){if(requestedView===view)status.textContent='Refresh failed; retrying in 3 seconds.';}
- finally{refreshing=false;if(requestedView!==view)refresh();}
+function stateURL(){const u=new URL(location.href);u.search='';u.searchParams.set('scope',view);if(view==='project')u.searchParams.set('project',scopeProject);u.searchParams.set('mode',mode);if(desiredMission)u.searchParams.set('mission',desiredMission.join('/'));return u;}
+function commit(kind='push'){if(restoring||!initialized)return;const u=stateURL();if(u.href!==location.href)window.history[kind==='push'?'pushState':'replaceState'](null,'',u);}
+function readURL(){
+ const q=new URL(location.href).searchParams,s=q.get('scope');view=['project','running','all'].includes(s)?s:s==='projects'?'all':'project';scopeProject=q.get('project')||startProject;
+ if(view==='project'&&!scopeProject&&initialized)view='all';
+ const mid=q.get('mission'),slash=mid?.lastIndexOf('/');desiredMission=mid?(slash>=0?[mid.slice(0,slash),mid.slice(slash+1)]:[q.get('project')||scopeProject,mid]):null;
+ setMode(q.get('mode')||q.get('view')||stored('board-view'),false);paintScope();
 }
-function setMode(next,save=true){mode=['list','lanes','timeline'].includes(next)?next:'list';for(const b of document.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));if(save){stored('board-view',mode);const url=new URL(location.href);url.searchParams.set('view',mode);window.history.replaceState(null,'',url);}redraw();}
+function closeDossier(){selection=null;desiredMission=null;personFilter=null;if(sheet.open)sheet.close();commit();}
+async function restoreDossier(){
+ if(!desiredMission){if(sheet.open)sheet.close();selection=null;return;}
+ const wanted=desiredMission.join('/'),[project,id]=desiredMission,scope=view,chosen=scopeProject;
+ let p=snapshot?.projects.find(p=>p.project===project),m=p?.missions.find(m=>m.id===id);
+ // A shared dossier may belong to a different scope, or a mission no longer running.
+ if(!m&&selection?.p.project===project&&selection?.m.id===id)return;
+ if(!m){const response=await fetch('/board.json?'+new URLSearchParams({view:'project',project}),{cache:'no-store'});if(!response.ok)throw new Error('Dossier unavailable');const data=await response.json();p=data.projects.find(p=>p.project===project);m=p?.missions.find(m=>m.id===id);}
+ if(wanted!==desiredMission?.join('/')||scope!==view||chosen!==scopeProject)return;
+ restoring=true;
+ if(m){if(selection?.key!==keyFor(p,m)||!sheet.open)openDossier(p,m,null);}
+ else{selection=null;desiredMission=null;if(sheet.open)sheet.close();}
+ restoring=false;
+}
+function applyURL(){restoring=true;closePicker(false);readURL();selection=null;if(sheet.open)sheet.close();restoring=false;refresh();}
+function changeScope(next,project=scopeProject){closePicker(false);view=next;scopeProject=project;snapshot=null;board.replaceChildren();paintScope();commit();refresh();}
+async function refresh(){
+ if(refreshing)return;refreshing=true;const requestedView=view,requestedProject=scopeProject;
+ const current=()=>requestedView===view&&requestedProject===scopeProject;
+ const params=new URLSearchParams({view:!initialized&&!scopeProject&&view==='project'?'current':view==='all'?'projects':view});if(params.get('view')==='project')params.set('project',scopeProject);
+ try{const response=await fetch('/board.json?'+params,{cache:'no-store'});if(!response.ok)throw new Error('Board unavailable');const data=await response.json();if(!current())return;
+ startProject=data.start_project||'';projectIndex=data.project_index||[];hiddenProjects=data.projects_without_missions||0;
+ const first=!initialized;if(first){initialized=true;restoring=true;readURL();restoring=false;}
+ snapshot=data;paintScope();redraw();await restoreDossier();if(!current()&&!first)return;if(first)commit('replace');
+ status.textContent='Updated '+new Date().toLocaleTimeString()+' · refreshes every 3 seconds';}
+ catch(error){if(current())status.textContent='Refresh failed; retrying in 3 seconds.';}
+ finally{refreshing=false;if(!current())refresh();}
+}
+function setMode(next,save=true){mode=['list','lanes','timeline'].includes(next)?next:'list';for(const b of document.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));if(save){stored('board-view',mode);commit();}redraw();}
+function paintScope(){
+ for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===view));
+ const btn=document.querySelector('#pick');btn.querySelector('.pname').textContent=view==='project'?scopeProject||'Project':'Project';btn.querySelector('.pdot').hidden=!(view==='project'&&projectIndex.find(p=>p.project===scopeProject)?.needs_you);
+ btn.setAttribute('aria-expanded',String(pickerOpen));btn.setAttribute('aria-label',view==='project'?`Project: ${scopeProject}. Select project`:'Select project');
+}
+function pickable(){return [...projectIndex].sort((a,b)=>b.needs_you-a.needs_you||b.active-a.active||a.project.localeCompare(b.project));}
+function positionPicker(){const pop=document.querySelector('#picker').querySelector('.popover');if(!pop)return;const r=document.querySelector('#pick').getBoundingClientRect(),c=document.querySelector('.controls').getBoundingClientRect();document.documentElement.style.setProperty('--pop-top',(r.bottom+6)+'px');pop.style.top=(r.bottom-c.top+6)+'px';pop.style.left=Math.max(0,Math.min(r.left-c.left,c.width-360))+'px';}
+function pickerRows(list){
+ const ul=node('ul',undefined,'picker-list');ul.setAttribute('role','listbox');ul.setAttribute('aria-label','Projects');
+ const shown=list.filter(p=>p.project.toLowerCase().includes(pickerFilter.toLowerCase()));
+ for(const p of shown){const li=node('li'),b=node('button',undefined,'prow'),on=view==='project'&&p.project===scopeProject;b.setAttribute('role','option');b.setAttribute('aria-checked',String(on));b.dataset.project=p.project;
+ const counts=node('span',undefined,'counts');counts.append(node('span',`${p.active} active`));if(p.needs_you)counts.append(node('span',`${p.needs_you} needs you`,'nbadge'));
+ b.append(node('span',on?'✓':'','check'),node('span',p.project,'pn'),counts);if(p.project===startProject)b.append(node('span','Board started here','start-tag'));
+ b.addEventListener('click',()=>{changeScope('project',p.project);document.querySelector('#pick').focus({preventScroll:true});});li.append(b);ul.append(li);}
+ return shown.length?ul:node('p',`No project matches “${pickerFilter}”`,'pmatch');
+}
+function openPicker(){
+ pickerOpen=true;pickerFilter='';paintScope();const host=document.querySelector('#picker'),pop=node('div',undefined,'popover'),list=pickable(),body=node('div');body.style.cssText='overflow:auto;min-height:0';pop.setAttribute('role','dialog');pop.setAttribute('aria-label','Select project');pop.append(node('h2','Select project'));
+ const fill=()=>body.replaceChildren(pickerRows(list));if(list.length>8){const f=node('input',undefined,'pfilter');f.type='search';f.placeholder='Filter projects';f.setAttribute('aria-label','Filter projects');f.addEventListener('input',()=>{pickerFilter=f.value;fill();});pop.append(f);}fill();pop.append(body);
+ if(hiddenProjects)pop.append(node('p',`${hiddenProjects} project${hiddenProjects===1?'':'s'} without missions not listed`,'pfoot'));
+ host.replaceChildren(pop);positionPicker();(pop.querySelector('.pfilter')||pop.querySelector('[aria-checked=true]')||pop.querySelector('.prow'))?.focus({preventScroll:true});
+}
+function closePicker(refocus=true){if(!pickerOpen)return;pickerOpen=false;document.querySelector('#picker').replaceChildren();paintScope();if(refocus)document.querySelector('#pick').focus({preventScroll:true});}
+function projectEmpty(known){const box=node('section',undefined,'empty-state');box.append(node('h2',known?`No missions in ${scopeProject} yet`:`No project named ${scopeProject}`),node('p',known?'Missions show up here once an agent in this project runs “tmux-agents mission add”.':'It may have been renamed, or this link came from another machine.'));const acts=node('div',undefined,'acts');for(const [label,action] of [['Select project',openPicker],['Running',()=>changeScope('running')],['All projects',()=>changeScope('all')]]){const b=node('button',label,label==='Select project'?'primary':'');b.addEventListener('click',e=>{e.stopPropagation();action();});acts.append(b);}box.append(acts);return box;}
 const scheme=matchMedia('(prefers-color-scheme: dark)'),theme=document.querySelector('#theme');
 function applyTheme(){document.documentElement.dataset.theme=theme.value==='auto'?(scheme.matches?'dark':'light'):theme.value;}
 theme.value=['auto','light','dark'].includes(stored('board-theme'))?stored('board-theme'):'auto';applyTheme();theme.addEventListener('change',()=>{stored('board-theme',theme.value);applyTheme();});scheme.addEventListener('change',applyTheme);
 for(const button of document.querySelectorAll('[data-mode]'))button.addEventListener('click',()=>setMode(button.dataset.mode));
-for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{view=button.dataset.view;for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b===button));refresh();});
+for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{if(button.dataset.view==='project'){if(pickerOpen)closePicker();else openPicker();}else changeScope(button.dataset.view);});
 document.querySelector('#all').addEventListener('change',redraw);
 document.querySelector('#done-agents').addEventListener('change',redraw);
 document.querySelector('#close-agent-info').addEventListener('click',()=>{document.querySelector('#agent-info').hidden=true;[...(sheet.open?sheet:board).querySelectorAll('[data-agent]')].find(e=>e.dataset.agent===agentOpener)?.focus({preventScroll:true});});
-document.querySelector('#close-dossier').addEventListener('click',()=>sheet.close());
-sheet.addEventListener('close',()=>{document.querySelector('#agent-info').hidden=true;selection=null;personFilter=null;const key=lastOpener?.dataset.mission;const target=[...board.querySelectorAll('[data-mission]')].find(e=>e.dataset.mission===key);target?.focus({preventScroll:true});});
-window.addEventListener('popstate',()=>setMode(new URL(location.href).searchParams.get('view')||stored('board-view'),false));
-if(new URL(location.href).searchParams.has('project')){view='projects';for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===view));}
-avatarLegend();setMode(new URL(location.href).searchParams.get('view')||stored('board-view'));refresh();setInterval(refresh,3000);
+document.querySelector('#close-dossier').addEventListener('click',closeDossier);
+sheet.addEventListener('cancel',e=>{e.preventDefault();closeDossier();});
+sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeDossier();}});
+sheet.addEventListener('close',()=>{if(sheet.open)return;document.querySelector('#agent-info').hidden=true;const key=lastOpener?.dataset.mission;[...board.querySelectorAll('[data-mission]')].find(e=>e.dataset.mission===key)?.focus({preventScroll:true});});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&pickerOpen){e.preventDefault();closePicker();}if(pickerOpen&&['ArrowDown','ArrowUp'].includes(e.key)){const rows=[...document.querySelector('#picker').querySelectorAll('.prow')],i=rows.indexOf(document.activeElement),n=rows[(i+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length];if(n){e.preventDefault();n.focus();}}});
+document.addEventListener('click',e=>{if(pickerOpen&&!e.target.closest('#picker,#pick'))closePicker(false);});
+window.addEventListener('resize',positionPicker);window.addEventListener('scroll',positionPicker);
+window.addEventListener('popstate',applyURL);
+avatarLegend();readURL();refresh();setInterval(refresh,3000);
 </script></html>'''
 
 
@@ -348,7 +431,7 @@ def document_page(project, mission, doc, title, text, view, reason=None):
             return document_url(project, mission, matches[0], view) + ('#' + url.fragment if url.fragment else '')
         return None
     style = PAGE.split('<style>', 1)[1].split('</style>', 1)[0]
-    back = '/?' + urlencode({'view': view, 'project': project['project'], 'mission': mission['id']})
+    back = '/?' + urlencode({'scope': 'project', 'project': project['project'], 'mode': view, 'mission': project['project'] + '/' + mission['id']})
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             '<title>' + html.escape(title) + '</title><style>' + style + '''
 .doc{max-width:820px;margin:auto;padding:24px 20px 60px;overflow-wrap:anywhere}.doc h1,.doc h2,.doc h3,.doc h4{margin:24px 0 12px}.doc p,.doc ul,.doc ol,.doc pre,.doc blockquote{margin:12px 0}.doc li p{margin:4px 0}.doc a{color:var(--accent)}.doc pre{padding:14px;background:var(--track);white-space:pre-wrap;overflow-wrap:anywhere}.doc code{font-size:.9em}.doc blockquote{border-left:3px solid var(--line);padding-left:16px}.table-scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:8px;text-align:left}
@@ -360,6 +443,19 @@ try{theme.value=localStorage.getItem('board-theme')||'auto';}catch(_){}
 function apply(){document.documentElement.dataset.theme=theme.value==='auto'?(scheme.matches?'dark':'light'):theme.value;}
 theme.addEventListener('change',()=>{try{localStorage.setItem('board-theme',theme.value);}catch(_){}apply();});scheme.addEventListener('change',apply);apply();
 </script></html>''')
+
+
+def mission_needs(mission, project):
+    def flatten(agents):
+        for agent in agents:
+            yield agent
+            yield from flatten(agent.get('children', []))
+    crew = mission.get('crew')
+    if not isinstance(crew, list):
+        crew = [a for a in flatten(project.get('agents', []))
+                if a.get('board_mission') == mission.get('id')]
+    return (mission.get('needs_you') is True or mission.get('status') == 'needs-decision'
+            or any(a.get('status') == 'needs you' for a in crew))
 
 
 def make_handler(board_command):
@@ -419,20 +515,38 @@ def make_handler(board_command):
                     return
                 self.respond(200, page.encode(), 'text/html; charset=utf-8')
             elif url.path == '/board.json':
-                view = parse_qs(url.query).get('view', ['current'])[0]
-                if view not in ('current', 'running', 'projects'):
+                query = parse_qs(url.query, keep_blank_values=True)
+                view = query.get('view', ['current'])[0]
+                name = query.get('project', [''])[0]
+                if view not in ('current', 'running', 'projects', 'project'):
                     self.respond(400, b'{"error":"invalid view"}', 'application/json')
                     return
-                args = [str(board_command), '--json']
-                if view != 'current':
-                    args.append('--' + view)
+                if view == 'project' and (not name or len(name) > 200 or
+                                          any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in name)):
+                    self.respond(400, b'{"error":"invalid project"}', 'application/json')
+                    return
                 try:
-                    result = subprocess.run(args, capture_output=True, check=True, timeout=15)
-                    json.loads(result.stdout)
-                except (subprocess.SubprocessError, OSError, ValueError):
+                    def snapshot(*flags):
+                        result = subprocess.run([str(board_command), '--json', *flags],
+                                                capture_output=True, check=True, timeout=15)
+                        return json.loads(result.stdout)
+                    current = snapshot()
+                    projects = snapshot('--projects')
+                    data = current if view == 'current' else snapshot('--running') if view == 'running' else dict(projects)
+                    data['start_project'] = next((p['project'] for p in current['projects']), '')
+                    data['project_index'] = [dict(project=p['project'],
+                        active=sum(m.get('status') != 'done' for m in p['missions']),
+                        needs_you=sum(mission_needs(m, p) for m in p['missions']))
+                        for p in projects['projects'] if p['missions']]
+                    data['projects_without_missions'] = sum(not p['missions'] for p in projects['projects'])
+                    if view == 'project':
+                        data['view'] = view
+                        data['projects'] = [p for p in projects['projects'] if p['project'] == name]
+                        data['known'] = bool(data['projects'])
+                except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
                     self.respond(503, b'{"error":"board snapshot unavailable"}', 'application/json')
                     return
-                self.respond(200, result.stdout, 'application/json; charset=utf-8')
+                self.respond(200, json.dumps(data).encode(), 'application/json; charset=utf-8')
             else:
                 self.respond(404, b'Not found\n', 'text/plain; charset=utf-8')
 

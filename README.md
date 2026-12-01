@@ -75,6 +75,8 @@ tmux-agents start chain
 tmux-agents board --watch
 ```
 
+Pick a project, Running or All projects; share the current scope, layout and open dossier in the URL, and use browser Back/Forward to return.
+
 The web board offers **List**, **Lanes** and **Timeline**, shared light/dark themes, and emoji-and-name agent chips, and mission dossiers with goals, a Team timeline filter and readable docs.
 
 Register existing docs with `mission add/set --doc PATH` and worktrees with `--worktree PATH`; both resolve from your current directory. The [mission guide](docs/guide.md#project-missions) explains stored paths and removal. Unavailable web docs explain why and link back to the dossier.

@@ -109,13 +109,31 @@ try:
  assert b'id="done-agents"' in page and b"document.querySelector('#done-agents').addEventListener('change',redraw)" in page
  assert b'innerHTML' not in page and malicious.encode() not in page
  assert b'hr{border:0;border-top:1px solid' in page and b'margin:2rem 0' in page
- assert all(f'data-view="{v}"'.encode() in page for v in ('current','running','projects'))
+ assert all(f'data-view="{v}"'.encode() in page for v in ('project','running','all'))
  current=json.loads(fetch('/board.json')[0])
  assert current['projects'][0]['project']=='tmux-agents',current
  mission=next(m for m in current['projects'][0]['missions'] if m['id']=='M1')
  assert mission['title']==malicious and len(mission['log'])==2, mission
  assert mission['entries']==[dict(time=1,author='claude-tmux-agents-reviewer',short_author='reviewer',kind='progress',text=malicious),dict(time=2,author='author',short_author='author',kind='done',text='Full history')],mission
  assert b'grid-template-columns:5rem minmax(0,1fr)' in page and b'@media(max-width:480px)' in page
+ # Project picker requests match names as data, never as paths or CLI flags.
+ from urllib.parse import urlencode
+ for view in ('current','running','projects','project'):
+  data=json.loads(fetch('/board.json?'+urlencode(dict(view=view,project='other')))[0])
+  assert data['start_project']=='tmux-agents',data
+  assert data['project_index']==[dict(project='other',active=1,needs_you=0),dict(project='tmux-agents',active=1,needs_you=0)],data
+  if view=='project': assert data['known'] and [p['project'] for p in data['projects']]==['other'],data
+ for name in ('unknown','../other','other/','--projects','/tmp','x'*200):
+  data=json.loads(fetch('/board.json?'+urlencode(dict(view='project',project=name)))[0])
+  assert data['projects']==[] and data['known'] is False,(name,data)
+ for name in ('','x'*201,'a\nb','a\x00b','a\x7fb','a\x85b'):
+  try: fetch('/board.json?'+urlencode(dict(view='project',project=name)))
+  except HTTPError as error: assert error.code==400 and json.loads(error.read())==dict(error='invalid project'),(name,error)
+  else: raise AssertionError(('invalid project accepted',name))
+ empty=missions.parent/'empty';empty.mkdir()
+ data=json.loads(fetch('/board.json?view=project&project=empty')[0])
+ assert data['known'] and data['projects'][0]['missions']==[] and data['projects_without_missions']==1,data
+ empty.rmdir()
  # A completed mission must not import a foreign live pane by owner name.
  done_record=(missions/'M2.mission').read_text()
  (missions/'M2.mission').write_text(done_record.replace('owner=absent','owner=former-owner'))
@@ -153,28 +171,32 @@ class Element {
  replaceChildren(...children){this.children=children;}
  addEventListener(name,fn){this.events[name]=fn;}
  setAttribute(name,value){this.attrs[name]=value;}
- querySelectorAll(selector){return all(this).filter(e=>(selector==='[data-mission]'&&e.dataset.mission)||(selector==='[data-agent]'&&e.dataset.agent)||(selector==='[data-person]'&&e.dataset.person)||(selector==='[data-clear-person]'&&e.dataset.clearPerson)||selector==='details'&&e.tag==='details');}
+ querySelectorAll(selector){return all(this).filter(e=>(selector.startsWith('.')&&e.className?.split(' ').includes(selector.slice(1)))||(selector==='[aria-checked=true]'&&e.attrs['aria-checked']==='true')||(selector==='[data-mission]'&&e.dataset.mission)||(selector==='[data-agent]'&&e.dataset.agent)||(selector==='[data-person]'&&e.dataset.person)||(selector==='[data-clear-person]'&&e.dataset.clearPerson)||selector==='details'&&e.tag==='details');}
  focus(){document.activeElement=this;}
  showModal(){this.open=true;}
- close(){this.open=false;this.events.close?.();}
+ close(){this.open=false;setImmediate(()=>this.events.close?.());}
+ querySelector(s){return this.querySelectorAll(s)[0];}
+ getBoundingClientRect(){return {left:0,right:360,top:0,bottom:40,width:360};}
+ closest(s){return s.split(',').some(v=>v==='#'+this.tag)?this:null;}
  set innerHTML(value){throw Error('unsafe HTML');}
 }
 function all(e){return [e,...e.children.flatMap(all)];}
 function texts(e){return all(e).map(e=>e.textContent);}
-const elements=new Map(['avatar-legend','board','status','dossier','dossier-body','dossier-label','theme','all','done-agents','close-dossier','agent-info','agent-identity','close-agent-info'].map(id=>[id,new Element(id)]));
+const elements=new Map(['picker','pick','controls','avatar-legend','board','status','dossier','dossier-body','dossier-label','theme','all','done-agents','close-dossier','agent-info','agent-identity','close-agent-info'].map(id=>[id,new Element(id)]));
 elements.get('dossier').append(elements.get('dossier-body'));
 const modes=['list','lanes','timeline'].map(mode=>{const b=new Element('button');b.dataset.mode=mode;return b;});
-const scopes=['current','running','projects'].map(view=>{const b=new Element('button');b.dataset.view=view;return b;});
-const document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),querySelector:s=>elements.get(s.slice(1)),querySelectorAll:s=>s==='[data-mode]'?modes:scopes,documentElement:new Element('html'),body:new Element('body')};
+const scopes=['project','running','all'].map(view=>{const b=view==='project'?elements.get('pick'):new Element('button');b.dataset.view=view;return b;});
+for(const cls of ['pname','pdot']){const e=new Element('span');e.className=cls;elements.get('pick').append(e);}
+const document={events:{},addEventListener(n,fn){this.events[n]=fn;},createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),querySelector:s=>elements.get(s.slice(1)),querySelectorAll:s=>s==='[data-mode]'?modes:scopes,documentElement:new Element('html'),body:new Element('body')};
 const target=elements.get('board'),doneToggle=elements.get('done-agents');
 const memory=new Map([['board-view','lanes']]);
 const localStorage={getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)};
 const location={href:'http://localhost/?view=timeline'};
-const window={scrollY:240,scrollTo(x,y){this.scrollY=y;},history:{replaceState(a,b,url){location.href=String(url);}},addEventListener(){}};
+const navigation=[];const window={events:{},scrollY:240,scrollTo(x,y){this.scrollY=y;},history:{replaceState(a,b,url){navigation.push('replace');location.href=String(url);},pushState(a,b,url){navigation.push('push');location.href=String(url);}},addEventListener(n,fn){this.events[n]=fn;}};
 const media={matches:true,addEventListener(){}};
 const matchMedia=()=>media;
-let responseData={view:'current',projects:[]}, failFetch=false;
-const fetch=async()=>{if(failFetch)throw Error('offline');return {ok:true,json:async()=>responseData};};
+let responseData={view:'current',projects:[],start_project:'tmux-agents',project_index:[]}, failFetch=false;
+let fetch=async()=>{if(failFetch)throw Error('offline');return {ok:true,json:async()=>responseData};};
 const setInterval=()=>{};
 Date.now=()=>14402000;
 '''
@@ -182,6 +204,7 @@ Date.now=()=>14402000;
 (async()=>{
 await new Promise(resolve=>setImmediate(resolve));
 assert.equal(modes[2].attrs['aria-pressed'],'true'); // URL wins over storage.
+assert.equal(location.href,'http://localhost/?scope=project&project=tmux-agents&mode=timeline');assert.deepEqual(navigation,['replace']);
 assert.equal(document.documentElement.dataset.theme,'dark');
 elements.get('theme').value='light';elements.get('theme').events.change();
 assert.equal(document.documentElement.dataset.theme,'light');assert.equal(memory.get('board-theme'),'light');
@@ -213,7 +236,7 @@ const today={...old,id:'M13',title:'Today completion',done_time:Date.now()/1000}
 const fixture={view:'current',projects:[{...project,missions:[active,ready,old,today]}]};
 for(const button of modes){
  button.events.click();responseData=fixture;await refresh();
- assert.equal(button.attrs['aria-pressed'],'true');assert.equal(new URL(location.href).searchParams.get('view'),button.dataset.mode);assert.equal(memory.get('board-view'),button.dataset.mode);
+ assert.equal(button.attrs['aria-pressed'],'true');assert.equal(new URL(location.href).searchParams.get('mode'),button.dataset.mode);assert.equal(memory.get('board-view'),button.dataset.mode);
  const visible=texts(target);assert(visible.includes(MALICIOUS));assert(visible.includes('Build the board'));assert(visible.includes('Today completion'));assert(!visible.includes('Old completion'));
  assert(!all(target).some(e=>e.tag==='script'));
  const open=all(target).find(e=>e.dataset.mission&&e.textContent==='Build the board');open.events.click();
@@ -224,7 +247,7 @@ for(const button of modes){
  responseData={...fixture,projects:[{...fixture.projects[0],missions:[{...active,goal:'Updated goal'},ready,old,today]}]};await refresh();
  assert(elements.get('dossier').open);assert.equal(elements.get('dossier').scrollTop,160);assert.equal(window.scrollY,280);assert(texts(elements.get('dossier-body')).includes('Updated goal'));
  failFetch=true;await refresh();assert(texts(elements.get('dossier-body')).includes('Updated goal'));assert(elements.get('status').textContent.startsWith('Refresh failed'));failFetch=false;
- elements.get('close-dossier').events.click();assert(!elements.get('dossier').open);assert(document.activeElement.dataset.mission);
+ elements.get('close-dossier').events.click();await new Promise(resolve=>setImmediate(resolve));assert(!elements.get('dossier').open);assert(document.activeElement.dataset.mission);
  elements.get('all').checked=true;elements.get('all').events.change();assert(texts(target).includes('Old completion'));elements.get('all').checked=false;elements.get('all').events.change();
  if(button.dataset.mode==='lanes'){const lanes=all(target).filter(e=>e.className?.startsWith('lane lane-'));assert(texts(lanes[0]).includes('Build the board'));assert.equal(lanes[0].className,'lane lane-needs');assert(texts(lanes[0]).includes('Needs you · 1'));assert(!texts(lanes[0]).includes('Nothing needs you right now'));assert(texts(lanes[2]).includes('Ready mission'));assert(texts(lanes[3]).includes('Today completion'));}
  if(button.dataset.mode==='timeline'){assert(!all(target).some(e=>e.className==='agent-name'&&e.textContent==='reviewer'));doneToggle.checked=true;doneToggle.events.change();assert(all(target).some(e=>e.className==='agent-name'&&e.textContent==='reviewer'));doneToggle.checked=false;doneToggle.events.change();}
@@ -296,13 +319,49 @@ const bars=all(chart).filter(e=>e.className?.startsWith('bar '));assert.equal(ba
 const finished=bars.find(e=>e.className==='bar done');assert.equal(finished.style.left,'0%');assert.equal(finished.style.width,'50%');
 const live=bars.find(e=>e.className==='bar working');assert.equal(live.style.left,'75%');assert.equal(live.style.width,'25%');
 assert(!all(chart).some(e=>e.className==='mark'));assert(texts(chart).includes('Agents · last hour'));
-for(const button of scopes){button.events.click();await new Promise(resolve=>setImmediate(resolve));assert.equal(button.attrs['aria-pressed'],'true');}
+for(const button of scopes.slice(1)){button.events.click();await new Promise(resolve=>setImmediate(resolve));assert.equal(button.attrs['aria-pressed'],'true');}
 // Missing future fields produce usable dossiers and derive log authors.
 const fallback=dossierContent(project,base);assert(texts(fallback).includes(base.title));assert(texts(fallback).includes('No docs recorded.'));assert(texts(fallback).includes('No commits recorded.'));assert(texts(fallback).includes(MALICIOUS));
 render(DONE_FOREIGN);assert(!texts(target).some(t=>t.startsWith('former-owner ·')));
 render(DONE_LOCAL);assert(texts(target).some(t=>t.startsWith('former-owner ·')));
 assert(!all(target).filter(e=>e.tag==='article').some(e=>texts(e).some(t=>t.startsWith('former-owner ·'))));
 render({view:'running',projects:[]});assert(texts(target).includes('Nothing running right now'));
+// Scope picker, canonical history and full back/forward restoration.
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const indexed={...fixture,start_project:project.project,project_index:[{project:project.project,active:2,needs_you:1},{project:'zzz',active:9,needs_you:0},{project:'aaa',active:3,needs_you:1}],projects_without_missions:2};
+responseData=indexed;await refresh();
+const beforePicker=location.href;scopes[0].events.click();assert.equal(location.href,beforePicker);assert.equal(scopes[0].attrs['aria-expanded'],'true');
+const picker=elements.get('picker'),rows=()=>all(picker).filter(e=>e.attrs.role==='option');
+assert.deepEqual(rows().map(e=>e.dataset.project),['aaa',project.project,'zzz']);assert(!all(picker).some(e=>e.type==='search'));assert(texts(picker).includes('2 projects without missions not listed'));assert(texts(picker).includes('Board started here'));
+let escaped=false;document.events.keydown({key:'Escape',preventDefault(){escaped=true;}});assert(escaped);assert.equal(scopes[0].attrs['aria-expanded'],'false');assert.equal(document.activeElement,scopes[0]);assert.equal(location.href,beforePicker);
+scopes[0].events.click();rows().find(e=>e.dataset.project===project.project).events.click();await tick();
+assert.equal(new URL(location.href).searchParams.get('scope'),'project');assert.equal(new URL(location.href).searchParams.get('project'),project.project);
+const navCount=navigation.length;modes[0].events.click();assert.equal(navigation.length,navCount+(new URL(beforePicker).searchParams.get('mode')==='list'?0:1));
+const rowButton=all(target).find(e=>e.dataset.mission&&e.textContent===active.title);rowButton.events.click();const dossierURL=location.href;assert.equal(new URL(dossierURL).searchParams.get('mission'),project.project+'/'+active.id);
+const openCount=navigation.length;elements.get('dossier').events.cancel({preventDefault(){}});assert.equal(navigation.length,openCount+1);assert(!new URL(location.href).searchParams.has('mission'));await tick();assert.equal(navigation.length,openCount+1);
+const savedMode=memory.get('board-view');location.href='http://localhost/?scope=projects&mode=timeline&mission='+encodeURIComponent(project.project+'/'+active.id);window.events.popstate();await tick();assert.equal(scopes[2].attrs['aria-pressed'],'true');assert.equal(modes[2].attrs['aria-pressed'],'true');assert(elements.get('dossier').open);assert.equal(memory.get('board-view'),savedMode);assert.equal(navigation.length,openCount+1);
+location.href='http://localhost/?scope=running&mode=lanes';window.events.popstate();await tick();assert(!elements.get('dossier').open);assert.equal(scopes[1].attrs['aria-pressed'],'true');assert.equal(modes[1].attrs['aria-pressed'],'true');assert.equal(navigation.length,openCount+1);
+location.href='http://localhost/?project='+encodeURIComponent(project.project)+'&mission='+active.id+'&view=lanes';window.events.popstate();await tick();assert(elements.get('dossier').open);assert.equal(modes[1].attrs['aria-pressed'],'true');assert.equal(scopes[0].attrs['aria-pressed'],'true');
+elements.get('dossier').events.click({target:elements.get('dossier'),clientX:500,clientY:100});assert(!elements.get('dossier').open);assert.equal(new URL(location.href).searchParams.get('mode'),'lanes');assert(!new URL(location.href).searchParams.has('view'));await tick();
+responseData={...indexed,project_index:Array.from({length:9},(_,i)=>({project:'Project '+i,active:i,needs_you:0}))};await refresh();scopes[0].events.click();const filter=all(picker).find(e=>e.type==='search');assert(filter);assert.equal(document.activeElement,filter);filter.value='PROJECT 2';filter.events.input();assert.deepEqual(rows().map(e=>e.dataset.project),['Project 2']);filter.value='absent';filter.events.input();assert(texts(picker).includes('No project matches “absent”'));
+filter.value='';filter.events.input();document.events.keydown({key:'ArrowDown',preventDefault(){}});assert.equal(document.activeElement,rows()[0]);document.events.keydown({key:'ArrowDown',preventDefault(){}});assert.equal(document.activeElement,rows()[1]);document.events.keydown({key:'ArrowUp',preventDefault(){}});assert.equal(document.activeElement,rows()[0]);document.events.click({target:new Element('outside')});assert.equal(scopes[0].attrs['aria-expanded'],'false');
+responseData={...indexed,projects:[],known:false};await refresh();assert(texts(target).includes(`No project named ${project.project}`));assert(texts(target).includes('It may have been renamed, or this link came from another machine.'));responseData={...responseData,known:true};await refresh();assert(texts(target).includes(`No missions in ${project.project} yet`));assert(texts(target).includes('Select project'));
+// A response for the previous scope cannot overwrite the newly selected scope.
+let release;const oldFetch=fetch;fetch=()=>new Promise(resolve=>{release=resolve;});const pending=refresh();scopes[1].events.click();fetch=oldFetch;responseData={...indexed,view:'running',projects:[]};release({ok:true,json:async()=>indexed});await pending;await tick();assert(texts(target).includes('Nothing running right now'));
+// Empty-state picker stays open when its click bubbles to the document.
+responseData={...indexed,view:'project',projects:[],known:true};location.href='http://localhost/?scope=project&project='+encodeURIComponent(project.project)+'&mode=list';window.events.popstate();await tick();
+let stopped=false;all(target).find(e=>e.textContent==='Select project').events.click({stopPropagation(){stopped=true;}});assert(stopped);assert.equal(scopes[0].attrs['aria-expanded'],'true');
+// Initial legacy doc links canonicalize and retain the open dossier without a push.
+initialized=false;responseData=indexed;location.href='http://localhost/?project='+encodeURIComponent(project.project)+'&mission='+active.id+'&view=lanes';readURL();const legacyNav=navigation.length;await refresh();await tick();assert.equal(navigation.length,legacyNav+1);assert.equal(navigation.at(-1),'replace');assert.equal(location.href,'http://localhost/?scope=project&project='+encodeURIComponent(project.project)+'&mode=lanes&mission='+encodeURIComponent(project.project+'/'+active.id));assert(elements.get('dossier').open);
+// Missing missions do not leave a closed dossier in the canonical initial URL.
+initialized=false;location.href='http://localhost/?project='+encodeURIComponent(project.project)+'&mission=M404&mode=list';readURL();await refresh();await tick();assert(!elements.get('dossier').open);assert(!new URL(location.href).searchParams.has('mission'));rowButton.events.click();
+// A scope switch preserves its open dossier, and history can restore a dossier outside that scope.
+scopes[1].events.click();await tick();assert(elements.get('dossier').open);assert(new URL(location.href).searchParams.has('mission'));
+const normalFetch=fetch;fetch=async url=>({ok:true,json:async()=>url.includes('view=project')?indexed:{...indexed,view:'running',projects:[]}});location.href='http://localhost/?scope=running&mode=list&mission='+encodeURIComponent(project.project+'/'+active.id);window.events.popstate();await tick();assert(elements.get('dossier').open);assert(texts(target).includes('Nothing running right now'));fetch=normalFetch;
+elements.get('close-dossier').events.click();await tick();
+// First load outside a project defaults to all, including canonical replacement.
+initialized=false;responseData={view:'current',projects:[],start_project:'',project_index:[]};location.href='http://localhost/';readURL();await refresh();await tick();assert.equal(location.href,'http://localhost/?scope=all&mode='+memory.get('board-view'));
+
 })().catch(error=>{console.error(error);process.exitCode=1;});
 '''
  node=shutil.which('node')
@@ -386,9 +445,32 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
    with urlopen(url,timeout=5) as response:return response.status,response.read().decode()
   except HTTPError as error:return error.code,error.read().decode()
  try:
+  # Use a strict snapshot boundary to prove project names never become argv.
+  stub.write_text('#!/usr/bin/env python3\nimport sys\nassert sys.argv[1:] in (["--json"], ["--json", "--projects"], ["--json", "--running"])\nprint('+repr(json.dumps(doc_data))+')\n')
+  opened_paths=[]
+  def audit(event,args):
+   if event=='open': opened_paths.append(str(args[0]))
+  sys.addaudithook(audit)
+  for name in ('../doc-repo/docs/plan.md',str(outside)):
+   opened_paths.clear()
+   with urlopen(doc_base+'/board.json?'+urlencode(dict(view='project',project=name))) as response:
+    data=json.load(response)
+   assert data['projects']==[] and data['known'] is False,data
+   assert not any(name in path for path in opened_paths),(name,opened_paths)
+  # Counts agree with the page: explicit attention, decisions and nested crew.
+  saved_data=json.loads(json.dumps(doc_data))
+  doc_data['projects']=[dict(project='counts',missions=[dict(id='M1',status='done',needs_you=True),dict(id='M2',status='needs-decision'),dict(id='M3',status='active',crew=[dict(status='needs you')]),dict(id='M4',status='active')],agents=[dict(children=[dict(board_mission='M4',status='needs you')])]),dict(project='empty',missions=[])]
+  stub.write_text('#!/usr/bin/env python3\nimport sys\nprint('+repr(json.dumps(doc_data))+' if "--projects" in sys.argv else '+repr(json.dumps(dict(projects=[])))+')\n')
+  for view in ('current','running','projects','project'):
+   with urlopen(doc_base+'/board.json?'+urlencode(dict(view=view,project='counts'))) as response: data=json.load(response)
+   assert data['start_project']=='' and data['project_index']==[dict(project='counts',active=3,needs_you=4)],data
+   assert data['projects_without_missions']==1,data
+  doc_data=saved_data
+  doc_mission=doc_data['projects'][0]['missions'][0]
+  stub.write_text('#!/usr/bin/env python3\nprint('+repr(json.dumps(doc_data))+')\n')
   code,rendered=document_response(path='docs/plan.md',root='repo',view='timeline')
   assert code==200,rendered
-  for expected in ('<h1 id="plan">Plan</h1>','<strong>bold</strong>','<em>emphasized</em>','<code>inline &lt;code&gt;</code>','<blockquote>','<table>','<ul>','<ol>','&lt;script&gt;','Back to mission dossier','view=timeline','path=docs%2Fnext.md','<a href="#plan">'):
+  for expected in ('<h1 id="plan">Plan</h1>','<strong>bold</strong>','<em>emphasized</em>','<code>inline &lt;code&gt;</code>','<blockquote>','<table>','<ul>','<ol>','&lt;script&gt;','Back to mission dossier','scope=project&amp;project=doc-fixture&amp;mode=timeline&amp;mission=doc-fixture%2FM49','path=docs%2Fnext.md','<a href="#plan">'):
    assert expected in rendered,expected
   assert '<script>alert' not in rendered and 'href="javascript:' not in rendered
   assert 'href="missing.md"' not in rendered
@@ -406,7 +488,7 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
    (dict(report=expired),'This report is not registered or has expired')]:
    code,reason_page=document_response(**params,view='timeline')
    assert code==404 and reason in reason_page,(params,code,reason_page)
-   assert 'Back to mission dossier' in reason_page and 'view=timeline' in reason_page
+   assert 'Back to mission dossier' in reason_page and 'mode=timeline' in reason_page
    assert 'board-theme' in reason_page and str(tmp) not in reason_page
   def update_doc_snapshot():
    stub.write_text('#!/usr/bin/env python3\nprint('+repr(json.dumps(doc_data))+')\n')

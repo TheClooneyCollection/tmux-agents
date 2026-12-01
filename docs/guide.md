@@ -625,11 +625,33 @@ Combine it with `--running` or `--projects`; the default remains the current
 project. Done folding and log tails only affect presentation, not JSON history.
 
 `tmux-agents board --serve [PORT]` serves a read-only, phone-friendly page and
-`/board.json?view=current|running|projects`. It requires Python 3, binds only
+`/board.json?view=current|running|projects` or `view=project&project=NAME`. It requires Python 3, binds only
 `127.0.0.1`, and defaults to port `8765`; port `0` chooses a free port and prints
-its URL. Scope controls select Current project, Running or All projects independently
-of the **List**, **Lanes** and **Timeline** layout control. The layout persists in
-local storage and `?view=list|lanes|timeline`; a URL selection takes precedence.
+its URL. Scope controls select a project, Running or All projects independently
+of the **List**, **Lanes** and **Timeline** layout control. The project button opens
+an anchored picker (also on phones), listing projects with missions by needs-you
+count, active count, then name. It marks where the board started and offers a
+filter when more than eight projects have missions. Empty and unknown projects
+have distinct messages with shortcuts to select another scope.
+
+Page URLs use `?scope=project&project=NAME&mode=lanes&mission=NAME/M1`, in that
+order. Scope is `project`, `running` or `all`; project appears only in project
+scope, and mission only while a dossier is open. Without a project parameter,
+the board uses its start project, or All projects when there is no start project.
+The layout falls back to local storage, then List. Legacy `scope=projects`,
+`view=list|lanes|timeline` and bare mission IDs with `project=NAME` still work;
+first load rewrites the URL without adding history. User scope, project, layout
+and dossier changes add browser history; Back/Forward restores them together.
+Only user layout changes update the saved layout preference.
+
+Every JSON snapshot includes `start_project`, `project_index` entries with
+`project`, `active` and `needs_you` counts for projects with missions, and
+`projects_without_missions` for the picker footnote. Project requests select an
+exact known name from the full snapshot; names never become paths or subprocess
+arguments. Names must be nonempty, at most 200 characters and contain no control
+characters (otherwise HTTP 400). Unknown well-formed names return an empty list
+with `known: false`; known projects return `known: true`. Polling every three
+seconds follows the selected scope and discards responses for previous scopes.
 **Auto**, **Light** and **Dark** use one palette throughout; Auto follows the
 system preference. Body text has at least 7:1 contrast in both themes.
 
