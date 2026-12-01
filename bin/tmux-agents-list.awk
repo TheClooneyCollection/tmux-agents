@@ -277,7 +277,7 @@ END {
             report=location[visible(p)] " · " section " · " report
             section="needs you"
         } else {
-            if (mode!="all" && ismember[p]) continue
+            if (mode!="all" && ismember[p] && index(session[p],prefix)!=1) continue
             if (scope!="all" && !inwindow[p]) continue
         }
         ownername=(parent[p] in name) && name[parent[p]]!="-" ? name[parent[p]] : "-"

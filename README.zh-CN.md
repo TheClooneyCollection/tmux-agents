@@ -55,7 +55,7 @@ Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/age
   <img src="docs/popup.png" width="360" alt="从列表里用 popup 打开一个隐藏的 Codex 子 agent">
 </p>
 
-<p align="center"><code>prefix + a</code> 列出你的子 agent，带实时预览。用 popup 打开一个，就能回答它或者给它指示。</p>
+<p align="center"><code>prefix + a</code> 列出你的子 agent 和隐藏成员，带实时预览；成员以 <code>member of</code> 标明所属 agent。用 popup 打开一个，就能回答它或者给它指示。</p>
 
 <p align="center">
   <img src="docs/web-board.png" width="480" alt="桌面上的只读网页任务看板">

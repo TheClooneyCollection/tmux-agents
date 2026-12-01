@@ -55,7 +55,7 @@ Claude and Codex have full support; other agents have [limited support](docs/age
   <img src="docs/popup.png" width="360" alt="A hidden Codex sub agent opened in a popup from the list">
 </p>
 
-<p align="center"><code>prefix + a</code> lists your sub agents with a live preview. Open one in a popup to answer it or give direction.</p>
+<p align="center"><code>prefix + a</code> lists your sub agents and hidden members with a live preview; members show <code>member of</code> their owner. Open one in a popup to answer it or give direction.</p>
 
 <p align="center">
   <img src="docs/web-board.png" width="480" alt="The read-only web mission board on a desktop">

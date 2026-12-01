@@ -54,7 +54,8 @@ for state in running idle "done"; do
   tmux set -p -t "$helper" @tracked 1; tmux set -p -t "$helper" @state "$state"
   for scope in 'this window' 'all windows'; do
     list "agents · $scope> "
-    check "$state member excluded from sub $scope" lacks "$tmp/list" "$member"
+    check "$state hidden member included in sub $scope" has "$tmp/list" "$member"
+    check "hidden member owner label" contains "$tmp/list" "member of main"
     check "$state helper retained in sub $scope" has "$tmp/list" "$helper"
     list "all · $scope> "
     check "$state member included in all $scope" has "$tmp/list" "$member"
@@ -66,6 +67,19 @@ for state in running idle "done"; do
   check "$state chip counts only helper" contains "$tmp/chip" "$counter"
   check "$state member not focused" absent "$tmp/chip" 'member:'
 done
+# Session classification follows the configured prefix, not membership alone.
+tmux rename-session -t agents-project hidden-project
+tmux set -g @tmux_agents_session_prefix hidden
+list 'agents · this window> '
+check 'custom prefix includes hidden member' has "$tmp/list" "$member"
+tmux set -gu @tmux_agents_session_prefix
+for scope in 'this window' 'all windows'; do
+  list "agents · $scope> "
+  check "visible member excluded from sub $scope" lacks "$tmp/list" "$member"
+  list "all · $scope> "
+  check "visible member included in all $scope" has "$tmp/list" "$member"
+done
+tmux rename-session -t hidden-project agents-project
 "$B/tmux-agents" --status >"$tmp/status"
 check 'legacy status excludes member from done count' contains "$tmp/status" 'active subagents: 0 · 1 done'
 # Put the member in another window tree: attention must still pin globally.
@@ -73,6 +87,13 @@ tmux set -pu -t "$member" @parent
 other="$(tmux new-window -d -t work -P -F '#{pane_id}' cat)"
 agent "$other" other
 tmux set -p -t "$member" @parent "$other"
+list 'agents · this window> '
+check 'hidden member in other parent tree excluded' lacks "$tmp/list" "$member"
+check 'helper in other parent tree excluded' lacks "$tmp/list" "$helper"
+list 'agents · all windows> '
+check 'all windows reveals hidden member' has "$tmp/list" "$member"
+check 'all windows reveals member helper' has "$tmp/list" "$helper"
+check 'hidden member follows new owner' contains "$tmp/list" 'member of other'
 now="$(date +%s)"
 for attention in needs permission message; do
   tmux set -p -t "$member" @tracked 1; tmux set -p -t "$member" @state running
