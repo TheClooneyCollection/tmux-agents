@@ -1,14 +1,16 @@
 # Changelog
 
-## Unreleased
+## v2.5.0 (2026-12-01)
 
 - Tighten web mission rows, fold today’s completions per project, color lanes and agent roles consistently, and clip the agent timeline to the last hour with working-only hatched ends.
 
 - Switch the web board between compact List, status Lanes and an agent Timeline, with a shared Auto/Light/Dark theme, needs-you overview and persistent mission dossiers. Read registered Markdown docs and retained reports directly from the dossier.
 
-- Add mission goals, registered and discovered docs, retained reports, bounded commit history and crew to board JSON; show goals beneath terminal mission titles.
+- Add mission goals, registered and discovered docs, retained reports, bounded commit history and crew to board JSON; show goals beneath terminal mission titles. Set goals with `mission add/set --goal`, register documents with `mission set --doc`, and attach retained reports with `tmux-ask --summary --mission`.
 
 - agent-chain: send corrections and scope changes as requests even while an agent is working; keep notes for FYI/progress requiring no action.
+
+- Improve board-watch test failures with stderr and output-tail diagnostics; rebalance CI shards to include board-data coverage and missing suite timings.
 
 ## v2.4.0 (2026-11-30)
 
