@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Keep an empty Needs you lane neutral, infer missing avatar roles from agent names, and show unrecognized roles as a neutral question mark in the web board.
+- Show role emoji and short names in web mission chips, explain their status markers in a legend, and filter dossier timelines by Team member. Main stays out of mission rows; overflow chips open the full team.
+
+- Keep an empty Needs you lane neutral, infer missing avatar roles from agent names, and show unrecognized roles as a neutral question-mark emoji in the web board.
 
 ## v2.5.0 (2026-12-01)
 

@@ -153,7 +153,7 @@ class Element {
  replaceChildren(...children){this.children=children;}
  addEventListener(name,fn){this.events[name]=fn;}
  setAttribute(name,value){this.attrs[name]=value;}
- querySelectorAll(selector){return all(this).filter(e=>(selector==='[data-mission]'&&e.dataset.mission)||(selector==='[data-agent]'&&e.dataset.agent)||selector==='details'&&e.tag==='details');}
+ querySelectorAll(selector){return all(this).filter(e=>(selector==='[data-mission]'&&e.dataset.mission)||(selector==='[data-agent]'&&e.dataset.agent)||(selector==='[data-person]'&&e.dataset.person)||(selector==='[data-clear-person]'&&e.dataset.clearPerson)||selector==='details'&&e.tag==='details');}
  focus(){document.activeElement=this;}
  showModal(){this.open=true;}
  close(){this.open=false;this.events.close?.();}
@@ -161,7 +161,8 @@ class Element {
 }
 function all(e){return [e,...e.children.flatMap(all)];}
 function texts(e){return all(e).map(e=>e.textContent);}
-const elements=new Map(['board','status','dossier','dossier-body','dossier-label','theme','all','done-agents','close-dossier','agent-info','agent-identity','close-agent-info'].map(id=>[id,new Element(id)]));
+const elements=new Map(['avatar-legend','board','status','dossier','dossier-body','dossier-label','theme','all','done-agents','close-dossier','agent-info','agent-identity','close-agent-info'].map(id=>[id,new Element(id)]));
+elements.get('dossier').append(elements.get('dossier-body'));
 const modes=['list','lanes','timeline'].map(mode=>{const b=new Element('button');b.dataset.mode=mode;return b;});
 const scopes=['current','running','projects'].map(view=>{const b=new Element('button');b.dataset.view=view;return b;});
 const document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),querySelector:s=>elements.get(s.slice(1)),querySelectorAll:s=>s==='[data-mode]'?modes:scopes,documentElement:new Element('html'),body:new Element('body')};
@@ -185,6 +186,7 @@ assert.equal(document.documentElement.dataset.theme,'dark');
 elements.get('theme').value='light';elements.get('theme').events.change();
 assert.equal(document.documentElement.dataset.theme,'light');assert.equal(memory.get('board-theme'),'light');
 assert.equal(relativeTime(2),'4h ago');
+for(const label of ['Main','Designer','Interface','Worker','Reviewer','Runner','Researcher','Role not recorded','Green dot: working now','Red ring: needs you','Dashed: done or gone'])assert(texts(elements.get('avatar-legend')).includes(label));
 function agent(name,status='done',children=[],role=''){return {name,status,children,role,kind:'codex',model:'default',activity:'-'};}
 for(const data of NESTED_VIEWS){
  const tree=agents(data.projects.flatMap(p=>p.agents)),parent=all(tree).find(e=>e.tag==='li'&&e.textContent.startsWith('tagged10 ·'));
@@ -202,7 +204,7 @@ const last=[agent('older','done',[latest]),agent('other')];
 assert(texts(agents(last)).some(t=>t.startsWith('latest ·')&&t.endsWith('waiting for user')));
 assert(texts(agents(last)).includes('✓ 2 done'));latest.keep_done=false;assert(texts(agents(last)).includes('✓ 3 done'));
 const project=DATA.projects[0],base=project.missions.find(m=>m.id==='M1');
-const active={...base,id:'M10',title:'Build the board',status:'active',goal:'Make progress legible',needs_you:true,ask:MALICIOUS,branch:'feat/views',worktree:'/tmp/views',docs:[{path:'docs/decision.md',source:'set'}],commits:[{sha:'abc1234',subject:'Add views',time:2}],crew:[{name:'worker',short:'worker',role:'worker',kind:'codex',status:'working',first:1,last:2,activity:'Built views'},{name:'reviewer',short:'reviewer',role:'reviewer',status:'done',first:1,last:2,activity:'Reviewed'}]};
+const active={...base,id:'M10',title:'Build the board',status:'active',goal:'Make progress legible',needs_you:true,ask:MALICIOUS,entries:[{author:'worker',time:1,kind:'progress',text:MALICIOUS},{author:'reviewer',time:2,kind:'progress',text:'Reviewed'}],branch:'feat/views',worktree:'/tmp/views',docs:[{path:'docs/decision.md',source:'set'}],commits:[{sha:'abc1234',subject:'Add views',time:2}],crew:[{name:'worker',short:'worker',role:'worker',kind:'codex',status:'working',first:1,last:2,activity:'Built views'},{name:'reviewer',short:'reviewer',role:'reviewer',status:'done',first:1,last:2,activity:'Reviewed'}]};
 const ready={...base,id:'M11',title:'Ready mission',status:'plan-ready',needs_you:false,crew:[],entries:[]};
 const old={...base,id:'M12',title:'Old completion',crew:[],status:'done',done_time:1,updated:1};
 // Use a fixed modern day for the done-today rule.
@@ -216,7 +218,7 @@ for(const button of modes){
  assert(!all(target).some(e=>e.tag==='script'));
  const open=all(target).find(e=>e.dataset.mission&&e.textContent==='Build the board');open.events.click();
  assert(elements.get('dossier').open);let dossier=texts(elements.get('dossier-body'));
- for(const text of ['Make progress legible','feat/views','/tmp/views','Who did what','worker · 1','reviewer · 1','Timeline','Docs','Commits','docs/decision.md','Add views'])assert(dossier.includes(text),text);
+ for(const text of ['Make progress legible','feat/views','/tmp/views','Team','worker','reviewer','Timeline','Docs','Commits','docs/decision.md','Add views'])assert(dossier.includes(text),text);
  assert(dossier.includes(MALICIOUS));assert(dossier.includes('Reviewed')); // Dossier keeps full historical crew.
  elements.get('dossier').scrollTop=160;window.scrollY=280;
  responseData={...fixture,projects:[{...fixture.projects[0],missions:[{...active,goal:'Updated goal'},ready,old,today]}]};await refresh();
@@ -245,20 +247,44 @@ all(target).find(e=>e.className==='earlier-toggle').events.click();assert(!texts
 // Avatar taps show identity rather than forcing a mission open; role tokens agree everywhere.
 const portrait=all(target).find(e=>e.dataset.agent==='worker');portrait.events.click();
 assert(!elements.get('agent-info').hidden);assert(elements.get('agent-identity').textContent.includes('worker · worker · codex · working'));
-assert(portrait.className.includes('working'));elements.get('close-agent-info').events.click();assert(elements.get('agent-info').hidden);
-const waitingPortrait=avatar({...active.crew[0],status:'needs you'});assert(waitingPortrait.className.includes('needs-you'));
+assert(all(portrait).some(e=>e.className?.includes('working')));elements.get('close-agent-info').events.click();assert(elements.get('agent-info').hidden);
+const waitingPortrait=avatar({...active.crew[0],status:'needs you'});assert(all(waitingPortrait).some(e=>e.className?.includes('needs-you')));
 // Legacy names infer roles; explicit roles win and unrecognizable names stay neutral.
-for(const [name,role,initial] of [['worker-m25','worker','Wo'],['codex-project-m52-worker-2','worker','Wo'],['reviewer-m25','reviewer','Rv'],['runner-m25','runner','Ru'],['designer-m25','designer','De'],['interface-m25','interface','In'],['researcher-m25','researcher','Re'],['project-main','main','Ma']]){
- const inferred=avatar(agent(name,'gone',[],'contributor'));assert.equal(inferred.textContent,initial);assert(inferred.title.includes(` · ${role} · `));assert.equal(inferred.style['--role-ink'],`var(--role-${role})`);
+for(const [name,role,initial] of [['worker-m25','worker','👷'],['codex-project-m52-worker-2','worker','👷'],['reviewer-m25','reviewer','👓'],['runner-m25','runner','🏃'],['designer-m25','designer','🎨'],['interface-m25','interface','💬'],['researcher-m25','researcher','🔬'],['project-main','main','🧭']]){
+ const inferred=avatar(agent(name,'gone',[],'contributor'));assert(texts(inferred).includes(initial));assert(inferred.title.includes(` · ${role} · `));assert.equal(inferred.children[0].style['--role-ink'],`var(--role-${role})`);
 }
-assert.equal(avatar(agent('worker-m25','gone',[],'reviewer')).textContent,'Rv');
+assert(texts(avatar(agent('worker-m25','gone',[],'reviewer'))).includes('👓'));
 for(const name of ['legacy-agent','woodworker-m25','main-helper']){
- const unknown=avatar(agent(name));assert.equal(unknown.textContent,'?');assert(unknown.title.includes('role not recorded'));assert.equal(unknown.attrs['aria-label'],unknown.title);assert.equal(unknown.style['--role-ink'],undefined);assert.equal(unknown.style['--role-bg'],undefined);
+ const unknown=avatar(agent(name));assert(texts(unknown).includes('❔'));assert(unknown.title.includes('role not recorded'));assert.equal(unknown.attrs['aria-label'],unknown.title);assert.equal(unknown.style['--role-ink'],undefined);assert.equal(unknown.style['--role-bg'],undefined);
 }
 const authors={...ready,crew:undefined,entries:[{author:'worker-m25',time:1,text:'Built it',kind:'progress'},{author:'legacy-agent',time:2,text:'Helped',kind:'progress'}]};
 for(const mission of [authors,{...authors,crew:[agent('worker-m25','gone',[],'contributor'),agent('legacy-agent')]}]){
- const dossier=texts(dossierContent({...project,agents:[]},mission));assert(dossier.includes('worker · 1'));assert(dossier.includes('role not recorded · 1'));assert(!dossier.includes('contributor · 1'));
+ const dossier=dossierContent({...project,agents:[]},mission);assert(texts(dossier).includes('Team'));assert(texts(dossier).includes('👷'));assert(texts(dossier).includes('❔'));assert(all(dossier).some(e=>e.title?.includes('role not recorded')));assert(!texts(dossier).includes('Who did what'));
 }
+// Mission chips hide main, cap at three, and expose overflow through the dossier.
+const many={...active,crew:[agent('project-main','working'),...['worker','reviewer','runner','designer','researcher'].map(role=>({...agent('project-'+role,'working',[],role),short:'short-'+role}))]};
+for(const button of modes.slice(0,2)){
+ button.events.click();responseData={...fixture,projects:[{...project,missions:[many]}]};await refresh();
+ const row=all(target).find(e=>e.tag==='article'),chips=all(row).filter(e=>e.dataset.agent);assert.equal(chips.length,3);assert(!chips.some(e=>e.dataset.agent==='project-main'));assert(texts(row).includes('short-worker'));
+ const more=all(row).find(e=>e.className==='who more');assert.equal(more.textContent,'+2');assert(more.title.includes('short-designer'));more.events.click();assert(elements.get('dossier').open);assert(texts(elements.get('dossier-body')).includes('project-main'));elements.get('close-dossier').events.click();
+}
+// Team filters only the timeline; selection, scroll and keyboard focus survive refresh.
+responseData=fixture;await refresh();const missionButton=all(target).find(e=>e.dataset.mission&&e.textContent==='Build the board');missionButton.events.click();
+const teamButton=name=>all(elements.get('dossier-body')).find(e=>e.dataset.person===name);
+const history=()=>all(elements.get('dossier-body')).find(e=>e.className==='history people');
+assert(!texts(elements.get('dossier-body')).includes('Who did what'));
+assert.equal(all(history()).filter(e=>e.className==='who small').length,2);
+assert(all(history()).filter(e=>e.className==='who small').every(e=>e.tag==='span'&&!e.events.click));
+elements.get('dossier').scrollTop=210;teamButton('worker').focus();teamButton('worker').events.click();
+assert.equal(teamButton('worker').attrs['aria-pressed'],'true');assert(texts(teamButton('worker')).includes('✕'));assert(texts(elements.get('dossier-body')).includes('Only worker · 1 of 2 · Clear ✕'));
+assert(!texts(history()).includes('Reviewed'));assert(texts(history()).includes(MALICIOUS));assert.equal(document.activeElement.dataset.person,'worker');assert.equal(elements.get('dossier').scrollTop,210);
+responseData={...fixture,projects:[{...fixture.projects[0],missions:[{...active,entries:[...active.entries,{author:'worker',time:3,kind:'progress',text:'Latest worker update'}]},ready,old,today]}]};await refresh();
+assert(texts(elements.get('dossier-body')).includes('Only worker · 2 of 3 · Clear ✕'));assert.equal(document.activeElement.dataset.person,'worker');assert.equal(elements.get('dossier').scrollTop,210);
+let clear=all(elements.get('dossier-body')).find(e=>e.dataset.clearPerson);clear.focus();await refresh();assert.equal(document.activeElement.dataset.clearPerson,'worker');document.activeElement.events.click();assert.equal(teamButton('worker').attrs['aria-pressed'],'false');assert.equal(document.activeElement.dataset.person,'worker');assert(texts(history()).includes('Reviewed'));
+teamButton('reviewer').events.click();assert(!texts(history()).includes(MALICIOUS));teamButton('reviewer').events.click();assert(texts(history()).includes(MALICIOUS));
+teamButton('worker').events.click();elements.get('close-dossier').events.click();missionButton.events.click();assert.equal(teamButton('worker').attrs['aria-pressed'],'false');elements.get('close-dossier').events.click();
+const complete=dossierContent(project,{...active,status:'done',done:'Unique outcome',entries:[]});assert.equal(texts(complete).filter(t=>t==='Unique outcome').length,1);assert(texts(complete).includes('Outcome'));assert(texts(complete).includes('No history yet.'));
+responseData=fixture;await refresh();
 // Last-hour axis clips old work, keeps finished endpoints, and only extends working bars.
 const now=Date.now()/1000;
 const recent={...active,needs_you:false,entries:[{author:'finished',kind:'decision',time:now-8000,text:'Old decision'}],crew:[
@@ -297,7 +323,7 @@ render({view:'running',projects:[]});assert(texts(target).includes('Nothing runn
  for theme_rule in re.findall(r':root(?:\[data-theme=dark\])?\{([^}]+)',page.decode())[:2]:
   tokens=dict(re.findall(r'--([\w-]+):(#[0-9a-f]+)',theme_rule))
   tokens={k:('#'+''.join(c*2 for c in v[1:]) if len(v)==4 else v) for k,v in tokens.items()}
-  for fg,bg in [('ink','bg'),('ink','panel'),('muted','bg'),('muted','panel'),('muted','track'),('needs','needs-bg'),('run','run-bg'),('design','design-bg'),('accent','bg'),('needs-on','needs-solid'),('run','lane-run'),('design','lane-ready'),('muted','lane-done')]+[(f'role-{role}',f'role-{role}-bg') for role in ['main','designer','interface','worker','reviewer','runner','researcher']]:
+  for fg,bg in [('ink','bg'),('ink','panel'),('muted','bg'),('muted','panel'),('muted','track'),('ink','track'),('accent','panel'),('needs','needs-bg'),('run','run-bg'),('design','design-bg'),('accent','bg'),('needs-on','needs-solid'),('run','lane-run'),('design','lane-ready'),('muted','lane-done')]+[(f'role-{role}',f'role-{role}-bg') for role in ['main','designer','interface','worker','reviewer','runner','researcher']]:
    a,b=sorted([luminance(tokens[fg]),luminance(tokens[bg])]);ratio=(b+.05)/(a+.05)
    assert ratio>=7,(fg,bg,ratio,tokens)
  # Registered Markdown and report reading use the same HTTP handler with a stub snapshot.
