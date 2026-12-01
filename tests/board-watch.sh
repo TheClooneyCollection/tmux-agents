@@ -246,6 +246,63 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
     assert not list(Path(temp).glob('tmux-agents-board-projects.*')), 'watch left cache/frame files behind'
     return data
 
+# Inject exactly the failing boundary: printf reports a write error, then Bash
+# runs a pending quit trap. No timing race, load generator or repeated probes.
+printf_env = Path(temp) / 'printf-failure.sh'
+printf_env.write_text(r"""
+printf() {
+  if [ "$#" -gt 1 ] && [ "$2" = 'Mission board' ]; then
+    builtin printf 'printf: write error: %s\n' "$TEST_WRITE_ERROR" >&2
+    if [ -n "$TEST_WRITE_SIGNAL" ]; then kill -"$TEST_WRITE_SIGNAL" "$$"; fi
+    return 1
+  fi
+  builtin printf "$@"
+}
+""")
+
+def interrupted_write(sig, message):
+    master, slave = pty.openpty()
+    original = termios.tcgetattr(slave)
+    def terminal():
+        os.setsid()
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    process = subprocess.Popen([board, '--watch', '1'], stdin=slave, stdout=slave,
+                               stderr=subprocess.PIPE, preexec_fn=terminal,
+                               env=dict(base, BASH_ENV=str(printf_env),
+                                        TEST_WRITE_SIGNAL=sig, TEST_WRITE_ERROR=message))
+    os.close(slave)
+    output = b''
+    try:
+        deadline = time.monotonic() + 6
+        while b'\x1b[?25h' not in output and time.monotonic() < deadline:
+            if select.select([master], [], [], .1)[0]:
+                try: chunk = os.read(master, 65536)
+                except OSError as error:
+                    if error.errno == errno.EIO: break
+                    raise
+                if not chunk: break
+                output += chunk
+        code = process.wait(timeout=5)
+        stderr = process.stderr.read()
+        expected_code = 128 + getattr(signal, 'SIG'+sig) if sig else 1
+        expected_error = b'' if sig else ('printf: write error: '+message+'\n').encode()
+        assert (code, stderr) == (expected_code, expected_error), (sig, code, stderr, output)
+        assert b'\x1b[?25h' in output, (sig, output)
+        restored = termios.tcgetattr(master)
+        for state in (original, restored): state[3] &= ~getattr(termios, 'PENDIN', 0)
+        assert restored == original, (sig, original, restored)
+        assert not list(Path(temp).glob('tmux-agents-board-projects.*')), (sig, 'cache leak')
+    finally:
+        os.close(master)
+        if process.poll() is None: process.kill(); process.wait(timeout=5)
+        process.stderr.close()
+
+for quit_signal in ('INT', 'TERM', 'HUP'):
+    interrupted_write(quit_signal, 'Interrupted system call')
+# Errors without a quit signal must still fail and remain visible, including EINTR.
+interrupted_write('', 'Input/output error')
+interrupted_write('', 'Interrupted system call')
+
 for initial_view in ('current', 'running', 'projects'):
     run(initial_view=initial_view, extra={'TEST_VIEWS': '1', 'NO_COLOR': '1'})
 

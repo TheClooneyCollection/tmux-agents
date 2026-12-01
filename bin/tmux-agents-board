@@ -54,12 +54,21 @@ export TMUX_AGENTS_PREFIX="${TMUX_AGENTS_PREFIX:-agents}"
 project_cache="$(mktemp "${TMPDIR:-/tmp}/tmux-agents-board-projects.XXXXXX")"
 export BOARD_PROJECT_CACHE="$project_cache"
 export BOARD_SELECTION_FILE="${project_cache}.selection"
-terminal_state='' serve_pid='' serve_address='' render_pid=''
+terminal_state='' serve_pid='' serve_address='' render_pid='' quit_signal=0
+# Bash can report EINTR from a terminal printf before running its quit trap.
+# Buffer only terminal-write diagnostics; preserve other stderr and ordinary
+# write failures. Open once, rather than opening a file for each painted row.
+if [ "$watch" = 1 ]; then exec 6>"${project_cache}.write-error" 7>&2; fi
+# Every caller supplies a literal format; this wrapper preserves printf arguments.
+# shellcheck disable=SC2059
+terminal_printf() { printf "$@" 2>&6; }
 # shellcheck disable=SC2329
 restore() {
   # Closing the PTY after cursor restoration must not interrupt cleanup or
   # replace the original exit status with a second signal.
   trap '' HUP INT TERM
+  # A quit trap may run inside terminal_printf's temporary stderr redirect.
+  if [ "$watch" = 1 ]; then exec 2>&7; fi
   if [ -n "$render_pid" ]; then
     kill "$render_pid" 2>/dev/null || true
     wait "$render_pid" 2>/dev/null || true
@@ -73,15 +82,19 @@ restore() {
     else kill "$serve_pid" 2>/dev/null || true; fi
     wait "$serve_pid" 2>/dev/null || true
   fi
-  rm -f "$project_cache" "$BOARD_SELECTION_FILE" "${project_cache}.ready" "${project_cache}.error" "${project_cache}.frame" "${project_cache}.selection-next"
+  if [ "$watch" = 1 ] && [ "$quit_signal" = 0 ] && [ -s "${project_cache}.write-error" ]; then
+    cat "${project_cache}.write-error" >&2 || true
+  fi
+  rm -f "${project_cache}.write-error" "$project_cache" "$BOARD_SELECTION_FILE" "${project_cache}.ready" "${project_cache}.error" "${project_cache}.frame" "${project_cache}.selection-next"
   if [ -n "$terminal_state" ]; then stty "$terminal_state" <&3 || true; fi
-  if [ "$watch" = 1 ]; then printf '\033[?25h'; fi
+  # Cursor restoration is best effort, including when the terminal has closed.
+  if [ "$watch" = 1 ]; then terminal_printf '\033[?25h' || true; fi
 }
 trap restore EXIT
 if [ "$watch" = 1 ]; then
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  trap 'exit 129' HUP
+  trap 'quit_signal=1; exit 130' INT
+  trap 'quit_signal=1; exit 143' TERM
+  trap 'quit_signal=1; exit 129' HUP
   if [ "$serve" = 1 ]; then
     # FIFO EOF also reports failed startup, including a missing Python runtime.
     # Readiness comes from the bound server, never from a guessed startup delay.
@@ -114,13 +127,13 @@ if [ "$watch" = 1 ]; then
   delay="$(awk -v f="$fps" 'BEGIN { printf "%.6f", 1 / f }')"
   frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
   spin=0
-  printf '\033[?25l'
+  terminal_printf '\033[?25l'
 fi
 # Paint the cached frame without invoking the renderer on animation ticks.
 paint() {
   local line
   while IFS= read -r line; do
-    printf '%s\033[K\n' "${line//$'\001'/${frames[$spin]}}"
+    terminal_printf '%s\033[K\n' "${line//$'\001'/${frames[$spin]}}"
   done <<<"$frame"
 }
 # Bash 3.2 read -t accepts only whole seconds; select supports chip-rate ticks.
@@ -203,7 +216,7 @@ while :; do
   while kill -0 "$render_pid" 2>/dev/null; do
     if handle_key "$(watch_key "$delay")"; then changed=1; fi
     if [ "$animate" = 1 ]; then
-      printf '\033[H'
+      terminal_printf '\033[H'
       paint
       spin=$(((spin + 1) % 10))
     fi
@@ -226,10 +239,10 @@ while :; do
   hint="$(BOARD_HINT="$hint" BOARD_COLUMNS="$columns" LC_ALL=C awk -f "$here/tmux-agents-list.awk" </dev/null)"
   frame+=$'\n'"$hint"
   # Replace the previous frame and its history; normal-screen output remains scrollable.
-  printf '\033[H\033[2J\033[3J'
+  terminal_printf '\033[H\033[2J\033[3J'
   paint
   spin=$(((spin + 1) % 10))
-  printf '\033[J'
+  terminal_printf '\033[J'
   # A trailing newline at the bottom row scrolls; animate only with room to spare.
   rows=${size%% *}
   line_count=0
@@ -245,7 +258,7 @@ while :; do
       if handle_key "$(watch_key "$delay")"; then break; fi
       # The next data refresh paints the final tick.
       if [ "$tick" -lt "$((ticks - 1))" ]; then
-        printf '\033[H'
+        terminal_printf '\033[H'
         paint
         spin=$(((spin + 1) % 10))
       fi
