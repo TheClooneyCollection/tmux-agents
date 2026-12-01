@@ -450,10 +450,11 @@ marked as needing no response, which stops endless back-and-forth.
               alone: paste the full file as the message, without archiving it
               with positional message text: that text is the summary; retain
               the file for 7 days and append a tmux-read pointer to the summary
+              --summary TEXT also accepts a file body (no positional text)
               stdin is ignored in both modes; put options before the summary
 --from ME: your own name (needed where $TMUX_PANE is wrong, e.g. Codex)
 --note:    store a quiet note without pasting or starting a turn
---mission ID: with --note, append progress to the local mission log
+--mission ID: with --note, append progress; with a retained summary, link the report to the mission
 --notice:  a message that needs no answer (tmux-connect sends one when
            it connects agents in different windows)
 --any:     send to a named pane you aren't connected to (the reply
@@ -501,8 +502,8 @@ done
 
 [ -n "$target" ] || [ "$reply" -eq 1 ] || { usage >&2; exit 1; }
 [ "$note" -eq 0 ] || [ "$((reply + notice))" -eq 0 ] || die '--note conflicts with --reply and --notice'
-[ -z "$mission" ] || [ "$note" -eq 1 ] || die '--mission requires --note; for requests, start the message with [M<N> ...]'
-[ "$summary_given" -eq 0 ] || [ "$message_file_given" -eq 0 ] || die "--summary conflicts with --message-file"
+[ -z "$mission" ] || [ "$note" -eq 1 ] || [ "$summary_given" -eq 1 ] || { [ "$message_file_given" -eq 1 ] && [ "$positional_message" -eq 1 ]; } || die '--mission requires --note or a retained summary; for plain requests, start the message with [M<N> ...]'
+[ "$summary_given" -eq 0 ] || [ "$message_file_given" -eq 0 ] || [ "$positional_message" -eq 0 ] || die "--summary with --message-file cannot also take positional text"
 # Read-only preflight before retaining a summary or publishing a note.
 if [ -n "$mission" ]; then
   "$here/tmux-agents-mission" show --from "${FROM_PANE:-tmux-ask}" --log 0 -- "$mission" >/dev/null ||
@@ -582,21 +583,27 @@ message_id="$(new_message_id)"
 
 # --summary archives the body; the legacy file plus positional summary also works.
 if [ "$summary_given" -eq 1 ]; then
-  full_message="$msg"
+  [ "$message_file_given" -eq 1 ] || full_message="$msg"
   msg="$summary"
 fi
 # Build the pointer first, but do not retain the body until mission logging
 # succeeds. A busy or unwritable mission must not leave an orphan attachment.
 retain=0
+report_summary="$msg"
 if [ "$summary_given" -eq 1 ] || { [ "$message_file_given" -eq 1 ] && [ "$positional_message" -eq 1 ]; }; then
   retain=1
   msg="$msg
 Read the full message here: tmux-read $message_id"
 fi
-if [ -n "$mission" ]; then
+if [ -n "$mission" ] && [ "$note" -eq 1 ]; then
   mission_text="$(printf '%s' "$msg" | tr '\n\r\t' '   ')"
   "$here/tmux-agents-mission" log --from "$me" --kind progress -- "$mission" "$mission_text" ||
     die "cannot log mission '$mission'; note was not saved"
+fi
+if [ -n "$mission" ] && [ "$retain" -eq 1 ]; then
+  report_data="$(perl -MJSON::PP -e 'print JSON::PP->new->encode({report=>$ARGV[0],summary=>$ARGV[1],time=>0+$ARGV[2],expires=>$ARGV[2]+604800,source=>"report"})' "$message_id" "$report_summary" "$(date +%s)")"
+  "$here/tmux-agents-mission" log --from "$me" --kind report -- "$mission" "$report_data" ||
+    die "cannot link report to mission '$mission'; message was not saved"
 fi
 [ "$retain" -eq 0 ] || store_message "$full_message" "$message_id"
 

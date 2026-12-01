@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Board dossier contract: mission metadata, history crew, local Git cache and caps.
+set -euo pipefail
+here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-board-data.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/tmux" <<'STUB'
+#!/bin/sh
+case "$1" in
+ show-option) printf 'agents\n' ;;
+ list-panes) cat "$BOARD_FIXTURE" ;;
+ *) exit 1 ;;
+esac
+STUB
+cat > "$tmp/bin/git" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >> "$BOARD_GIT_CALLS"
+exec "$BOARD_REAL_GIT" "$@"
+STUB
+for agent in claude codex; do
+  printf '#!/bin/sh\nexit 99\n' > "$tmp/bin/$agent"
+done
+chmod +x "$tmp/bin/"*
+BOARD_REAL_GIT="$(command -v git)"
+export BOARD_REAL_GIT BOARD_GIT_CALLS="$tmp/git-calls" BOARD_FIXTURE="$tmp/panes"
+export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" TMUX=/tmp/dossier-test,1,0 TMUX_PANE=%0 NO_COLOR=1
+python3 - "$here" "$tmp" <<'PY'
+import json, os, subprocess, sys, time
+from pathlib import Path
+here, tmp=map(Path,sys.argv[1:])
+repo=tmp/'project'; repo.mkdir()
+cli=str(here/'bin/tmux-agents')
+def git(*args):
+ return subprocess.check_output([os.environ['BOARD_REAL_GIT'],'-C',str(repo),*args],text=True).strip()
+def mission(*args):
+ return subprocess.check_output([cli,'mission',*args,'--from','claude-project-main'],cwd=repo,text=True).strip()
+def board(*args):
+ return subprocess.check_output([cli,'board',*args],cwd=repo,text=True)
+def snapshot():
+ return {m['id']:m for m in json.loads(board('--json'))['projects'][0]['missions']}
+git('init','-q','-b','main'); git('config','user.name','Test'); git('config','user.email','test@example.com'); git('config','commit.gpgsign','false')
+git('commit','-qm','Base','--allow-empty'); base=git('rev-parse','--short=7','HEAD')
+git('checkout','-qb','feat/data')
+(repo/'docs/decisions').mkdir(parents=True)
+(repo/'docs/decisions/choice.md').write_text('chosen\n')
+(repo/'docs/guide.md').write_text('guide\n'); (repo/'CHANGELOG.md').write_text('change\n')
+git('add','.'); git('commit','-qm','Add dossier docs'); head=git('rev-parse','--short=7','HEAD')
+assert mission('add','Dossier','--goal','Explain the work','--branch','feat/data','--worktree',str(repo))=='M1'
+mission('set','M1','--doc','docs/manual.md','--doc','docs/guide.md')
+mission('log','M1',f'Base {base}; ignore deadbee')
+mission('set','M1','--status','needs-decision')
+mission('log','M1','Which option?','--kind','decision-request')
+mission('add','Legacy')
+# One tagged live worker, one closed worker, one log-only author, and an unrelated project M1.
+rows=[]
+def row(n,name,state,mission_id):
+ r=['P',f'%{n}',name,'0','-',state,'-','agents-project','Writing docs',str(repo),'work:0','-','-','@0',f'a{n:012x}','140','','','','','80','0','1','0','-','-','-','-','140','worker',mission_id]
+ rows.append(r)
+row(0,'codex-project-live','needs_you','M1')
+Path(os.environ['BOARD_FIXTURE']).write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
+sessions=tmp/'state/tmux-agents/dossier-test/sessions'; sessions.mkdir(parents=True)
+(sessions/'a000000000001').write_text(f'name=codex-project-closed\nkind=codex\nrole=reviewer\nmission=M1\ndir={repo}\nstarted=50\nclosed=150\n')
+other=tmp/'other'; other.mkdir()
+(sessions/'a000000000002').write_text(f'name=codex-other-worker\nkind=codex\nmission=M1\ndir={other}\nclosed=160\n')
+ms=snapshot(); m=ms['M1']
+assert m['goal']=='Explain the work',m
+if os.environ.get('BOARD_DATA_SAMPLE'): Path(os.environ['BOARD_DATA_SAMPLE']).write_text(json.dumps(m,indent=2))
+assert m['needs_you'] is True and m['ask']=='Which option?',m
+assert {c['sha'] for c in m['commits']}=={head,base},m['commits']
+assert all(isinstance(c['time'],int) and c['subject'] for c in m['commits'])
+assert {d['path']:d['source'] for d in m['docs']}=={'docs/manual.md':'set','docs/guide.md':'set','docs/decisions/choice.md':'branch','CHANGELOG.md':'branch'},m['docs']
+crew={c['name']:c for c in m['crew']}
+assert set(crew)=={'codex-project-live','codex-project-closed','claude-project-main'},crew
+assert crew['codex-project-live']==dict(name='codex-project-live',short='live',role='worker',kind='codex',status='needs you',first=80,last=140,entries=0,activity='Writing docs'),crew
+assert crew['codex-project-closed']['first']==50 and crew['codex-project-closed']['last']==150 and crew['codex-project-closed']['status']=='gone',crew
+assert crew['claude-project-main']['entries']==3 and crew['claude-project-main']['activity']=='Which option?',crew
+assert ms['M2']['goal']=='' and ms['M2']['docs']==[],ms['M2']
+assert all(k in ms['M2'] for k in ('goal','docs','commits','crew','needs_you','ask'))
+lines=board().splitlines(); title=next(i for i,s in enumerate(lines) if s.startswith('M1  '))
+assert lines[title+1]=='  Explain the work',lines
+calls=Path(os.environ['BOARD_GIT_CALLS']); calls.write_text(''); snapshot()
+assert not any(' log ' in c or ' show ' in c for c in calls.read_text().splitlines()),calls.read_text()
+# A new branch head invalidates cached metadata; a default-branch advance does too.
+git('commit','-qm','Second','--allow-empty'); second=git('rev-parse','--short=7','HEAD')
+assert second in {c['sha'] for c in snapshot()['M1']['commits']}
+git('branch','-f','main','HEAD')
+assert {c['sha'] for c in snapshot()['M1']['commits']}=={base}
+mission('log','M1',f'Completed {second}','--kind','done')
+assert {c['sha'] for c in snapshot()['M1']['commits']}=={base,second}
+mission('set','M1','--status','active')
+rows[0][5]='idle'; Path(os.environ['BOARD_FIXTURE']).write_text('\t'.join(rows[0])+'\n')
+assert snapshot()['M1']['needs_you'] is False and snapshot()['M1']['ask']==''
+mission('set','M1','--worktree',str(tmp/'missing'))
+assert snapshot()['M1']['commits']==[]
+assert all(d['source']=='set' for d in snapshot()['M1']['docs'])
+# Old records outside Git still supply every field with empty Git data.
+mission('set','M1','--worktree',str(other))
+assert snapshot()['M1']['commits']==[]
+# Log paths work for old missions; explicit registration wins over auto detection.
+(repo/'docs/old plan.md').write_text('old plan')
+mission('log','M1','See `docs/old plan.md`, docs/guide.md and docs/missing.md')
+mission('set','M1','--worktree',str(repo))
+m=snapshot()['M1']; paths={d['path']:d for d in m['docs']}
+assert paths['docs/old plan.md']==dict(path='docs/old plan.md',root='worktree',source='log'),paths
+assert paths['docs/guide.md']['source']=='set' and 'docs/missing.md' not in paths,paths
+assert json.loads(board('--json'))['projects'][0]['repo']==str(repo.resolve())
+messages=sessions.parent/'messages'; messages.mkdir()
+for report_id,expires in [('m123456789abc',int(time.time())+604800),('m123456789abd',1)]:
+ (messages/(report_id+'.txt')).write_text('retained report')
+ mission('log','M1',json.dumps(dict(report=report_id,summary='Report',time=1,expires=expires,source='report')),'--kind','report')
+assert snapshot()['M1']['latest']=='Report'
+assert '· Report' in board('--log','1') and '\"expires\"' not in board('--log','1')
+reports=[d for d in snapshot()['M1']['docs'] if d['source']=='report']
+assert len(reports)==1 and reports[0]['report']=='m123456789abc',reports
+(messages/'m123456789abc.txt').unlink()
+assert not any(d['source']=='report' for d in snapshot()['M1']['docs'])
+# Linked worktree root is distinct from project.repo and prefers its actual files.
+linked=tmp/'linked'; git('worktree','add','-qb','linked',str(linked))
+(linked/'docs/worktree.md').write_text('worktree doc')
+mission('set','M1','--worktree',str(linked))
+mission('log','M1','docs/worktree.md')
+assert dict(path='docs/worktree.md',root='worktree',source='log') in snapshot()['M1']['docs']
+# More than 50 branch commits never grows the public list beyond its cap.
+mission('set','M1','--worktree',str(repo)); git('branch','-f','main',base)
+for n in range(55): git('commit','-qm',f'Bounded {n}','--allow-empty')
+assert len(snapshot()['M1']['commits'])==50
+mission('set','M1','--goal',''); assert '  Explain the work' not in board()
+print('PASS: board goal, docs, commits, crew, decisions, cache invalidation and bounds')
+PY

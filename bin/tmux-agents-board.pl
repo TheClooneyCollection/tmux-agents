@@ -9,6 +9,7 @@ use Encode qw(decode);
 use File::Basename qw(dirname);
 use Storable qw(retrieve store);
 my ($here) = @ARGV;
+require "$here/tmux-agents-board-git.pl";
 my $mission_dir=$ENV{BOARD_MISSION_DIR} // '';
 (my $project=$mission_dir) =~ s{.*/}{};
 if ($project eq '') {
@@ -51,16 +52,23 @@ my ($self)=grep { $_->[1] eq ($ENV{TMUX_PANE}//'') } @rows;
 my $width=$ENV{BOARD_COLUMNS} || ($self ? $self->[28] : ($ENV{COLUMNS}//80));
 my $state=($ENV{XDG_STATE_HOME}||"$ENV{HOME}/.local/state").'/tmux-agents';
 my $socket=(split /,/, $ENV{TMUX}//'')[0] // ''; $socket =~ s{.*/}{};
+# Read session records once, including closed mission crew.
+my %sessions;
+if (opendir my $dh,"$state/$socket/sessions") {
+ for my $id (grep { /^a[0-9a-f]+$/ } readdir $dh) {
+  open my $fh,'<',"$state/$socket/sessions/$id" or next;
+  my %record;
+  while (<$fh>) { chomp; my ($k,$v)=split /=/,$_,2; $record{$k}=$v if defined $v; }
+  close $fh; $sessions{$id}=\%record;
+ }
+ closedir $dh;
+}
 my @data;
 for my $r (@rows) {
  next if $r->[9] eq '';
  push @data, join("\t",@$r[0..27]);
  next if $r->[2] eq '-' || $r->[3] eq '1' || $r->[23] eq '1';
- my %record;
- if ($r->[14] =~ /^a[0-9a-f]+$/ && open(my $fh,'<',"$state/$socket/sessions/$r->[14]")) {
-  while (<$fh>) { chomp; my ($k,$v)=split /=/,$_,2; $record{$k}=$v if defined $v }
-  close $fh;
- }
+ my %record=%{$sessions{$r->[14]} || {}};
  my $kind=$record{kind} // ((split /-/, $r->[2])[0]);
  my @args=split /\0/,decode_base64($record{cli_args}//'');
  my $model='default';
@@ -71,6 +79,7 @@ for my $r (@rows) {
  for ($kind,$model) { s/[\x00-\x1f\x7f]/ /g }
  push @data,join("\t",'A',$r->[1],$kind,$model,row_project($r),$r->[29] // '');
 }
+my $current_project=$project;
 my @boards;
 my $view=$ENV{BOARD_VIEW} // 'current';
 my @dirs=($mission_dir);
@@ -111,6 +120,13 @@ my @base=@data;
 for my $directory (@dirs) {
  $mission_dir=$directory;
  ($project=$directory) =~ s{.*/}{};
+ my $repo='';
+ if (($ENV{BOARD_JSON}//0)==1) {
+  my @paths=map { $row_by_pane{$_}[9] } sort grep { $agents{$_}{project} eq $project } keys %agents;
+  unshift @paths,getcwd() if $project eq $current_project;
+  my %tried;
+  for my $path (@paths) { next if $tried{$path}++; $repo=board_repo_root($path); last if $repo; }
+ }
  my $missing=1;
  my @missions;
  @data=@base;
@@ -121,10 +137,12 @@ if (opendir my $dir, $mission_dir) {
  closedir $dir;
  for my $file (@files) {
   open my $mission,'<',"$mission_dir/$file" or next;
-  my %record;
+  my %record; my @docs; my %doc;
   while (<$mission>) {
    chomp; my ($key,$value)=split /=/,$_,2;
-   $record{$key}=$value if defined $value;
+   if ($key eq 'doc' && defined $value) {
+    push @docs,{path=>$value,source=>'set'} unless $doc{$value}++;
+   } else { $record{$key}=$value if defined $value; }
   }
   close $mission;
   # Ignore incomplete or malformed records, including interrupted legacy writes.
@@ -150,6 +168,46 @@ if (opendir my $dir, $mission_dir) {
   # Preserve the published raw log field for JSON clients.
   $record{log}=\@log;
   $record{entries}=\@entries;
+  $record{goal}//=''; $record{docs}=\@docs;
+  $record{commits}=[]; $record{crew}=[];
+  $record{needs_you}=JSON::PP::false; $record{ask}='';
+  if (($ENV{BOARD_JSON}//0)==1) {
+   my $worktree=$record{worktree}//'';
+   $worktree=File::Spec->rel2abs($worktree,$repo || getcwd()) if $worktree;
+   $repo=board_repo_root($worktree) if !$repo && $worktree;
+   my $git=board_git_data($worktree || $repo,$record{branch}//'',\@entries,$state);
+   $record{commits}=$git->{commits};
+   my @files=(@docs,@{$git->{docs}}); @docs=(); %doc=();
+   for my $entry (@entries) {
+    # Quotes permit spaces; unquoted paths stop at prose punctuation.
+    while ($entry->{text} =~ /["'`]([^"'`\n]+\.md)["'`]|([^\s"'`<>()[\]]+\.md)\b/g) {
+     push @files,{path=>defined($1) ? $1 : $2,source=>'log'};
+    }
+   }
+   for my $file (@files) {
+    my $d=board_doc($file->{path},$file->{source},$repo,$worktree,$file->{source} eq 'log');
+    push @docs,$d if $d && !$doc{"$d->{root}/$d->{path}"}++;
+   }
+   my %reports;
+   for my $entry (@entries) {
+    next unless $entry->{kind} eq 'report';
+    my $r=eval { JSON::PP->new->decode($entry->{text}) };
+    next unless ref($r) eq 'HASH' && ($r->{report}//'') =~ /^[rm][0-9a-f]{12}$/ &&
+      ($r->{expires}//'') =~ /^[0-9]+$/ && $r->{expires}>time && ($r->{time}//'') =~ /^[0-9]+$/ && defined $r->{summary} && !ref($r->{summary});
+    my @stored=grep { -f $_ && !-l $_ } glob("$state/*/messages/$r->{report}.txt");
+    next unless @stored==1;
+    push @docs,{report=>$r->{report},summary=>$r->{summary},time=>0+$r->{time},expires=>0+$r->{expires},source=>'report'} unless $reports{$r->{report}}++;
+   }
+  }
+  # Report metadata stays in the raw log contract; visible history shows its summary.
+  for my $entry (@entries) {
+   next unless $entry->{kind} eq 'report';
+   my $r=eval { JSON::PP->new->decode($entry->{text}) };
+   if (ref($r) eq 'HASH' && defined($r->{summary}) && !ref($r->{summary})) {
+    $entry->{text}=$r->{summary}; $entry->{text} =~ s/[\x00-\x1f\x7f]/ /g;
+   }
+  }
+  $record{latest}=$entries[-1]{text} if @entries;
   $missing=0;
   push @missions, { %record };
  }
@@ -213,11 +271,57 @@ for my $mission (keys %last_done) {
  push @data,join("\t",'F',$last_done{$mission});
 }
 
+# Crew survives closed panes and includes every author, with live state taking precedence.
+for my $mission (@missions) {
+ my %crew;
+ my $member=sub {
+  my ($name)=@_;
+  return $crew{$name} ||= {name=>$name,short=>$name,role=>'',kind=>'',status=>'gone',first=>0,last=>0,entries=>0,activity=>''};
+ };
+ for my $entry (@{$mission->{entries}}) {
+  my $c=$member->($entry->{author});
+  $c->{first}=$entry->{time} if !$c->{first} || $entry->{time}<$c->{first};
+  if ($entry->{time}>=$c->{last}) { $c->{last}=$entry->{time}; $c->{activity}=$entry->{text}; }
+  $c->{entries}++;
+ }
+ for my $id (sort keys %sessions) {
+  my $r=$sessions{$id};
+  next unless ($r->{mission}//'') eq $mission->{id} && $r->{name};
+  next unless $r->{dir} && project($r->{dir}) eq $project;
+  my $c=$member->($r->{name});
+  $c->{kind}=$r->{kind}//''; $c->{role}=$r->{role}//'';
+  my $first=$r->{started}//0;
+  $c->{first}=0+$first if $first =~ /^[0-9]+$/ && $first && (!$c->{first} || $first<$c->{first});
+  my $last=$r->{closed}//0;
+  $c->{last}=0+$last if $last =~ /^[0-9]+$/ && $last>$c->{last};
+ }
+ for my $pane (sort keys %agents) {
+  my $a=$agents{$pane};
+  next unless $a->{project} eq $project && ($a->{mission} eq $mission->{id} || $crew{$a->{name}});
+  my $c=$member->($a->{name}); my $r=$row_by_pane{$pane};
+  $c->{kind}=$a->{kind}; $c->{role}=$a->{role};
+  $c->{status}=$a->{status} =~ /^(working|needs you|idle|done)$/ ? $a->{status} : $a->{status} eq 'permission' ? 'needs you' : $a->{status} eq 'message waiting' ? 'working' : 'idle';
+  $c->{status}='needs you' if $r->[5] eq 'needs_you';
+  $c->{activity}=$a->{activity} eq '-' ? '' : $a->{activity};
+  my $first=$r->[20] || 0; my $last=$r->[15] || 0;
+  $c->{first}=0+$first if $first =~ /^[0-9]+$/ && $first && (!$c->{first} || $first<$c->{first});
+  $c->{last}=0+$last if $last =~ /^[0-9]+$/ && $last>$c->{last};
+ }
+ $mission->{crew}=[map { $crew{$_} } sort keys %crew];
+ $mission->{needs_you}=($mission->{status} eq 'needs-decision' || grep { $_->{status} eq 'needs you' } values %crew) ? JSON::PP::true : JSON::PP::false;
+ if ($mission->{needs_you}) {
+  for my $entry (reverse @{$mission->{entries}}) {
+   next unless $entry->{kind} =~ /^(needs-decision|decision-request)$/ || $entry->{text} =~ /^(?:needs-decision|decision-request)[: ]/;
+   $mission->{ask}=$entry->{text}; last;
+  }
+ }
+}
+
 # Match board_short: strip the kind and the complete mission project prefix,
 # and retain full names when different authors/agents would share a label.
 my (%short_names, %short_counts);
 my @names=(map { $agents{$_}{name} } grep { $view ne 'running' || $running_panes{$_} } keys %agents);
-push @names,map { ($_->{owner}, map { $_->{author} } @{$_->{entries}}) } @missions;
+push @names,map { ($_->{owner}, (map { $_->{author} } @{$_->{entries}}), (map { $_->{name} } @{$_->{crew}})) } @missions;
 my $name_project=$project eq 'home' ? '~' : $project;
 for my $name (@names) {
  next if exists $short_names{$name};
@@ -227,6 +331,10 @@ for my $name (@names) {
  $short_counts{$short}++;
 }
 for my $mission (@missions) {
+ for my $c (@{$mission->{crew}}) {
+  my $short=$short_names{$c->{name}};
+  $c->{short}=$short_counts{$short}>1 ? $c->{name} : $short;
+ }
  for my $entry (@{$mission->{entries}}) {
   my $short=$short_names{$entry->{author}};
   $entry->{short_author}=$short_counts{$short}>1 ? $entry->{author} : $short;
@@ -234,8 +342,17 @@ for my $mission (@missions) {
 }
 for my $record (@missions) {
  my $history_open=index($ENV{BOARD_EXPANDED}//'',"|$project/$record->{id}|")>=0 ? 1 : 0;
- push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)},scalar(@{$record->{log}}),$history_open,($record->{owner_live} || $record->{tagged_live} ? 1 : 0));
- my @lines=@{$record->{log}};
+ push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)},scalar(@{$record->{log}}),$history_open,($record->{owner_live} || $record->{tagged_live} ? 1 : 0),$record->{goal});
+ my @lines=map {
+  my @parts=split /\t/,$_,4;
+  if (@parts==4 && $parts[2] eq 'report') {
+   my $r=eval { JSON::PP->new->decode($parts[3]) };
+   if (ref($r) eq 'HASH' && defined($r->{summary}) && !ref($r->{summary})) {
+    $parts[3]=$r->{summary}; $parts[3] =~ s/[\x00-\x1f\x7f]/ /g;
+   }
+  }
+  join "\t",@parts;
+ } @{$record->{log}};
  my $limit=$ENV{BOARD_LOG} || 0;
  $limit=scalar(@lines) if $history_open;
  @lines=splice(@lines,-$limit) if $limit && @lines>$limit;
@@ -243,7 +360,7 @@ for my $record (@missions) {
 
 }
 push @data,join("\t",'B',$project,$width,$missing);
-push @boards,{project=>$project, missions=>\@missions, roots=>{%roots}, keep_done=>{%keep_done}, data=>[@data]};
+push @boards,{project=>$project, repo=>$repo, missions=>\@missions, roots=>{%roots}, keep_done=>{%keep_done}, data=>[@data]};
 }
 my @keys;
 for my $board (@boards) {

@@ -6,11 +6,11 @@ here="$(cd "$(dirname "$0")" && pwd)"
 usage() {
   cat <<'HELP'
 usage: tmux-agents mission COMMAND [--from ME] [arguments]
-  add TITLE [--owner NAME] [--status S] [--branch B] [--worktree W]
-  set ID [--title T] [--owner N] [--status S] [--branch B] [--worktree W]
-         [--notify PEER [--notice]]
+  add TITLE [--owner NAME] [--status S] [--branch B] [--worktree W] [--goal TEXT]
+  set ID [--title T] [--owner N] [--status S] [--branch B] [--worktree W] [--goal TEXT]
+         [--doc PATH|--remove-doc PATH]... [--notify PEER [--notice]]
   done ID TEXT [--notify NAME]
-  log ID TEXT [--kind progress|decision|handoff|done]
+  log ID TEXT [--kind progress|decision|decision-request|needs-decision|report|handoff|done]
   show ID [--log N]
   list [--all] [--tsv]
 Statuses: design, plan-ready, active, needs-decision, ready-to-push, done.
@@ -28,20 +28,21 @@ case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 command="${1:-}"; [ "$#" -gt 0 ] || die 'mission command required'; shift
 case "$command" in add|set|done|log|show|list) ;; *) die 'unknown mission command' ;; esac
 from='' notify='' notice=0 kind=progress count=5 all=0 tsv=0
-args=() keys=() values=()
+args=() keys=() values=() doc_ops=() doc_paths=()
 while [ "$#" -gt 0 ]; do
   valid_value "$1" argument
   case "$1" in
     -h|--help) usage; exit 0 ;;
-    --from|--title|--owner|--status|--branch|--worktree|--kind|--log|--notify)
+    --from|--title|--owner|--status|--branch|--worktree|--goal|--doc|--remove-doc|--kind|--log|--notify)
       option="$1"; [ "$#" -ge 2 ] || die "missing value for $option"
       valid_value "$2" "$option"
       case "$option" in
+        --doc|--remove-doc) [ "$command" = set ] || die "$option requires set"; [ -n "$2" ] || die "$option needs a path"; doc_ops+=("$option"); doc_paths+=("$2") ;;
         --from) from="$2" ;;
         --notify) case "$command" in set|done) ;; *) die '--notify requires set or done' ;; esac; [ -n "$2" ] || die '--notify needs a name'; case "$2" in -*) die '--notify needs a peer name, not an option' ;; esac; notify="$2" ;;
         --kind) [ "$command" = log ] || die '--kind requires log'; kind="$2" ;;
         --log) [ "$command" = show ] || die '--log requires show'; count="$2" ;;
-        *) case "$command:$option" in set:*|add:--owner|add:--status|add:--branch|add:--worktree) ;; *) die "invalid option $option" ;; esac
+        *) case "$command:$option" in set:*|add:--owner|add:--status|add:--branch|add:--worktree|add:--goal) ;; *) die "invalid option $option" ;; esac
            keys+=("${option#--}"); values+=("$2") ;;
       esac
       shift 2 ;;
@@ -60,7 +61,7 @@ if [ -n "$notify" ] && [ "$command" = set ]; then
   for key in "${keys[@]+"${keys[@]}"}"; do [ "$key" != status ] || has_status=1; done
   [ "$has_status" = 1 ] || die '--notify requires --status'
 fi
-case "$kind" in progress|decision|handoff|done) ;; *) die 'unknown log kind' ;; esac
+case "$kind" in progress|decision|decision-request|needs-decision|report|handoff|done) ;; *) die 'unknown log kind' ;; esac
 case "$count" in ''|*[!0-9]*) die '--log must be a nonnegative integer' ;; esac
 for ((i=0; i<${#keys[@]}; i++)); do
   case "${keys[i]}" in title|owner) [ -n "${values[i]}" ] || die "${keys[i]} must not be empty" ;; esac
@@ -72,7 +73,7 @@ case "$command:${#args[@]}" in add:1|set:1|done:2|log:2|show:1|list:0) ;; *) die
 case "$command" in
   add) [ -n "${args[0]}" ] || die 'title must not be empty' ;;
   log|done) [ -n "${args[1]}" ] || die 'log text must not be empty' ;;
-  set) [ "${#keys[@]}" -gt 0 ] || die 'set requires at least one field' ;;
+  set) [ "$((${#keys[@]} + ${#doc_ops[@]}))" -gt 0 ] || die 'set requires at least one field' ;;
 esac
 if [ -z "$from" ]; then
   trusted_pane || die 'untrusted pane: pass --from ME'
@@ -86,7 +87,7 @@ file='' tmp='' locked=0
 # Invoked by traps.
 # shellcheck disable=SC2329
 cleanup() {
-  [ -z "$tmp" ] || rm -f "$tmp"
+  [ -z "$tmp" ] || rm -f "$tmp" "$tmp.docs"
   if [ "$locked" = 1 ]; then rmdir "$dir/.lock"; fi
 }
 trap cleanup EXIT
@@ -126,6 +127,14 @@ write_record() {
     for ((k=j+1; k<${#keys[@]}; k++)); do [ "${keys[j]}" != "${keys[k]}" ] || replaced=1; done
     [ "$replaced" = 1 ] || printf '%s=%s\n' "${keys[j]}" "${values[j]}"
   done >> "$tmp"
+  if [ "${#doc_ops[@]}" -gt 0 ]; then
+    # Repeated doc= lines preserve literal paths and old readers ignore them.
+    for ((j=0; j<${#doc_ops[@]}; j++)); do
+      DOC_PATH="${doc_paths[j]}" awk '!(index($0,"doc=")==1 && substr($0,5)==ENVIRON["DOC_PATH"])' "$tmp" > "$tmp.docs"
+      cat "$tmp.docs" > "$tmp"; rm "$tmp.docs"
+      [ "${doc_ops[j]}" != --doc ] || printf 'doc=%s\n' "${doc_paths[j]}" >> "$tmp"
+    done
+  fi
   mv "$tmp" "$dir/$id.mission" || die 'cannot publish mission record'
   tmp=''
 }

@@ -40,7 +40,8 @@ dir="$XDG_STATE_HOME/tmux-agents/missions/project"
 check 'default owner' grep -qx owner=tester "$dir/M1.mission"
 check 'default status' grep -qx status=design "$dir/M1.mission"
 check 'same creation/update time' test "$(sed -n 's/created=//p' "$dir/M1.mission")" = "$(sed -n 's/updated=//p' "$dir/M1.mission")"
-check 'next ID with options' test "$(mission add Other --owner alice --status active --branch feat/x --worktree ../x)" = M2
+check 'next ID with options' test "$(mission add Other --goal 'Ship usable board' --owner alice --status active --branch feat/x --worktree ../x)" = M2
+check 'add stores goal' grep -Fqx 'goal=Ship usable board' "$dir/M2.mission"
 check 'one owner field' test "$(grep -c '^owner=' "$dir/M2.mission")" = 1
 printf 'future=keep=literal\\value\n' >> "$dir/M1.mission"
 export MISSION_NOW=200
@@ -168,6 +169,23 @@ check 'writer retries then acquires released lock' test "$(mission add Contended
 check 'contention reached retry boundary' test -s "$MISSION_POLLS"
 check 'retried writer releases lock' test ! -d "$dir/.lock"
 rm "$tmp/stubs/sleep"
+mission set M1 --goal 'Readable=goal\literal' --doc 'docs/a b.md' --doc 'docs/c=d\literal.md' --doc 'docs/a b.md'
+mission show M1 --log 0 > "$tmp/metadata"
+check 'show goal literally' grep -Fqx 'goal=Readable=goal\literal' "$tmp/metadata"
+check 'show docs literally' grep -Fqx 'doc=docs/c=d\literal.md' "$tmp/metadata"
+check 'duplicate doc is idempotent' test "$(grep -c '^doc=' "$tmp/metadata")" = 2
+mission set M1 --title Retained
+check 'unrelated edit preserves docs' test "$(grep -c '^doc=' "$dir/M1.mission")" = 2
+mission set M1 --goal '' --remove-doc 'docs/a b.md' --remove-doc absent
+check 'clear goal' grep -qx goal= "$dir/M1.mission"
+check 'remove only selected doc' test "$(grep -c '^doc=' "$dir/M1.mission")" = 1
+check 'remaining doc literal' grep -Fqx 'doc=docs/c=d\literal.md' "$dir/M1.mission"
+check 'empty doc rejected' reject set M1 --doc ''
+check 'doc newline rejected' reject set M1 --doc $'bad\npath'
+check 'goal newline rejected' reject set M1 --goal $'bad\ngoal'
+check 'doc add rejected' reject add Bad --doc path
+mission log M1 'Which design?' --kind decision-request
+check 'decision request logged' grep -q $'\tdecision-request\tWhich design?$' "$dir/M1.log"
 check 'no real agent or tmux invocation'  test ! -e "$MISSION_CALLS"
 [ ! -f "$MISSION_CALLS" ] || cat "$MISSION_CALLS"
 exit "$fail"

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add mission goals, registered and discovered docs, retained reports, bounded commit history and crew to board JSON; show goals beneath terminal mission titles.
+
 - agent-chain: send corrections and scope changes as requests even while an agent is working; keep notes for FYI/progress requiring no action.
 
 ## v2.4.0 (2026-11-30)
