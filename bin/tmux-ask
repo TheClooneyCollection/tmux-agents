@@ -5,44 +5,19 @@ here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 . "$here/notes-lib.sh"
 
-# Migration and first naming take exclusive locks, before any shared lock.
-if [ "${TMUX_ASK_IDENTITY_LOCKED:-}" != 1 ]; then
-  case "${1:-}" in -h|--help) ;; *) ensure_agent_ids; migrate_turn_state ;; esac
-fi
+# Internal workers have no caller input. Public sends read and validate their
+# body below before acquiring any identity or queue lock.
 case "${1:-}" in
-  --deliver|--retry|--kick|--pending|-h|--help) ;;
-  *) if [ "${TMUX_ASK_IDENTITY_LOCKED:-}" != 1 ]; then
-       case "${1:-}" in
-         --*) case "$1" in --attempt|--retry-locked|--system-notice|--notes-digest|--notes-digest-turn|--notes-digest-locked) internal=1 ;; *) internal=0 ;; esac ;;
-         *) internal=0 ;;
-       esac
-       if [ "$internal" = 0 ]; then
-         FROM_PANE=""
-         args=("$@") initial_target=""
-         for ((i=0; i<${#args[@]}; i++)); do
-           case "${args[$i]}" in
-             --from) i=$((i+1)); FROM_PANE="${args[$i]:-}" ;;
-             --request-id|--mission|--message-file|--summary) i=$((i+1)) ;;
-             --reply|--notice|--note|--any) ;;
-             --) break ;;
-             *) if [ -z "$initial_target" ]; then initial_target="${args[$i]}"; else break; fi ;;
-           esac
-         done
-         require_tmux
-         initial_self="$(self_pane)"
-         require_agent_pane "$initial_self"
-         if [ -z "$(pane_name "$initial_self")" ]; then
-           trusted_pane || die "this pane has no name; run tmux-connect first, or pass --from <your name>"
-           auto_name "$initial_self" >/dev/null
-         fi
-         ensure_agent_id "$initial_self" >/dev/null
-       fi
-       agent_identity_lock shared env TMUX_ASK_IDENTITY_LOCKED=1 "$here/tmux-ask" "$@"
-       exit $?
-     fi ;;
+  --deliver|--retry|--kick|--pending|--attempt|--retry-locked|--system-notice|--notes-digest|--notes-digest-turn|--notes-digest-locked)
+    if [ "${TMUX_ASK_IDENTITY_LOCKED:-}" != 1 ]; then
+      ensure_agent_ids
+      migrate_turn_state
+      case "$1" in
+        --deliver|--retry|--kick|--pending) ;;
+        *) agent_identity_lock shared env TMUX_ASK_IDENTITY_LOCKED=1 "$here/tmux-ask" "$@"; exit $? ;;
+      esac
+    fi ;;
 esac
-# Synchronous children inherit both the lock descriptor and its flag.
-# start_deliverer explicitly clears the flag for server-launched workers.
 
 settings_get ask_enter_delay TMUX_ASK_ENTER_DELAY @tmux_agents_ask_enter_delay 0.5
 settings_get ask_queue_secs TMUX_ASK_QUEUE_SECS @tmux_agents_ask_queue_secs 1800
@@ -263,7 +238,10 @@ if [ "${1:-}" = --notes-digest-turn ]; then
   perl -MFcntl=:flock -e '
     my ($path, @cmd) = @ARGV;
     open(my $lock, ">>", $path) or die "$!";
+    $SIG{ALRM} = sub { die "lock timeout after 5 seconds: $path\n" };
+    alarm 5;
     flock($lock, LOCK_EX) or die "$!";
+    alarm 0;
     system(@cmd); exit($? == -1 ? 1 : $? >> 8);
   ' "$(sessions_dir)/.turn-$2.lock" "$here/tmux-ask" --notes-digest-locked "${@:2}"
   exit $?
@@ -460,6 +438,10 @@ marked as needing no response, which stops endless back-and-forth.
 --any:     send to a named pane you aren't connected to (the reply
            instructions include --any too)
 
+Positional text rejects non-empty stdin without waiting for idle pipes.
+Stdin-only input must close within two seconds; queue lock waits time out
+after five seconds. Input is read before taking any queue lock.
+
 Messages are never truncated or split. Choose --summary TEXT
 when the full text would flood the receiver. Otherwise send it in full.
 Replies change message formatting; turn hooks determine completion.
@@ -520,16 +502,51 @@ if [ "$message_file_given" -eq 1 ]; then
   [ -n "$full_message" ] || die "empty message"
   if [ "$positional_message" -eq 0 ]; then msg="$full_message"; fi
 else
-  if [ -z "$msg" ]; then
+  if [ "$positional_message" -eq 1 ]; then
+    stdin_has_data && die "stdin conflicts with positional message text; supply the message using only one source"
+  else
+    if [ -n "$target" ]; then
+      # A missing recipient variable can leave the whole body in target.
+      # Validate before reading an inherited pipe that may never close.
+      if [ "${#target}" -gt 256 ] || { ! valid_name "$target" && ! is_target "$target"; }; then
+        [ "$reply" -eq 0 ] || missing_message "missing recipient"
+        die "missing recipient: supply a known agent name before the message"
+      fi
+      if is_target "$target"; then
+        candidate="$(tmux display-message -p -t "$target" '#{pane_id}' 2>/dev/null)" || candidate=""
+        if [ -z "$candidate" ] || ! pane_alive "$candidate"; then
+          die "missing recipient: no known pane '$target'"
+        fi
+      elif [ -z "$(find_pane "$target")" ] && [ -z "$(record_ids_by_name "$target")" ]; then
+        die "missing recipient: no known agent named '$target'"
+      fi
+    fi
     [ -t 0 ] && missing_message "no message (pass it as arguments or on stdin)"
-    # Keep trailing newlines too: the archived stdin body is the full message.
-    msg="$(cat; printf '\001')"
-    msg="${msg%$'\001'}"
+    read_message_stdin msg
   fi
 fi
 [ -n "$msg" ] || missing_message "empty message"
 
 require_tmux
+self="$(self_pane)"
+require_agent_pane "$self"
+if [ "${TMUX_ASK_IDENTITY_LOCKED:-}" != 1 ]; then
+  ensure_agent_ids
+  migrate_turn_state
+  if [ -z "$(pane_name "$self")" ]; then
+    trusted_pane || die "this pane has no name; run tmux-connect first, or pass --from <your name>"
+    auto_name "$self" >/dev/null
+  fi
+  ensure_agent_id "$self" >/dev/null
+  # FD 9 belongs to this shell; flock survives the short helper process.
+  # Close it on exit, including input-independent publication failures.
+  identity_path="/tmp/tmux-agents-$(id -u)/queue/.identity.lock"
+  exec 9>>"$identity_path"
+  identity_lock_fd "$identity_path" shared 9
+  export TMUX_ASK_IDENTITY_LOCKED=1
+fi
+# Names may have changed while acquiring the lock. Resolve the sender again
+# under the same lock as recipient lookup and publication.
 self="$(self_pane)"
 require_agent_pane "$self"
 if [ -z "$target" ]; then

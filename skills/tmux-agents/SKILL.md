@@ -90,7 +90,7 @@ tmux-ask --reply --summary 'Review complete; two findings.' -- 'Full report with
 Findings and validation results.'
 ```
 
-Quote shell metacharacters as data. The same body forms work for `tmux-spawn --role ROLE`; put positional briefs before `-- ARGS`. Choose one brief source: positional text, stdin, or `--message-file`. Positional text plus non-empty stdin is an error; empty stdin is allowed, and an open idle pipe is not awaited. Copy the generated request footer command. Use named `--reply PEER` when more than one request is open. Existing file input remains compatible, but routine briefs and reports use these direct forms.
+Quote shell metacharacters as data. The same body forms work for `tmux-spawn --role ROLE`; put positional briefs before `-- ARGS`. Choose one brief source: positional text, stdin, or `--message-file`. Positional text plus non-empty stdin is an error; empty stdin is allowed, and an open idle pipe is not awaited. Stdin-only input must close within two seconds; otherwise pass a positional body. A single unknown `tmux-ask` argument is a missing recipient, not a body. Copy the generated request footer command. Use named `--reply PEER` when more than one request is open. Existing file input remains compatible, but routine briefs and reports use these direct forms.
 
 ## Shell panes
 

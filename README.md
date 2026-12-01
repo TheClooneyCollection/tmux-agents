@@ -173,7 +173,7 @@ In the list: `enter` opens an agent, `ctrl-o` jumps to it, and `ctrl-x` dismisse
 
 ## Commands
 
-`tmux-spawn`: choose one brief source: positional text, stdin, or `--message-file`. Positional text plus non-empty stdin is an error; empty stdin is allowed, and an open idle pipe is not awaited. See [brief delivery](docs/agents.md#sending-the-first-task).
+`tmux-ask` and `tmux-spawn`: choose one message source: positional text, stdin, or `--message-file`. Positional text plus non-empty stdin is an error; empty stdin is allowed, and an open idle pipe is not awaited. Stdin-only input must finish within two seconds; input is read before queue locks, whose acquisition times out after five seconds. See [brief delivery](docs/agents.md#sending-the-first-task).
 
 Agents run the messaging and helper commands for you. Each command takes `--help`; see the [command reference](docs/guide.md#commands). Implementation details live in [DESIGN.md](DESIGN.md).
 

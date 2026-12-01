@@ -45,6 +45,71 @@ tmux set -p -t %2 @peers '%0 %1'
 ensure_agent_ids "$tmp/empty"
 ask() { "$B/tmux-ask" --from sender "$@"; }
 reply() { "$B/tmux-ask" --from receiver --reply "$@"; }
+# Open inherited pipes must not serialize unrelated sends or spawns.
+python3 - "$B" "$tmp" <<'PYTEST'
+import os
+import subprocess
+import sys
+
+bin_dir, tmp = sys.argv[1:]
+ask = [bin_dir + "/tmux-ask", "--from", "sender"]
+reader, writer = os.pipe()
+try:
+    def run(args, **kwargs):
+        return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=10, **kwargs)
+
+    # Exactly the incident: an empty recipient variable leaves one body argument.
+    for body in ("the recipient variable was empty", "line one\nline two", "x" * 300, "unknown-recipient", "%999999"):
+        result = run(ask + [body], stdin=reader)
+        assert result.returncode != 0 and b"missing recipient" in result.stderr, result
+    result = run(ask + ["receiver", "positional with idle stdin"], stdin=reader)
+    assert result.returncode == 0, result
+    result = run(ask + ["receiver", "positional conflict"], input=b"second source")
+    assert result.returncode != 0 and b"stdin conflicts" in result.stderr, result
+
+    # A producer sends a prefix but never EOF. No partial message is published.
+    hung = subprocess.Popen(ask + ["receiver"], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    hung.stdin.write(b"unfinished-body-m55")
+    hung.stdin.flush()
+    result = run(ask + ["receiver", "concurrent ask completes"], input=b"")
+    assert result.returncode == 0, result
+    result = run([bin_dir + "/tmux-spawn", "codex", "--from", "sender",
+                  "--name", "stdin-concurrent", "concurrent spawn completes"], input=b"")
+    assert result.returncode == 0, result
+    # Keep the writer open while waiting, unlike communicate() which closes it.
+    hung.wait(timeout=5)
+    assert hung.returncode != 0 and b"stdin timed out" in hung.stderr.read()
+    hung.stdin.close()
+    result = run(ask + ["receiver"], stdin=reader)
+    assert result.returncode != 0 and b"stdin timed out" in result.stderr, result
+    result = run([bin_dir + "/tmux-spawn", "codex", "--from", "sender"], stdin=reader)
+    assert result.returncode != 0 and b"stdin timed out" in result.stderr, result
+finally:
+    os.close(reader)
+    os.close(writer)
+
+# Test contention on our own file, never the user's shared identity lock.
+lock_path = tmp + "/test.identity.lock"
+holder = subprocess.Popen(["/bin/bash", "-c",
+    '. "$1/lib.sh"; exec 9>>"$2"; identity_lock_fd "$2" exclusive 9; printf "ready\n"; read -r release',
+    "holder", bin_dir, lock_path], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+try:
+    assert holder.stdout.readline() == b"ready\n"
+    result = run(["/bin/bash", "-c",
+        '. "$1/lib.sh"; exec 9>>"$2"; identity_lock_fd "$2" shared 9',
+        "contender", bin_dir, lock_path], input=b"")
+    assert result.returncode != 0 and b"lock timeout" in result.stderr, result
+    assert lock_path.encode() in result.stderr, result
+finally:
+    holder.communicate(b"release\n", timeout=5)
+result = run(["/bin/bash", "-c",
+    '. "$1/lib.sh"; exec 9>>"$2"; identity_lock_fd "$2" shared 9',
+    "after-release", bin_dir, lock_path], input=b"")
+assert result.returncode == 0, result
+PYTEST
+tmux set -pu -t %1 @last_requester
 # A lone reply argument without stdin explains both unambiguous forms.
 reject reply 'one positional body' </dev/null
 grep -Fq -- '--reply -- "text" or --reply NAME "text"' "$tmp/error" || fail 'ambiguous reply guidance'

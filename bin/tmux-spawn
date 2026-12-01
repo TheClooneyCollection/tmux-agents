@@ -38,7 +38,9 @@ flags or an initial task; send their first task with tmux-ask at their prompt.
 Every word after -- is an agent argument; -- no longer introduces task text.
 To combine a task with agent args, supply the task on stdin. Positional task
 text also works; it conflicts with non-empty stdin (checked without waiting).
-Empty stdin is allowed; --message-file remains available for compatibility. A lone
+Empty stdin is allowed; stdin-only input must close within two seconds.
+Input is read before queue locks; lock waits time out after five seconds.
+--message-file remains available for compatibility. A lone
 multi-word value after -- warns because it may be old task text; arbitrary
 arguments cannot be reliably distinguished from task text.
 
@@ -354,18 +356,11 @@ size_re='^([1-9]|[1-9][0-9])%$'
 [[ $split_size =~ $size_re ]] || die "--size must be a percentage from 1% to 99%"
 if [ -z "$message_file$resume$resume_id" ] && [ "$list_closed" -eq 0 ] && [ ! -t 0 ]; then
   if [ "$task_arg_given" -eq 1 ]; then
-    # Probe one available byte, not a line or EOF: an inherited pipe may stay open.
-    # select also reports EOF as readable, so require an actual byte from sysread.
-    if /usr/bin/perl -e '
-      my $ready = "";
-      vec($ready, fileno(STDIN), 1) = 1;
-      exit 1 unless select($ready, undef, undef, 0) > 0;
-      exit((sysread(STDIN, my $byte, 1) || 0) > 0 ? 0 : 1);
-    '; then
+    if stdin_has_data; then
       die "stdin conflicts with positional task text; supply the task using only one source"
     fi
   else
-    task="$(cat)"
+    read_message_stdin task
   fi
 fi
 
