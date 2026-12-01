@@ -1,16 +1,14 @@
 # Changelog
 
-## Unreleased
+## v2.7.0 (2026-12-01)
 
 - Keep terminal watch exits quiet when a quit signal interrupts painting, while preserving ordinary write errors and exit status.
-
 - Show hidden members in the default agent list with their owner, respecting window scope and the configured session prefix. Visible members still require `ctrl-a`; ordinary chip counts and done cleanup continue to exclude members.
 - Pick a project from a searchable web board popover, ordered by attention and active missions. Distinguish empty projects from unknown links.
 - Share scope, project, layout and open mission in canonical URLs; browser Back/Forward restores the complete board state, including legacy links.
+- Read message and spawn input before queue locks, reject missing recipients, and bound stdin reads to two seconds. Positional messages accept idle pipes without waiting and reject conflicting stdin. Identity and queue lock waits fail after five seconds with the lock path.
 
 ## v2.6.0 (2026-12-01)
-
-- Read message and spawn input before queue locks, reject missing recipients, and bound stdin reads to two seconds. Positional messages accept idle pipes without waiting and reject conflicting stdin. Identity and queue lock waits fail after five seconds with the lock path.
 
 - Resolve mission document and worktree paths from the caller's current directory, reject missing files or directories, and preserve document roots. Register docs during mission creation too; unavailable web docs now explain why and link back to their dossier.
 
