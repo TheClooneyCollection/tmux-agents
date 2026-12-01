@@ -619,25 +619,35 @@ system preference. Body text has at least 7:1 contrast in both themes.
 Every layout starts with **Needs you**. Lanes group active/design missions under
 Running, plan-ready/ready-to-push under Ready for you, and today's completions
 under Done today, shown as a compact checklist. List keeps one dense mission row
-with a status rail, chip, role avatars, single-line latest report and age. Today's
-completions fold under each project; **+ N earlier done** reveals that project's
+with a status rail, status chip, named role avatars, single-line latest report
+and age. Today's completions fold under each project; **+ N earlier done** reveals that project's
 older work. Fold and reveal choices survive refreshes. Timeline shows the last
 hour: intervals are clipped at the window boundary, finished agents stop at their
 last activity, and only working bars reach now with a hatched end. Diamonds mark
 decisions and rings mark needs-you missions. This is an activity span, not measured
-working time. Role avatars share one palette across every view and the dossier;
-a live dot means working and a ring means needs you. Tap or hover an avatar to
-read its full name, role, kind and state.
+working time. Role avatars share one palette and emoji across every view and the
+dossier: main 🧭, designer 🎨, interface 💬, worker 👷, reviewer 👓, runner 🏃,
+researcher 🔬 and unknown ❔. Missing roles are inferred from agent names.
+A green dot means working, a red ring means needs you, and a dashed border means
+done or gone. Expand **What the avatars mean** for the legend. List and Lanes
+show at most three emoji-and-short-name chips, then **+N** opens the dossier;
+chips wrap on phones. Main stays in Live agents and the dossier, but is hidden
+from mission rows. Tap or hover a board chip to read its full identity.
+An empty Needs you lane uses the neutral Done background.
 **Show earlier completed missions** reveals older completions in all layouts;
 **Show done agents** reveals completed contributors and live-tree rows.
 
-Click a mission, participant or timeline bar to open its dossier. On desktop it
+Click a mission, **+N** chip or timeline bar to open its dossier. On desktop it
 is a side sheet; on phones it is a bottom sheet. It contains the current ask,
-goal (falling back to the title), status/owner/branch/worktree facts, contributors
-grouped by role, full timeline, docs and commits. Historical contributors remain
-available in the dossier regardless of the board's done-agent toggle. Escape or
+goal (falling back to the title), status/owner/branch/worktree facts, the latest
+report or outcome, Team chips, timeline, docs and commits. Each timeline entry
+starts with its author's emoji and short name, followed by the entry kind.
+Tap a Team chip to filter the timeline to that agent; the selected chip gets an
+accent border and **✕**, and the heading shows the matching/total entry counts.
+Tap it again or **Clear ✕** to reset. Timeline identity chips are labels only.
+Historical contributors remain available in the dossier regardless of the board's done-agent toggle. Escape or
 Close dismisses it and restores focus. Polling every three seconds preserves the
-view, open dossier, expanded participant entries and scroll positions. Snapshot
+view, open dossier, Team filter, keyboard focus and scroll positions. Snapshot
 failures show a retry message without discarding the previous board.
 
 Registered docs open as readable HTML at `/doc`, using the same theme and a back
