@@ -1,117 +1,308 @@
 #!/usr/bin/env python3
 """Read-only loopback mission board; the CLI owns snapshot collection."""
+import html
 import json
+import os
+import posixpath
+import stat
+import time
 import re
 import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 PAGE = r'''<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mission board</title>
 <style>
-:root{color-scheme:light dark;font-family:system-ui,sans-serif;background:#101820;color:#edf3f6}
-body{max-width:64rem;margin:auto;padding:1rem}h1{font-size:1.7rem;margin-bottom:.3rem}
-header{position:sticky;top:0;background:#101820;padding:.5rem 0 1rem;border-bottom:1px solid #3e5263}
-nav{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0}button{font:inherit;padding:.6rem .9rem;border:1px solid #617785;border-radius:.4rem;background:#20303e;color:inherit;cursor:pointer}
-button[aria-pressed=true]{background:#bddcd6;color:#102725}label{display:block}#status,.meta{color:#b9c7d1;font-size:.9rem}
-hr{border:0;border-top:1px solid #53616d;margin:2rem 0}section{margin:1.8rem 0}article{background:#1a2732;padding:1rem;margin:.7rem 0;border-left:3px solid #80c9bc;border-radius:.3rem;overflow-wrap:anywhere}
-h2{font-size:1.2rem}h3{margin:0 0 .5rem;font-size:1rem}.done{border-color:#73808a;opacity:.8}
-.agent-done{color:#b9c7d1}.agent-done>ul{color:#edf3f6}
-.history{display:grid;gap:.8rem;padding:0;list-style:none}.history li{display:grid;grid-template-columns:5rem 6rem minmax(0,1fr);gap:.5rem;align-items:start}.history .entry-text{white-space:pre-wrap}.history .author{display:block;color:#b9c7d1;font-size:.8rem}@media(max-width:480px){.history li{grid-template-columns:5rem minmax(0,1fr)}.history .entry-text{grid-column:1/-1}}
-summary{cursor:pointer;padding:.7rem 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}ul{padding-left:1.2rem}li{padding:.3rem 0;overflow-wrap:anywhere}
+:root{color-scheme:light;--bg:#f5f7fa;--panel:#fff;--ink:#0d1117;--muted:#424a53;--line:#c5cdd7;--track:#e9eef4;--accent:#083f94;--needs:#8f1a13;--needs-bg:#ffebe9;--run:#07552c;--run-bg:#e2f2e8;--design:#47308a;--design-bg:#ece6f7;--h0:#a35a00;--h1:#00708a;--h2:#5b4bd1;--h3:#1a7f37}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0b0f14;--panel:#111821;--ink:#e6edf3;--muted:#b7c3d0;--line:#3c4a59;--track:#1c2835;--accent:#9cbcff;--needs:#ffb3a8;--needs-bg:#2e1214;--run:#7fdca6;--run-bg:#16301f;--design:#c9b6ff;--design-bg:#261f3d;--h0:#ffb454;--h1:#5ccfe6;--h2:#a99cff;--h3:#7ee787}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,select{font:inherit;color:inherit}button{cursor:pointer}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px}button,select{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:8px 12px}a{color:var(--accent)}h1,h2,h3,p{margin:0}h1{font-size:21px;letter-spacing:-.03em}h2{font-size:17px}h3{font-size:15px}header{max-width:1440px;margin:auto;padding:18px 20px 12px;border-bottom:2px solid var(--ink)}.top,.controls,.toggles{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.top{justify-content:space-between}.controls{margin-top:14px;justify-content:space-between}.seg{display:flex;border:1px solid var(--ink);border-radius:7px;overflow:hidden}.seg button{border:0;border-radius:0;background:transparent;font-size:13px;font-weight:650;padding:8px 12px}.seg button+button{border-left:1px solid var(--line)}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}.toggles{font-size:13px;margin-top:12px;color:var(--muted)}#status{font-size:12px;color:var(--muted);margin-top:8px}.app{max-width:1440px;margin:auto;padding:0 20px 50px}main{min-width:0}section{margin:24px 0}.project-head{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}.meta,time{font-size:12px;color:var(--muted)}time,.id,.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}.id{font-size:13px}.mission{border-bottom:1px solid var(--line);padding:12px 0;min-width:0;overflow-wrap:anywhere}.mission-head{display:flex;align-items:baseline;gap:10px}.mission-title{font-size:15px;text-align:left;font-weight:650;border:0;background:none;padding:0;min-width:0;color:var(--ink)}.mission-title:hover{text-decoration:underline}.mission-head time{margin-left:auto;white-space:nowrap}.chip{display:inline-block;font-size:11px;font-weight:650;padding:2px 7px;border-radius:4px;background:var(--track);color:var(--muted)}.chip.active{background:var(--run-bg);color:var(--run)}.chip.design,.chip.plan-ready,.chip.ready-to-push{background:var(--design-bg);color:var(--design)}.chip.needs{background:var(--needs-bg);color:var(--needs)}.mission-summary{margin:5px 0;color:var(--muted);font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.mission-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}.crew-dots{display:flex;gap:4px}.avatar{width:26px;height:26px;padding:0;border-radius:50%;font-size:11px;font-weight:650;background:var(--track)}.avatar.done{border-style:dashed}.needs-block{border:2px solid var(--needs);background:var(--needs-bg);border-radius:10px;padding:16px;margin:20px 0}.needs-block h2{color:var(--needs);margin-bottom:8px}.ask-button{display:block;text-align:left;width:100%;border:0;background:none;padding:8px 0}.ask-button strong{display:block;font-size:18px;line-height:1.4}.ask-button span{display:block;font-size:13px;margin-bottom:4px}.needs-clear{padding:12px 0;border-bottom:1px solid var(--line);color:var(--muted);font-size:13px}.lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}.lane{min-width:0;background:var(--track);border-radius:9px;padding:12px}.lane h3{margin-bottom:12px}.lane .mission{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:12px;margin-bottom:10px}.lane .mission-head{flex-wrap:wrap;gap:4px 8px}.lane .mission-title{flex-basis:100%}.lane .mission-head time{margin-left:0}.lane-needs{background:var(--needs-bg)}.lane-running>h3{color:var(--run)}.lane-ready>h3{color:var(--design)}.lane-needs>h3{color:var(--needs)}.agent-tree{padding-left:18px;font-size:12px;color:var(--muted);margin:6px 0}.agent-tree li{padding:3px 0;overflow-wrap:anywhere}.agent-tree ul{padding-left:15px}.agent-done>ul{color:var(--ink)}summary{cursor:pointer;font-size:12px;color:var(--muted);padding:6px 0}.timeline-axis,.timeline-row{display:grid;grid-template-columns:180px minmax(0,1fr);gap:12px}.timeline-axis{font-size:11px;color:var(--muted);padding:12px 0;border-bottom:1px solid var(--line)}.ticks{display:flex;justify-content:space-between}.timeline-row{border-bottom:1px solid var(--line);min-height:62px;align-items:center}.agent-label{background:none;border:0;text-align:left;padding:7px 0;min-width:0;font-size:13px;overflow-wrap:anywhere}.agent-label span{display:block;font-size:11px;color:var(--muted)}.track{height:44px;position:relative;background:repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),var(--line) calc(25% - 1px) 25%)}.bar{position:absolute;top:15px;height:14px;min-width:5px;padding:0;border:0;border-radius:3px;background:var(--hue)}.bar.working{background:repeating-linear-gradient(135deg,var(--hue) 0 5px,var(--panel) 5px 7px)}.mark{position:absolute;top:11px;width:10px;height:10px;transform:translateX(-50%) rotate(45deg);background:var(--hue);border:1px solid var(--panel);pointer-events:none}.mark.ask{border:2px solid var(--needs);background:var(--panel);border-radius:50%;width:17px;height:17px;top:13px}.timeline-legend{font-size:12px;color:var(--muted);margin:10px 0 18px}.empty{color:var(--muted);font-size:13px;padding:10px 0}hr{border:0;border-top:1px solid var(--line);margin:2rem 0}
+#dossier{position:fixed;inset:0 0 0 auto;width:min(560px,100%);height:100dvh;max-height:none;max-width:none;margin:0;padding:0;border:0;border-left:1px solid var(--line);background:var(--panel);color:var(--ink);overflow:auto}#dossier::backdrop{background:rgba(0,0,0,.45)}.sheet-top{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;background:var(--panel);padding:12px 20px;border-bottom:1px solid var(--line);z-index:1}.sheet-body{padding:20px 24px 40px;overflow-wrap:anywhere}.sheet-body h2{font-size:25px;line-height:1.25;margin-bottom:10px}.sheet-body h3{margin:24px 0 10px}.sheet-body p{white-space:pre-wrap}.facts{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px;font-size:13px}.facts dt{color:var(--muted)}.facts dd{margin:0}.person{padding:10px 0;border-bottom:1px solid var(--line)}.person summary{color:var(--ink);font-size:13px}.person p{font-size:13px}.history{list-style:none;padding:0}.history li{display:grid;grid-template-columns:5rem minmax(0,1fr);gap:6px 12px;padding:12px 0;border-bottom:1px solid var(--line);font-size:13px}.history .entry-text{grid-column:2;white-space:pre-wrap}.history .author{display:block;color:var(--muted);font-size:11px}.history .decision{border-left:3px solid var(--design);padding-left:8px}.doc-list{padding-left:18px;font-size:13px}.doc-list li{padding:6px 0}.sheet-ask{background:var(--needs-bg);border-left:4px solid var(--needs);padding:12px;margin:18px 0}.sheet-ask strong{color:var(--needs)}.sheet-ask p{margin-top:6px}.outcome{padding-top:12px}
+@media(max-width:900px){.lanes{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){header{padding:14px 14px 10px}.app{padding:0 14px 40px}.controls{gap:10px}.seg button{padding:9px 11px}.top h1{font-size:19px}.top label{font-size:13px}.top select{padding:6px}.lanes{grid-template-columns:minmax(0,1fr)}.mission-head{flex-wrap:wrap;gap:4px 8px}.mission-title{flex:1 1 240px}.mission-head time{margin-left:0}.timeline-axis,.timeline-row{grid-template-columns:105px minmax(0,1fr);gap:8px}.ticks{font-size:10px}.sheet-body{padding:18px 18px 32px}#dossier{inset:auto 0 0;height:88dvh;border:1px solid var(--line);border-radius:16px 16px 0 0}.history li{grid-template-columns:4.5rem minmax(0,1fr)}}
 </style>
-<header><h1>Mission board</h1><p id="status" role="status">Loading…</p>
-<nav aria-label="Board view"><button data-view="current" aria-pressed="true">Current project</button><button data-view="running" aria-pressed="false">Running</button><button data-view="projects" aria-pressed="false">All projects</button></nav>
-<label><input id="all" type="checkbox"> Show earlier completed missions</label>
-<label><input id="done-agents" type="checkbox"> Show done agents</label></header>
-<main id="board"></main>
+<header><div class="top"><h1>Mission board</h1><label>Theme <select id="theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
+<div class="controls"><nav class="seg" aria-label="View mode"><button data-mode="list" aria-pressed="true">List</button><button data-mode="lanes" aria-pressed="false">Lanes</button><button data-mode="timeline" aria-pressed="false">Timeline</button></nav><nav class="seg" aria-label="Project scope"><button data-view="current" aria-pressed="true">Current project</button><button data-view="running" aria-pressed="false">Running</button><button data-view="projects" aria-pressed="false">All projects</button></nav></div>
+<div class="toggles"><label><input id="all" type="checkbox"> Show earlier completed missions</label><label><input id="done-agents" type="checkbox"> Show done agents</label></div><p id="status" role="status">Loading…</p></header>
+<div class="app"><main id="board"></main></div>
+<dialog id="dossier" aria-labelledby="dossier-title"><div class="sheet-top"><span id="dossier-label" class="id">Mission dossier</span><button id="close-dossier" autofocus>Close</button></div><div id="dossier-body" class="sheet-body"></div></dialog>
 <script>
-let view='current', refreshing=false;
-const opened=new Set(), board=document.querySelector('#board'), status=document.querySelector('#status');
-// All external text enters the DOM through textContent, never HTML parsing.
+let view='current', mode='list', refreshing=false, snapshot=null, selection=null, lastOpener=null;
+const opened=new Set(), board=document.querySelector('#board'), status=document.querySelector('#status'), sheet=document.querySelector('#dossier');
+// Snapshot strings are always text, never parsed markup or filesystem URLs.
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
+function stored(key,value){try{if(value===undefined)return localStorage.getItem(key);localStorage.setItem(key,value);}catch(_){}return null;}
+function flatten(items){return items.flatMap(a=>[a,...flatten(a.children||[])]);}
+function crew(m,p){
+ if(Array.isArray(m.crew))return m.crew;
+ const people=new Map();
+ for(const e of m.entries||[]){const a=people.get(e.author)||{name:e.author,short:e.short_author||e.author,role:'contributor',kind:'',status:'gone',first:e.time,entries:0};a.first=Math.min(a.first,e.time);a.last=e.time;a.entries++;a.activity=e.text;people.set(e.author,a);}
+ for(const a of flatten(p.agents||[]).filter(a=>a.board_mission===m.id)){people.set(a.name,{...people.get(a.name),...a,short:a.short||a.role||a.name,first:people.get(a.name)?.first||m.created,last:people.get(a.name)?.last||m.updated});}
+ return [...people.values()];
+}
+function needs(m,p){return m.needs_you===true||m.status==='needs-decision'||crew(m,p).some(a=>a.status==='needs you');}
+function visibleCrew(m,p){return crew(m,p).filter(a=>document.querySelector('#done-agents').checked||a.status!=='done'||a.role==='main');}
 function agents(items){
- const ul=node('ul'), showDone=document.querySelector('#done-agents').checked;
- function visible(a){return showDone||a.status!=='done'||a.role==='main'||a.children.some(visible);}
- function append(items,target){
-  let hidden=0;
-  for(const a of items){
-   if(!visible(a)&&!a.keep_done){hidden+=1+append(a.children,target);continue;}
-   const li=node('li',`${a.name} · ${a.kind} · ${a.model} · ${a.status}${a.activity==='-'?'':' · '+a.activity}`,a.status==='done'?'agent-done':'');
-   if(a.children.length)li.append(agents(a.children));target.append(li);
-  }
-  return hidden;
- }
- const hidden=append(items,ul);
- if(hidden)ul.append(node('li',`✓ ${hidden} done`,'meta'));
- return ul;
+ const ul=node('ul',undefined,'agent-tree'), showDone=document.querySelector('#done-agents').checked;
+ function visible(a){return showDone||a.status!=='done'||a.role==='main'||(a.children||[]).some(visible);}
+ function append(items,target){let hidden=0;for(const a of items){if(!visible(a)&&!a.keep_done){hidden+=1+append(a.children||[],target);continue;}const li=node('li',`${a.name} · ${a.kind} · ${a.model} · ${a.status}${a.activity==='-'?'':' · '+a.activity}`,a.status==='done'?'agent-done':'');if(a.children?.length)li.append(agents(a.children));target.append(li);}return hidden;}
+ const hidden=append(items,ul);if(hidden)ul.append(node('li',`✓ ${hidden} done`,'meta'));return ul;
 }
-function relativeTime(epoch,now=Date.now()){
- const seconds=Math.max(0,Math.floor(now/1000-Number(epoch)));
- for(const [unit,size] of [['d',86400],['h',3600],['m',60],['s',1]])if(seconds>=size||size===1)return `${Math.floor(seconds/size)}${unit} ago`;
+function relativeTime(epoch,now=Date.now()){const seconds=Math.max(0,Math.floor(now/1000-Number(epoch)));for(const [unit,size] of [['d',86400],['h',3600],['m',60],['s',1]])if(seconds>=size||size===1)return `${Math.floor(seconds/size)}${unit} ago`;}
+function timestamp(epoch){const date=new Date(Number(epoch)*1000),e=node('time',Number.isFinite(date.getTime())?relativeTime(epoch):'Unknown time');if(Number.isFinite(date.getTime())){e.dateTime=date.toISOString();e.title=date.toLocaleString();}return e;}
+function missionHistory(entries,owner){
+ if(!entries.length)return node('p','No history yet.','meta');const list=node('ul',undefined,'history');
+ for(const entry of entries){const row=node('li',undefined,entry.kind==='decision'?'decision':''),text=node('span',entry.text,'entry-text');if(entry.author!==owner)text.append(node('span',entry.short_author||entry.author,'author'));row.append(timestamp(entry.time),node('span',(entry.kind==='done'?'✓ ':'')+entry.kind,'meta'),text);list.append(row);}return list;
 }
-function timestamp(epoch){const e=node('time',relativeTime(epoch));const date=new Date(Number(epoch)*1000);e.dateTime=date.toISOString();e.title=date.toLocaleString();return e;}
-function history(entries,owner){
- if(!entries.length)return node('p','No history yet.','meta');
- const list=node('ul',undefined,'history');
- for(const entry of entries){
-  const row=node('li'), text=node('span',entry.text,'entry-text');
-  if(entry.author!==owner)text.append(node('span',entry.short_author,'author'));
-  row.append(timestamp(entry.time),node('span',(entry.kind==='done'?'✓ ':'')+entry.kind,'meta'),text);list.append(row);
+function fold(key,title,content){const details=node('details');details.open=opened.has(key);details.dataset.fold=key;details.append(node('summary',title),content);details.addEventListener('toggle',()=>{if(details.isConnected){if(details.open)opened.add(key);else opened.delete(key);}});return details;}
+function keyFor(p,m){return JSON.stringify([p.project,m.id]);}
+function opener(p,m,text,cls){const b=node('button',text,cls);b.dataset.mission=keyFor(p,m);b.addEventListener('click',()=>openDossier(p,m,b));return b;}
+function card(m,p){
+ const article=node('article',undefined,'mission'),head=node('div',undefined,'mission-head');head.append(node('span',m.id,'id'),opener(p,m,m.title,'mission-title'),timestamp(m.updated));article.append(head);
+ const meta=node('div',undefined,'mission-meta');meta.append(node('span',needs(m,p)?'Needs you':m.status,'chip '+(needs(m,p)?'needs':m.status)));
+ const dots=node('span',undefined,'crew-dots');for(const a of visibleCrew(m,p).slice(0,5)){const dot=opener(p,m,(a.role||a.short||a.name).slice(0,1).toUpperCase(),'avatar '+a.status);dot.title=`${a.name} · ${a.role||'contributor'} · ${a.kind||''} · ${a.status}`;dot.setAttribute('aria-label',dot.title);dots.append(dot);}meta.append(dots);article.append(meta);
+ const summary=m.status==='done'?m.done:m.latest;if(summary)article.append(node('p',summary,'mission-summary'));
+ const attached=(p.agents||[]).filter(a=>a.board_mission===m.id);if(attached.length)article.append(fold('agents:'+keyFor(p,m),'Live agents',agents(attached)));
+ if(m.status!=='done'&&!m.owner_live&&!m.tagged_live)article.append(node('p',`Owner offline: ${m.owner}`,'meta'));return article;
+}
+function selectedMissions(p){const today=new Date();today.setHours(0,0,0,0);return p.missions.filter(m=>m.status!=='done'||document.querySelector('#all').checked||Number(m.done_time||m.updated)*1000>=today.getTime());}
+function attention(projects){const rows=projects.flatMap(p=>p.missions.filter(m=>needs(m,p)).map(m=>[p,m]));if(!rows.length)return node('div','Needs you · All clear','needs-clear');const block=node('section',undefined,'needs-block');block.append(node('h2',`Needs you · ${rows.length}`));for(const [p,m] of rows){const b=opener(p,m,undefined,'ask-button');b.append(node('span',`${p.project} / ${m.id} · ${m.title}`),node('strong',m.ask||'A decision is needed. Open the dossier for context.'));block.append(b);}return block;}
+function timeline(ms,p){
+ const box=node('div',undefined,'timeline'),rows=new Map();
+ for(const m of ms)for(const a of visibleCrew(m,p)){if(!rows.has(a.name))rows.set(a.name,[]);rows.get(a.name).push({m,a});}
+ const now=Date.now()/1000,first=Math.min(now,...[...rows.values()].flat().map(({m,a})=>Number(a.first)||Number(m.created)||now)),end=Math.max(first+1,now),span=end-first;
+ const axis=node('div',undefined,'timeline-axis'),ticks=node('div',undefined,'ticks');const label=t=>new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});ticks.append(node('span',label(first)),node('span',label(first+span/2)),node('span','Now'));axis.append(node('span','Agent / mission'),ticks);box.append(axis);
+ const percent=t=>Math.max(0,Math.min(100,(t-first)/span*100));
+ for(const entries of rows.values()){const row=node('div',undefined,'timeline-row'),a=entries[0].a,b=opener(p,entries[0].m,a.short||a.role||a.name,'agent-label');b.title=a.name;b.append(node('span',`${entries.map(e=>e.m.id).join(', ')} · ${a.role||'contributor'} · ${a.status}`));const track=node('div',undefined,'track');track.style.height=`${Math.max(44,entries.length*30)}px`;
+  entries.forEach(({m,a},i)=>{const hue=`var(--h${ms.indexOf(m)%4})`,start=percent(Number(a.first)||Number(m.created)||now),finish=percent(a.status==='working'?now:Number(a.last)||Number(m.updated)||now),bar=opener(p,m,undefined,'bar '+a.status);bar.style.setProperty('--hue',hue);bar.style.left=`${Math.min(start,98)}%`;bar.style.width=`${Math.max(2,finish-start)}%`;bar.style.top=`${15+i*30}px`;bar.title=`${m.id} · ${m.title} · ${a.activity||a.status}`;bar.setAttribute('aria-label',bar.title);track.append(bar);
+   for(const e of m.entries||[])if(e.author===a.name&&e.kind==='decision'){const mark=node('span',undefined,'mark');mark.style.left=`${Math.min(97,Math.max(3,percent(e.time)))}%`;mark.style.top=`${11+i*30}px`;mark.style.setProperty('--hue',hue);mark.title=e.text;track.append(mark);}
+   if(needs(m,p)){const mark=node('span',undefined,'mark ask');mark.style.left=`${Math.min(96,Math.max(4,finish))}%`;mark.style.top=`${13+i*30}px`;track.append(mark);}
+  });row.append(b,track);box.append(row);
  }
- return list;
+ if(!rows.size)box.append(node('p','No participant activity in this scope.','empty'));box.append(node('p','Bars: first to latest activity · Stripes: working · Diamonds: decisions · Rings: needs you','timeline-legend'));return box;
 }
 function render(data){
- const content=document.createDocumentFragment();
- let first=true;
- for(const p of data.projects){
-  if(!first)content.append(node('hr'));
-  first=false;
-  const section=node('section');section.append(node('h2',p.project));
-  const recent=new Set(p.missions.filter(m=>m.status==='done').sort((a,b)=>(Number(b.done_time)||Number(b.updated))-(Number(a.done_time)||Number(a.updated))).slice(0,3).map(m=>m.id));
-  let hidden=0;
-  for(const m of p.missions){
-   if(m.status==='done'&&!document.querySelector('#all').checked&&!recent.has(m.id)){hidden++;continue;}
-   const article=node('article',undefined,m.status==='done'?'done':'');
-   const meta=node('p',`${m.status} · ${m.owner} · updated `,'meta');meta.append(timestamp(m.updated));
-   article.append(node('h3',`${m.id}  ${m.title}`),meta);
-   if(m.done||m.latest)article.append(node('p',m.status==='done'?m.done:m.latest));
-   if(m.entries.length){
-   const key=JSON.stringify([p.project,m.id]), details=node('details');details.open=opened.has(key);
-   details.append(node('summary',`History (${m.entries.length})`),history(m.entries,m.owner));
-   details.addEventListener('toggle',()=>{if(details.isConnected){if(details.open)opened.add(key);else opened.delete(key);}});
-   article.append(details);
-   }else article.append(node('p','No history yet.','meta'));
-   const attached=p.agents.filter(a=>a.board_mission===m.id);
-   if(attached.length)article.append(agents(attached));
-   if(m.status!=='done'&&!m.owner_live&&!m.tagged_live)article.append(node('p',`⚠ owner gone (${m.owner})`,'meta'));
-   section.append(article);
-  }
-  if(hidden)section.append(node('p',`${hidden} earlier completed missions hidden`,'meta'));
-  if(!p.missions.length)section.append(node('p','No missions in this view.','meta'));
-  const unattached=p.agents.filter(a=>!a.board_mission);
-  if(unattached.length){section.append(node('h3','Live agents'),agents(unattached));}
-  content.append(section);
+ const content=document.createDocumentFragment();content.append(attention(data.projects));let first=true;
+ for(const p of data.projects){if(!first)content.append(node('hr'));first=false;const section=node('section'),ms=selectedMissions(p),heading=node('div',undefined,'project-head');heading.append(node('h2',p.project),node('span',`${ms.length} missions`,'meta'));section.append(heading);
+  if(mode==='lanes'){const lanes=node('div',undefined,'lanes');for(const [id,title,test] of [['needs','Needs you',m=>needs(m,p)],['running','Running',m=>!needs(m,p)&&['active','design'].includes(m.status)],['ready','Ready for you',m=>!needs(m,p)&&['plan-ready','ready-to-push'].includes(m.status)],['done',document.querySelector('#all').checked?'Done':'Done today',m=>!needs(m,p)&&m.status==='done']]){const lane=node('div',undefined,'lane lane-'+id),items=ms.filter(test);lane.append(node('h3',`${title} · ${items.length}`));for(const m of items)lane.append(card(m,p));if(!items.length)lane.append(node('p','Nothing here','empty'));lanes.append(lane);}section.append(lanes);}
+  else{if(mode==='timeline')section.append(timeline(ms,p));for(const m of ms)section.append(card(m,p));}
+  const hidden=p.missions.length-ms.length;if(hidden)section.append(node('p',`${hidden} earlier completed missions hidden`,'empty'));if(!p.missions.length)section.append(node('p','No missions in this view.','empty'));
+  const unattached=(p.agents||[]).filter(a=>!a.board_mission);if(unattached.length){section.append(node('h3','Live agents'),agents(unattached));}content.append(section);
  }
- if(!data.projects.length)content.append(node('p',data.view==='running'?'Nothing running right now':'No project records yet.'));
- board.replaceChildren(content);
+ if(!data.projects.length)content.append(node('p',data.view==='running'?'Nothing running right now':'No project records yet.','empty'));board.replaceChildren(content);
 }
+function dossierContent(p,m){
+ const box=node('div');const title=node('h2',m.title);title.id='dossier-title';box.append(title,node('span',`${p.project} / ${m.id}`,'meta'));
+ if(needs(m,p)){const ask=node('div',undefined,'sheet-ask');ask.append(node('strong','Needs you'),node('p',m.ask||'A decision is needed. See the activity below.'));box.append(ask);}
+ box.append(node('h3','Goal'),node('p',m.goal||m.title));const facts=node('dl',undefined,'facts');for(const [key,value] of [['Status',m.status],['Owner',m.owner],['Branch',m.branch],['Worktree',m.worktree]])facts.append(node('dt',key),node('dd',value||'Not recorded'));box.append(node('h3','Facts'),facts);
+ if(m.done)box.append(node('p',m.done,'outcome'));
+ box.append(node('h3','Who did what'));const groups=new Map();for(const a of crew(m,p)){const role=a.role||'contributor';if(!groups.has(role))groups.set(role,[]);groups.get(role).push(a);}for(const [role,people] of groups){box.append(node('h4',`${role} · ${people.length}`));for(const a of people){const detail=node('div');detail.append(node('p',`${a.name} · ${a.kind||'agent'} · ${a.status}`,'meta'),missionHistory((m.entries||[]).filter(e=>e.author===a.name),''));const person=node('div',undefined,'person');person.append(fold('person:'+keyFor(p,m)+a.name,a.short||a.name,detail),node('p',a.activity||'No activity recorded.'));box.append(person);}}if(!groups.size)box.append(node('p','No participants recorded.','empty'));
+ box.append(node('h3','Timeline'),missionHistory(m.entries||[],''));box.append(node('h3','Docs'));const docs=node('ul',undefined,'doc-list');for(const d of m.docs||[]){const li=node('li'),a=node('a',d.summary||d.path||d.report,'code');const params=new URLSearchParams({project:p.project,mission:m.id,view:mode});if(d.report)params.set('report',d.report);else{params.set('path',d.path);params.set('root',d.root||'repo');}a.href='/doc?'+params;li.append(a,node('span',` (${d.source})`,'meta'));docs.append(li);}box.append(docs.children.length?docs:node('p','No docs recorded.','empty'));
+ box.append(node('h3','Commits'));const commits=node('ul',undefined,'doc-list');for(const c of m.commits||[]){const li=node('li');li.append(node('span',c.sha+' ','code'),node('span',c.subject));if(c.time)li.append(node('span',' '),timestamp(c.time));commits.append(li);}box.append(commits.children.length?commits:node('p','No commits recorded.','empty'));return box;
+}
+function paintDossier(p,m){const scroll=sheet.scrollTop,active=document.activeElement,focusKey=active?.parentElement?.dataset?.fold,href=active?.getAttribute?.('href');document.querySelector('#dossier-body').replaceChildren(dossierContent(p,m));document.querySelector('#dossier-label').textContent=`${p.project} / ${m.id}`;if(focusKey){[...sheet.querySelectorAll('details')].find(e=>e.dataset.fold===focusKey)?.querySelector('summary')?.focus({preventScroll:true});}else if(href){[...sheet.querySelectorAll('a')].find(e=>e.getAttribute('href')===href)?.focus({preventScroll:true});}sheet.scrollTop=scroll;}
+function openDossier(p,m,button){selection={key:keyFor(p,m),p,m};lastOpener=button;paintDossier(p,m);sheet.showModal();sheet.scrollTop=0;}
+function redraw(){if(!snapshot)return;const y=window.scrollY,focused=document.activeElement,mission=focused?.dataset?.mission;render(snapshot);if(selection){for(const p of snapshot.projects){const m=p.missions.find(m=>keyFor(p,m)===selection.key);if(m){selection={...selection,p,m};break;}}paintDossier(selection.p,selection.m);}if(mission&&!sheet.open){const replacement=[...board.querySelectorAll('[data-mission]')].find(e=>e.dataset.mission===mission);replacement?.focus({preventScroll:true});}window.scrollTo(0,y);}
 async function refresh(){
- if(refreshing)return;
- refreshing=true;const requestedView=view;
- try{const response=await fetch('/board.json?view='+requestedView,{cache:'no-store'});if(!response.ok)throw new Error('Board unavailable');const data=await response.json();if(requestedView!==view)return;render(data);status.textContent='Updated '+new Date().toLocaleTimeString()+' · refreshes every 3 seconds';}
+ if(refreshing)return;refreshing=true;const requestedView=view;
+ try{const response=await fetch('/board.json?view='+requestedView,{cache:'no-store'});if(!response.ok)throw new Error('Board unavailable');const data=await response.json();if(requestedView!==view)return;snapshot=data;redraw();const url=new URL(location.href);if(!selection&&url.searchParams.has('mission')){for(const p of data.projects){const m=p.missions.find(m=>m.id===url.searchParams.get('mission')&&p.project===url.searchParams.get('project'));if(m){openDossier(p,m,null);url.searchParams.delete('mission');window.history.replaceState(null,'',url);break;}}}status.textContent='Updated '+new Date().toLocaleTimeString()+' · refreshes every 3 seconds';}
  catch(error){if(requestedView===view)status.textContent='Refresh failed; retrying in 3 seconds.';}
  finally{refreshing=false;if(requestedView!==view)refresh();}
 }
+function setMode(next,save=true){mode=['list','lanes','timeline'].includes(next)?next:'list';for(const b of document.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));if(save){stored('board-view',mode);const url=new URL(location.href);url.searchParams.set('view',mode);window.history.replaceState(null,'',url);}redraw();}
+const scheme=matchMedia('(prefers-color-scheme: dark)'),theme=document.querySelector('#theme');
+function applyTheme(){document.documentElement.dataset.theme=theme.value==='auto'?(scheme.matches?'dark':'light'):theme.value;}
+theme.value=['auto','light','dark'].includes(stored('board-theme'))?stored('board-theme'):'auto';applyTheme();theme.addEventListener('change',()=>{stored('board-theme',theme.value);applyTheme();});scheme.addEventListener('change',applyTheme);
+for(const button of document.querySelectorAll('[data-mode]'))button.addEventListener('click',()=>setMode(button.dataset.mode));
 for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{view=button.dataset.view;for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b===button));refresh();});
-document.querySelector('#all').addEventListener('change',refresh);
-document.querySelector('#done-agents').addEventListener('change',refresh);
-refresh();setInterval(refresh,3000);
+document.querySelector('#all').addEventListener('change',redraw);
+document.querySelector('#done-agents').addEventListener('change',redraw);
+document.querySelector('#close-dossier').addEventListener('click',()=>sheet.close());
+sheet.addEventListener('close',()=>{selection=null;const key=lastOpener?.dataset.mission;const target=[...board.querySelectorAll('[data-mission]')].find(e=>e.dataset.mission===key);target?.focus({preventScroll:true});});
+window.addEventListener('popstate',()=>setMode(new URL(location.href).searchParams.get('view')||stored('board-view'),false));
+if(new URL(location.href).searchParams.has('project')){view='projects';for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===view));}
+setMode(new URL(location.href).searchParams.get('view')||stored('board-view'));refresh();setInterval(refresh,3000);
 </script></html>'''
+
+
+# Document access is deliberately narrower than a file server: each request
+# rechecks the mission's current registration and the resolved filesystem root.
+DOC_LIMIT = 512 * 1024
+
+
+def read_text_file(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(descriptor, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > DOC_LIMIT:
+            raise ValueError('not a regular file')
+        data = stream.read(DOC_LIMIT + 1)
+    if len(data) > DOC_LIMIT:
+        raise ValueError('document too large')
+    return data.decode('utf-8')
+
+
+def registered_document(project, mission, query):
+    docs = mission.get('docs', [])
+    if query.get('report'):
+        report = query['report'][0]
+        registered = [d for d in docs if d.get('report') == report
+                      and float(d.get('expires', 0)) > time.time()]
+        if not re.fullmatch(r'[rm][0-9a-f]{12}', report) or len(registered) != 1:
+            raise ValueError('unregistered report')
+        state = Path(os.environ.get('XDG_STATE_HOME', str(Path.home() / '.local/state'))) / 'tmux-agents'
+        matches = [p for p in state.glob(f'*/messages/{report}.txt')
+                   if p.is_file() and not p.is_symlink()
+                   and p.stat().st_mtime + 604800 > time.time()]
+        if len(matches) != 1:
+            raise ValueError('missing or ambiguous report')
+        return registered[0].get('summary') or report, read_text_file(matches[0]), registered[0]
+    path = query.get('path', [''])[0]
+    root_name = query.get('root', ['repo'])[0]
+    registered = [d for d in docs if d.get('path') == path and d.get('root', 'repo') == root_name]
+    if len(registered) != 1 or root_name not in ('repo', 'worktree'):
+        raise ValueError('unregistered document')
+    repo = project.get('repo', '')
+    if not repo or not Path(repo).is_absolute():
+        raise ValueError('missing repository')
+    root = Path(repo)
+    if root_name == 'worktree':
+        worktree = mission.get('worktree', '')
+        if not worktree:
+            raise ValueError('missing worktree')
+        root = root / worktree
+    root = root.resolve(strict=True)
+    candidate = (root / path).resolve(strict=True)
+    candidate.relative_to(root)
+    if candidate.suffix.lower() != '.md' or not candidate.is_file():
+        raise ValueError('not Markdown')
+    return path, read_text_file(candidate), registered[0]
+
+
+def document_url(project, mission, doc, view='list'):
+    values = {'project': project['project'], 'mission': mission['id'], 'view': view}
+    if 'report' in doc:
+        values['report'] = doc['report']
+    else:
+        values.update(path=doc['path'], root=doc.get('root', 'repo'))
+    return '/doc?' + urlencode(values)
+
+
+def markdown(text, link):
+    """Small, escaped Markdown subset; no embedded HTML or image fetching."""
+    def inline(value, depth=0):
+        value = html.escape(value, quote=True)
+        if depth > 8:
+            return value
+        pattern = r'(`+)(.+?)\1|\[([^\]\n]+)\]\(([^\s)]+)\)|(\*\*|__)(.+?)\5|(?<!\w)(\*|_)([^\n]+?)\7(?!\w)'
+        def token(match):
+            if match[1]:
+                return '<code>' + match[2] + '</code>'
+            if match[3] is not None:
+                target = link(html.unescape(match[4]))
+                label = inline(html.unescape(match[3]), depth + 1)
+                return '<a href="' + html.escape(target, quote=True) + '">' + label + '</a>' if target else label
+            tag, content = ('strong', match[6]) if match[5] else ('em', match[8])
+            return '<' + tag + '>' + inline(html.unescape(content), depth + 1) + '</' + tag + '>'
+        return re.sub(pattern, token, value)
+
+    def blocks(lines, depth=0):
+        if depth > 32:
+            return '<p>' + html.escape('\n'.join(lines)) + '</p>'
+        result, i = [], 0
+        while i < len(lines):
+            line = lines[i]
+            if not line.strip():
+                i += 1
+                continue
+            fence = re.match(r'^\s*(`{3,}|~{3,})(.*)$', line)
+            if fence:
+                body = []
+                i += 1
+                while i < len(lines) and not re.fullmatch(r'\s*' + re.escape(fence[1][0]) + '{' + str(len(fence[1])) + r',}\s*', lines[i]):
+                    body.append(lines[i]); i += 1
+                result.append('<pre><code>' + html.escape('\n'.join(body)) + '</code></pre>')
+                i += 1
+                continue
+            heading = re.match(r'^(#{1,6})\s+(.+)', line)
+            if heading:
+                level = str(len(heading[1]))
+                slug = re.sub(r'[^\w -]', '', heading[2].lower()).replace(' ', '-')
+                result.append(f'<h{level} id="{html.escape(slug, quote=True)}">{inline(heading[2])}</h{level}>')
+                i += 1
+                continue
+            if re.match(r'^\s*>', line):
+                quote = []
+                while i < len(lines) and re.match(r'^\s*>', lines[i]):
+                    quote.append(re.sub(r'^\s*> ?', '', lines[i])); i += 1
+                result.append('<blockquote>' + blocks(quote, depth + 1) + '</blockquote>')
+                continue
+            item = re.match(r'^(\s*)([-+*]|\d+[.)])\s+(.+)', line)
+            if item:
+                indent = len(item[1]); ordered = item[2][0].isdigit(); entries = []
+                while i < len(lines):
+                    current = re.match(r'^(\s*)([-+*]|\d+[.)])\s+(.+)', lines[i])
+                    if not current or len(current[1]) != indent or current[2][0].isdigit() != ordered:
+                        break
+                    body = [current[3]]; i += 1
+                    while i < len(lines) and (not lines[i].strip() or len(lines[i])-len(lines[i].lstrip()) > indent):
+                        if lines[i].strip():
+                            body.append(lines[i][min(len(current[0])-len(current[3]), len(lines[i])-len(lines[i].lstrip())):])
+                        else:
+                            body.append('')
+                        i += 1
+                    entries.append('<li>' + blocks(body, depth + 1) + '</li>')
+                tag = 'ol' if ordered else 'ul'
+                result.append('<' + tag + '>' + ''.join(entries) + '</' + tag + '>')
+                continue
+            if i + 1 < len(lines) and '|' in line and re.fullmatch(r'\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*', lines[i+1]):
+                cells = lambda row: row.strip().strip('|').split('|')
+                head = '<tr>' + ''.join('<th>' + inline(c.strip()) + '</th>' for c in cells(line)) + '</tr>'
+                i += 2; rows = []
+                while i < len(lines) and '|' in lines[i] and lines[i].strip():
+                    rows.append('<tr>' + ''.join('<td>' + inline(c.strip()) + '</td>' for c in cells(lines[i])) + '</tr>'); i += 1
+                result.append('<div class="table-scroll"><table><thead>' + head + '</thead><tbody>' + ''.join(rows) + '</tbody></table></div>')
+                continue
+            paragraph = [line]; i += 1
+            while i < len(lines) and lines[i].strip() and not re.match(r'^\s*(#{1,6}\s|>|[-+*]\s|\d+[.)]\s|`{3,}|~{3,})', lines[i]):
+                if i + 1 < len(lines) and '|' in lines[i] and re.match(r'^\s*\|?\s*:?-+', lines[i+1]):
+                    break
+                paragraph.append(lines[i]); i += 1
+            result.append('<p>' + inline('\n'.join(paragraph)) + '</p>')
+        return ''.join(result)
+    return blocks(text.expandtabs(4).splitlines())
+
+
+def document_page(project, mission, doc, title, text, view):
+    def link(target):
+        url = urlsplit(target)
+        if url.scheme in ('http', 'https') and url.netloc:
+            return target
+        if target.startswith('#'):
+            return target
+        if url.scheme or url.netloc or url.query or not url.path.lower().endswith('.md'):
+            return None
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(doc.get('path', '')), unquote(url.path)))
+        matches = [d for d in mission.get('docs', []) if d.get('path') == path and d.get('root', 'repo') == doc.get('root', 'repo')]
+        if len(matches) == 1:
+            return document_url(project, mission, matches[0], view) + ('#' + url.fragment if url.fragment else '')
+        return None
+    style = PAGE.split('<style>', 1)[1].split('</style>', 1)[0]
+    back = '/?' + urlencode({'view': view, 'project': project['project'], 'mission': mission['id']})
+    return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>' + html.escape(title) + '</title><style>' + style + '''
+.doc{max-width:820px;margin:auto;padding:24px 20px 60px;overflow-wrap:anywhere}.doc h1,.doc h2,.doc h3,.doc h4{margin:24px 0 12px}.doc p,.doc ul,.doc ol,.doc pre,.doc blockquote{margin:12px 0}.doc li p{margin:4px 0}.doc a{color:var(--accent)}.doc pre{padding:14px;background:var(--track);white-space:pre-wrap;overflow-wrap:anywhere}.doc code{font-size:.9em}.doc blockquote{border-left:3px solid var(--line);padding-left:16px}.table-scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:8px;text-align:left}
+</style><header><div class="top"><a href="''' + html.escape(back, quote=True) + '''">Back to mission dossier</a><label>Theme <select id="theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div></header><main class="doc">'''
+            + '<p class="meta">' + html.escape(project['project'] + ' / ' + mission['id'] + ' / ' + title) + '</p>'
+            + markdown(text, link) + '''</main><script>
+const theme=document.querySelector('#theme'),scheme=matchMedia('(prefers-color-scheme: dark)');
+try{theme.value=localStorage.getItem('board-theme')||'auto';}catch(_){}
+function apply(){document.documentElement.dataset.theme=theme.value==='auto'?(scheme.matches?'dark':'light'):theme.value;}
+theme.addEventListener('change',()=>{try{localStorage.setItem('board-theme',theme.value);}catch(_){}apply();});scheme.addEventListener('change',apply);apply();
+</script></html>''')
 
 
 def make_handler(board_command):
@@ -145,6 +336,27 @@ def make_handler(board_command):
             url = urlsplit(self.path)
             if url.path == '/':
                 self.respond(200, PAGE.encode(), 'text/html; charset=utf-8')
+            elif url.path == '/doc':
+                query = parse_qs(url.query)
+                try:
+                    result = subprocess.run([str(board_command), '--json', '--projects'],
+                                            capture_output=True, check=True, timeout=15)
+                    projects = json.loads(result.stdout)['projects']
+                    matches = [(p, m) for p in projects for m in p['missions']
+                               if m['id'] == query.get('mission', [''])[0]
+                               and (not query.get('project') or p['project'] == query['project'][0])]
+                    if len(matches) != 1:
+                        raise ValueError('ambiguous or missing mission')
+                    project, mission = matches[0]
+                    title, content, doc = registered_document(project, mission, query)
+                    view = query.get('view', ['list'])[0]
+                    if view not in ('list', 'lanes', 'timeline'):
+                        view = 'list'
+                    page = document_page(project, mission, doc, title, content, view)
+                except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
+                    self.respond(404, b'Not found\n', 'text/plain; charset=utf-8')
+                    return
+                self.respond(200, page.encode(), 'text/html; charset=utf-8')
             elif url.path == '/board.json':
                 view = parse_qs(url.query).get('view', ['current'])[0]
                 if view not in ('current', 'running', 'projects'):

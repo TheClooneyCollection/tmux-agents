@@ -75,6 +75,8 @@ tmux-agents start chain
 tmux-agents board --watch
 ```
 
+网页看板提供 **List**（列表）、**Lanes**（状态分栏）和 **Timeline**（代理时间线），共用浅色／深色主题；任务详情展示目标、参与者、历史和可直接阅读的文档。
+
 done agent 默认折叠。未完成的任务若所有 agent 都已 done，仍显示最近活动的 agent。在 watch 中按 `d`，或在网页勾选 **Show done agents** 即可全部展开。
 
 在 watch 中按 `r`（或使用 `--running`）查看各项目正在推进的工作：working、needs-you、permission 和 message-waiting 状态的 agent，以及它们的祖先节点。任务仅在带任务标记的 agent 或 owner 树中有活动 agent 时显示；只有空闲 agent 的项目会隐藏。
