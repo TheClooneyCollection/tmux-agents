@@ -77,6 +77,8 @@ tmux-agents board --watch
 
 网页看板提供 **List**（列表）、**Lanes**（状态分栏）和 **Timeline**（代理时间线），共用浅色／深色主题；代理以表情头像与简称展示；任务详情包含目标、Team 成员时间线筛选和可直接阅读的文档。
 
+用 `mission add/set --doc PATH` 注册已有文档，用 `--worktree PATH` 指定工作树；两者均从当前目录解析路径。[任务指南](docs/guide.md#project-missions)说明路径存储和删除方式。网页文档无法打开时会解释原因，并提供返回任务详情的链接。
+
 done agent 默认折叠。未完成的任务若所有 agent 都已 done，仍显示最近活动的 agent。在 watch 中按 `d`，或在网页勾选 **Show done agents** 即可全部展开。
 
 在 watch 中按 `r`（或使用 `--running`）查看各项目正在推进的工作：working、needs-you、permission 和 message-waiting 状态的 agent，以及它们的祖先节点。任务仅在带任务标记的 agent 或 owner 树中有活动 agent 时显示；只有空闲 agent 的项目会隐藏。

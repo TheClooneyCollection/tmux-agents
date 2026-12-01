@@ -6,7 +6,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 usage() {
   cat <<'HELP'
 usage: tmux-agents mission COMMAND [--from ME] [arguments]
-  add TITLE [--owner NAME] [--status S] [--branch B] [--worktree W] [--goal TEXT]
+  add TITLE [--owner NAME] [--status S] [--branch B] [--worktree W] [--goal TEXT] [--doc PATH]...
   set ID [--title T] [--owner N] [--status S] [--branch B] [--worktree W] [--goal TEXT]
          [--doc PATH|--remove-doc PATH]... [--notify PEER [--notice]]
   done ID TEXT [--notify NAME]
@@ -37,7 +37,7 @@ while [ "$#" -gt 0 ]; do
       option="$1"; [ "$#" -ge 2 ] || die "missing value for $option"
       valid_value "$2" "$option"
       case "$option" in
-        --doc|--remove-doc) [ "$command" = set ] || die "$option requires set"; [ -n "$2" ] || die "$option needs a path"; doc_ops+=("$option"); doc_paths+=("$2") ;;
+        --doc|--remove-doc) case "$command:$option" in set:*|add:--doc) ;; *) die "$option requires set" ;; esac; [ -n "$2" ] || die "$option needs a path"; doc_ops+=("$option"); doc_paths+=("$2") ;;
         --from) from="$2" ;;
         --notify) case "$command" in set|done) ;; *) die '--notify requires set or done' ;; esac; [ -n "$2" ] || die '--notify needs a name'; case "$2" in -*) die '--notify needs a peer name, not an option' ;; esac; notify="$2" ;;
         --kind) [ "$command" = log ] || die '--kind requires log'; kind="$2" ;;
@@ -65,6 +65,14 @@ case "$kind" in progress|decision|decision-request|needs-decision|report|handoff
 case "$count" in ''|*[!0-9]*) die '--log must be a nonnegative integer' ;; esac
 for ((i=0; i<${#keys[@]}; i++)); do
   case "${keys[i]}" in title|owner) [ -n "${values[i]}" ] || die "${keys[i]} must not be empty" ;; esac
+  if [ "${keys[i]}" = worktree ]; then
+    values[i]="$(perl -MCwd=abs_path -MFile::Spec -e '
+      my $path=File::Spec->rel2abs($ARGV[0]);
+      die "worktree directory not found: $path\n" unless -d $path;
+      print abs_path($path);
+    ' -- "${values[i]}")" || exit 1
+    valid_value "${values[i]}" --worktree
+  fi
   if [ "${keys[i]}" = status ]; then
     case "${values[i]}" in design|plan-ready|active|needs-decision|ready-to-push|done) ;; *) die 'unknown mission status' ;; esac
   fi
@@ -113,7 +121,7 @@ fi
 get() { awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); value=$0} END {printf "%s", value}' "$file"; }
 # Rewrite only named fields; preserve unknown keys and literal backslashes.
 write_record() {
-  local line key j k replaced
+  local line key j k replaced worktree classified root
   tmp="$(mktemp "$dir/.mission.XXXXXX")" || die 'cannot create temporary record'
   if [ -n "$file" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
@@ -128,11 +136,32 @@ write_record() {
     [ "$replaced" = 1 ] || printf '%s=%s\n' "${keys[j]}" "${values[j]}"
   done >> "$tmp"
   if [ "${#doc_ops[@]}" -gt 0 ]; then
-    # Repeated doc= lines preserve literal paths and old readers ignore them.
+    # Resolve additions against the caller, never reinterpret stored removal paths.
+    worktree="$(awk -F= '$1=="worktree" {sub(/^[^=]*=/,""); value=$0} END {printf "%s",value}' "$tmp")"
+    # Repeated doc= lines remain readable by older clients; doc-root= fixes ambiguity.
     for ((j=0; j<${#doc_ops[@]}; j++)); do
-      DOC_PATH="${doc_paths[j]}" awk '!(index($0,"doc=")==1 && substr($0,5)==ENVIRON["DOC_PATH"])' "$tmp" > "$tmp.docs"
+      root=''
+      if [ "${doc_ops[j]}" = --doc ]; then
+        classified="$(perl -MCwd -MFile::Basename -MFile::Spec -e '
+          require $ARGV[0];
+          my $path=File::Spec->rel2abs($ARGV[1]);
+          die "document file not found: $path\n" unless -f $path;
+          my $repo=board_repo_root(Cwd::getcwd()) || Cwd::getcwd();
+          my $worktree=$ARGV[2] ? File::Spec->rel2abs($ARGV[2],$repo) : "";
+          my $doc=board_doc(Cwd::abs_path($path),"set",$repo,$worktree,0);
+          if (File::Spec->file_name_is_absolute($doc->{path})) {
+            $doc={root=>"repo",path=>File::Spec->abs2rel(Cwd::abs_path($path),$repo)};
+          }
+          print "$doc->{root}:$doc->{path}";
+        ' "$here/tmux-agents-board-git.pl" "${doc_paths[j]}" "$worktree")" || exit 1
+        root="${classified%%:*}"; doc_paths[j]="${classified#*:}"
+        valid_value "${doc_paths[j]}" --doc
+      fi
+      DOC_PATH="${doc_paths[j]}" awk '!(index($0,"doc=")==1 && substr($0,5)==ENVIRON["DOC_PATH"]) && !(index($0,"doc-root=repo:")==1 && substr($0,15)==ENVIRON["DOC_PATH"]) && !(index($0,"doc-root=worktree:")==1 && substr($0,19)==ENVIRON["DOC_PATH"])'  "$tmp" > "$tmp.docs"
       cat "$tmp.docs" > "$tmp"; rm "$tmp.docs"
-      [ "${doc_ops[j]}" != --doc ] || printf 'doc=%s\n' "${doc_paths[j]}" >> "$tmp"
+      if [ "${doc_ops[j]}" = --doc ]; then
+        printf 'doc=%s\ndoc-root=%s:%s\n' "${doc_paths[j]}" "$root" "${doc_paths[j]}" >> "$tmp"
+      fi
     done
   fi
   mv "$tmp" "$dir/$id.mission" || die 'cannot publish mission record'

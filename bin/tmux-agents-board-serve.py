@@ -188,6 +188,10 @@ def read_text_file(path):
     return data.decode('utf-8')
 
 
+class DocumentUnavailable(ValueError):
+    """A safe, user-facing reason without filesystem exception details."""
+
+
 def registered_document(project, mission, query):
     docs = mission.get('docs', [])
     if query.get('report'):
@@ -195,34 +199,44 @@ def registered_document(project, mission, query):
         registered = [d for d in docs if d.get('report') == report
                       and float(d.get('expires', 0)) > time.time()]
         if not re.fullmatch(r'[rm][0-9a-f]{12}', report) or len(registered) != 1:
-            raise ValueError('unregistered report')
+            raise DocumentUnavailable('This report is not registered or has expired')
         state = Path(os.environ.get('XDG_STATE_HOME', str(Path.home() / '.local/state'))) / 'tmux-agents'
         matches = [p for p in state.glob(f'*/messages/{report}.txt')
                    if p.is_file() and not p.is_symlink()
                    and p.stat().st_mtime + 604800 > time.time()]
         if len(matches) != 1:
-            raise ValueError('missing or ambiguous report')
+            raise DocumentUnavailable('This report is unavailable')
         return registered[0].get('summary') or report, read_text_file(matches[0]), registered[0]
     path = query.get('path', [''])[0]
     root_name = query.get('root', ['repo'])[0]
     registered = [d for d in docs if d.get('path') == path and d.get('root', 'repo') == root_name]
     if len(registered) != 1 or root_name not in ('repo', 'worktree'):
-        raise ValueError('unregistered document')
+        raise DocumentUnavailable(f"This document is not registered for {mission['id']}")
     repo = project.get('repo', '')
     if not repo or not Path(repo).is_absolute():
-        raise ValueError('missing repository')
+        raise DocumentUnavailable('No repository is recorded')
     root = Path(repo)
     if root_name == 'worktree':
         worktree = mission.get('worktree', '')
         if not worktree:
-            raise ValueError('missing worktree')
+            raise DocumentUnavailable(f"{mission['id']} has no worktree recorded")
         root = root / worktree
-    root = root.resolve(strict=True)
-    candidate = (root / path).resolve(strict=True)
-    candidate.relative_to(root)
-    if candidate.suffix.lower() != '.md' or not candidate.is_file():
-        raise ValueError('not Markdown')
-    return path, read_text_file(candidate), registered[0]
+    # Check containment before existence: errors must never expose outside paths.
+    root = root.resolve()
+    candidate = (root / path).resolve()
+    try:
+        relative = candidate.relative_to(root)
+    except ValueError:
+        raise DocumentUnavailable('This document is outside its registered root') from None
+    if candidate.suffix.lower() != '.md':
+        raise DocumentUnavailable('Not a Markdown file')
+    if not candidate.is_file():
+        raise DocumentUnavailable(f'File not found at {relative} (root: {root_name})')
+    try:
+        content = read_text_file(candidate)
+    except (OSError, ValueError):
+        raise DocumentUnavailable('This document could not be read (requires a regular UTF-8 Markdown file within the size limit)') from None
+    return path, content, registered[0]
 
 
 def document_url(project, mission, doc, view='list'):
@@ -319,7 +333,7 @@ def markdown(text, link):
     return blocks(text.expandtabs(4).splitlines())
 
 
-def document_page(project, mission, doc, title, text, view):
+def document_page(project, mission, doc, title, text, view, reason=None):
     def link(target):
         url = urlsplit(target)
         if url.scheme in ('http', 'https') and url.netloc:
@@ -340,7 +354,7 @@ def document_page(project, mission, doc, title, text, view):
 .doc{max-width:820px;margin:auto;padding:24px 20px 60px;overflow-wrap:anywhere}.doc h1,.doc h2,.doc h3,.doc h4{margin:24px 0 12px}.doc p,.doc ul,.doc ol,.doc pre,.doc blockquote{margin:12px 0}.doc li p{margin:4px 0}.doc a{color:var(--accent)}.doc pre{padding:14px;background:var(--track);white-space:pre-wrap;overflow-wrap:anywhere}.doc code{font-size:.9em}.doc blockquote{border-left:3px solid var(--line);padding-left:16px}.table-scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:8px;text-align:left}
 </style><header><div class="top"><a href="''' + html.escape(back, quote=True) + '''">Back to mission dossier</a><label>Theme <select id="theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div></header><main class="doc">'''
             + '<p class="meta">' + html.escape(project['project'] + ' / ' + mission['id'] + ' / ' + title) + '</p>'
-            + markdown(text, link) + '''</main><script>
+            + ('<h1>Document unavailable</h1><p>' + html.escape(reason) + '</p>' if reason is not None else markdown(text, link)) + '''</main><script>
 const theme=document.querySelector('#theme'),scheme=matchMedia('(prefers-color-scheme: dark)');
 try{theme.value=localStorage.getItem('board-theme')||'auto';}catch(_){}
 function apply(){document.documentElement.dataset.theme=theme.value==='auto'?(scheme.matches?'dark':'light'):theme.value;}
@@ -381,6 +395,11 @@ def make_handler(board_command):
                 self.respond(200, PAGE.encode(), 'text/html; charset=utf-8')
             elif url.path == '/doc':
                 query = parse_qs(url.query)
+                view = query.get('view', ['list'])[0]
+                if view not in ('list', 'lanes', 'timeline'):
+                    view = 'list'
+                project = {'project': query.get('project', [''])[0]}
+                mission = {'id': query.get('mission', [''])[0]}
                 try:
                     result = subprocess.run([str(board_command), '--json', '--projects'],
                                             capture_output=True, check=True, timeout=15)
@@ -389,15 +408,14 @@ def make_handler(board_command):
                                if m['id'] == query.get('mission', [''])[0]
                                and (not query.get('project') or p['project'] == query['project'][0])]
                     if len(matches) != 1:
-                        raise ValueError('ambiguous or missing mission')
+                        raise DocumentUnavailable('This mission is missing or ambiguous')
                     project, mission = matches[0]
                     title, content, doc = registered_document(project, mission, query)
-                    view = query.get('view', ['list'])[0]
-                    if view not in ('list', 'lanes', 'timeline'):
-                        view = 'list'
                     page = document_page(project, mission, doc, title, content, view)
-                except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
-                    self.respond(404, b'Not found\n', 'text/plain; charset=utf-8')
+                except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as error:
+                    reason = str(error) if isinstance(error, DocumentUnavailable) else 'This document is unavailable'
+                    page = document_page(project, mission, {}, 'Document unavailable', '', view, reason=reason)
+                    self.respond(404, page.encode(), 'text/html; charset=utf-8')
                     return
                 self.respond(200, page.encode(), 'text/html; charset=utf-8')
             elif url.path == '/board.json':
