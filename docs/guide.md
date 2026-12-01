@@ -380,7 +380,7 @@ To resume a closed child in the current shell pane, run `tmux-spawn --resume-id 
 | Role | Lifecycle |
 | --- | --- |
 | Ordinary helper | Task-specific; parent dismisses when finished. |
-| `--member` | Long-lived; excluded from default list, ordinary chip counts and done cleanup. `ctrl-a` reveals it; attention still appears. Close explicitly. |
+| `--member` | Long-lived; hidden members appear in the default list as `member of <owner>`, scoped through their parent chain by `ctrl-t`. Visible members require `ctrl-a`; attention still appears globally. Excluded from ordinary chip counts and done cleanup. Close explicitly. |
 
 Only top-level callers can create members, including for another owner. Existing agents cannot convert to members; restart the chain.
 

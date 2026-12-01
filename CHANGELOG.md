@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Show hidden members in the default agent list with their owner, respecting window scope and the configured session prefix. Visible members still require `ctrl-a`; ordinary chip counts and done cleanup continue to exclude members.
+
 ## v2.6.0 (2026-12-01)
 
 - Read message and spawn input before queue locks, reject missing recipients, and bound stdin reads to two seconds. Positional messages accept idle pipes without waiting and reject conflicting stdin. Identity and queue lock waits fail after five seconds with the lock path.
