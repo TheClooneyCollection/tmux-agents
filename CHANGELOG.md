@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## v2.6.0 (2026-12-01)
 
 - Resolve mission document and worktree paths from the caller's current directory, reject missing files or directories, and preserve document roots. Register docs during mission creation too; unavailable web docs now explain why and link back to their dossier.
 
-- Show role emoji and short names in web mission chips, explain their status markers in a legend, and filter dossier timelines by Team member. Main stays out of mission rows; overflow chips open the full team.
+- Show role emoji and short names in web mission chips, explain their status markers in a legend, label dossier timeline entries with author chips, and filter timelines by Team member. Main stays out of mission rows; overflow chips open the full team.
 
 - Keep an empty Needs you lane neutral, infer missing avatar roles from agent names, and show unrecognized roles as a neutral question-mark emoji in the web board.
 
