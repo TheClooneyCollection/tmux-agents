@@ -546,7 +546,7 @@ switch resets the selection to the first row. The one-shot
 flags are `--running` and `--projects`. Projects are the directories under the
 missions state directory. Multiple projects are separated by a blank line and a dim
 terminal-width rule, or a spaced horizontal divider on the web. A single project has no divider. Arrow keys or `j`/`k` select a mission; Enter or Space expands
-or folds its full log. The selected row keeps its `>` cursor; `▸` means collapsed history and `▾` means expanded history. Missions without logs have no fold marker, and Enter or Space shows a muted `no history yet` line. The web shows `No history yet` instead of an empty History control. `--log N` prints each displayed mission's last N log lines
+or folds its full log. The selected row keeps its `>` cursor; `▸` means collapsed history and `▾` means expanded history. Missions without logs have no fold marker, and Enter or Space shows a muted `no history yet` line. The web dossier shows `No history yet` when its timeline is empty. `--log N` prints each displayed mission's last N log lines
 (`0` hides logs). Log lines show elapsed time, kind and text. Web history uses structured entries with relative times, full timestamps on hover, completion checks and wrapped text aligned in its own column; mission updates also use relative time. The running view
 shows working, needs-you, permission and message-waiting agents with their ancestors. Idle, done and unknown siblings are hidden. Unfinished missions appear only when a tagged agent or their owner has active work, including active descendants; projects without active agents, including idle pinned mains, are omitted. The terminal, JSON and web running views use the same filter. Press `a` to toggle earlier done missions immediately, including their
 completion outcomes; `--all` starts expanded. Done agents fold by default into dim `✓ N done` summaries beneath their parent, or at the end of the root group. Counts include folded descendants. If every attached agent in a non-done mission is done, its most recently active agent stays visible with its last report; the rest fold. Recency uses state-change time, with snapshot order breaking ties. Same-mission tags preserve the parent tree, so workers remain nested under their interface. Pinned mains and done ancestors of non-done agents stay visible and are excluded from folded counts; idle agents remain visible outside the running filter. Press `d` to show or fold done agents; the web has a matching **Show done agents** checkbox. JSON retains all agents in the selected view. Expanded history wraps by display width with continuation text aligned after the time and kind; very narrow panes put metadata above the text. Mission and agent rows remain truncated. A dim footer wraps all keys across as many lines as needed, also
@@ -610,10 +610,38 @@ project. Done folding and log tails only affect presentation, not JSON history.
 `tmux-agents board --serve [PORT]` serves a read-only, phone-friendly page and
 `/board.json?view=current|running|projects`. It requires Python 3, binds only
 `127.0.0.1`, and defaults to port `8765`; port `0` chooses a free port and prints
-its URL. The page polls every three seconds, switches the same three views,
-keeps expanded mission histories open between refreshes, and can show earlier
-completed missions. Stop the foreground server with Ctrl-C. Snapshot failures
-show a retry message without discarding the previous board.
+its URL. Scope controls select Current project, Running or All projects independently
+of the **List**, **Lanes** and **Timeline** layout control. The layout persists in
+local storage and `?view=list|lanes|timeline`; a URL selection takes precedence.
+**Auto**, **Light** and **Dark** use one palette throughout; Auto follows the
+system preference. Body text has at least 7:1 contrast in both themes.
+
+Every layout starts with **Needs you**. Lanes group active/design missions under
+Running, plan-ready/ready-to-push under Ready for you, and today's completions
+under Done today. List keeps one compact mission row; Timeline shows each
+participant's first-to-latest activity, striped working bars, decision diamonds
+and needs-you rings. This is an activity span, not measured working time.
+**Show earlier completed missions** reveals older completions in all layouts;
+**Show done agents** reveals completed contributors and live-tree rows.
+
+Click a mission, participant or timeline bar to open its dossier. On desktop it
+is a side sheet; on phones it is a bottom sheet. It contains the current ask,
+goal (falling back to the title), status/owner/branch/worktree facts, contributors
+grouped by role, full timeline, docs and commits. Historical contributors remain
+available in the dossier regardless of the board's done-agent toggle. Escape or
+Close dismisses it and restores focus. Polling every three seconds preserves the
+view, open dossier, expanded participant entries and scroll positions. Snapshot
+failures show a retry message without discarding the previous board.
+
+Registered docs open as readable HTML at `/doc`, using the same theme and a back
+link to the dossier. Supported Markdown includes headings, paragraphs, nested
+lists, fenced/inline code, links, emphasis, blockquotes and tables. Raw HTML is
+escaped. Links allow HTTP(S), anchors and relative `.md` paths registered for the
+same mission. File access is restricted to registered `.md` files resolved inside
+the project repository or mission worktree, capped at 512 KiB. Registered,
+unexpired retained reports use the same unique nonsymlink message lookup as
+`tmux-read`; missing, ambiguous, expired, oversize or unsafe requests return 404.
+This does not expose a general file browser. Stop the foreground server with Ctrl-C.
 
 To reach it from your phone, run `tailscale serve --bg http://127.0.0.1:8765`
 in another terminal and open the printed HTTPS URL on a device in your tailnet.

@@ -106,7 +106,7 @@ try:
  assert headers['Content-Type']=='text/html; charset=utf-8'
  assert b'name="viewport"' in page and b'3000' in page
  assert b"node('details')" in page and b'textContent=text' in page
- assert b'id="done-agents"' in page and b"document.querySelector('#done-agents').addEventListener('change',refresh)" in page
+ assert b'id="done-agents"' in page and b"document.querySelector('#done-agents').addEventListener('change',redraw)" in page
  assert b'innerHTML' not in page and malicious.encode() not in page
  assert b'hr{border:0;border-top:1px solid' in page and b'margin:2rem 0' in page
  assert all(f'data-view="{v}"'.encode() in page for v in ('current','running','projects'))
@@ -115,7 +115,7 @@ try:
  mission=next(m for m in current['projects'][0]['missions'] if m['id']=='M1')
  assert mission['title']==malicious and len(mission['log'])==2, mission
  assert mission['entries']==[dict(time=1,author='claude-tmux-agents-reviewer',short_author='reviewer',kind='progress',text=malicious),dict(time=2,author='author',short_author='author',kind='done',text='Full history')],mission
- assert b'grid-template-columns:5rem 6rem minmax(0,1fr)' in page and b'@media(max-width:480px)' in page
+ assert b'grid-template-columns:5rem minmax(0,1fr)' in page and b'@media(max-width:480px)' in page
  # A completed mission must not import a foreign live pane by owner name.
  done_record=(missions/'M2.mission').read_text()
  (missions/'M2.mission').write_text(done_record.replace('owner=absent','owner=former-owner'))
@@ -143,115 +143,194 @@ try:
   nested_views.append(snapshot)
  fixture.write_text('')
 
- # Execute the served UI against a minimal DOM, recording text as literal text.
- script=page.decode().split('<script>')[1].split('</script>')[0].split('async function refresh()')[0]
+ # Execute the actual page script with a small DOM and explicit snapshot/clock inputs.
+ script=page.decode().split('<script>')[1].split('</script>')[0]
  dom=r'''
 const assert=require('assert');
 class Element {
- constructor(tag){this.tag=tag;this.children=[];this.textContent='';}
+ constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.dataset={};this.style={setProperty(){}};this.events={};this.attrs={};this.scrollTop=0;this.isConnected=true;}
  append(...children){this.children.push(...children);}
  replaceChildren(...children){this.children=children;}
- addEventListener(){}
+ addEventListener(name,fn){this.events[name]=fn;}
+ setAttribute(name,value){this.attrs[name]=value;}
+ querySelectorAll(selector){return all(this).filter(e=>selector==='[data-mission]'&&e.dataset.mission);}
+ focus(){document.activeElement=this;}
+ showModal(){this.open=true;}
+ close(){this.open=false;this.events.close?.();}
  set innerHTML(value){throw Error('unsafe HTML');}
 }
-const target=new Element('main'), doneToggle=new Element('input');
-const document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),querySelector:selector=>selector==='#done-agents'?doneToggle:target};
-Date.now=()=>14402000;
 function all(e){return [e,...e.children.flatMap(all)];}
+function texts(e){return all(e).map(e=>e.textContent);}
+const elements=new Map(['board','status','dossier','dossier-body','dossier-label','theme','all','done-agents','close-dossier'].map(id=>[id,new Element(id)]));
+const modes=['list','lanes','timeline'].map(mode=>{const b=new Element('button');b.dataset.mode=mode;return b;});
+const scopes=['current','running','projects'].map(view=>{const b=new Element('button');b.dataset.view=view;return b;});
+const document={createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),querySelector:s=>elements.get(s.slice(1)),querySelectorAll:s=>s==='[data-mode]'?modes:scopes,documentElement:new Element('html')};
+const target=elements.get('board'),doneToggle=elements.get('done-agents');
+const memory=new Map([['board-view','lanes']]);
+const localStorage={getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)};
+const location={href:'http://localhost/?view=timeline'};
+const window={scrollY:240,scrollTo(x,y){this.scrollY=y;},history:{replaceState(a,b,url){location.href=String(url);}},addEventListener(){}};
+const media={matches:true,addEventListener(){}};
+const matchMedia=()=>media;
+let responseData={view:'current',projects:[]}, failFetch=false;
+const fetch=async()=>{if(failFetch)throw Error('offline');return {ok:true,json:async()=>responseData};};
+const setInterval=()=>{};
+Date.now=()=>14402000;
 '''
  checks=r'''
+(async()=>{
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(modes[2].attrs['aria-pressed'],'true'); // URL wins over storage.
+assert.equal(document.documentElement.dataset.theme,'dark');
+elements.get('theme').value='light';elements.get('theme').events.change();
+assert.equal(document.documentElement.dataset.theme,'light');assert.equal(memory.get('board-theme'),'light');
 assert.equal(relativeTime(2),'4h ago');
-for(const data of NESTED_VIEWS){
- render(data);
- const parent=all(target).find(e=>e.tag==='li'&&e.textContent.startsWith('tagged10 ·'));
- assert(parent,all(target).map(e=>e.textContent));
- assert(parent.textContent.includes(' · done'));
- assert.equal(parent.className,'agent-done');
- const children=parent.children.find(e=>e.tag==='ul');
- for(const name of ['tagged11','tagged12'])assert(children.children.some(e=>e.textContent.startsWith(name+' ·')));
- const counts=all(target).filter(e=>/^✓ [0-9]+ done$/.test(e.textContent)).map(e=>e.textContent);
- assert.deepEqual(counts,data.view==='running'?[]:['✓ 2 done']);
-}
-
 function agent(name,status='done',children=[],role=''){return {name,status,children,role,kind:'codex',model:'default',activity:'-'};}
-const foldedData={projects:[{project:'fold',missions:[],agents:[agent('main','done',[agent('finished','done',[agent('nested')]),agent('parent','done',[agent('active','working')]),agent('idle','idle')],'main'),agent('orphan')]}]};
-render(foldedData);
-let folded=all(target).map(e=>e.textContent);
-assert(folded.includes('✓ 2 done')&&folded.includes('✓ 1 done'),folded);
-for(const name of ['main','parent','active','idle'])assert(folded.some(t=>t.startsWith(name+' ·')),folded);
-assert(!folded.some(t=>t.startsWith('finished ·')||t.startsWith('nested ·')||t.startsWith('orphan ·')),folded);
-doneToggle.checked=true;render(foldedData);
-let shown=all(target).map(e=>e.textContent);
-for(const name of ['finished','nested','orphan'])assert(shown.some(t=>t.startsWith(name+' ·')),shown);
-assert(!shown.includes('✓ 2 done')&&!shown.includes('✓ 1 done'),shown);
-doneToggle.checked=false;render(foldedData);
-assert(all(target).some(e=>e.textContent==='✓ 2 done'));
-
-// The JSON-selected last report stays visible even below folded ancestors.
-const lastReport=agent('latest');lastReport.keep_done=true;lastReport.activity='waiting for user';
-const lastData={projects:[{project:'last',missions:[],agents:[agent('older','done',[lastReport]),agent('other')]}]};
-render(lastData);
-let lastText=all(target).map(e=>e.textContent);
-assert(lastText.some(t=>t.startsWith('latest ·')&&t.endsWith('waiting for user')),lastText);
-assert(!lastText.some(t=>t.startsWith('older ·')||t.startsWith('other ·')),lastText);
-assert(lastText.includes('✓ 2 done'),lastText);
-doneToggle.checked=true;render(lastData);
-assert(all(target).some(e=>e.textContent.startsWith('older ·')));
-doneToggle.checked=false;
-lastReport.keep_done=false;render(lastData);
-assert(all(target).some(e=>e.textContent==='✓ 3 done'));
-
-render(DONE_FOREIGN);
-assert(!all(target).some(e=>e.tag==='li'&&e.textContent.startsWith('former-owner ·')));
-render(DONE_LOCAL);
-assert(all(target).some(e=>e.tag==='li'&&e.textContent.startsWith('former-owner ·')));
-assert(!all(target).filter(e=>e.tag==='article').some(e=>all(e).some(n=>n.tag==='li'&&n.textContent.startsWith('former-owner ·'))));
-const tagged=JSON.parse(JSON.stringify(DONE_LOCAL));
-tagged.projects[0].agents[0].mission='M1';
-tagged.projects[0].agents[0].board_mission='M1';
-render(tagged);
-assert.equal(all(target).filter(e=>e.tag==='li'&&e.textContent.startsWith('former-owner ·')).length,1);
-assert(all(target).filter(e=>e.tag==='article').some(e=>e.children.some(n=>n.tag==='h3'&&n.textContent.startsWith('M1  '))&&all(e).some(n=>n.tag==='li'&&n.textContent.startsWith('former-owner ·'))));
-const taggedDone=JSON.parse(JSON.stringify(tagged));
-taggedDone.projects[0].agents[0].status='done';
-doneToggle.checked=false; render(taggedDone);
-const missionArticle=all(target).find(e=>e.tag==='article'&&e.children.some(n=>n.tag==='h3'&&n.textContent.startsWith('M1  ')));
-assert(all(missionArticle).some(e=>e.textContent==='✓ 1 done'));
-assert(!all(target).some(e=>e.tag==='li'&&e.textContent.startsWith('former-owner ·')));
-doneToggle.checked=true; render(taggedDone);
-assert.equal(all(target).filter(e=>e.tag==='li'&&e.textContent.startsWith('former-owner ·')).length,1);
-doneToggle.checked=false;
-render(DATA);
-const nodes=all(target);
-assert(nodes.some(e=>e.tag==='time'&&e.textContent==='4h ago'&&e.title&&e.dateTime==='1970-01-01T00:00:02.000Z'));
-assert(nodes.some(e=>e.className==='entry-text'&&e.textContent===MALICIOUS));
-assert(nodes.some(e=>e.textContent==='✓ done'));
-assert(nodes.some(e=>e.className==='author'&&e.textContent==='author'));
-assert(nodes.some(e=>e.className==='author'&&e.textContent==='reviewer'));
-assert(!nodes.some(e=>e.className==='author'&&e.textContent==='agents-reviewer'));
-assert(!nodes.some(e=>e.tag==='script'||e.tag==='pre'));
-assert(!nodes.some(e=>e.tag==='hr'));
-for(const view of ['running','projects']){
- for(const expanded of [false,true]){
-  target.checked=expanded;
-  render({view,projects:[DATA.projects[0],{project:'other',missions:[],agents:[]},DATA.projects[0]]});
-  assert.deepEqual(target.children[0].children.map(e=>e.tag),['section','hr','section','hr','section']);
- }
+for(const data of NESTED_VIEWS){
+ const tree=agents(data.projects.flatMap(p=>p.agents)),parent=all(tree).find(e=>e.tag==='li'&&e.textContent.startsWith('tagged10 ·'));
+ assert(parent,texts(tree));assert(parent.textContent.includes(' · done'));
+ for(const name of ['tagged11','tagged12'])assert(all(parent).some(e=>e.textContent.startsWith(name+' ·')));
+ const counts=texts(tree).filter(t=>/^✓ [0-9]+ done$/.test(t));assert.deepEqual(counts,data.view==='running'?[]:['✓ 2 done']);
 }
-render(DATA);
-
-const articles=nodes.filter(e=>e.tag==='article');
-assert(articles.some(e=>all(e).some(n=>n.tag==='details')));
-assert(articles.some(e=>!all(e).some(n=>n.tag==='details')&&all(e).some(n=>n.textContent==='No history yet.')));
-assert(nodes.some(e=>e.className==='meta'&&e.textContent.includes('updated ')&&e.children.some(c=>c.tag==='time')));
-render({view:'running',projects:[]});
-assert(all(target).some(e=>e.textContent==='Nothing running right now'));
+const folded=[agent('main','done',[agent('finished','done',[agent('nested')]),agent('parent','done',[agent('active','working')]),agent('idle','idle')],'main'),agent('orphan')];
+let foldedText=texts(agents(folded));assert(foldedText.includes('✓ 2 done')&&foldedText.includes('✓ 1 done'));
+for(const name of ['main','parent','active','idle'])assert(foldedText.some(t=>t.startsWith(name+' ·')));
+for(const name of ['finished','nested','orphan'])assert(!foldedText.some(t=>t.startsWith(name+' ·')));
+doneToggle.checked=true;for(const name of ['finished','nested','orphan'])assert(texts(agents(folded)).some(t=>t.startsWith(name+' ·')));doneToggle.checked=false;
+const latest=agent('latest');latest.keep_done=true;latest.activity='waiting for user';
+const last=[agent('older','done',[latest]),agent('other')];
+assert(texts(agents(last)).some(t=>t.startsWith('latest ·')&&t.endsWith('waiting for user')));
+assert(texts(agents(last)).includes('✓ 2 done'));latest.keep_done=false;assert(texts(agents(last)).includes('✓ 3 done'));
+const project=DATA.projects[0],base=project.missions.find(m=>m.id==='M1');
+const active={...base,id:'M10',title:'Build the board',status:'active',goal:'Make progress legible',needs_you:true,ask:MALICIOUS,branch:'feat/views',worktree:'/tmp/views',docs:[{path:'docs/decision.md',source:'set'}],commits:[{sha:'abc1234',subject:'Add views',time:2}],crew:[{name:'worker',short:'worker',role:'worker',kind:'codex',status:'working',first:1,last:2,activity:'Built views'},{name:'reviewer',short:'reviewer',role:'reviewer',status:'done',first:1,last:2,activity:'Reviewed'}]};
+const ready={...base,id:'M11',title:'Ready mission',status:'plan-ready',needs_you:false,crew:[],entries:[]};
+const old={...base,id:'M12',title:'Old completion',crew:[],status:'done',done_time:1,updated:1};
+// Use a fixed modern day for the done-today rule.
+Date.now=()=>new Date().setHours(12,0,0,0);
+const today={...old,id:'M13',title:'Today completion',done_time:Date.now()/1000};
+const fixture={view:'current',projects:[{...project,missions:[active,ready,old,today]}]};
+for(const button of modes){
+ button.events.click();responseData=fixture;await refresh();
+ assert.equal(button.attrs['aria-pressed'],'true');assert.equal(new URL(location.href).searchParams.get('view'),button.dataset.mode);assert.equal(memory.get('board-view'),button.dataset.mode);
+ const visible=texts(target);assert(visible.includes(MALICIOUS));assert(visible.includes('Build the board'));assert(visible.includes('Today completion'));assert(!visible.includes('Old completion'));
+ assert(!all(target).some(e=>e.tag==='script'));
+ const open=all(target).find(e=>e.dataset.mission&&e.textContent==='Build the board');open.events.click();
+ assert(elements.get('dossier').open);let dossier=texts(elements.get('dossier-body'));
+ for(const text of ['Make progress legible','feat/views','/tmp/views','Who did what','worker · 1','reviewer · 1','Timeline','Docs','Commits','docs/decision.md','Add views'])assert(dossier.includes(text),text);
+ assert(dossier.includes(MALICIOUS));assert(dossier.includes('Reviewed')); // Dossier keeps full historical crew.
+ elements.get('dossier').scrollTop=160;window.scrollY=280;
+ responseData={...fixture,projects:[{...fixture.projects[0],missions:[{...active,goal:'Updated goal'},ready,old,today]}]};await refresh();
+ assert(elements.get('dossier').open);assert.equal(elements.get('dossier').scrollTop,160);assert.equal(window.scrollY,280);assert(texts(elements.get('dossier-body')).includes('Updated goal'));
+ failFetch=true;await refresh();assert(texts(elements.get('dossier-body')).includes('Updated goal'));assert(elements.get('status').textContent.startsWith('Refresh failed'));failFetch=false;
+ elements.get('close-dossier').events.click();assert(!elements.get('dossier').open);assert(document.activeElement.dataset.mission);
+ elements.get('all').checked=true;elements.get('all').events.change();assert(texts(target).includes('Old completion'));elements.get('all').checked=false;elements.get('all').events.change();
+ if(button.dataset.mode==='lanes'){const lanes=all(target).filter(e=>e.className?.startsWith('lane lane-'));assert(texts(lanes[0]).includes('Build the board'));assert(texts(lanes[2]).includes('Ready mission'));assert(texts(lanes[3]).includes('Today completion'));}
+ if(button.dataset.mode==='timeline'){assert(!all(target).some(e=>e.className==='agent-label'&&e.textContent==='reviewer'));doneToggle.checked=true;doneToggle.events.change();assert(all(target).some(e=>e.className==='agent-label'&&e.textContent==='reviewer'));doneToggle.checked=false;doneToggle.events.change();}
+}
+for(const button of scopes){button.events.click();await new Promise(resolve=>setImmediate(resolve));assert.equal(button.attrs['aria-pressed'],'true');}
+// Missing future fields produce usable dossiers and derive log authors.
+const fallback=dossierContent(project,base);assert(texts(fallback).includes(base.title));assert(texts(fallback).includes('No docs recorded.'));assert(texts(fallback).includes('No commits recorded.'));assert(texts(fallback).includes(MALICIOUS));
+render(DONE_FOREIGN);assert(!texts(target).some(t=>t.startsWith('former-owner ·')));
+render(DONE_LOCAL);assert(texts(target).some(t=>t.startsWith('former-owner ·')));
+assert(!all(target).filter(e=>e.tag==='article').some(e=>texts(e).some(t=>t.startsWith('former-owner ·'))));
+render({view:'running',projects:[]});assert(texts(target).includes('Nothing running right now'));
+})().catch(error=>{console.error(error);process.exitCode=1;});
 '''
  node=shutil.which('node')
  if node is None:
   print('SKIP: board web DOM rendering check needs Node.js; HTTP and JSON checks still run')
  else:
   subprocess.run([node,'-e',dom+script+'\nconst DATA='+json.dumps(current)+';const MALICIOUS='+json.dumps(malicious)+';const DONE_FOREIGN='+json.dumps(done_foreign)+';const DONE_LOCAL='+json.dumps(done_local)+';const NESTED_VIEWS='+json.dumps(nested_views)+';'+checks],check=True)
+ # Text contrast applies to both themes across panels, lanes and callouts.
+ def luminance(color):
+  values=[int(color[i:i+2],16)/255 for i in (1,3,5)]
+  return sum(w*(v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4) for w,v in zip((.2126,.7152,.0722),values))
+ for theme_rule in re.findall(r':root(?:\[data-theme=dark\])?\{([^}]+)',page.decode())[:2]:
+  tokens=dict(re.findall(r'--([\w-]+):(#[0-9a-f]+)',theme_rule))
+  tokens={k:('#'+''.join(c*2 for c in v[1:]) if len(v)==4 else v) for k,v in tokens.items()}
+  for fg,bg in [('ink','bg'),('ink','panel'),('muted','bg'),('muted','panel'),('muted','track'),('needs','needs-bg'),('run','run-bg'),('design','design-bg'),('accent','bg')]:
+   a,b=sorted([luminance(tokens[fg]),luminance(tokens[bg])]);ratio=(b+.05)/(a+.05)
+   assert ratio>=7,(fg,bg,ratio,tokens)
+ # Registered Markdown and report reading use the same HTTP handler with a stub snapshot.
+ import importlib.util
+ import threading
+ from urllib.parse import urlencode
+ spec=importlib.util.spec_from_file_location('board_serve',helper)
+ module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+ repo=tmp/'doc-repo';repo.mkdir();(repo/'docs').mkdir()
+ outside=tmp/'outside.md';outside.write_text('outside secret')
+ markdown_text='''# Plan
+
+A **bold** and *emphasized* paragraph with `inline <code>`.
+
+<script>alert("x")</script>
+
+- First
+  - Nested
+    1. Deep
+- Second
+
+> Quoted **text**
+
+```python
+<script>not executable</script>
+```
+
+| Name | Value |
+| --- | --- |
+| Safe | **Yes** |
+
+[related](next.md#next) [web](https://example.com) [bad](javascript:alert) [unregistered](missing.md) [anchor](#plan)
+'''
+ (repo/'docs/plan.md').write_text(markdown_text)
+ (repo/'docs/next.md').write_text('# Next')
+ (repo/'docs/private.md').write_text('not registered')
+ (repo/'docs/not-markdown.txt').write_text('not Markdown')
+ (repo/'docs/large.md').write_bytes(b'x'*(module.DOC_LIMIT+1))
+ (repo/'docs/link.md').symlink_to(outside)
+ worktree=tmp/'doc-worktree';worktree.mkdir();(worktree/'work.md').write_text('# Worktree')
+ files=['docs/plan.md','docs/next.md','docs/not-markdown.txt','docs/large.md','docs/link.md','../outside.md']
+ docs=[dict(path=path,root='repo',source='set') for path in files]+[dict(path='work.md',root='worktree',source='set')]
+ report='m123456789abc';expiry=int(time.time())+600
+ reports=tmp/'state/tmux-agents/doc-test/messages';reports.mkdir(parents=True)
+ (reports/(report+'.txt')).write_text('# Retained report\n\nSafe text')
+ docs.append(dict(report=report,summary='Review report',time=int(time.time()),expires=expiry,source='report'))
+ expired='m123456789abd';(reports/(expired+'.txt')).write_text('expired secret')
+ docs.append(dict(report=expired,expires=1,source='report'))
+ linked='m123456789abe';(reports/(linked+'.txt')).symlink_to(outside)
+ docs.append(dict(report=linked,expires=expiry,source='report'))
+ doc_mission=dict(id='M49',worktree=str(worktree),docs=docs)
+ doc_data=dict(projects=[dict(project='doc-fixture',repo=str(repo),missions=[doc_mission])])
+ stub=tmp/'doc-snapshot';stub.write_text('#!/usr/bin/env python3\nprint('+repr(json.dumps(doc_data))+')\n');stub.chmod(0o755)
+ doc_server=module.BoardHTTPServer(('127.0.0.1',0),module.make_handler(stub))
+ thread=threading.Thread(target=doc_server.serve_forever,daemon=True);thread.start()
+ doc_base=f'http://127.0.0.1:{doc_server.server_port}'
+ def document_response(**values):
+  url=doc_base+'/doc?'+urlencode(dict(project='doc-fixture',mission='M49',**values))
+  try:
+   with urlopen(url,timeout=5) as response:return response.status,response.read().decode()
+  except HTTPError as error:return error.code,error.read().decode()
+ try:
+  code,rendered=document_response(path='docs/plan.md',root='repo',view='timeline')
+  assert code==200,rendered
+  for expected in ('<h1 id="plan">Plan</h1>','<strong>bold</strong>','<em>emphasized</em>','<code>inline &lt;code&gt;</code>','<blockquote>','<table>','<ul>','<ol>','&lt;script&gt;','Back to mission dossier','view=timeline','path=docs%2Fnext.md','<a href="#plan">'):
+   assert expected in rendered,expected
+  assert '<script>alert' not in rendered and 'href="javascript:' not in rendered
+  assert 'href="missing.md"' not in rendered
+  assert document_response(path='work.md',root='worktree')[0]==200
+  assert document_response(report=report)[0]==200
+  for params in [dict(path=path) for path in ['docs/private.md','../outside.md',str(outside),'docs/link.md','docs/not-markdown.txt','docs/large.md','docs/../docs/plan.md']]+[dict(report=r) for r in [expired,linked,'m000000000000','../outside']]+[dict(path='work.md',root='repo')]:
+   assert document_response(**params)[0]==404,params
+  old_report=reports/(report+'.txt')
+  os.utime(old_report,(1,1));assert document_response(report=report)[0]==404
+  os.utime(old_report,None)
+  # Same registered id in two socket stores is ambiguous, just as in tmux-read.
+  duplicate=tmp/'state/tmux-agents/doc-duplicate/messages';duplicate.mkdir(parents=True)
+  (duplicate/(report+'.txt')).write_text('duplicate')
+  assert document_response(report=report)[0]==404
+ finally:
+  doc_server.shutdown();doc_server.server_close();thread.join(timeout=5)
+
  # Like terminal labels, ambiguous short author names stay fully qualified.
  log=missions/'M1.log'; saved_log=log.read_text()
  log.write_text(saved_log+'3\tcodex-tmux-agents-reviewer\tprogress\tAnother reviewer\n')

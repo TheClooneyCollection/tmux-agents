@@ -75,6 +75,8 @@ tmux-agents start chain
 tmux-agents board --watch
 ```
 
+The web board offers **List**, **Lanes** and **Timeline**, shared light/dark themes, and mission dossiers with goals, contributors, history and readable docs.
+
 Done agents fold by default. An unfinished mission with only done agents keeps its most recently active agent visible. Press `d` in watch or use **Show done agents** on the web to reveal all.
 
 Press `r` in watch (or use `--running`) to show active work across projects: working, needs-you, permission and message-waiting agents with their ancestors. Missions need active work in a tagged agent or owner tree; idle-only projects disappear.

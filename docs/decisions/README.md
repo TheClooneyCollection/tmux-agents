@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-12-01 | [Three web board views and mission dossiers](2026-12-01-web-board-views.md) |
 | 2026-12-01 | [Mission dossier data](2026-12-01-board-dossier-data.md) |
 | 2026-11-30 | [Send corrections to working agents as requests](2026-11-30-corrections-as-requests.md) |
 | 2026-11-30 | [Name Claude conversations and Remote Control sessions after the pane](2026-11-30-claude-role-name.md) |
