@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Keep an empty Needs you lane neutral, infer missing avatar roles from agent names, and show unrecognized roles as a neutral question mark in the web board.
+
 ## v2.5.0 (2026-12-01)
 
 - Tighten web mission rows, fold today’s completions per project, color lanes and agent roles consistently, and clip the agent timeline to the last hour with working-only hatched ends.
