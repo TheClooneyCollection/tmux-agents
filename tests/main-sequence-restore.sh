@@ -293,3 +293,116 @@ contains 'name=skills role=main'
 tmux kill-window -t outside:1
 wait_for absent 'name=skills'
 echo 'PASS unopened configured rows survive takeover/hooks; add-missing opens them before saving; later close removes them'
+
+
+# Read-only comparison uses its own group without autosave hooks. All panes
+# remain cat fixtures; no real agent is started for this inspection.
+export TMUX_MAIN_SEQUENCE_SESSION=compare TMUX_MAIN_SEQUENCE_CONFIG="$tmp/diff-projects"
+tmux new-session -d -s compare -c "$HOME" cat
+tmux set-option -t compare base-index 0
+tmux rename-window -t compare:0 home
+for spec in '1 alpha' '2 plain' '3 command'; do
+  read -r index name <<< "$spec"
+  tmux new-window -d -t "compare:$index" -n "$name" -c "$tmp/alpha" cat
+done
+for index in 0 1; do
+  tmux set-option -p -t "compare:$index.0" @role main
+  tmux set-option -p -t "compare:$index.0" @agent_id "a00000000000$index"
+done
+session_records="$XDG_STATE_HOME/tmux-agents/${socket##*/}/sessions"
+mkdir -p "$session_records"
+printf 'id=%s\nturns=1\n' "$id" > "$session_records/a000000000000"
+printf 'id=%s\nturns=1\n' "$next_id" > "$session_records/a000000000001"
+tmux set-option -w -t compare:3 @main_sequence_command 'echo hello'
+printf '%s\n' "~ name=home resume=$id" "$tmp/alpha name=alpha resume=$next_id" "$tmp/alpha name=plain shell" "$tmp/alpha name=command 'command=echo hello'" > "$TMUX_MAIN_SEQUENCE_CONFIG"
+cp "$TMUX_MAIN_SEQUENCE_CONFIG" "$tmp/diff-saved"
+"$B/tmux-agents" main-sequence diff > "$tmp/diff-out"
+grep -qx '4 match, 0 differ' "$tmp/diff-out"
+grep -q 'home  *~  *resume ok' "$tmp/diff-out"
+"$B/tmux-agents" main-sequence diff --json > "$tmp/diff-json"
+python3 - "$tmp/diff-json" <<'CHECK'
+import json,sys
+r=json.load(open(sys.argv[1]))
+assert (r['match'],r['differ'])==(4,0),r
+assert [w['index'] for w in r['rows']]==[0,1,2,3]
+assert r['rows'][0]['live']['resume']=='11111111-1111-4111-8111-111111111111'
+CHECK
+# A surviving client still identifies the group when its base has gone.
+tmux new-session -d -t compare -s compare-client
+tmux kill-session -t =compare
+"$B/tmux-agents" main-sequence diff > "$tmp/diff-out"
+grep -qx '4 match, 0 differ' "$tmp/diff-out"
+tmux rename-session -t compare-client compare
+# Ordering is ordinal, not the literal (possibly sparse) tmux index.
+tmux move-window -s compare:3 -t compare:9
+"$B/tmux-agents" main-sequence diff > "$tmp/diff-out"
+grep -qx '4 match, 0 differ' "$tmp/diff-out"
+tmux swap-window -s compare:0 -t compare:1
+printf 'turns=0\n' > "$session_records/a000000000001"
+if "$B/tmux-agents" main-sequence diff > "$tmp/diff-out"; then exit 1; else [ "$?" = 1 ]; fi
+grep -q 'order: config 2, live 1' "$tmp/diff-out"
+grep -q 'unknown (no turn yet)' "$tmp/diff-out"
+grep -qx '2 match, 2 differ' "$tmp/diff-out"
+# A fresh/resumed main with no first turn must differ even without config resume.
+sed "s/ resume=$next_id//" "$tmp/diff-saved" > "$TMUX_MAIN_SEQUENCE_CONFIG"
+if "$B/tmux-agents" main-sequence diff > "$tmp/diff-out"; then exit 1; else [ "$?" = 1 ]; fi
+grep -q 'resume: config none, live unknown (no turn yet)' "$tmp/diff-out"
+cat "$tmp/diff-out"
+cp "$tmp/diff-saved" "$TMUX_MAIN_SEQUENCE_CONFIG"
+# Known changed IDs offer a concrete setter; absent IDs never reuse metadata.
+tmux set-option -w -t compare:0 @main_sequence_resume "$next_id"
+printf 'id=%s\nturns=2\n' "$id" > "$session_records/a000000000001"
+if "$B/tmux-agents" main-sequence diff > "$tmp/diff-out"; then exit 1; else [ "$?" = 1 ]; fi
+grep -q "fix: tmux-agents main-sequence set alpha resume=$id" "$tmp/diff-out"
+rm "$session_records/a000000000001"
+if "$B/tmux-agents" main-sequence diff > "$tmp/diff-out"; then exit 1; else [ "$?" = 1 ]; fi
+grep -q 'unknown (no record)' "$tmp/diff-out"
+printf 'turns=1\n' > "$session_records/a000000000001"
+if "$B/tmux-agents" main-sequence diff > "$tmp/diff-out"; then exit 1; else [ "$?" = 1 ]; fi
+grep -q 'unknown (record has no id)' "$tmp/diff-out"
+tmux set-option -pu -t compare:0.0 @role
+# A renamed main and different directory remain readable in the same row.
+tmux rename-window -t compare:1 renamed-home
+tmux respawn-pane -k -t compare:1.0 -c "$tmp/alpha" cat
+tmux new-window -d -t compare:10 -n extra -c "$tmp/alpha" cat
+printf '%s\n' "$tmp/two\\ words name=missing role=main" >> "$TMUX_MAIN_SEQUENCE_CONFIG"
+tmux set-option -w -t compare:9 @main_sequence_command 'echo changed'
+if "$B/tmux-agents" main-sequence diff --json > "$tmp/diff-json"; then exit 1; else [ "$?" = 1 ]; fi
+python3 - "$tmp/diff-json" <<'CHECK'
+import json,sys
+r=json.load(open(sys.argv[1])); rows={w['name']:w for w in r['rows']}
+assert 'role=main missing (shell/command window)' in rows['alpha']['issues'],r
+assert rows['missing']['issues']==['missing live window'],r
+assert rows['extra']['issues']==['not in config'],r
+assert any(s.startswith('command:') for s in rows['command']['issues']),r
+CHECK
+# Rename detection uses an unambiguous directory, tested separately from cwd drift.
+tmux respawn-pane -k -t compare:1.0 -c "$HOME" cat
+if "$B/tmux-agents" main-sequence diff > "$tmp/diff-out"; then exit 1; else [ "$?" = 1 ]; fi
+grep -q 'name: config home, live renamed-home' "$tmp/diff-out"
+tmux rename-window -t compare:1 home
+tmux respawn-pane -k -t compare:1.0 -c "$tmp/alpha" cat
+if "$B/tmux-agents" main-sequence diff > "$tmp/diff-out"; then exit 1; else [ "$?" = 1 ]; fi
+grep -q 'directory: config' "$tmp/diff-out"
+cat "$tmp/diff-out"
+# Inspection preserves config bytes, inode, metadata and hooks, including errors.
+python3 - "$B/tmux-agents" "$TMUX_MAIN_SEQUENCE_CONFIG" <<'CHECK'
+import os,subprocess,sys
+cmd,path=sys.argv[1:]
+def snapshot():
+    st=os.stat(path)
+    return (open(path,'rb').read(),st.st_ino,st.st_mtime_ns,
+            subprocess.check_output(['tmux','show-hooks','-t','compare']),
+            subprocess.check_output(['tmux','show-options','-w','-t','compare:0']))
+before=snapshot()
+p=subprocess.run([cmd,'main-sequence','diff'],capture_output=True)
+assert p.returncode==1 and b'\x1b' not in p.stdout,p
+assert snapshot()==before
+assert not os.path.exists(path+'.lock')
+CHECK
+if "$B/tmux-agents" main-sequence diff --bad 2>/dev/null; then exit 1; else [ "$?" = 2 ]; fi
+if TMUX_MAIN_SEQUENCE_SESSION=absent "$B/tmux-agents" main-sequence diff 2>/dev/null; then exit 1; else [ "$?" = 2 ]; fi
+printf "'unterminated\n" > "$TMUX_MAIN_SEQUENCE_CONFIG"
+if "$B/tmux-agents" main-sequence diff 2> "$tmp/diff-error"; then exit 1; else [ "$?" = 2 ]; fi
+grep -q 'malformed quoting' "$tmp/diff-error"
+echo 'PASS read-only diff: matching/group fallback, sparse indices, order, IDs, turns=0, plain windows, rename, directory, missing/extra, JSON and errors'

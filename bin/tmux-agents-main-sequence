@@ -7,6 +7,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 usage() {
   cat <<'HELP'
 usage: tmux-agents main-sequence [--add-missing] [--no-attach]
+       tmux-agents main-sequence diff [--json]
        tmux-agents main-sequence list
        tmux-agents main-sequence add DIR [name=NAME] [role=main] [shell] [command=CMD] [resume=ID] [--at N]
        tmux-agents main-sequence set DIR|NAME resume=ID|command=CMD
@@ -20,6 +21,9 @@ Config: ${XDG_CONFIG_HOME:-$HOME/.config}/tmux-agents/projects;
 fallback: ~/.config/tmux-main-sequence/projects. No built-in projects.
 --at N inserts before project N (1-based); omitted means append.
 Lines: DIR [name=NAME] [role=main] [shell] [command=CMD] [resume=ID]. Quote paths/values with spaces.
+diff compares config with the live main group, read-only (no attach or autosave).
+Exit: 0 match, 1 differences, 2 error; --json emits structured rows.
+Resume fix: tmux-agents main-sequence set NAME resume=ID
 Main windows autosave order, names, directories and current session IDs.
 Main layout: left main, top-right board, bottom-right shell.
 command= runs in the default shell, then leaves an interactive shell.
@@ -31,6 +35,16 @@ caller_inside=0
 [ -z "${TMUX:-}" ] || caller_inside=1
 projects_settings
 case "${1:-}" in
+  diff)
+    shift
+    if [ "$#" -gt 1 ] || { [ "$#" = 1 ] && [ "$1" != --json ]; }; then usage >&2; exit 2; fi
+    socket_path="$(tmux display -p '#{socket_path}')" || exit 2
+    [ -n "$socket_path" ] || exit 2
+    export TMUX="$socket_path"
+    status=0
+    "$here/tmux-agents-project-config" diff "$projects_read" "$projects_write" "$projects_session" "$(sessions_dir)" "$@" || status=$?
+    [ "$status" -le 1 ] || exit 2
+    exit "$status" ;;
   set|unset|add|list) operation="$1"; shift; exec "$here/tmux-agents-project-config" "$operation" "$projects_read" "$projects_write" "$@" ;;
 esac
 add_missing=0 attach=1

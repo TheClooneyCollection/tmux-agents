@@ -139,7 +139,7 @@ Use `tmux-agents start main` to launch the configured main in the current pane, 
 
 Check configured roles and model arguments with `tmux-agents chain-config --args`. See [starting agents](docs/guide.md#starting-agents).
 
-For daily use, reopen your projects and their main agents with `tmux-agents main-sequence`, which [automatically saves your window order and current main conversations](docs/guide.md#project-launchers), then restores each main beside its project board and a shell.
+For daily use, reopen your projects and their main agents with `tmux-agents main-sequence`, which [automatically saves your window order and current main conversations](docs/guide.md#project-launchers), then restores each main beside its project board and a shell. Run `tmux-agents main-sequence diff` to compare the saved configuration with the live group without changing either.
 
 ## Configuration
 

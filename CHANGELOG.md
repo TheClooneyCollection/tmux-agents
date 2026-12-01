@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add read-only `main-sequence diff` with aligned text and JSON output to compare configured windows, order, directories, main agents and resume IDs against the live session group.
+
 ## v2.7.0 (2026-12-01)
 
 - Keep terminal watch exits quiet when a quit signal interrupts painting, while preserving ordinary write errors and exit status.
