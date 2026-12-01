@@ -69,9 +69,19 @@ from pathlib import Path
 board, temp = sys.argv[1:]
 base = dict(os.environ, TMPDIR=temp)
 base.pop('NO_COLOR', None)
+
+
+def failure_context(code, stderr, output, **case):
+    # Keep the actual error and the final frame visible without dumping every
+    # spinner repaint. repr(bytes) also preserves partial UTF-8 and escapes.
+    return dict(case, code=code, stderr=stderr, stdout_tail=output[-4096:])
+
+
 # Caller-supplied renderer flags cannot force escape codes into a pipe.
 result = subprocess.run([board], env=dict(base, BOARD_COLOR='1', BOARD_SPIN='1'), capture_output=True)
-assert result.returncode == 0 and b'\x1b' not in result.stdout, result
+context = failure_context(result.returncode, result.stderr, result.stdout, watch=False, expected_code=0)
+assert result.returncode == 0 and b'\x1b' not in result.stdout, context
+assert result.stderr == b'', ('unexpected board stderr', context)
 assert '⠿'.encode() in result.stdout, result.stdout
 assert b'a all missions' not in result.stdout, result.stdout
 help_text = subprocess.check_output([board, '--help'])
@@ -219,11 +229,13 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
             process.wait()
             raise
     stderr = process.stderr.read()
-    context = {'height': height, 'width': width, 'watch': watch,
-               'extra': extra, 'quit_signal': quit_signal, 'toggle': toggle,
-               'all_missions': all_missions, 'code': code, 'stderr': stderr}
-    assert code == (130 if quit_signal else 0), (context, data)
-    assert stderr == b'', ('unexpected board stderr', context, data)
+    expected_code = 130 if quit_signal else 0
+    context = failure_context(code, stderr, data, expected_code=expected_code,
+                              height=height, width=width, watch=watch, extra=extra,
+                              quit_signal=quit_signal, toggle=toggle,
+                              all_missions=all_missions, initial_view=initial_view)
+    assert code == expected_code, ('unexpected board exit code', context)
+    assert stderr == b'', ('unexpected board stderr', context)
     if env.get('NO_COLOR'):
         assert re.search(rb'\x1b\[[0-9;]*m', data) is None, data
     if env.get('TEST_BLOCK_EXIT'):
