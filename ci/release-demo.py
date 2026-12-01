@@ -193,6 +193,8 @@ class Demo:
             (16, 'claude-demo-studio-main', 'done', 'Quick-start guide published')])
         self.agent('demo-trails', 'main', 'working', 'Preparing the next route review', kind='claude')
         self.mission('demo-trails', 'M1', 'Weekend route notes', 'plan-ready', 'claude-demo-trails-main', 12)
+        self.agent('demo-workshop', 'main', 'idle', 'Inventory ready for review', kind='claude')
+        self.mission('demo-workshop', 'M1', 'Workshop inventory', 'plan-ready', 'claude-demo-workshop-main', 18)
 
     def capture(self, output):
         command = 'exec ' + shlex.quote(str(ROOT / 'bin/tmux-agents')) + ' board --watch --projects --serve 0'
@@ -263,6 +265,15 @@ class Demo:
 
         capture('web-list.png')
         capture('web-board.png')
+        browser.evaluate("document.querySelector('#pick').click()")
+        projects = browser.evaluate("document.querySelector('#picker').innerText")
+        for project in ('demo-studio', 'demo-trails', 'demo-workshop'):
+            if project not in projects:
+                raise RuntimeError('Project picker missing ' + project)
+        if not browser.evaluate("document.querySelector('#pick').getAttribute('aria-expanded') === 'true'"):
+            raise RuntimeError('Project picker must be open for its screenshot')
+        capture('web-picker.png', height=720)
+        browser.evaluate("document.querySelector('#pick').click()")
         browser.evaluate("document.querySelector('[data-mode=lanes]').click()")
         capture('web-lanes.png', height=900)
         browser.evaluate("document.querySelector('[data-mode=list]').click(); document.querySelector('article .mission-title').click()")
