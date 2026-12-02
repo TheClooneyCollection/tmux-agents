@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- agent-chain: after an interface spawns 5 helpers, route new work to a fresh interface in a separately branched sub-mission while the original finishes its assigned work.
+- Add `mission send` as the chain task entry point: start or replace an interface, send it a request, or open a separately branched sub-mission at the helper limit. `mission show` displays `helpers N/LIMIT`; configure the default limit of 5 with `@tmux_agents_interface_limit`.
 
 - Add read-only `main-sequence diff` with aligned text and JSON output to compare configured windows, order, directories, main agents and resume IDs against the live session group.
 

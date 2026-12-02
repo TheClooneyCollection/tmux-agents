@@ -33,7 +33,7 @@ Spawn by role; use the printed full name and check its resolution line. Trusted 
 
 ```sh
 tmux-spawn --role designer --mission M5 --open 'Discuss M5 with the user and write the plan.'
-tmux-spawn --role interface --member --mission M5 'Dispatch the approved M5 plan; spawn helpers with --role and --mission M5.'
+tmux-agents mission send M5 'Dispatch the approved plan; spawn helpers with --role and --mission M5.'
 tmux-spawn --role worker --mission M5 'Implement the assigned parser tests.'
 tmux-spawn --role reviewer --mission M5 'Review the mission branch against the approved plan.'
 tmux-spawn --role runner --mission M5 'Run tmux-agents ci --watch and reply with the result.'
@@ -48,7 +48,7 @@ Interface is main's `--member` at depth 1. Its workers, reviewer and runner are 
 
 To relaunch the configured main from its shell, use `tmux-agents start main -- --resume ID` for Claude, or `tmux-agents start main -- resume ID` for Codex. This restores the main role and the exact `<project>-main` name; use `--name NAME` to retain a different label.
 
-After a clear, "resume main role" (or a HANDOFF.md naming you main) restores your main role in this chain. The separately maintained wrap-up skill reads HANDOFF.md; this skill restores the role and dispatch flow. Run `tmux-agents status`, then brief a designer or interface for each new mission using the flow below. For a small mission, ask the user once whether to dispatch it or do it directly.
+After a clear, "resume main role" (or a HANDOFF.md naming you main) restores your main role in this chain. The separately maintained wrap-up skill reads HANDOFF.md; this skill restores the role and dispatch flow. Run `tmux-agents status`, then follow the mission flow below: brief designers directly and dispatch approved work with `mission send`. For a small mission, ask the user once whether to dispatch it or do it directly.
 
 ## Starting the chain (main agent)
 
@@ -58,7 +58,7 @@ After a clear, "resume main role" (or a HANDOFF.md naming you main) restores you
 
 ## Missions
 
-Mission state is `${XDG_STATE_HOME:-$HOME/.local/state}/tmux-agents/missions/<project>/M<N>.mission` (key=value), with optional `M<N>.log`. Only the owner writes its mission; main may set any mission. Main sets the intended outcome with `tmux-agents mission add TITLE --goal TEXT`. Use `show ID`, `list` or `tmux-agents board --watch`. Changes go through the CLI:
+Mission state is `${XDG_STATE_HOME:-$HOME/.local/state}/tmux-agents/missions/<project>/M<N>.mission` (key=value), with optional `M<N>.log`. Only the owner writes its mission; main may set any mission. Main creates missions with `tmux-agents mission add TITLE --goal TEXT` and sends every mission task, including the first dispatch, through `tmux-agents mission send ID TEXT`. Use `show ID`, `list` or `tmux-agents board --watch`. Changes go through the CLI:
 
 - Designers and workers register plans, reports and decision docs with `tmux-agents mission set ID --doc PATH`; send retained mission reports with `tmux-ask --summary "result" --mission ID PEER "full report"`.
 - `tmux-agents mission set ID --status S [--notify PEER] [--notice]` changes state and optionally sends a quiet note, or an interrupting notice. `--owner NAME` transfers ownership separately when needed.
@@ -68,13 +68,13 @@ Mission state is `${XDG_STATE_HOME:-$HOME/.local/state}/tmux-agents/missions/<pr
 Statuses: `design`, `plan-ready`, `active`, `needs-decision`, `ready-to-push`, `done`. Log kinds and dossier fields are documented in the [mission guide](../../docs/guide.md#project-missions). Start every message text with its mission label, e.g. `[M3 token-waste]`. This is plain text, not a flag. For progress logging, `--mission ID` works with `tmux-ask --note` and `tmux-agent-report`; plain requests use the text prefix; retained reports add `--summary --mission ID`. Briefs include goal, constraints and known paths.
 
 1. **Design.** Main adds a mission, spawns `--role designer --mission ID --open` with status `design`. The user discusses the design there; designer logs decisions in the decision doc, writes the plan, uses `mission set ID --status plan-ready --notify MAIN --notice`, with the plan and decision paths registered using `mission set ID --doc PATH`.
-2. **Dispatch.** `tmux-spawn --role interface` prepends the interface rules, so main's brief carries only the goal and approved plan path. After user approval, main spawns `--role interface --member --mission ID` with the approved plan path. Interface marks it `active` and dispatches every independent part immediately with `--role worker --mission ID`, one worker and worktree per part. Briefs fix file ownership and interfaces. For a branch behind main, include `main is N commits ahead: <subjects>` from `git log --oneline HEAD..origin/main | head -5`.
+2. **Dispatch.** After user approval, main uses `mission send ID TEXT` with the approved plan path. It starts an interface member when needed, or sends the current interface a request. Interface dispatches every independent part immediately with `--role worker --mission ID`, one worker and worktree per part. Briefs fix file ownership and interfaces. For a branch behind main, include `main is N commits ahead: <subjects>` from `git log --oneline HEAD..origin/main | head -5`.
 3. **Review.** Each mission has its own branch/worktree. Interface spawns its reviewer or runner with `--mission ID` and runs the required checks; workers fix findings within the plan. Interface integrates parts one at a time by rebase and `git merge --ff-only`, then sets `ready-to-push`. Plan gaps become `needs-decision` requests to main. Record the resolved decision with `mission log ID TEXT --kind decision`; this clears `needs-decision` to `active`.
 4. **Land and complete.** After user push approval, main grants one interface the landing turn. That interface rebases its mission onto main, lands with `git merge --ff-only`, pushes, watches CI itself or through runner, runs `mission done ID "handoff/report path" --notify MAIN` and replies with the result. Main dismisses its subtree and designer only after this reply. Keep agents while changes are unclean or unlanded, CI is running, or push approval is pending.
 
-A small follow-up joins its open mission only while its interface has spawned fewer than 5 agents. Count that interface's helpers from the mission log's automatic `spawned NAME` entries, including workers, runners, reviewers and researchers. At 5, main sends it no new tasks, including small follow-ups or a series of finishing tasks from the user. Instead, main immediately creates a new sub-mission with `mission add` and a fresh interface, without a handoff, waiting for idle or dismissing the old interface.
+Small follow-ups and a series of finishing tasks also go through `mission send`. It counts helpers and, at the limit (default 5), immediately creates a sub-mission and fresh interface without waiting for the old one. Below the limit, a closed interface is replaced in the same mission with recent log context. `mission show` displays `helpers N/LIMIT`.
 
-Sub-missions keep normal `M<n>` IDs and interface names. Use titles `<parentID>-<sequence>: ...`, such as `M21-1: ...`, then `M21-2: ...` when the next interface reaches 5; the original remains `M21`, with no `-0`. Begin each goal with `Continues M21.` for that parent. Give each sub-mission its own branch: start from main for work independent of the parent, or from the parent mission branch's latest commit when it depends on work not yet in main; in that case land the parent first. The old interface finishes its assigned work, lands, marks its mission done and is dismissed through the existing flow. Main grants one landing turn at a time; later interfaces rebase before landing and resolve conflicts through that flow.
+Sub-missions keep normal `M<n>` IDs and interface names, with titles `M21-1: ...`, then `M21-2: ...`, and goals beginning `Continues M21.`; the original is M21, without `-0`. Each gets its own branch from main. When work depends on unlanded parent changes, pass `--from-parent` to record the parent's latest branch commit as the starting point, and land the parent first. The old interface finishes, lands, marks its mission done and is dismissed through the existing flow. Main grants one landing turn at a time; later interfaces rebase before landing and resolve conflicts through that flow.
 
 Sibling interfaces are not peers. When missions share a seam, main relays the handoff or links the interfaces with `tmux-connect`. Agents update mission state and send notes; main reads the board when the user asks. Only plan-ready, a decision request, completion, CI failure or push approval interrupts main. Batch user decisions across missions into one numbered list.
 
@@ -84,7 +84,7 @@ Before ending a turn waiting for the user, run `tmux-agent-report --from <you> -
 
 Follow the [message rules](../tmux-agents/SKILL.md#receiving-a-message): notes by default in both directions, replies for awaited results, requests for decisions (state the default and what is blocked). Main does not restate interface messages the user already sees.
 
-When an agent needs to act, send a `tmux-ask` request, including corrections or scope changes while it is working. Notes are for FYI/progress requiring no action; they do not interrupt ongoing work.
+Main sends mission tasks and corrections through `mission send`; other agent requests use `tmux-ask`, including scope changes while the receiver is working. Notes are for FYI/progress requiring no action; they do not interrupt ongoing work.
 
 Pass long briefs and reports directly: Claude uses quoted heredoc stdin; Codex one quoted multi-line argument. Add `--summary` for large reports so the receiver gets a summary and retained `tmux-read` pointer. Copy the exact reply command from the generated request footer. Codex uses `tmux-ask --reply -- "answer"`; Claude uses `tmux-ask --reply NAME` with quoted heredoc stdin. Nameless replies are safe only with a single open request; otherwise name the requester. Forward the original pointer and message kind, not the body. Keep each tmux command standalone.
 

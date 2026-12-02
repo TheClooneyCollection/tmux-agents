@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mission CRUD, literal records, project scope, validation and lock exclusion.
+# Mission CRUD, dispatch, helper limits, sub-missions, literal records and locks.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-mission.XXXXXX")"
@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 export XDG_STATE_HOME="$tmp/state"
 mkdir -p "$tmp/project/sub" "$tmp/stubs"
 # These commands must never run during filesystem-only mission operations.
-for name in tmux codex claude; do
+for name in codex claude; do
   cat > "$tmp/stubs/$name" <<'STUB'
 #!/bin/sh
 printf 'unexpected process: %s %s\n' "$0" "$*" >> "$MISSION_CALLS"
@@ -15,6 +15,21 @@ exit 1
 STUB
   chmod +x "$tmp/stubs/$name"
 done
+# Read-only tmux boundary; these fixtures never contact a server.
+cat > "$tmp/stubs/tmux" <<'STUB'
+#!/bin/sh
+case "$*" in
+  'show-option -gqv @tmux_agents_interface_limit')
+    [ -n "${MISSION_LIMIT:-}" ] || exit 1
+    printf '%s\n' "$MISSION_LIMIT" ;;
+  'list-panes -a -F #{pane_id} #{@agent}')
+    [ -z "${MISSION_LIVE:-}" ] || printf '%%99 %s\n' "$MISSION_LIVE" ;;
+  'show-option -pqv -t %99 @role') printf '%s\n' "${MISSION_ROLE:-interface}" ;;
+  'display-message -p -t %99 #{pane_dead}') printf '%s\n' "${MISSION_DEAD:-0}" ;;
+  *) printf 'unexpected process: %s %s\n' "$0" "$*" >> "$MISSION_CALLS"; exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/stubs/tmux"
 export PATH="$tmp/stubs:$PATH" MISSION_CALLS="$tmp/calls"
 cat > "$tmp/stubs/date" <<'STUB'
 #!/bin/sh
@@ -212,6 +227,131 @@ check 'outside doc stored relative to repo' grep -Fqx 'doc=../outside.md' "$dir/
 check 'outside doc retains repo root for containment checks' grep -Fqx 'doc-root=repo:../outside.md' "$dir/M17.mission"
 mission log M1 'Which design?' --kind decision-request
 check 'decision request logged' grep -q $'\tdecision-request\tWhich design?$' "$dir/M1.log"
+# Send's public boundaries are fakes: no real agents, messages or tmux server.
+export MISSION_BIN="$here/bin/tmux-agents" MISSION_SPAWN_ARGS="$tmp/spawn-args" MISSION_ASK_ARGS="$tmp/ask-args"
+cat > "$tmp/stubs/tmux-spawn" <<'STUB'
+#!/bin/bash
+set -eu
+printf '%s\n' "$@" > "$MISSION_SPAWN_ARGS"
+[ "${MISSION_SPAWN_FAIL:-0}" = 0 ] || exit 1
+[ "$1" = --from ] && [ "$3" = --role ] && [ "$4" = interface ] && [ "$5" = --member ] && [ "$6" = --mission ] || exit 2
+[ "${MISSION_SPAWN_NO_LOG:-0}" = 0 ] || exit 0
+"$MISSION_BIN" mission log "$7" "spawned stub-$7-interface (interface)" --from stub
+printf 'spawned stub (%%99) as stub-%s-interface, hidden\n' "$7"
+STUB
+cat > "$tmp/stubs/tmux-ask" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$@" > "$MISSION_ASK_ARGS"
+[ "${MISSION_ASK_FAIL:-0}" = 0 ]
+STUB
+chmod +x "$tmp/stubs/tmux-spawn" "$tmp/stubs/tmux-ask"
+root=$(mission add 'Send feature' --status plan-ready --branch linked --doc 'docs/a b.md')
+# A live main owner is not an interface and must not receive the task.
+export MISSION_LIVE=tester MISSION_ROLE=main
+first=$(mission send "$root" 'Implement the plan')
+printf 'fixture a, first dispatch: %s\n' "$first"
+check 'first dispatch spawns interface' test "$first" = "$root: spawned stub-$root-interface"
+check 'first dispatch transfers owner' grep -Fqx "owner=stub-$root-interface" "$dir/$root.mission"
+check 'first dispatch activates mission' grep -qx status=active "$dir/$root.mission"
+check 'first brief includes doc' grep -Fq "$(pwd -P)/docs/a b.md" "$MISSION_SPAWN_ARGS"
+check 'first brief includes task' grep -Fq 'Implement the plan' "$MISSION_SPAWN_ARGS"
+check 'first dispatch never asks main' test ! -e "$MISSION_ASK_ARGS"
+export MISSION_LIVE="stub-$root-interface" MISSION_ROLE=interface
+for role in worker runner reviewer; do mission log "$root" "spawned test-$role ($role)"; done
+mission log "$root" 'not spawned fake (worker)'
+mission log "$root" 'spawned fake (worker)' --kind handoff
+cp "$dir/$root.mission" "$tmp/send-record"
+cp "$dir/$root.log" "$tmp/send-log"
+cp "$MISSION_SPAWN_ARGS" "$tmp/spawn-before"
+under=$(mission send "$root" 'Polish the feature')
+printf 'fixture b, below limit: %s\n' "$under"
+check 'below limit sends to owner' test "$under" = "$root: 3/5 helpers; sent to stub-$root-interface"
+check 'request includes mission label and task' grep -Fqx "[$root Send feature] Polish the feature" "$MISSION_ASK_ARGS"
+check 'request has explicit sender' test "$(head -2 "$MISSION_ASK_ARGS" | tail -1)" = tester
+check 'below limit leaves record unchanged' cmp -s "$dir/$root.mission" "$tmp/send-record"
+check 'below limit leaves log unchanged' cmp -s "$dir/$root.log" "$tmp/send-log"
+check 'below limit never spawns' cmp -s "$MISSION_SPAWN_ARGS" "$tmp/spawn-before"
+check 'show counts only automatic helpers' test "$(mission show "$root" --log 0 | tail -1)" = 'helpers 3/5'
+# Closed interface below limit takes over the same mission, with recent context.
+unset MISSION_LIVE
+resume=$(mission send "$root" 'Resume polishing')
+printf 'fixture d, closed below limit: %s\n' "$resume"
+check 'closed interface respawns same mission' test "$resume" = "$root: spawned stub-$root-interface"
+check 'takeover brief explains takeover' grep -Fq 'Take over this mission' "$MISSION_SPAWN_ARGS"
+check 'takeover brief includes recent log' grep -Fq 'spawned test-reviewer (reviewer)' "$MISSION_SPAWN_ARGS"
+for role in researcher worker; do mission log "$root" "spawned extra-$role ($role)"; done
+export MISSION_LIVE="stub-$root-interface"
+full=$(mission send "$root" 'Polish the feature')
+printf 'fixture c, at limit: %s\n' "$full"
+child=${full%%:*}
+check 'at limit reports new interface' test "$full" = "$child: sub-mission stub-$child-interface"
+check 'child uses normal mission ID' test "$child" = M19
+check 'first child title' grep -Fqx "title=$root-1: Send feature" "$dir/$child.mission"
+check 'child goal names root' grep -Fqx "goal=Continues $root. Polish the feature" "$dir/$child.mission"
+check 'child owner transferred' grep -Fqx "owner=stub-$child-interface" "$dir/$child.mission"
+check 'independent child starts from main' grep -qx base-branch=main "$dir/$child.mission"
+check 'child inherits root document' grep -Fqx 'doc=sub/docs/a b.md' "$dir/$child.mission"
+check 'old owner stays assigned' grep -Fqx "owner=stub-$root-interface" "$dir/$root.mission"
+check 'old mission remains active' grep -qx status=active "$dir/$root.mission"
+mission set "$child" --branch linked
+for n in 1 2 3 4 5; do mission log "$child" "spawned child-$n (worker)"; done
+unset MISSION_LIVE
+second_output=$(mission send "$child" 'Dependent polish' --from-parent)
+printf 'fixture d, closed at limit: %s\n' "$second_output"
+second=${second_output%%:*}
+check 'continued child keeps root sequence' grep -Fqx "title=$root-2: Send feature" "$dir/$second.mission"
+check 'continued child keeps root goal' grep -Fqx "goal=Continues $root. Dependent polish" "$dir/$second.mission"
+check 'dependency records immediate parent' grep -Fqx "parent=$child" "$dir/$second.mission"
+check 'dependency records parent branch' grep -qx base-branch=linked "$dir/$second.mission"
+check 'dependency pins parent tip' grep -Fqx "base-commit=$(git rev-parse linked)" "$dir/$second.mission"
+check 'brief requires parent landing first' grep -Fq "$child must land into main first" "$MISSION_SPAWN_ARGS"
+check 'show excludes interface' test "$(mission show "$second" --log 0 | tail -1)" = 'helpers 0/5'
+check 'unknown send rejected' reject send M999 'No mission'
+check 'done send rejected' reject send M2 'Done mission'
+check 'superseded continue command absent' reject continue "$root" 'Old entry point'
+export MISSION_LIMIT=2
+check 'show uses configured limit' test "$(mission show "$second" --log 0 | tail -1)" = 'helpers 0/2'
+for n in 1 2; do mission log "$second" "spawned limited-$n (runner)"; done
+limited=$(mission send "$second" 'Configured limit')
+limited=${limited%%:*}
+check 'configured threshold creates next child' grep -Fqx "title=$root-3: Send feature" "$dir/$limited.mission"
+check 'dependent send needs branch' reject send "$second" 'Missing branch' --from-parent
+export MISSION_LIMIT=invalid
+check 'invalid limit falls back' test "$(mission show "$limited" --log 0 | tail -1)" = 'helpers 0/5'
+export MISSION_LIMIT=0
+check 'zero limit falls back' test "$(mission show "$limited" --log 0 | tail -1)" = 'helpers 0/5'
+unset MISSION_LIMIT
+export MISSION_SPAWN_FAIL=1
+check 'spawn failure returns nonzero' reject send "$root" 'Failed spawn'
+check 'spawn failure marked' grep -qx status=needs-decision "$dir/M22.mission"
+check 'spawn failure actionable log' grep -Fq 'send spawn failed; inspect any partial interface before retrying' "$dir/M22.log"
+check 'spawn failure releases global lock' test ! -d "$dir/.lock"
+check 'spawn failure releases send lock' test ! -d "$dir/.send-$root.lock"
+unset MISSION_SPAWN_FAIL
+export MISSION_SPAWN_NO_LOG=1
+check 'missing spawn identity fails' reject send "$limited" 'Incomplete spawn'
+check 'missing identity cannot reuse old spawn log' grep -qx status=needs-decision "$dir/$limited.mission"
+unset MISSION_SPAWN_NO_LOG
+export MISSION_LIVE="stub-$limited-interface" MISSION_ASK_FAIL=1
+check 'message failure returns nonzero' reject send "$limited" 'Cannot deliver'
+unset MISSION_ASK_FAIL
+mkdir "$dir/.send-$limited.lock"
+check 'concurrent send refused' reject send "$limited" 'Duplicate'
+check 'foreign send lock retained' test -d "$dir/.send-$limited.lock"
+rmdir "$dir/.send-$limited.lock"
+# A dead pane is not a live interface, even while it still has a name and role.
+export MISSION_DEAD=1
+check 'dead pane is replaced' test "$(mission send "$limited" 'Replace dead pane')" = "$limited: spawned stub-$limited-interface"
+unset MISSION_DEAD
+# Inherited plans from a different worktree must keep resolving to that file.
+mission set M17 --status active
+for n in 1 2 3 4 5; do mission log M17 "spawned doc-$n (worker)"; done
+with_docs=$(mission send M17 'Use branch-only plan')
+with_docs=${with_docs%%:*}
+check 'worktree plan copied without assigning parent worktree' grep -Fqx 'doc=../linked/branch.md' "$dir/$with_docs.mission"
+check 'copied plan uses repo root' grep -Fqx 'doc-root=repo:../linked/branch.md' "$dir/$with_docs.mission"
+check 'parent worktree not reused' test "$(sed -n 's/^worktree=//p' "$dir/$with_docs.mission")" = ''
+check 'brief carries parent plan absolute path' grep -Fq "$(cd "$tmp/linked" && pwd -P)/branch.md" "$MISSION_SPAWN_ARGS"
 check 'no real agent or tmux invocation'  test ! -e "$MISSION_CALLS"
 [ ! -f "$MISSION_CALLS" ] || cat "$MISSION_CALLS"
 exit "$fail"
