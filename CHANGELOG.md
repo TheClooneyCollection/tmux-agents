@@ -10,6 +10,7 @@
 
 - Send one plan-ready request with the plan path and summary; revisions send an updated summary directly.
 - Batch mission landings on `main` or `dev` without per-landing CI waits; one fresh runner checks the final branch heads and failures become fix missions.
+- agent-chain: after an interface spawns 5 helpers, route new work to a fresh interface in a separately branched sub-mission while the original finishes its assigned work.
 
 ## v2.8.1 (2026-12-03)
 
