@@ -228,7 +228,7 @@ spawn_interface() {
 case "$command" in
   send)
     [ "$(get status)" != 'done' ] || die 'cannot send to a done mission'
-    mkdir "$dir/.send-$id.lock" 2>/dev/null || die 'mission send already in progress'
+    mkdir "$dir/.send-$id.lock" 2>/dev/null || die "mission send already in progress ($dir/.send-$id.lock); remove a stale lock only after verifying no writer remains"
     send_lock="$dir/.send-$id.lock"
     helper_usage
     owner="$(get owner)"; title="$(get title)"
