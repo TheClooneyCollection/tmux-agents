@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-12-02 | [Continue work in sub-missions after five helpers](2026-12-02-sub-missions.md) |
 | 2026-12-01 | [Compare main-sequence config with the live group](2026-12-01-main-sequence-diff.md) |
 | 2026-12-01 | [Web board project picker and URL state](2026-12-01-board-project-picker.md) |
 | 2026-12-01 | [Read caller input before queue locks](2026-12-01-input-before-queue-locks.md) |
