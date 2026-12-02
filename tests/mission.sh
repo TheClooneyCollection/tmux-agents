@@ -337,6 +337,7 @@ check 'message failure returns nonzero' reject send "$limited" 'Cannot deliver'
 unset MISSION_ASK_FAIL
 mkdir "$dir/.send-$limited.lock"
 check 'concurrent send refused' reject send "$limited" 'Duplicate'
+check 'busy send names lock and safe recovery' grep -Fq "mission send already in progress ($dir/.send-$limited.lock); remove a stale lock only after verifying no writer remains" "$tmp/err"
 check 'foreign send lock retained' test -d "$dir/.send-$limited.lock"
 rmdir "$dir/.send-$limited.lock"
 # A dead pane is not a live interface, even while it still has a name and role.
