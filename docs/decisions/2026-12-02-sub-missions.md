@@ -8,21 +8,24 @@ The starling M21 interface spawned 36 agents and used 25M tokens. An estimate ba
 
 ## Decision
 
-Once an interface has spawned 5 agents, main assigns it no new tasks, including small follow-ups and a series of finishing tasks from the user. Count that interface's helpers using the mission log entries automatically written by `tmux-spawn` as `spawned NAME`, including workers, runners, reviewers and researchers.
+Main creates missions with `mission add` and sends every task, including initial dispatch and small follow-ups, through `tmux-agents mission send ID TEXT [--from ME] [--from-parent]`. The command counts automatic `spawned NAME (ROLE)` progress entries except interfaces. `mission show` displays `helpers N/LIMIT`; `@tmux_agents_interface_limit` defaults to 5 when unreadable or invalid.
 
-Main immediately creates a new sub-mission with `mission add` and a fresh interface. The new mission gets a normal `M<n>` ID and its interface uses normal mission naming. Its title is `<parentID>-<sequence>: ...`: after M21 reaches the threshold, use `M21-1: ...`, then `M21-2: ...` when the next interface reaches it. The original remains M21, without `-0`. Each goal begins `Continues M21.` for that parent.
+Below the limit, send requests work from the live interface owner using `tmux-ask`. If no live interface owns the mission, it spawns one and transfers ownership; replacing a closed interface includes recent mission log context in the brief. At the limit, it immediately opens a sub-mission and spawns its interface. Unknown or done missions and failed sends return nonzero; failed spawns remain visibly marked `needs-decision` with a recovery log.
 
-Each sub-mission gets its own branch. Independent work starts from main. Work depending on parent changes not yet in main starts from the parent mission branch's latest commit, and the parent lands first. Main grants one interface a landing turn at a time; later interfaces rebase before landing and resolve conflicts through the existing flow.
+Sub-missions use normal `M<n>` IDs and interface names. The root is taken from a leading `Continues Mxx.` goal, or the supplied mission ID. Titles use the next available root sequence: `M21-1: Original title`, then `M21-2: Original title`; the original is M21, without `-0`. Goals begin `Continues M21.` followed by the task. Root documents are copied, and briefs include parent document paths.
+
+Send records the immediate parent and starting branch in mission fields; it does not create a branch or worktree. Each sub-mission gets its own branch from main by default. `--from-parent` records the parent branch and its latest commit for dependent work, and the parent lands first. Main grants one interface a landing turn at a time; later interfaces rebase before landing and resolve conflicts through the existing flow.
 
 There is no handoff or idle wait. The old interface keeps its assigned work, lands it into main, marks its mission done and is dismissed by main through the existing flow.
 
 ## Why
 
-A fresh interface avoids carrying the full dispatch and review history into each new follow-up. Separate missions and branches let existing work finish while new work starts. Changing only the skill and documentation minimizes risk and lets the workflow be tried using existing commands.
+A fresh interface avoids carrying the full dispatch and review history into each new follow-up. Separate missions and branches let existing work finish while new work starts. A single additive dispatch command automates the decision while keeping existing messaging and spawning behavior unchanged, minimizing the risk of the trial.
 
 ## Rejected
 
-- Handing the same mission to a new interface adds a transfer workflow.
+- Handing a full mission to a new interface adds a transfer workflow; only a closed interface below the limit is replaced in place.
 - Waiting for the old interface to become idle delays new tasks.
 - Two interfaces sharing one branch makes concurrent integration unsafe.
-- Implementing real `M21-1` mission IDs now expands the scope beyond a skill change. That remains for the M60 feature branch; these sub-mission labels are titles only.
+- Implementing real `M21-1` mission IDs now expands the scope of this additive command. That remains for the M60 feature branch; these sub-mission labels are titles only.
+- Making `tmux-spawn` refuse more helpers or `tmux-ask` reject tasks for a full interface is deferred to the M60 feature branch.
