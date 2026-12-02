@@ -56,6 +56,15 @@ pane_lock_free() {
     exit(flock($lock, LOCK_EX | LOCK_NB) ? 0 : 1);
   ' "$Q/.pane-1.lock"
 }
+queued_message() {
+  local source="$1" body="$2" message_id="$3"
+  if [ -f "$source" ] && grep -qx "$body" "$source" &&
+      grep -qF "$message_id" "$source" &&
+      grep -qx "message_id=$message_id" "${source%.msg}.meta"; then return 0; fi
+  echo "queue mismatch: expected $source body=$body message_id=$message_id" >&2
+  find "$Q" -type f \( -name '*.msg' -o -name '*.sending' -o -name '*.meta' \) -print -exec cat {} \; >&2
+  return 1
+}
 cleared() { [ -z "$(tmux show -pqv -t %1 @msg_waiting_since)" ]; }
 no_queued() { [ -z "$(find "$Q" -name '*.msg' -o -name '*.sending')" ]; }
 not_captured() { ! captured "$@"; }
@@ -73,7 +82,21 @@ ask() { PATH="$state_dir/manual-bin:$PATH" "$B/tmux-ask" --from sender receiver 
 tmux copy-mode -t %1
 ask durable-one
 ask durable-two
+# Simulate two senders straddling PID rollover within one epoch second.
+# The partial-delivery fault must target the second queue entry, not the
+# second enqueue: tmux-ask deliberately orders by epoch-pid-pane filenames.
+stamp="$(date +%s)"
+for source in "$Q"/*.msg; do
+  if grep -qx durable-one "$source"; then pid=999999; else pid=000001; fi
+  target="$Q/$stamp-$pid-1.msg"
+  mv "${source%.msg}.meta" "${target%.msg}.meta"
+  mv "$source" "$target"
+done
 first="$(find "$Q" -name '*.msg' | sort | head -n 1)"
+second="$(find "$Q" -name '*.msg' | sort | tail -n 1)"
+# Queue order is filename order, including when PIDs wrap in the same second.
+blocked_body="$(sed -n '2p' "$second")"
+blocked_id="$(sed -n 's/^message_id=//p' "${second%.msg}.meta")"
 "$B/tmux-ask" --deliver %1 "$first" </dev/null &
 worker=$!
 check wait_for marked
@@ -94,14 +117,16 @@ cat > "$state_dir/fail-bin/tmux" <<WRAP
 #!/usr/bin/env bash
 if [ "\$1" = paste-buffer ]; then
   body="\$('$real_tmux' show-buffer -b "\$5")"
-  case "\$body" in *durable-two*) exit 1 ;; esac
+  case "\$body" in *'$blocked_id'*) exit 1 ;; esac
 fi
 exec '$real_tmux' "\$@"
 WRAP
 chmod +x "$state_dir/fail-bin/tmux"
 PATH="$state_dir/fail-bin:$PATH" "$B/tmux-ask" --kick %1 </dev/null
 check marked
-check test "$(find "$Q" -name '*.msg' | wc -l | tr -d ' ')" = 1
+check test ! -e "$first"
+check test ! -e "${first%.msg}.meta"
+check queued_message "$second" "$blocked_body" "$blocked_id"
 check test "$(find "$Q" -name '*.sending' | wc -l | tr -d ' ')" = 0
 "$B/tmux-ask" --kick %1 </dev/null &
 "$B/tmux-ask" --kick %1 </dev/null &
