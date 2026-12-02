@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Project mission records, independent of a running tmux server.
+# Project mission records and interface task dispatch.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
@@ -11,10 +11,14 @@ usage: tmux-agents mission COMMAND [--from ME] [arguments]
          [--doc PATH|--remove-doc PATH]... [--notify PEER [--notice]]
   done ID TEXT [--notify NAME]
   log ID TEXT [--kind progress|decision|decision-request|needs-decision|report|handoff|done]
+  send ID TEXT [--from-parent]
   show ID [--log N]
   list [--all] [--tsv]
 Statuses: design, plan-ready, active, needs-decision, ready-to-push, done.
 Logging a decision moves needs-decision to active and prints the status change.
+Send starts or replaces an interface, delivers a request, or starts a sub-mission at the helper limit.
+Limit: @tmux_agents_interface_limit (default 5). --from-parent records the parent branch tip; otherwise use main.
+Show includes helpers N/LIMIT. Send spawn failures remain marked needs-decision.
 TSV columns: id, status, owner, title, branch, worktree, created, updated.
 Put --from and all options before -- when a title/text starts with --.
 A busy .lock is retried for two seconds, then refused; remove a stale lock only after verifying no writer remains.
@@ -26,8 +30,8 @@ valid_value() {
 }
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 command="${1:-}"; [ "$#" -gt 0 ] || die 'mission command required'; shift
-case "$command" in add|set|done|log|show|list) ;; *) die 'unknown mission command' ;; esac
-from='' notify='' notice=0 kind=progress count=5 all=0 tsv=0
+case "$command" in add|set|done|log|show|list|send) ;; *) die 'unknown mission command' ;; esac
+from='' notify='' notice=0 kind=progress count=5 all=0 tsv=0 from_parent=0
 args=() keys=() values=() doc_ops=() doc_paths=()
 while [ "$#" -gt 0 ]; do
   valid_value "$1" argument
@@ -46,6 +50,7 @@ while [ "$#" -gt 0 ]; do
            keys+=("${option#--}"); values+=("$2") ;;
       esac
       shift 2 ;;
+    --from-parent) [ "$command" = send ] || die '--from-parent requires send'; from_parent=1; shift ;;
     --notice) [ "$command" = set ] || die '--notice requires set'; notice=1; shift ;;
     --all|--tsv)
       [ "$command" = list ] || die "$1 requires list"
@@ -77,10 +82,10 @@ for ((i=0; i<${#keys[@]}; i++)); do
     case "${values[i]}" in design|plan-ready|active|needs-decision|ready-to-push|done) ;; *) die 'unknown mission status' ;; esac
   fi
 done
-case "$command:${#args[@]}" in add:1|set:1|done:2|log:2|show:1|list:0) ;; *) die 'wrong number of mission arguments' ;; esac
+case "$command:${#args[@]}" in add:1|set:1|done:2|log:2|send:2|show:1|list:0) ;; *) die 'wrong number of mission arguments' ;; esac
 case "$command" in
   add) [ -n "${args[0]}" ] || die 'title must not be empty' ;;
-  log|done) [ -n "${args[1]}" ] || die 'log text must not be empty' ;;
+  log|done|send) [ -n "${args[1]}" ] || die 'log text must not be empty' ;;
   set) [ "$((${#keys[@]} + ${#doc_ops[@]}))" -gt 0 ] || die 'set requires at least one field' ;;
 esac
 if [ -z "$from" ]; then
@@ -91,18 +96,19 @@ if [ -z "$from" ]; then
   [ -n "$from" ] || die 'this pane has no name; pass --from ME'
 fi
 dir="$(mission_directory)"
-file='' tmp='' locked=0
+file='' tmp='' locked=0 send_lock=''
 # Invoked by traps.
 # shellcheck disable=SC2329
 cleanup() {
   [ -z "$tmp" ] || rm -f "$tmp" "$tmp.docs"
   if [ "$locked" = 1 ]; then rmdir "$dir/.lock"; fi
+  [ -z "$send_lock" ] || rmdir "$send_lock"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 case "$command" in
-  add|set|done|log)
+  add|set|done|log|send)
     mkdir -p "$dir" || die 'cannot create mission directory'
     attempts=0
     until mkdir "$dir/.lock" 2>/dev/null; do
@@ -119,6 +125,15 @@ if [ "$command" != add ] && [ "$command" != list ]; then
   [ -f "$file" ] || die 'unknown mission ID'
 fi
 get() { awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); value=$0} END {printf "%s", value}' "$file"; }
+# Both commands count only automatic spawn entries, excluding the interface itself.
+helper_usage() {
+  limit="$(tmux show-option -gqv @tmux_agents_interface_limit 2>/dev/null)" || limit=5
+  case "$limit" in ''|*[!0-9]*|0*) limit=5 ;; esac
+  helpers=0
+  if [ -f "$dir/$id.log" ]; then
+    helpers="$(awk -F '\t' '$3 == "progress" && $4 ~ /^spawned [^ ]+ \([^() ]+\)$/ && $4 !~ / \(interface\)$/ {n++} END {print n+0}' "$dir/$id.log")"
+  fi
+}
 # Rewrite only named fields; preserve unknown keys and literal backslashes.
 write_record() {
   local line key j k replaced worktree classified root
@@ -167,7 +182,115 @@ write_record() {
   mv "$tmp" "$dir/$id.mission" || die 'cannot publish mission record'
   tmp=''
 }
+# Resolve doc paths in the record currently selected by file.
+mission_docs() {
+  local repo doc_base doc line worktree worktree_docs
+  if repo="$(git rev-parse --git-common-dir 2>/dev/null)"; then
+    repo="$(cd "$repo/.." && pwd -P)"
+  else
+    repo="$PWD"
+  fi
+  worktree="$(get worktree)"; doc_brief=''
+  worktree_docs="$(sed -n 's/^doc-root=worktree://p' "$file")"
+  doc_ops=(); doc_paths=()
+  while IFS= read -r line; do
+    case "$line" in doc=*)
+      doc="${line#doc=}"; doc_base="$repo"
+      if printf '%s\n' "$worktree_docs" | grep -Fqx -- "$doc"; then
+        [ -n "$worktree" ] || die 'document has no worktree'
+        doc_base="$worktree"
+      fi
+      doc="$(perl -MFile::Spec -e 'print File::Spec->rel2abs($ARGV[0],$ARGV[1])' -- "$doc" "$doc_base")"
+      doc_ops+=(--doc); doc_paths+=("$doc")
+      doc_brief="${doc_brief}${doc}; " ;;
+    esac
+  done < "$file"
+}
+# Spawn writes its own membership log. Read only the entries from this attempt.
+spawn_interface() {
+  local before owner
+  before=0
+  [ ! -f "$dir/$id.log" ] || before="$(wc -l < "$dir/$id.log")"
+  if ! tmux-spawn --from "$from" --role interface --member --mission "$id" "$brief" >&2; then
+    "$0" set "$id" --from "$from" --status needs-decision
+    "$0" log "$id" 'send spawn failed; inspect any partial interface before retrying' --from "$from" --kind decision-request
+    die "$id: interface spawn failed; mission marked needs-decision"
+  fi
+  owner="$(awk -F '\t' -v before="$before" 'NR > before && $3 == "progress" && $4 ~ /^spawned [^ ]+ \(interface\)$/ {split($4,a," "); name=a[2]} END {print name}' "$dir/$id.log" 2>/dev/null)" || owner=''
+  if [ -z "$owner" ]; then
+    "$0" set "$id" --from "$from" --status needs-decision
+    "$0" log "$id" 'send spawn returned without an interface membership entry; inspect before retrying' --from "$from" --kind decision-request
+    die "$id: interface identity missing; mission marked needs-decision"
+  fi
+  "$0" set "$id" --from "$from" --owner "$owner"
+  printf '%s: %s %s\n' "$id" "$action" "$owner"
+}
 case "$command" in
+  send)
+    [ "$(get status)" != 'done' ] || die 'cannot send to a done mission'
+    mkdir "$dir/.send-$id.lock" 2>/dev/null || die 'mission send already in progress'
+    send_lock="$dir/.send-$id.lock"
+    helper_usage
+    owner="$(get owner)"; title="$(get title)"
+    if [ "$helpers" -lt "$limit" ]; then
+      pane="$(find_pane "$owner" 2>/dev/null)" || pane=''
+      if [ -n "$pane" ] &&
+          [ "$(tmux show-option -pqv -t "$pane" @role 2>/dev/null)" = interface ] &&
+          [ "$(tmux display-message -p -t "$pane" '#{pane_dead}' 2>/dev/null)" = 0 ]; then
+        rmdir "$dir/.lock"; locked=0
+        tmux-ask --from "$from" "$owner" "[$id $title] ${args[1]}" >&2 || die "$id: task delivery to $owner failed"
+        printf '%s: %s/%s helpers; sent to %s\n' "$id" "$helpers" "$limit" "$owner"
+        exit 0
+      fi
+      mission_docs
+      brief="[$id $title] Plan/docs: ${doc_brief:-none registered}. ${args[1]}"
+      if [ -f "$dir/$id.log" ] && grep -Eq 'spawned [^ ]+ \(interface\)$' "$dir/$id.log"; then
+        brief="$brief Take over this mission from $owner. Recent mission log:
+$(tail -n 10 "$dir/$id.log")"
+      fi
+      rmdir "$dir/.lock"; locked=0
+      "$0" set "$id" --from "$from" --status active
+      action=spawned
+      spawn_interface
+      exit 0
+    fi
+    parent="$id"; parent_branch="$(get branch)"
+    root="$(get goal | sed -n 's/^Continues \(M[1-9][0-9]*\)\..*/\1/p')"
+    [ -n "$root" ] || root="$id"
+    mission_docs; parent_docs="$doc_brief"
+    file="$dir/$root.mission"
+    [ -f "$file" ] || die 'continuation root mission not found'
+    root_title="$(get title)"
+    base_branch=main; base_commit=''
+    if [ "$from_parent" = 1 ]; then
+      [ -n "$parent_branch" ] || die 'parent mission has no branch'
+      base_branch="$parent_branch"
+      base_commit="$(git rev-parse --verify --end-of-options "$parent_branch^{commit}" 2>/dev/null)" || die 'parent mission branch tip not found'
+    fi
+    mission_docs
+    sequence=0; next=0
+    for record in "$dir"/M*.mission "$dir"/M*.log; do
+      number="${record##*/M}"; number="${number%.*}"
+      case "$number" in ''|*[!0-9]*|0*) continue ;; esac
+      [ "$number" -le "$next" ] || next="$number"
+      case "$record" in *.mission)
+        file="$record"; title="$(get title)"
+        case "$title" in "$root"-*:*)
+          number="${title#"$root"-}"; number="${number%%:*}"
+          case "$number" in ''|*[!0-9]*|0*) continue ;; esac
+          [ "$number" -le "$sequence" ] || sequence="$number" ;;
+        esac ;;
+      esac
+    done
+    id="M$((next + 1))"; now="$(date +%s)"; file=''
+    keys=(id title owner status created updated goal parent base-branch base-commit)
+    values=("$id" "$root-$((sequence + 1)): $root_title" "$from" active "$now" "$now" "Continues $root. ${args[1]}" "$parent" "$base_branch" "$base_commit")
+    write_record
+    # Spawn logs membership itself, so it must run outside the mission lock.
+    rmdir "$dir/.lock"; locked=0
+    brief="Continues $root. Parent mission: $parent. Parent plan/docs: ${parent_docs:-none registered}. Root plan/docs: ${doc_brief:-none registered}. Independent work starts from main. Dependent work starts from parent branch $parent_branch at its latest commit, and $parent must land into main first. Selected base: $base_branch${base_commit:+ at $base_commit}. Create a separate branch/worktree; do not share the parent branch. ${args[1]}"
+    action=sub-mission
+    spawn_interface ;;
   add)
     next=0
     for record in "$dir"/M*.mission "$dir"/M*.log; do
@@ -203,6 +326,8 @@ case "$command" in
     fi ;;
   show)
     cat "$file"
+    helper_usage
+    printf 'helpers %s/%s\n' "$helpers" "$limit"
     if [ -f "$dir/$id.log" ]; then tail -n "$count" "$dir/$id.log"; fi ;;
   list)
     for file in "$dir"/M*.mission; do
