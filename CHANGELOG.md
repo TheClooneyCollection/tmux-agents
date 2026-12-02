@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.8.0 (2026-12-02)
 
 - Add read-only `main-sequence diff` with aligned text and JSON output to compare configured windows, order, directories, main agents and resume IDs against the live session group.
 
