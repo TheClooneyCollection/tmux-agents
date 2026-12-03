@@ -199,36 +199,25 @@ class Demo:
         self.agent('demo-workshop', 'main', 'idle', 'Inventory ready for review', kind='claude')
         self.mission('demo-workshop', 'M1', 'Workshop inventory', 'plan-ready', 'claude-demo-workshop-main', 18)
 
-    def readme_set(self, config=None, shell=None):
+    def readme_set(self, config, shell=None):
         """Leave an English, four-mission set ready for a real terminal photo."""
         project = 'tmux-agents'
         directory = self.scratch / project
         directory.mkdir()
-        if config is None:
-            conf = self.scratch / 'readme.conf'
-            conf.write_text(f'%hidden TMUX_AGENTS_BIN="{ROOT}/bin"\nsource-file "{ROOT}/tmux/tmux-agents.conf"\n' + STYLE)
-        else:
-            conf = Path(config).expanduser()
+        conf = Path(config).expanduser()
+        if not conf.exists():
+            raise SystemExit('README set config not found: ' + str(conf)
+                             + '. Set README_SET_CONFIG to a tmux config file'
+                             + ' (or /dev/null for a minimal set).')
         # start() already validated the private socket and isolated state. Config
         # hooks and their child commands inherit that server's TMUX environment.
         self.tmux('source-file', str(conf))
         self.tmux('set', '-g', 'automatic-rename', 'off')
         self.tmux('set', '-g', 'allow-rename', 'off')
-        if shell and Path(shell).name == 'fish':
-            # Keep the user's fish_prompt and colours, replacing only identifying
-            # values. Clear any startup greeting before presenting the photo set.
-            init = self.scratch / 'readme.fish'
-            init.write_text("set -g fish_history ''; set -g fish_greeting ''; set -gx USER demo\n"
-                            "function prompt_hostname; printf studio; end\n"
-                            "function prompt_pwd; printf '~/tmux-agents'; end\n"
-                            "clear\n")
-            shell = 'exec ' + shlex.quote(shell) + ' -i -C ' + shlex.quote('source ' + shlex.quote(str(init)))
-        else:
-            shell = ("exec env ENV=/dev/null PS1='~/tmux-agents (main) $ ' "
-                     + shlex.quote(shell or '/bin/sh') + ' -i')
+        shell = self.readme_shell(shell)
         self.tmux('new-session', '-d', '-s', 'work', '-n', 'home',
                   '-x', '210', '-y', '58', '-c', str(directory), shell)
-        self.tmux('new-window', '-d', '-t', 'work:', '-n', 'blog', shell)
+        self.tmux('new-window', '-d', '-t', 'work:', '-n', 'blog', '-c', str(directory), shell)
         replay = self.scratch / 'readme.ansi'
         replay.write_text('\x1b[?25l' + README_FIXTURE.read_text().replace('\n', '\r\n'))
         main = self.tmux('new-window', '-t', 'work:', '-n', project, '-P', '-F', '#{pane_id}',
@@ -266,7 +255,23 @@ class Demo:
         subprocess.run([str(ROOT / 'bin/tmux-agents'), '--chip-layout', 'on'], env=self.env, check=True)
         wait_for(lambda: all(text in self.tmux('capture-pane', '-p', '-t', board)
                             for text in ('M4', 'M3', 'M2', 'M1', 'q quit')), 'four-mission board')
+        self.tmux('kill-session', '-t', '=agents-demo-studio')
         return main
+
+    def readme_shell(self, shell):
+        if shell and Path(shell).name == 'fish':
+            # Keep the user's fish_prompt and colours, replacing only identifying
+            # values. Clear any startup greeting before presenting the photo set.
+            init = self.scratch / 'readme.fish'
+            init.write_text("set -g fish_history ''; set -g fish_greeting ''; set -gx USER demo\n"
+                            "function prompt_hostname; printf studio; end\n"
+                            "function prompt_pwd; printf '~/tmux-agents'; end\n"
+                            "clear\n")
+            shell = 'exec ' + shlex.quote(shell) + ' -i -C ' + shlex.quote('source ' + shlex.quote(str(init)))
+        else:
+            shell = ("exec env ENV=/dev/null PS1='~/tmux-agents (main) $ ' "
+                     + shlex.quote(shell or '/bin/sh') + ' -i')
+        return shell
 
     def readme_model(self, pane, kind, model):
         agent_id = 'a%012x' % (int(pane[1:]) + 1)

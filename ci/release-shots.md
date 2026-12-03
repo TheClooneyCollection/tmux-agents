@@ -34,6 +34,7 @@ username, hostname and displayed directory with demo values.
 `README_SET_CONFIG` and `README_SET_SHELL` override the config file and shell
 executable for hermetic tests; automated release captures still use their
 existing isolated configuration and stub agents.
+Live chips/status use the installed tmux-agents copy (`TMUX_AGENTS_BIN` / `~/.local/share/tmux-agents`), while the board pane uses this checkout; install the dev head first for a faithful photo.
 The existing release scene and `demo-chat.ansi` are unchanged.
 
 `README_SET_TEST=1 bash tests/release-shots.sh </dev/null` checks the new scene's
