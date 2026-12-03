@@ -138,7 +138,7 @@ else:
     raise AssertionError((actual, sys.argv[2]))
 PYOWNER
 }
-interface_line="[interface] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE: a worker per part, each in its own worktree; a reviewer before landing; runners for commands and CI. Never commit directly on main."
+interface_line="[interface] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE: a worker per part, each in its own worktree; a reviewer before landing; runners for commands and CI. Never commit directly on main. No pane prose; report only via tmux-agent-report or tmux-ask. End your turn immediately after dispatch."
 role_spawn --role interface --name empty-interface
 empty_interface="$(pane_of claude-project-empty-interface)"
 check 'empty interface starts' wait_ready "$empty_interface"
@@ -276,11 +276,37 @@ unset TMUX_AGENTS_CHAIN_RUNNER TMUX_AGENTS_CHAIN_RUNNER_ARGS
 
 mission_id="$("$B/tmux-agents" mission add --from main 'Spawn mission')"
 mission_name="m${mission_id#M}"
-mission_line="[$mission_id interface] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE --mission $mission_id: a worker per part, each in its own worktree; a reviewer before landing; runners for commands and CI. Never commit directly on main."
+mission_line="[$mission_id interface] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE --mission $mission_id: a worker per part, each in its own worktree; a reviewer before landing; runners for commands and CI. Never commit directly on main. No pane prose; report only via tmux-agent-report or tmux-ask. End your turn immediately after dispatch."
 role_spawn --role interface --mission "$mission_id" --name mission-preamble "[$mission_id task] Dispatch mission plan"
 mission_interface="$(pane_of claude-project-mission-preamble)"
 check 'mission interface starts' wait_ready "$mission_interface"
 check 'mission preamble is first body line even with existing mission tag' body_starts "$mission_interface" "$mission_line"$'\n'"[$mission_id task] Dispatch mission plan"
+
+# A hand-written child record verifies ID consumers independently of allocation.
+mission_dir="$(mission_directory)"
+cat >"$mission_dir/M85-1.mission" <<'RECORD'
+id=M85-1
+title=Continuation
+owner=main
+status=active
+created=1
+updated=1
+RECORD
+role_spawn --role worker --mission M85-1
+child_name=codex-project-m85-1-worker
+child_pane="$(pane_of "$child_name")"
+check 'continuation worker starts with full mission ID in name' wait_ready "$child_pane"
+check 'continuation pane retains mission ID' test "$(tmux show-options -pqv -t "$child_pane" @mission)" = M85-1
+check 'continuation record retains mission ID' test "$(record_get "$(pane_agent_id "$child_pane")" mission)" = M85-1
+"$B/tmux-agent-report" --from "$child_name" --mission M85-1 'Continuation progress' >"$tmp/report"
+check 'continuation report uses its own log' grep -Fq 'Continuation progress' "$mission_dir/M85-1.log"
+"$B/tmux-ask" --from main --mission M85-1 "$child_name" 'Continuation request' >"$tmp/ask"
+check 'continuation request retains label in delivery' owner_received "$child_pane" '[M85-1 Continuation] Continuation request'
+check 'continuation request is logged' grep -Fq '[M85-1 Continuation] Continuation request' "$mission_dir/M85-1.log"
+"$B/tmux-ask" --from "$child_name" --reply --mission M85-1 main 'Continuation reply' >"$tmp/reply"
+check 'continuation reply is logged' grep -Fq '[M85-1 Continuation] Continuation reply' "$mission_dir/M85-1.log"
+"$B/tmux-agents-status" --from main >"$tmp/status"
+check 'status includes continuation ID' grep -Fq M85-1 "$tmp/status"
 
 # Mission work keeps names distinct from reusable role labels and preserves
 # the owner while designers/interfaces/workers/reviewers/runners join the mission.

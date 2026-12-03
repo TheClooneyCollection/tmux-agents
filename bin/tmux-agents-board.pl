@@ -135,7 +135,7 @@ for my $directory (@dirs) {
 
 if (opendir my $dir, $mission_dir) {
  my @files=sort { length($a) <=> length($b) || $a cmp $b }
-           grep { /^M[1-9][0-9]*\.mission$/ } readdir $dir;
+           grep { /^M[1-9][0-9]*(?:-[1-9][0-9]*)?\.mission$/ } readdir $dir;
  closedir $dir;
  for my $file (@files) {
   open my $mission,'<',"$mission_dir/$file" or next;
@@ -222,7 +222,19 @@ if (opendir my $dir, $mission_dir) {
 }
 @missions=grep { $_->{status} ne 'done' && ($running_owners{$_->{owner}} || $running_missions{$project}{$_->{id}}) } @missions if $view eq 'running';
 next if $view eq 'running' && !@missions && !$running_projects{$project};
-@missions=sort { $b->{created} <=> $a->{created} || substr($b->{id},1) <=> substr($a->{id},1) } @missions;
+# Keep continuation families together, preserving newest-first root ordering.
+# Missing roots use the earliest surviving continuation as the family date.
+my %family_created;
+for my $m (@missions) {
+ my ($root)=split /-/, $m->{id};
+ $family_created{$root}=$m->{created} if !exists($family_created{$root}) || $m->{created}<$family_created{$root};
+}
+for my $m (@missions) { $family_created{$m->{id}}=$m->{created} if $m->{id} !~ /-/; }
+@missions=sort {
+ my ($ar,$an)=split /-/,substr($a->{id},1);
+ my ($br,$bn)=split /-/,substr($b->{id},1);
+ $family_created{"M$br"} <=> $family_created{"M$ar"} || $br <=> $ar || ($an // 0) <=> ($bn // 0)
+} @missions;
 # Resolve mission roots once for terminal, JSON and web. Tags are project-local;
 # owner fallback supports older panes, but never pulls in main or another mission.
 my %roots;
