@@ -3,10 +3,11 @@ on:
   pull_request:
   push:
     branches: [main, dev]
-    tags: ['**']
+    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -14,17 +15,24 @@ defaults:
   run:
     shell: /bin/bash --noprofile --norc -eo pipefail {0}
 jobs:
-  static:
+  changes:
     outputs:
       heavy: ${{ steps.changes.outputs.heavy }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
       - id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 ci/changes.py
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
       - run: python3 ci/test_changes.py
       - name: Install ShellCheck 0.11.0
         run: |
@@ -34,8 +42,8 @@ jobs:
       - run: /bin/bash ci/static.sh
       - run: python3 ci/docs.py
   suites:
-    needs: static
-    if: needs.static.outputs.heavy == 'true'
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.heavy == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -58,12 +66,12 @@ jobs:
           name: suite-logs-${{ matrix.os }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/suite-logs
   install:
-    needs: static
-    if: needs.static.outputs.heavy == 'true'
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.heavy == 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -74,8 +82,8 @@ jobs:
       - run: /bin/bash ci/install.sh </dev/null
       - run: /bin/bash ci/upgrade.sh </dev/null
   skills-cli:
-    needs: static
-    if: needs.static.outputs.heavy == 'true'
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.heavy == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -88,3 +96,22 @@ jobs:
         with:
           node-version: '22'
       - run: /bin/bash ci/skills-cli.sh </dev/null
+  ci-ok:
+    needs: [changes, static, suites, install, skills-cli]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check all job results
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PYRESULT'
+          import json, os, sys
+          results = json.loads(os.environ['JOB_RESULTS'])
+          failed = [name for name, job in results.items()
+                    if job['result'] not in ('success', 'skipped')]
+          if failed:
+              print('Unsuccessful jobs: ' + ', '.join(failed))
+          sys.exit(bool(failed))
+          PYRESULT
