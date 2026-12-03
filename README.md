@@ -85,7 +85,7 @@ When I leave my desk, the read-only web board lets me check progress on my phone
 
 ## Contributing
 
-`main` is the stable branch and moves to release tags. It also takes any change the user approves for `main` (docs, skills or code). Those changes land on `main` with `git merge --ff-only`, then `dev` is rebased onto `main`. Without user approval, changes land on `dev` and reach `main` through a release. Development happens on `dev`; branch from `dev` and target it with pull requests.
+`main` is the stable branch. Branch from `dev` and target `dev` with pull requests.
 
 Contributions are more than welcome: bug reports, docs fixes, new features, or [full support for another agent](docs/guides/agents.md#contributing-full-support).
 
