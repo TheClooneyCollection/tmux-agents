@@ -2,6 +2,8 @@
 
 ## Project missions
 
+Main tracks independent missions without a cap using `tmux-agents mission add TITLE`, `show ID`, `list` and `tmux-agents board --watch`. Only the owner writes a mission; main may set any mission. `tmux-spawn --role designer --mission ID --open "brief"` validates the mission, tags the agent, logs the spawn and opens the pane for the user. The designer sets `mission set ID --status plan-ready` without notification flags and sends main one request with the plan path and a short summary. Revisions send an updated summary directly instead of resetting the same status to notify. After plan approval, spawn interfaces and workers with `tmux-spawn --mission ID` to join the mission. Spawning preserves its responsible owner; use `mission set ID --owner NAME` to transfer responsibility explicitly.
+
 Trusted panes infer the author and default owner. Supply `--from NAME` for unpinned
 Codex or offline use without a running tmux server, as in these examples:
 
