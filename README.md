@@ -16,7 +16,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-<p align="center"><img src="docs/mission-board.png" width="640" alt="Main agent beside the live mission board"></p>
+<p align="center"><img src="docs/shots/main-driving-four-missions.png" width="640" alt="Main chat on the left driving four missions, mission board at the top right, shell at the bottom right"></p>
 
 <p align="center">Talk to the main agent while the board tracks the team's missions.</p>
 
