@@ -16,6 +16,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 | 2026-12-03 | [Keep external mission document paths readable](2026-12-03-mission-external-doc-paths.md) |
 | 2026-12-03 | [Stable main and development on dev](2026-12-03-stable-main-dev.md) |
 | 2026-12-03 | [Multi-line mission dispatch text](2026-12-03-mission-send-text.md) |
+| 2026-12-03 | [Show interface helper capacity on the board](2026-12-03-board-helper-count.md) |
 | 2026-12-02 | [Continue work in sub-missions after five helpers](2026-12-02-sub-missions.md) |
 | 2026-12-01 | [Compare main-sequence config with the live group](2026-12-01-main-sequence-diff.md) |
 | 2026-12-01 | [Web board project picker and URL state](2026-12-01-board-project-picker.md) |

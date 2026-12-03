@@ -355,6 +355,7 @@ END {
 # Board records are generated from the same snapshot and saved session args.
 $1=="B" { board_project=$2; board_width=$3+0; board_missing=$4; next }
 $1=="M" { missions[++nm]=$2; mission_title[nm]=$3; mission_owner[nm]=$4; mission_status[nm]=$5; mission_update[nm]=$6; mission_latest[nm]=$8; mission_done[nm]=$9; mission_done_time[nm]=$10+0; mission_history_count[nm]=$11+0; mission_history_open[nm]=$12+0; mission_live[nm]=$13+0; mission_goal[nm]=$14; next }
+$1=="H" { board_helpers[$2]=$3; board_limit[$2]=$4; next }
 $1=="F" { board_keep[$2]=1; next }
 $1=="T" { board_root[$2]=$3; next }
 $1=="L" {
@@ -418,7 +419,9 @@ function board_tree(p, depth, visited, unassigned, pinned_tree, j, child, short,
         sub(/^[^ ]+ /,"",status)
         board_segment(sprintf("%*s",depth*2+2,""))
         board_segment(glyph,status=="working" ? "spin" : style)
-        board_segment(" " short "  ")
+        board_segment(" " short)
+        if (p in board_limit) board_segment(" (" board_helpers[p] "/" board_limit[p] " agents)" (board_helpers[p]>=board_limit[p] ? " full" : ""),board_helpers[p]>=board_limit[p] ? "1" : "")
+        board_segment("  ")
         board_segment(board_kind[p] " · " board_model[p],"38;5;245")
         if (status!="working") { board_segment("  "); board_segment(status,style) }
         if (activity[p]!="-" && activity[p]!="") board_segment("  " activity[p],"38;5;245")
