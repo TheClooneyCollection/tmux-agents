@@ -91,7 +91,8 @@ check 'missing role diagnosed' grep -Fq -- '--role needs a role' "$tmp/err"
 if "$B/tmux-agents" start main --role worker > "$tmp/out" 2> "$tmp/err"; then check 'conflicting role refused' false; fi
 check 'conflicting role diagnosed' grep -Fq -- '--role conflicts' "$tmp/err"
 check 'invalid flags preserve pane state' test "$(tmux show-options -p -t %0)" = "$before"
-check 'help advertises role' bash -c '"$1/tmux-agents" start --help | grep -q -- "--role ROLE"' _ "$B"
+out=$("$B/tmux-agents" start --help)
+check 'help advertises role' bash -c '[[ $1 == *"--role ROLE"* ]]' _ "$out"
 # Role shorthand resolves configured agent/args, exact defaults and overrides.
 tmux set -g @tmux_agents_chain_main codex
 tmux set -g @tmux_agents_chain_main_args '--model role-model'
