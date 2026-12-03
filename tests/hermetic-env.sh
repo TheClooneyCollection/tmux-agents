@@ -30,7 +30,7 @@ python3 - "$here/bin" > "$tmp/names" <<'PYTEST'
 import pathlib
 import re
 import sys
-names = {'TMUX', 'TMUX_PANE', 'CLAUDECODE', 'TMUX_AGENTS_NAME'}
+names = {'TMUX', 'TMUX_PANE', 'CLAUDECODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TMUX_AGENTS_NAME'}
 for path in pathlib.Path(sys.argv[1]).iterdir():
     if path.is_file():
         names.update(re.findall(r'\bTMUX_(?:AGENTS|SPAWN|ASK|START|CONNECT|MAIN_SEQUENCE|CHAIN)_[A-Z0-9_]+\b', path.read_text()))
