@@ -25,6 +25,7 @@
     "done-report-ui.sh": 1.001433,
     "fzf-fields.sh": 0.345239,
     "fzf-required.sh": 1.362952,
+    "hook-output.sh": 0.99,
     "install-guard.sh": 4.288767,
     "install.sh": 6.081206,
     "launcher.sh": 21.652623,
