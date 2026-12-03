@@ -38,10 +38,15 @@ class CiOk(unittest.TestCase):
                     self.assertEqual(messages, ['Tolerated unstarted macOS shard: ' + job['name']
                                                 for job in data[:2]])
 
-    def test_one_explicit_unstarted_signal_suffices_without_conflicting_evidence(self):
-        for missing in ('runner_id', 'steps'):
-            data = jobs(conclusion='cancelled', runner_id=0, steps=[])
-            del data[0][missing]
+    def test_explicit_unassigned_runner_required_even_when_steps_are_empty(self):
+        data = jobs(conclusion='cancelled', runner_id=0, steps=[])
+        del data[0]['runner_id']
+        self.assertFalse(check_results(results(suites='cancelled'), lambda: data))
+
+    def test_unassigned_runner_with_missing_steps_is_tolerated(self):
+        for runner in (0, None):
+            data = jobs(conclusion='cancelled', runner_id=runner, steps=[])
+            del data[0]['steps']
             self.assertTrue(check_results(results(suites='cancelled'), lambda: data))
 
     def test_executed_or_non_cancelled_macos_shards_fail(self):
