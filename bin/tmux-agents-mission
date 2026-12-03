@@ -191,7 +191,8 @@ write_record() {
         root="${classified%%:*}"; doc_paths[j]="${classified#*:}"
         valid_value "${doc_paths[j]}" --doc
       fi
-      DOC_PATH="${doc_paths[j]}" awk '!(index($0,"doc=")==1 && substr($0,5)==ENVIRON["DOC_PATH"]) && !(index($0,"doc-root=repo:")==1 && substr($0,15)==ENVIRON["DOC_PATH"]) && !(index($0,"doc-root=worktree:")==1 && substr($0,19)==ENVIRON["DOC_PATH"])'  "$tmp" > "$tmp.docs"
+      # Records may contain raw brief bytes; match ASCII prefixes and paths bytewise.
+      LC_ALL=C DOC_PATH="${doc_paths[j]}" awk '!(index($0,"doc=")==1 && substr($0,5)==ENVIRON["DOC_PATH"]) && !(index($0,"doc-root=repo:")==1 && substr($0,15)==ENVIRON["DOC_PATH"]) && !(index($0,"doc-root=worktree:")==1 && substr($0,19)==ENVIRON["DOC_PATH"])'  "$tmp" > "$tmp.docs"
       cat "$tmp.docs" > "$tmp"; rm "$tmp.docs"
       if [ "${doc_ops[j]}" = --doc ]; then
         printf 'doc=%s\ndoc-root=%s:%s\n' "${doc_paths[j]}" "$root" "${doc_paths[j]}" >> "$tmp"
