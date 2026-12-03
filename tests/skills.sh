@@ -5,10 +5,12 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 shopt -s nullglob
 files=("$here"/skills/*/SKILL.md)
-if [ "${#files[@]}" -ne 4 ]; then
-  echo "FAIL  expected four skills, found ${#files[@]}"
-  exit 1
-fi
+for skill in tmux-agents tmux-agents-setup tmux-agents-perf agent-chain; do
+  if [ ! -f "$here/skills/$skill/SKILL.md" ]; then
+    echo "FAIL  missing required skill: $skill"
+    exit 1
+  fi
+done
 
 for file in "${files[@]}"; do
   if [ ! -s "$file" ]; then

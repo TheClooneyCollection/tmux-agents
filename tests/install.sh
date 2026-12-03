@@ -112,11 +112,18 @@ internal_home="$(cd "$internal_home" && pwd)"
 checkout="$(cd "$checkout" && pwd)"
 cp -R "$here/bin" "$here/skills" "$here/integrations" "$checkout/"
 cp "$here/install.sh" "$checkout/"
+# A newly bundled skill is discovered without changing the installer; ordinary
+# supporting directories under skills are not installed as skills.
+mkdir "$checkout/skills/new-bundled-skill" "$checkout/skills/support-files"
+printf '%s\n' '---' 'name: new-bundled-skill' 'description: Installation fixture.' '---' > "$checkout/skills/new-bundled-skill/SKILL.md"
 internal_install() {
   HOME="${1:-$internal_home}" CODEX_HOME="$internal_home/selected home" BIN_DIR="$internal_home" \
     /bin/bash "$checkout/install.sh" --home "${1:-$internal_home}" >"$tmp/internal-output" 2>&1
 }
 internal_install "$internal_home/"
+check 'new bundled skill gets a Claude link' test -L "$internal_home/.claude/skills/new-bundled-skill"
+check 'new Claude skill resolves to bundled source' test "$internal_home/.claude/skills/new-bundled-skill" -ef "$checkout/skills/new-bundled-skill"
+check 'directory without SKILL.md is not linked for Claude' test ! -e "$internal_home/.claude/skills/support-files"
 for skill_home in .claude .codex 'selected home'; do
   skill_link="$internal_home/$skill_home/skills/tmux-agents"
   check "fresh $skill_home skill uses relative target" test "$(readlink "$skill_link")" = ../../.local/share/tmux-agents/skills/tmux-agents
