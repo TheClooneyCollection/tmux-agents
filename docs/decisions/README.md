@@ -13,6 +13,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 | 2026-12-03 | [Batch landing](2026-12-03-batch-landing.md) |
 | 2026-12-03 | [Project base branch](2026-12-03-project-base-branch.md) |
 | 2026-12-03 | [Stable main and development on dev](2026-12-03-stable-main-dev.md) |
+| 2026-12-03 | [Multi-line mission dispatch text](2026-12-03-mission-send-text.md) |
 | 2026-12-02 | [Continue work in sub-missions after five helpers](2026-12-02-sub-missions.md) |
 | 2026-12-01 | [Compare main-sequence config with the live group](2026-12-01-main-sequence-diff.md) |
 | 2026-12-01 | [Web board project picker and URL state](2026-12-01-board-project-picker.md) |
