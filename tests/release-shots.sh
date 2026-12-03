@@ -36,6 +36,22 @@ assert not demo.leaks(readme), 'README fixture leaks private text'
 assert 'Update available' not in readme
 assert all(number in readme for number in ('M1', 'M2', 'M3', 'M4'))
 assert not re.search('[\u4e00-\u9fff]', readme), 'README chat must be English'
+# Generate the fish startup file without starting fish or a tmux server.
+with tempfile.TemporaryDirectory(prefix='readme-init-test-') as scratch:
+    scene = demo.Demo(Path(scratch))
+    command = scene.readme_shell('/stub/fish')
+    init = (Path(scratch) / 'readme.fish').read_text()
+    assert 'set -gx USER demo' in init, init
+    assert 'function prompt_hostname; printf studio; end' in init, init
+    assert "function prompt_pwd; printf '~/tmux-agents'; end" in init, init
+    assert 'readme.fish' in command and '/stub/fish -i -C' in command, command
+    assert not demo.leaks(init), init
+    try:
+        scene.readme_set(config=Path(scratch) / 'missing.conf')
+    except SystemExit as error:
+        assert 'README_SET_CONFIG' in str(error) and 'config not found' in str(error), error
+    else:
+        raise AssertionError('Missing config must explain how to select another file')
 # Opt in to real private sockets; every agent is a marker-checked stub.
 if os.environ.get('RELEASE_DEMO_TEST') == '1' or os.environ.get('README_SET_TEST') == '1':
     with tempfile.TemporaryDirectory(prefix='readme-set-test-') as scratch:
@@ -67,6 +83,11 @@ if os.environ.get('RELEASE_DEMO_TEST') == '1' or os.environ.get('README_SET_TEST
             assert .72 <= upper[1] / (upper[1] + lower[1] + 1) <= .77, sizes
             windows = scene.tmux('list-windows', '-t', 'work', '-F', '#{window_name}').splitlines()
             assert windows == ['home', 'blog', 'tmux-agents', 'api-server', 'dotfiles'], windows
+            assert 'agents-demo-studio' not in scene.tmux('list-sessions', '-F', '#{session_name}').splitlines()
+            for row in scene.tmux('list-panes', '-a', '-F', '#{window_name} #{pane_current_path}').splitlines():
+                name, directory = row.split(' ', 1)
+                if name == 'blog':
+                    assert Path(directory).resolve() == (Path(scratch) / 'tmux-agents').resolve(), row
             demo.wait_for(lambda: 'auto mode on' in scene.tmux('capture-pane', '-p', '-t', main),
                           'README chat replay')
             demo.wait_for(lambda: '~/tmux-agents (main) $' in scene.tmux(
