@@ -6,6 +6,8 @@ A mission keeps a goal, its team and its results together. Use the terminal boar
 
 Main creates missions with `mission add` and dispatches new tasks, including the first and small follow-ups, with `mission send ID [TEXT|-]`. It starts an interface if needed, sends a request to a live interface below the helper limit, or opens a sub-mission at the limit. Closed interfaces below the limit are replaced with recent mission log context. Sub-missions have IDs such as `M85-1` and `M85-2`, with titles taken from their tasks; the root stays `M85`. Use `mission send ID --landing "approved landing instructions"` for landing: it stays with the current interface even at the limit, and is automatic for `ready-to-push`. Old interfaces finish through the usual flow. Use `mission send ID "Task" --base BRANCH` to override the project base for one dispatch. With `--from-parent`, work still starts at the parent tip and lands into the explicit base. Repeat `--base` on follow-ups that need it. See [project missions](../reference/missions/dispatch.md#mission-send) for limits and branch rules.
 
+Direct `tmux-spawn --mission ID` still succeeds above the helper limit. After its spawn log entry, a non-interface helper taking the count above the limit prints a warning with `N/LIMIT`, appends a progress log and quietly notes main (the spawner’s parent, falling back to `<project>-main`). Ask main to send follow-ups through `mission send` so a sub-mission takes over. At or below the limit, and for interface spawns, no warning is emitted. This also applies to child IDs such as `M85-1`.
+
 These examples use `my-agent` as the author's actual name. Replace `M1` with the ID returned by `add`:
 
 ```sh

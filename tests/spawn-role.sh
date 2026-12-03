@@ -308,6 +308,47 @@ check 'continuation reply is logged' grep -Fq '[M85-1 Continuation] Continuation
 "$B/tmux-agents-status" --from main >"$tmp/status"
 check 'status includes continuation ID' grep -Fq M85-1 "$tmp/status"
 
+# Exceeding a child mission's lifetime helper limit warns without blocking.
+# Its first worker above has already contributed one helper.
+tmux set-option -g @tmux_agents_interface_limit 3
+limit_interface=claude-project-mission-preamble
+"$B/tmux-spawn" --from "$limit_interface" --role worker --mission M85-1 --name below-limit </dev/null >"$tmp/spawn" 2>"$tmp/warning"
+check 'below-limit helper starts' wait_ready "$(pane_of codex-project-below-limit)"
+check 'below-limit spawn is quiet' test ! -s "$tmp/warning"
+"$B/tmux-spawn" --from "$limit_interface" --role worker --mission M85-1 --name at-limit </dev/null >"$tmp/spawn" 2>"$tmp/warning"
+check 'at-limit helper starts' wait_ready "$(pane_of codex-project-at-limit)"
+check 'at-limit spawn is quiet' test ! -s "$tmp/warning"
+"$B/tmux-notes" --from main --all >"$tmp/notes"
+check 'at or below limit sends no helper warning note' test -z "$(grep 'helpers .*after spawning' "$tmp/notes" || true)"
+check 'at or below limit logs no helper warning' test -z "$(grep 'helpers .*after spawning' "$mission_dir/M85-1.log" || true)"
+main_state="$(tmux show-option -pqv -t %0 @state)"
+"$B/tmux-spawn" --from "$limit_interface" --role worker --mission M85-1 --name over-limit </dev/null >"$tmp/spawn" 2>"$tmp/warning"
+check 'over-limit spawn still starts' wait_ready "$(pane_of codex-project-over-limit)"
+warning='M85-1: helpers 4/3 after spawning codex-project-over-limit. Ask main to send follow-ups via mission send so a sub-mission takes over.'
+check 'over-limit warning includes count and next action' grep -Fxq "tmux-spawn: warning: $warning" "$tmp/warning"
+check 'over-limit warning is a progress log' grep -Fq "$(printf '\tprogress\t%s' "$warning")" "$mission_dir/M85-1.log"
+"$B/tmux-notes" --from main --all >"$tmp/notes"
+check 'parent main receives quiet warning' grep -Fq "$warning" "$tmp/notes"
+check 'quiet warning does not change main state' test "$(tmux show-option -pqv -t %0 @state)" = "$main_state"
+"$B/tmux-spawn" --from "$limit_interface" --role interface --mission M85-1 --name over-interface </dev/null >"$tmp/spawn" 2>"$tmp/warning"
+check 'over-limit interface starts' wait_ready "$(pane_of claude-project-over-interface)"
+check 'over-limit interface never warns' test ! -s "$tmp/warning"
+check 'warning logs and interfaces do not count as helpers' test "$(perl "$B/tmux-agents-helper-usage.pl" "$mission_dir/M85-1.log")" = '4 3'
+# If parent metadata is absent, use the project main name via existing peers.
+tmux set-option -p -t "$mission_interface" -u @parent
+tmux set-option -p -t %0 @agent project-main
+"$B/tmux-spawn" --from "$limit_interface" --role worker --mission M85-1 --name fallback-limit </dev/null >"$tmp/spawn" 2>"$tmp/warning"
+check 'fallback spawn starts' wait_ready "$(pane_of codex-project-fallback-limit)"
+"$B/tmux-notes" --from project-main --all >"$tmp/notes"
+check 'project main receives fallback note' grep -Fq 'M85-1: helpers 5/3 after spawning codex-project-fallback-limit.' "$tmp/notes"
+tmux set-option -p -t %0 @agent main
+"$B/tmux-spawn" --from "$limit_interface" --plain --mission M85-1 --name unavailable-main </dev/null >"$tmp/spawn" 2>"$tmp/warning"
+check 'unroled over-limit helper survives missing main' wait_ready "$(pane_of claude-project-unavailable-main)"
+check 'unroled helper also warns' grep -Fq 'helpers 6/3 after spawning claude-project-unavailable-main.' "$tmp/warning"
+check 'unavailable main is reported without failing spawn' grep -Fq 'could not quietly notify project-main' "$tmp/warning"
+tmux set-option -p -t "$mission_interface" @parent %0
+tmux set-option -gu @tmux_agents_interface_limit
+
 # Mission work keeps names distinct from reusable role labels and preserves
 # the owner while designers/interfaces/workers/reviewers/runners join the mission.
 role_spawn --role designer --mission "$mission_id"
@@ -333,7 +374,8 @@ check 'explicit name overrides mission default' wait_ready "$(pane_of claude-pro
 role_spawn --role runner --mission "$mission_id"
 check 'runner uses mission name' wait_ready "$(pane_of "codex-project-$mission_name-runner")"
 check 'runner carries mission tag' test "$(tmux show-options -pqv -t "$(pane_of "codex-project-$mission_name-runner")" @mission)" = "$mission_id"
-role_spawn --role researcher --mission "$mission_id" --name exact-mission --exact
+role_spawn --role researcher --mission "$mission_id" --name exact-mission --exact 2>"$tmp/warning"
+check 'default helper limit warns on sixth helper' grep -Fq "helpers 6/5 after spawning exact-mission." "$tmp/warning"
 check 'exact name overrides mission default' wait_ready "$(pane_of exact-mission)"
 "$B/tmux-agents" mission show --from main "$mission_id" --log 20 >"$tmp/mission"
 check 'helper roles preserve mission ownership' grep -Fxq 'owner=main' "$tmp/mission"
