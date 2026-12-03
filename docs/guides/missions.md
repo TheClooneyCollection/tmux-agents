@@ -56,6 +56,8 @@ tailscale serve --bg http://127.0.0.1:8765
 
 Open Tailscale's HTTPS URL on a phone in your tailnet. Follow [Tailscale Serve setup](https://tailscale.com/docs/reference/tailscale-cli/serve) if prompted. The board listens on loopback; tmux-agents does not set up Tailscale for you.
 
+To direct the team from your phone, run `/rc` in the main Claude conversation and connect through Claude Code Remote Control.
+
 Add `--watch` to the first command to run both boards. Quitting watch stops its web server; a standalone server stops with Ctrl-C.
 
 Details: [board JSON, URLs and server behavior](../reference/board/README.md).

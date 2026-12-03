@@ -73,7 +73,7 @@ cd tmux-agents
 
 我用 tmux-agents main-sequence 重新打开各个项目，接上 main 的对话、看板和 shell。工作过程中，窗口顺序和当前 main 对话会随时保存。
 
-离开桌面后，我通过 Tailscale 在手机上打开只读网页看板，继续查看进展。[设置手机看板](docs/guides/missions.md#phone-board)。
+离开桌面后，我通过 Tailscale 在手机上打开只读网页看板，继续查看进展。我也会在 main 的 Claude 对话中运行 `/rc`，通过 Claude Code Remote Control 在手机上指挥团队。[设置手机看板](docs/guides/missions.md#phone-board)。
 
 <p align="center"><img src="docs/web-board-phone.png" width="220" alt="在手机上查看任务进展"></p>
 
