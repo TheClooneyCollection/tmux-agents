@@ -58,9 +58,9 @@ pane_lock_free() {
 }
 queued_message() {
   local source="$1" body="$2" message_id="$3"
-  if [ -f "$source" ] && grep -qx "$body" "$source" &&
+  if [ -f "$source" ] && grep -qxF "$body" "$source" &&
       grep -qF "$message_id" "$source" &&
-      grep -qx "message_id=$message_id" "${source%.msg}.meta"; then return 0; fi
+      grep -qxF "message_id=$message_id" "${source%.msg}.meta"; then return 0; fi
   echo "queue mismatch: expected $source body=$body message_id=$message_id" >&2
   find "$Q" -type f \( -name '*.msg' -o -name '*.sending' -o -name '*.meta' \) -print -exec cat {} \; >&2
   return 1
@@ -87,7 +87,7 @@ ask durable-two
 # second enqueue: tmux-ask deliberately orders by epoch-pid-pane filenames.
 stamp="$(date +%s)"
 for source in "$Q"/*.msg; do
-  if grep -qx durable-one "$source"; then pid=999999; else pid=000001; fi
+  if grep -qxF durable-one "$source"; then pid=999999; else pid=000001; fi
   target="$Q/$stamp-$pid-1.msg"
   mv "${source%.msg}.meta" "${target%.msg}.meta"
   mv "$source" "$target"
