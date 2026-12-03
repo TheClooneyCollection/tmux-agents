@@ -73,7 +73,7 @@ The board gives me the overview. prefix + a gives me a live preview of individua
 
 I run tmux-agents main-sequence to reopen my projects with their main conversations, boards and shells. It saves window order and current main conversations along the way.
 
-When I leave my desk, the read-only web board lets me check progress on my phone over Tailscale. [Set up the phone board](docs/guides/missions.md#phone-board).
+When I leave my desk, the read-only web board lets me check progress on my phone over Tailscale. I also direct the team from my phone through Claude Code Remote Control, using `/rc` in the main Claude conversation. [Set up the phone board](docs/guides/missions.md#phone-board).
 
 <p align="center"><img src="docs/web-board-phone.png" width="220" alt="Check mission progress from a phone"></p>
 
