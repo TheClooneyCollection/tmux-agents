@@ -42,7 +42,14 @@ if os.environ.get('RELEASE_DEMO_TEST') == '1' or os.environ.get('README_SET_TEST
         scene = demo.Demo(Path(scratch))
         try:
             scene.start()
-            main = scene.readme_set()
+            config = Path(scratch) / 'tmux.conf'
+            config.write_text('set -g mouse on\nset -g status-style fg=colour123\n')
+            shell = Path(scratch) / 'stub-shell'
+            shell.write_text("#!/bin/sh\nprintf '~/tmux-agents (main) $ '\nexec cat\n")
+            shell.chmod(0o755)
+            main = scene.readme_set(config=config, shell=str(shell))
+            assert scene.tmux('show', '-gv', 'mouse') == 'on'
+            assert scene.tmux('show', '-gv', 'status-style') == 'fg=colour123'
             board = scene.tmux('capture-pane', '-p', '-t', scene.board)
             for text in ('M1', 'M2', 'M3', 'M4', 'sonnet', 'gpt-5.5', 'needs you',
                          'Checking install and upgrade paths', 'Helper count checks passed'):
@@ -53,6 +60,11 @@ if os.environ.get('RELEASE_DEMO_TEST') == '1' or os.environ.get('README_SET_TEST
             positions = [row.split() for row in panes]
             assert int(positions[0][1]) < int(positions[1][1]) == int(positions[2][1]), panes
             assert int(positions[1][2]) < int(positions[2][2]), panes
+            sizes = [list(map(int, row.split())) for row in scene.tmux(
+                'list-panes', '-t', main, '-F', '#{pane_width} #{pane_height}').splitlines()]
+            left, upper, lower = sizes
+            assert .50 <= left[0] / (left[0] + upper[0] + 1) <= .54, sizes
+            assert .72 <= upper[1] / (upper[1] + lower[1] + 1) <= .77, sizes
             windows = scene.tmux('list-windows', '-t', 'work', '-F', '#{window_name}').splitlines()
             assert windows == ['home', 'blog', 'tmux-agents', 'api-server', 'dotfiles'], windows
             demo.wait_for(lambda: 'auto mode on' in scene.tmux('capture-pane', '-p', '-t', main),
@@ -66,7 +78,8 @@ if os.environ.get('RELEASE_DEMO_TEST') == '1' or os.environ.get('README_SET_TEST
         finally:
             scene.close()
     # The CLI must return while retaining a usable set, not delete its scratch directory.
-    result = subprocess.check_output(['python3', 'ci/release-demo.py', '--readme-set'], text=True)
+    env = dict(os.environ, README_SET_CONFIG='/dev/null', README_SET_SHELL='/bin/sh')
+    result = subprocess.check_output(['python3', 'ci/release-demo.py', '--readme-set'], text=True, env=env)
     socket_name = re.search(r'tmux -L (release-demo-[^ ]+) attach -t work', result)[1]
     retained = Path(re.search(r'  rm -rf (.+)', result)[1])
     try:

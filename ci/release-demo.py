@@ -199,16 +199,33 @@ class Demo:
         self.agent('demo-workshop', 'main', 'idle', 'Inventory ready for review', kind='claude')
         self.mission('demo-workshop', 'M1', 'Workshop inventory', 'plan-ready', 'claude-demo-workshop-main', 18)
 
-    def readme_set(self):
+    def readme_set(self, config=None, shell=None):
         """Leave an English, four-mission set ready for a real terminal photo."""
         project = 'tmux-agents'
         directory = self.scratch / project
         directory.mkdir()
-        conf = self.scratch / 'readme.conf'
-        conf.write_text(f'%hidden TMUX_AGENTS_BIN="{ROOT}/bin"\nsource-file "{ROOT}/tmux/tmux-agents.conf"\n' + STYLE)
+        if config is None:
+            conf = self.scratch / 'readme.conf'
+            conf.write_text(f'%hidden TMUX_AGENTS_BIN="{ROOT}/bin"\nsource-file "{ROOT}/tmux/tmux-agents.conf"\n' + STYLE)
+        else:
+            conf = Path(config).expanduser()
+        # start() already validated the private socket and isolated state. Config
+        # hooks and their child commands inherit that server's TMUX environment.
         self.tmux('source-file', str(conf))
-        # No personal shell configuration, history or filesystem prompt.
-        shell = "exec env ENV=/dev/null PS1='~/tmux-agents (main) $ ' /bin/sh -i"
+        self.tmux('set', '-g', 'automatic-rename', 'off')
+        self.tmux('set', '-g', 'allow-rename', 'off')
+        if shell and Path(shell).name == 'fish':
+            # Keep the user's fish_prompt and colours, replacing only identifying
+            # values. Clear any startup greeting before presenting the photo set.
+            init = self.scratch / 'readme.fish'
+            init.write_text("set -g fish_history ''; set -g fish_greeting ''; set -gx USER demo\n"
+                            "function prompt_hostname; printf studio; end\n"
+                            "function prompt_pwd; printf '~/tmux-agents'; end\n"
+                            "clear\n")
+            shell = 'exec ' + shlex.quote(shell) + ' -i -C ' + shlex.quote('source ' + shlex.quote(str(init)))
+        else:
+            shell = ("exec env ENV=/dev/null PS1='~/tmux-agents (main) $ ' "
+                     + shlex.quote(shell or '/bin/sh') + ' -i')
         self.tmux('new-session', '-d', '-s', 'work', '-n', 'home',
                   '-x', '210', '-y', '58', '-c', str(directory), shell)
         self.tmux('new-window', '-d', '-t', 'work:', '-n', 'blog', shell)
@@ -238,10 +255,10 @@ class Demo:
             self.mission(project, number, title, status, owner, 5 - int(number[1:]), [
                 (3, 'codex-tmux-agents-worker-' + suffix, 'progress', worker_progress),
                 (1, owner, 'progress', progress)])
-        board = self.tmux('split-window', '-h', '-l', '49%', '-t', main, '-P', '-F', '#{pane_id}',
+        board = self.tmux('split-window', '-h', '-l', '48%', '-t', main, '-P', '-F', '#{pane_id}',
                           '-c', str(directory), 'exec ' + shlex.quote(str(ROOT / 'bin/tmux-agents')) + ' board --watch')
         self.board = board
-        self.tmux('split-window', '-v', '-l', '14%', '-t', board, '-c', str(directory), shell)
+        self.tmux('split-window', '-v', '-l', '25%', '-t', board, '-c', str(directory), shell)
         for name in ('api-server', 'dotfiles'):
             self.tmux('new-window', '-d', '-t', 'work:', '-n', name, '-c', str(directory), shell)
         self.tmux('select-window', '-t', main)
@@ -619,7 +636,8 @@ def main():
         demo = Demo(scratch)
         try:
             demo.start()
-            demo.readme_set()
+            demo.readme_set(config=os.environ.get('README_SET_CONFIG', str(Path.home() / '.tmux.conf')),
+                            shell=os.environ.get('README_SET_SHELL', os.environ.get('SHELL', '/bin/sh')))
         except BaseException:
             demo.close()
             import shutil
