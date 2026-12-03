@@ -432,7 +432,8 @@ marked as needing no response, which stops endless back-and-forth.
               stdin is ignored in both modes; put options before the summary
 --from ME: your own name (needed where $TMUX_PANE is wrong, e.g. Codex)
 --note:    store a quiet note without pasting or starting a turn
---mission ID: with --note, append progress; with a retained summary, link the report to the mission
+--mission ID: label and log requests/replies/notices; with --note, append progress;
+              with a retained summary, link the report to the mission
 --notice:  a message that needs no answer (tmux-connect sends one when
            it connects agents in different windows)
 --any:     send to a named pane you aren't connected to (the reply
@@ -484,12 +485,11 @@ done
 
 [ -n "$target" ] || [ "$reply" -eq 1 ] || { usage >&2; exit 1; }
 [ "$note" -eq 0 ] || [ "$((reply + notice))" -eq 0 ] || die '--note conflicts with --reply and --notice'
-[ -z "$mission" ] || [ "$note" -eq 1 ] || [ "$summary_given" -eq 1 ] || { [ "$message_file_given" -eq 1 ] && [ "$positional_message" -eq 1 ]; } || die '--mission requires --note or a retained summary; for plain requests, start the message with [M<N> ...]'
 [ "$summary_given" -eq 0 ] || [ "$message_file_given" -eq 0 ] || [ "$positional_message" -eq 0 ] || die "--summary with --message-file cannot also take positional text"
-# Read-only preflight before retaining a summary or publishing a note.
+# Read-only preflight before publishing any mission message.
 if [ -n "$mission" ]; then
-  "$here/tmux-agents-mission" show --from "${FROM_PANE:-tmux-ask}" --log 0 -- "$mission" >/dev/null ||
-    die "cannot read mission '$mission'; note was not saved"
+  mission_record="$("$here/tmux-agents-mission" show --from "${FROM_PANE:-tmux-ask}" --log 0 -- "$mission")" ||
+    die "cannot read mission '$mission'; message was not saved"
 fi
 missing_message() {
   if [ "$reply" -eq 1 ] && [ -n "$target" ] && [ "$positional_message" -eq 0 ]; then
@@ -611,6 +611,19 @@ if [ "$summary_given" -eq 1 ] || { [ "$message_file_given" -eq 1 ] && [ "$positi
   retain=1
   msg="$msg
 Read the full message here: tmux-read $message_id"
+fi
+# Match mission send's [ID title] label, preserving an existing same-ID label.
+# Notes and retained reports keep their established progress/report behaviour.
+if [ -n "$mission" ] && [ "$note" -eq 0 ] && [ "$retain" -eq 0 ]; then
+  case "$msg" in
+    "[$mission]"*|"[$mission "*|"[$mission"$'\t'*|"[$mission"$'\n'*) ;;
+    *)
+      mission_title="$(printf '%s\n' "$mission_record" | sed -n 's/^title=//p')"
+      msg="[$mission $mission_title] $msg" ;;
+  esac
+  mission_text="$(printf '%s' "$msg" | tr '\n\r\t' '   ')"
+  "$here/tmux-agents-mission" log --from "$me" --kind progress -- "$mission" "$mission_text" ||
+    die "cannot log mission '$mission'; message was not saved"
 fi
 if [ -n "$mission" ] && [ "$note" -eq 1 ]; then
   mission_text="$(printf '%s' "$msg" | tr '\n\r\t' '   ')"

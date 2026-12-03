@@ -219,6 +219,42 @@ PY
 [ ! -e NEVER ] || fail 'literal shell text executed'
 # Local mission log failures do not publish a note/report.
 mission="$("$B/tmux-agents-mission" add --from sender 'Messaging flow')"
+# Plain positional and stdin requests use the mission-send label and log progress.
+ask --mission "$mission" receiver 'mission plain request'
+f="$(find_message 'mission plain request')"
+grep -Fq "[$mission Messaging flow] mission plain request" "$f" || fail 'request mission label'
+grep -q '^kind=request$' "${f%.msg}.meta" || fail 'mission request kind'
+printf 'mission stdin line one\nline two' | ask --mission "$mission" receiver
+f="$(find_message 'mission stdin line one')"
+grep -Fq "[$mission Messaging flow] mission stdin line one" "$f" || fail 'stdin mission label'
+grep -qx 'line two' "$f" || fail 'stdin newline lost'
+for tagged in "[$mission custom] mission existing label" "[$mission] mission ID only"; do
+  ask --mission "$mission" receiver "$tagged"
+  f="$(find_message "$tagged")"
+  grep -Fxq "$tagged" "$f" || fail 'mission label duplicated'
+done
+ask --mission "$mission" receiver "[${mission}0 other] mission different ID"
+f="$(find_message 'mission different ID')"
+grep -Fq "[$mission Messaging flow] [${mission}0 other]" "$f" || fail 'different ID skipped prefix'
+reply --mission "$mission" sender 'mission plain reply'
+f="$(find_message 'mission plain reply')"
+grep -Fq "[$mission Messaging flow] mission plain reply" "$f" || fail 'reply mission label'
+grep -q '^kind=reply$' "${f%.msg}.meta" || fail 'mission reply kind'
+ask --notice --mission "$mission" receiver 'mission plain notice'
+f="$(find_message 'mission plain notice')"
+grep -Fq "[$mission Messaging flow] mission plain notice" "$f" || fail 'notice mission label'
+"$B/tmux-agents-mission" show --from sender --log 20 "$mission" >"$tmp/mission"
+grep -Fq $'sender\tprogress\t'"[$mission Messaging flow] mission plain request" "$tmp/mission" || fail 'request mission log'
+grep -Fq 'mission stdin line one line two' "$tmp/mission" || fail 'stdin mission log'
+grep -Fq $'receiver\tprogress\t'"[$mission Messaging flow] mission plain reply" "$tmp/mission" || fail 'reply mission log'
+reject ask --mission M999 receiver 'unknown mission plain request'
+grep -q 'unknown mission ID' "$tmp/error" || fail 'unknown mission error'
+if (find_message 'unknown mission plain request') > /dev/null 2>&1; then fail 'unknown mission published'; fi
+mkdir "$(mission_directory)/.lock"
+reject ask --mission "$mission" receiver 'locked plain request'
+rmdir "$(mission_directory)/.lock"
+grep -q "cannot log mission '$mission'; message was not saved" "$tmp/error" || fail 'locked request error'
+if (find_message 'locked plain request') > /dev/null 2>&1; then fail 'locked mission published'; fi
 ask --note --mission "$mission" receiver $'progress line one\nline two'
 "$B/tmux-agents-mission" show --from sender "$mission" >"$tmp/mission"
 grep -q $'sender\tprogress\tprogress line one line two' "$tmp/mission" || fail 'local note log'
@@ -253,7 +289,7 @@ grep -Fq "$report" "$tmp/mission" || fail 'report log truncated'
 [ "$(tmux show-option -pqv -t %0 @activity)" = "${report:0:60}" ] || fail 'report chip changed'
 archives_before="$(find "$(messages_dir)" -type f -print | sort)"
 reject ask --note --mission M999 --summary 'invalid mission summary' receiver 'invalid mission note'
-grep -q "cannot read mission 'M999'; note was not saved" "$tmp/error" || fail 'mission preflight error'
+grep -q "cannot read mission 'M999'; message was not saved" "$tmp/error" || fail 'mission preflight error'
 [ "$archives_before" = "$(find "$(messages_dir)" -type f -print | sort)" ] || fail 'invalid mission retained attachment'
 mission_before="$("$B/tmux-agents-mission" show --from sender "$mission")"
 mkdir "$(mission_directory)/.lock"
