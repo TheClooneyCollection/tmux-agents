@@ -1,6 +1,6 @@
 # Agent support
 
-Claude, Codex and configured Codex profiles have full integration today, with the existing adapter-specific differences such as Codex having no turn-start hook. Other agents have limited support: tmux can launch and manage their panes and transport messages, but successful autonomous work depends on the application accepting those messages and following the protocol.
+Claude, Codex and configured Codex profiles have full integration today, with the existing adapter-specific differences such as Codex having no turn-start hook. Your coding agent can configure other agents with the [tmux-agents-roles](../../skills/tmux-agents-roles/SKILL.md) skill. For these agents, tmux can launch and manage their panes and transport messages, but successful autonomous work depends on the application accepting those messages and following the protocol.
 
 ## Choosing an agent
 

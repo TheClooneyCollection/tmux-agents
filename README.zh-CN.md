@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>让多个编程 agent 组成团队推进任务，每段对话都能在 tmux 中查看。</b></p>
+<p align="center"><b>让编程 agent 组成团队推进任务，每段对话都触手可及，轻松跟进而不感到应接不暇。</b></p>
 
 <p align="center">
   <a href="https://github.com/TheClooneyCollection/tmux-agents/actions/workflows/ci.yml"><img src="https://github.com/TheClooneyCollection/tmux-agents/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -20,18 +20,18 @@
 
 <p align="center">与 main agent 对话，同时在看板上跟进团队的任务。</p>
 
-- **一段对话，整个团队一起工作。** 把目标交给 main，由它协调任务和执行任务的助手。
-- **每段对话都触手可及。** agent 都在真实的 tmux pane 中，你可以预览、打开，随时给它指示。
+- **一段主对话，多个团队在幕后工作。** 把目标交给 main，由它协调任务和执行任务的助手。
+- **每段对话都触手可及。** agent 都在真实的 tmux pane 中，按需预览、打开或给出指示，轻松跟进每段对话，不再应接不暇。
 - **随时掌握进展。** 在看板上跟进工作，需要介入时就打开对应 agent 的 pane。
 - **合适的任务交给合适的 agent。** 按角色配置 agent 和模型：让 Opus 做规划、Codex 写代码、Haiku 跟进 CI。
 - **把成本花在刀刃上。** 简单任务交给低成本模型，各任务的 agent 在自己的 pane 中承担主要工作，让 main 的上下文保持精简。
 - **保留在本地。** 工具是运行在 tmux 之上的脚本，持久化状态保存在普通文件中，也可以按需开启网页看板。
 
-Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/guides/agents.md)。
+Claude 和 Codex 支持完整功能；你的编程 agent 可以通过 tmux-agents-roles 技能，轻松[配置对其他 agent 的支持](docs/guides/agents.md)。
 
 ## 安装
 
-对 Claude Code 或 Codex 说：
+对你的编程 agent 说：
 
 > 请按照 https://github.com/TheClooneyCollection/tmux-agents/blob/main/skills/tmux-agents-setup/SKILL.md 帮我安装 tmux-agents
 
@@ -51,9 +51,7 @@ cd tmux-agents
 
 ## 快速上手
 
-在 tmux 中：
-
-1. 运行 `tmux-agents start chain`，打开团队窗口，main agent 就位。
+1. 在项目目录中运行 `tmux-agents start chain`，打开团队窗口，main agent 就位；如果尚未进入 tmux，它会创建或连接以项目命名的 session。
 2. 在另一个 pane 运行 `tmux-agents board --watch`，保持实时看板打开。
 3. 给 main 一个目标，例如“补充 parser 测试并安排 review”，看它在看板上创建任务、派出助手。
 4. 按 `prefix + a` 预览助手，也可以打开它的 pane 给它指示。
@@ -82,7 +80,7 @@ cd tmux-agents
 
 - [使用指南](docs/guide.md)：任务、消息、导航和命令。
 - [配置](docs/reference/configuration/README.md)：快捷键、角色和 Codex 账号。
-- [Agent 支持](docs/guides/agents.md)：Claude 和 Codex 支持完整功能，其他 agent 提供有限支持。
+- Agent 支持：Claude 和 Codex 支持完整功能；你的编程 agent 可以通过 tmux-agents-roles 技能，轻松[配置对其他 agent 的支持](docs/guides/agents.md)。
 - [性能](docs/guides/performance.md)：popup 打开慢时的排查方法。
 
 ## 参与贡献
