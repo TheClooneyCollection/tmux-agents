@@ -8,7 +8,7 @@ mkdir -p "$tmp/bin"
 cat > "$tmp/bin/tmux" <<'STUB'
 #!/bin/sh
 case "$1" in
- show-option) printf 'agents\n' ;;
+ show-option) case "$*" in *@tmux_agents_interface_limit*) printf '%s\n' "${TEST_HELPER_LIMIT:-}" ;; *) printf 'agents\n' ;; esac ;;
  list-panes) cat "$BOARD_FIXTURE" ;;
  *) exit 1 ;;
 esac
@@ -170,5 +170,26 @@ mission('set','M1','--worktree',str(repo)); git('branch','-f','main',base)
 for n in range(55): git('commit','-qm',f'Bounded {n}','--allow-empty')
 assert len(snapshot()['M1']['commits'])==50
 mission('set','M1','--goal',''); assert '  Explain the work' not in board()
+# Capacity is lifetime usage, shared by show, JSON and terminal even after helpers close.
+row(8,'claude-project-interface','idle','M1'); rows[-1][29]='interface'
+Path(os.environ['BOARD_FIXTURE']).write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
+mission('set','M1','--owner','claude-project-interface')
+for text,kind in [('spawned interface (interface)','progress'),('spawned closed-worker (worker)','progress'),('spawned closed-reviewer (reviewer)','progress'),('spawned fake (worker)','decision'),('spawned broken (worker) extra','progress')]:
+ mission('log','M1',text,'--kind',kind)
+for limit,expected in [('',5),('2',2),('1',1),('0',5),('bad',5),('05',5)]:
+ os.environ['TEST_HELPER_LIMIT']=limit
+ m=snapshot()['M1']; assert (m['helpers'],m['helper_limit'])==(2,expected),m
+ assert f'helpers 2/{expected}' in mission('show','M1')
+ interface=next(a for a in m['crew'] if a['name']=='claude-project-interface')
+ assert (interface['helpers'],interface['helper_limit'])==(2,expected),interface
+ live=next(a for a in json.loads(board('--json'))['projects'][0]['agents'] if a['name']=='claude-project-interface')
+ assert (live['helpers'],live['helper_limit'])==(2,expected),live
+ label=f'interface (2/{expected} agents)'+(' full' if expected<=2 else '')
+ assert label in board(),board()
+ if expected==2:
+  coloured=subprocess.check_output(['perl',str(here/'bin/tmux-agents-board.pl'),str(here/'bin')],cwd=repo,text=True,env=dict(os.environ,BOARD_MISSION_DIR=str(tmp/'state/tmux-agents/missions/project'),BOARD_HELPER_LIMIT='2',BOARD_COLOR='1'))
+  assert '\x1b[1m (2/2 agents) full\x1b[0m' in coloured,coloured
+ assert snapshot()['M2']['helpers']==0
+print('PASS: shared helper capacity, configured/default limits, full and historical helpers')
 print('PASS: board goal, docs, commits, crew, decisions, cache invalidation and bounds')
 PY

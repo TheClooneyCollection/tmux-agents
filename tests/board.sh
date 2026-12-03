@@ -101,7 +101,7 @@ grep -Fq 'free  codex · default  idle' "$tmp/out"
 [ "$(grep -Fc 'owner  claude · default' "$tmp/out")" = 1 ]
 if grep -Eq 'empty-path|outside|dead  codex' "$tmp/out"; then echo 'FAIL foreign/dead agent'; exit 1; fi
 [ "$(grep -c '^list-panes ' "$tmp/calls")" = 1 ]
-[ "$(grep -c '^show-option ' "$tmp/calls")" = 1 ]
+[ "$(grep -c '^show-option ' "$tmp/calls")" = 2 ]
 grep -q '^list-panes -a -F ' "$tmp/calls"
 if grep -q 'M99' "$tmp/out"; then echo 'FAIL legacy board read'; exit 1; fi
 [ "$(grep '^M[0-9]' "$tmp/out" | cut -d ' ' -f 1 | tr '\n' ' ')" = 'M3 M10 M4 ' ]
@@ -339,13 +339,13 @@ assert s.index('▸ pinned')<s.index('M3  '), s
 pinned=s.split('▸ pinned')[1].split('\nM')[0]
 assert 'main  claude · default' in pinned and 'designer  claude · default' in pinned, s
 assert 'owner  claude · default' not in pinned, s
-assert 'interface  claude · default' not in pinned, s
+assert 'interface (0/5 agents)  claude · default' not in pinned, s
 assert 'worker  codex · default' not in pinned, s
 def section(text, heading):
     return text.split(heading, 1)[1].split('\nM', 1)[0].split('\n▸', 1)[0]
 assert 'owner  claude · default' in section(s, 'M3  '), s
 assert 'grand  codex · default' in section(s, 'M3  '), s
-assert 'interface  claude · default' in section(s, 'M4  '), s
+assert 'interface (0/5 agents)  claude · default' in section(s, 'M4  '), s
 assert 'worker  codex · default' in section(s, 'M4  '), s
 assert s.count('worker  codex · default') == 1, s
 assert s.count('owner  claude · default')==1, s
@@ -380,7 +380,7 @@ for r in rows:
 fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
 s=board()
 assert 'designer  claude · default' in section(s, '▸ pinned'), s
-assert 'interface  claude · default' not in section(s, '▸ pinned'), s
+assert 'interface (0/5 agents)  claude · default' not in section(s, '▸ pinned'), s
 assert 'worker  codex · default' in section(s, 'M4  '), s
 # Done missions never claim live owner trees, whether folded or expanded.
 mission4=(missions/'M4.mission').read_text()
@@ -388,17 +388,17 @@ mission4=(missions/'M4.mission').read_text()
 (missions/'M4.log').write_text('1\tauthor\tdone\tInterface delivered\n')
 s=board()
 assert 'M4  Offline' not in s, s
-assert 'interface  claude · default' in section(s, '▸ pinned'), s
+assert 'interface (0/5 agents)  claude · default' in section(s, '▸ pinned'), s
 assert 'worker  codex · default' in section(s, '▸ pinned'), s
 for args in [('--all',), ()]:
     if not args:
         # A recent completion is displayed even without --all.
         (missions/'M4.log').write_text('1000\tauthor\tdone\tInterface delivered\n')
     s=board(*args)
-    assert 'interface  claude · default' in section(s, '▸ pinned'), s
+    assert 'interface (0/5 agents)  claude · default' in section(s, '▸ pinned'), s
     mission_section=section(s, 'M4  ')
     assert '✓ Interface delivered' in mission_section, s
-    assert 'interface  claude · default' not in mission_section, s
+    assert 'interface (0/5 agents)  claude · default' not in mission_section, s
     assert 'worker  codex · default' not in mission_section, s
     assert s.count('worker  codex · default') == 1, s
 # Without pinned main, the same live tree is unassigned; an unfinished parent
@@ -408,13 +408,13 @@ for r in rows:
     if r[1]=='%9': r[29]=''
 fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
 s=board('--all')
-assert 'interface  claude · default' in section(s,'▸ unassigned'),s
+assert 'interface (0/5 agents)  claude · default' in section(s,'▸ unassigned'),s
 assert 'worker  codex · default' not in section(s,'M4  '),s
 for r in rows:
     if r[1]=='%11': r[6]='%0'
 fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
 s=board('--all')
-assert 'interface  claude · default' in section(s,'M3  '),s
+assert 'interface (0/5 agents)  claude · default' in section(s,'M3  '),s
 assert 'worker  codex · default' not in section(s,'M4  '),s
 assert s.count('worker  codex · default')==1,s
 fixture.write_text(pinned_rows)
@@ -750,7 +750,7 @@ for key, height in ((b'q', 8), (b'q', len(full)+1), (b'\x03', 40), (b'q', 0)):
             assert not any('more rows' in line for line in lines), lines
             assert lines == full + ['a all missions · d done agents · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'], (height, lines, full)
         calls=Path(os.environ['BOARD_CALLS']).read_text().splitlines()
-        assert sum(c.startswith('show-option ') for c in calls)==1, calls
+        assert sum(c.startswith('show-option ') for c in calls)==2, calls
         if not no_project:
             assert sum(c.startswith('list-panes ') for c in calls)>=frames, calls
         assert all(c.startswith(('show-option', 'list-panes ')) for c in calls), calls

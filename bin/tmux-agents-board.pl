@@ -10,6 +10,8 @@ use File::Basename qw(dirname);
 use Storable qw(retrieve store);
 my ($here) = @ARGV;
 require "$here/tmux-agents-board-git.pl";
+require "$here/tmux-agents-helper-usage.pl";
+my $helper_limit=0+($ENV{BOARD_HELPER_LIMIT} // 5);
 my $mission_dir=$ENV{BOARD_MISSION_DIR} // '';
 (my $project=$mission_dir) =~ s{.*/}{};
 if ($project eq '') {
@@ -168,6 +170,8 @@ if (opendir my $dir, $mission_dir) {
   }
   @record{qw(latest done done_time)}=($latest,$done,$done_time);
   # Preserve the published raw log field for JSON clients.
+  $record{helpers}=mission_helper_count(\@log);
+  $record{helper_limit}=$helper_limit;
   $record{log}=\@log;
   $record{entries}=\@entries;
   $record{goal}//=''; $record{docs}=\@docs;
@@ -310,6 +314,18 @@ for my $mission (@missions) {
   my $first=$r->[20] || 0; my $last=$r->[15] || 0;
   $c->{first}=0+$first if $first =~ /^[0-9]+$/ && $first && (!$c->{first} || $first<$c->{first});
   $c->{last}=0+$last if $last =~ /^[0-9]+$/ && $last>$c->{last};
+ }
+ # Attach usage to mission interfaces, including historical/offline owners.
+ for my $c (values %crew) {
+  next unless $c->{role} eq 'interface' || ($c->{name} eq $mission->{owner} && !$c->{role} && $c->{name} =~ /(?:^|-)interface(?:-|$)/);
+  @{$c}{qw(helpers helper_limit)}=@{$mission}{qw(helpers helper_limit)};
+ }
+ for my $pane (keys %agents) {
+  my $a=$agents{$pane};
+  next unless $a->{project} eq $project;
+  next unless ($a->{mission} eq $mission->{id} && $a->{role} eq 'interface') || ($a->{name} eq $mission->{owner} && ($a->{role} eq 'interface' || (!$a->{role} && $a->{name} =~ /(?:^|-)interface(?:-|$)/)));
+  @{$a}{qw(helpers helper_limit)}=@{$mission}{qw(helpers helper_limit)};
+  push @data,join("\t",'H',$pane,$mission->{helpers},$mission->{helper_limit});
  }
  $mission->{crew}=[map { $crew{$_} } sort keys %crew];
  $mission->{needs_you}=($mission->{status} eq 'needs-decision' || grep { $_->{status} eq 'needs you' } values %crew) ? JSON::PP::true : JSON::PP::false;

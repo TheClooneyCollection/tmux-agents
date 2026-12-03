@@ -233,6 +233,15 @@ assert.equal(document.documentElement.dataset.theme,'dark');
 elements.get('theme').value='light';elements.get('theme').events.change();
 assert.equal(document.documentElement.dataset.theme,'light');assert.equal(memory.get('board-theme'),'light');
 assert.equal(relativeTime(2),'4h ago');
+for(const helpers of [0,2,3])for(const theme of ['light','dark']){
+ document.documentElement.dataset.theme=theme;
+ const a={name:'interface',role:'interface',status:'idle',helpers,helper_limit:2};
+ const chip=agentChip(a),label=`(${helpers}/2 agents)${helpers>=2?' full':''}`;
+ assert(texts(chip).includes(label),texts(chip));
+ assert(all(chip).some(e=>e.className==='helper-usage'+(helpers>=2?' full':'')));
+ assert(texts(agents([a])).some(t=>t.includes('interface '+label)));
+}
+
 for(const label of ['Main','Designer','Interface','Worker','Reviewer','Runner','Researcher','Role not recorded','Green dot: working now','Red ring: needs you','Dashed: done or gone'])assert(texts(elements.get('avatar-legend')).includes(label));
 function agent(name,status='done',children=[],role=''){return {name,status,children,role,kind:'codex',model:'default',activity:'-'};}
 for(const data of NESTED_VIEWS){

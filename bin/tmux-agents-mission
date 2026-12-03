@@ -139,14 +139,9 @@ if [ "$command" != add ] && [ "$command" != list ]; then
   [ -f "$file" ] || die 'unknown mission ID'
 fi
 get() { awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); value=$0} END {printf "%s", value}' "$file"; }
-# Both commands count only automatic spawn entries, excluding the interface itself.
+# Shared with board snapshots; count historical spawn entries, not live panes.
 helper_usage() {
-  limit="$(tmux show-option -gqv @tmux_agents_interface_limit 2>/dev/null)" || limit=5
-  case "$limit" in ''|*[!0-9]*|0*) limit=5 ;; esac
-  helpers=0
-  if [ -f "$dir/$id.log" ]; then
-    helpers="$(awk -F '\t' '$3 == "progress" && $4 ~ /^spawned [^ ]+ \([^() ]+\)$/ && $4 !~ / \(interface\)$/ {n++} END {print n+0}' "$dir/$id.log")"
-  fi
+  read -r helpers limit < <(perl "$here/tmux-agents-helper-usage.pl" "$dir/$id.log")
 }
 # Rewrite only named fields; preserve unknown keys and literal backslashes.
 write_record() {

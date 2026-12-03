@@ -45,6 +45,8 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   [ "$watch" = 0 ] || BOARD_SPIN=1
 fi
 export BOARD_COLOR BOARD_SPIN
+BOARD_HELPER_LIMIT="$(perl "$here/tmux-agents-helper-usage.pl" --limit)"
+export BOARD_HELPER_LIMIT
 # Resolve configuration once, before refreshes. Only snapshots run inside the loop.
 if [ -z "${TMUX_AGENTS_PREFIX:-}" ]; then
   TMUX_AGENTS_PREFIX="$(tmux show-option -gqv @tmux_agents_session_prefix)" || TMUX_AGENTS_PREFIX=''
