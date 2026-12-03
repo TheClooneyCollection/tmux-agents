@@ -354,8 +354,9 @@ $(tail -n 10 "$dir/$id.log")"
     done | sort -k1.2,1n ;;
 esac
 
+# Notify only actual status changes; explicit done reports still notify.
 # Release the record lock before delivery, which may itself write mission logs.
-if [ -n "$notify" ]; then
+if [ -n "$notify" ] && { [ "$command" != set ] || [ "$old_status" != "$new_status" ]; }; then
   rmdir "$dir/.lock"; locked=0
   text="$id status: $old_status -> $new_status"
   [ "$command" != 'done' ] || text="$id done: ${args[1]}"

@@ -455,6 +455,40 @@ check 'worktree plan copied without assigning parent worktree' grep -Fqx "doc=$(
 check 'copied plan uses repo root' grep -Fqx "doc-root=repo:$(cd "$tmp/linked" && pwd -P)/branch.md" "$dir/$with_docs.mission"
 check 'parent worktree not reused' test "$(sed -n 's/^worktree=//p' "$dir/$with_docs.mission")" = ''
 check 'brief carries parent plan absolute path' grep -Fq "$(cd "$tmp/linked" && pwd -P)/branch.md" "$MISSION_SPAWN_ARGS"
+# Notify uses a sibling executable; copy the command with a recording boundary.
+mkdir -p "$tmp/notify-bin"
+cp "$here/bin/tmux-agents" "$here/bin/tmux-agents-mission" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux-agents-board-git.pl" "$tmp/notify-bin/"
+export MISSION_NOTICE="$tmp/notice"
+cat > "$tmp/notify-bin/tmux-ask" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$@" > "$MISSION_NOTICE"
+STUB
+chmod +x "$tmp/notify-bin/tmux-ask"
+notify_mission() { "$tmp/notify-bin/tmux-agents" mission "$@" --from tester; }
+for mode in note notice; do
+  options=()
+  [ "$mode" != notice ] || options+=(--notice)
+  mission set M2 --status design
+  notify_mission set M2 --status plan-ready --notify main "${options[@]+"${options[@]}"}"
+  printf '%s\n' --from tester "--$mode" main 'M2 status: design -> plan-ready' > "$tmp/expected-notice"
+  check "changed status sends $mode" cmp -s "$tmp/expected-notice" "$MISSION_NOTICE"
+  rm "$MISSION_NOTICE"
+  cp "$dir/M2.log" "$tmp/notify-log-before"
+  notify_mission set M2 --status plan-ready --notify main "${options[@]+"${options[@]}"}"
+  check "same status sends no $mode" test ! -e "$MISSION_NOTICE"
+  check "same status with $mode leaves log unchanged" cmp -s "$dir/M2.log" "$tmp/notify-log-before"
+  notify_mission set M2 --status plan-ready --notify main "${options[@]+"${options[@]}"}" --owner "owner-$mode" --doc 'docs/a b.md'
+  check "same status with other fields sends no $mode" test ! -e "$MISSION_NOTICE"
+  check "same status still saves owner with $mode" grep -Fqx "owner=owner-$mode" "$dir/M2.mission"
+  check "same status still saves doc with $mode" grep -Fqx 'doc=sub/docs/a b.md' "$dir/M2.mission"
+  check "same status with other fields leaves log unchanged for $mode" cmp -s "$dir/M2.log" "$tmp/notify-log-before"
+  check "same status releases record lock for $mode" test ! -d "$dir/.lock"
+  mission set M2 --remove-doc 'sub/docs/a b.md'
+done
+# Explicit completion reports remain deliverable even when already done.
+mission set M2 --status 'done'
+notify_mission 'done' M2 'Completion report' --notify main
+check 'done still notifies for already done mission' grep -Fxq 'M2 done: Completion report' "$MISSION_NOTICE"
 check 'no real agent or tmux invocation'  test ! -e "$MISSION_CALLS"
 [ ! -f "$MISSION_CALLS" ] || cat "$MISSION_CALLS"
 exit "$fail"
