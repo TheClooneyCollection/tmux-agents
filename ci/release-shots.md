@@ -11,3 +11,28 @@ Use screenshots only when the [release-note policy](../docs/agents/releasing.md)
 If the chat in `window.png` no longer looks like current Claude Code, re-record it: [release-recording.md](release-recording.md).
 
 `RELEASE_DEMO_TEST=1 bash tests/release-shots.sh </dev/null` checks the board, web and window shots end to end, including colour, scene content and cleanup. Without the variable, the suite checks colour rejection, PNG sizing, scrubbing and the fixture's privacy, without starting tmux.
+
+## README virtual set
+
+Run `python3 ci/release-demo.py --readme-set` for a terminal photo taken by the
+user. This needs only tmux, with no Chrome or real agent calls. It prints an
+`env -u TMUX tmux -L ... attach -t work` command for a plain terminal tab and
+returns while the private server and its temporary state remain running.
+The printed cleanup commands stop only that server and remove its state;
+detaching with `prefix + d` keeps the set available for another photo.
+
+The left pane replays the hand-written English `ci/fixtures/readme-chat.ansi`.
+The top right is a live `board --watch` with four matching missions, Claude
+interfaces and Codex workers, saved model arguments, progress and a pending
+screenshot decision. The bottom right is a shell with a neutral prompt. Window
+names are home, blog, tmux-agents, api-server and dotfiles. All agent processes
+are marker-checked stubs. The user's terminal supplies its own font and colours;
+the isolated tmux configuration supplies the project borders and chips.
+The existing release scene and `demo-chat.ansi` are unchanged.
+
+`README_SET_TEST=1 bash tests/release-shots.sh </dev/null` checks the new scene's
+privacy, model and mission content, three-pane layout, neutral window names and
+retained attach mode on private sockets. `RELEASE_DEMO_TEST=1` includes these
+checks alongside the existing release captures. The default suite checks both
+fixtures without starting tmux. Inspect the actual terminal photo before
+publishing it; do not use the private reference screenshot as a public asset.
