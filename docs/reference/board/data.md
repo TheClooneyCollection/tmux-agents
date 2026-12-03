@@ -13,11 +13,11 @@ logs. Quote log paths containing spaces. Retained report docs instead have
 `report` (a `tmux-read` ID), `summary`, `time`, `expires` and `source: report`;
 times are Unix seconds and expired or missing reports disappear.
 
-Commits include up to 50 branch commits not on the default branch, plus resolvable
+Commits include up to 50 branch commits not on the project base branch, plus resolvable
 short SHAs in logs within that same cap (at most 20 distinct references checked).
-The default branch comes from `origin/HEAD`, falling back to local then remote
-`main`/`master`. Git output is capped at 1 MiB per command with a two-second
-command timeout; results are cached by repository, branch head, default head and
+The [project base branch](../configuration/projects.md#project-base-branch) defaults to `main`,
+using its local ref first, then `origin/<base>`. Git output is capped at 1 MiB per command with a two-second
+command timeout; results are cached by repository, branch head, base head and
 referenced SHAs. At most 100 branch document paths are returned. Missing repos
 produce no commits. Crew combines log authors with live and closed tagged agents;
 `first`/`last` are observed Unix times (0 if unknown), `entries` counts authored
@@ -33,6 +33,11 @@ status, owner, title, timestamps and full `log` lines) and live `agents` trees
 with `children`, pane, name, parent, kind, model, project, role, status and activity.
 Each agent also has `mission` (its pane tag) and `board_mission` (its displayed
 mission, including inherited membership). Mission records include `owner_live`
-and `tagged_live` booleans. Each pane appears once in the project agents tree.
+and `tagged_live` booleans, plus numeric `helpers` and `helper_limit`, shared
+with `mission show`: cumulative helper spawns (excluding the interface), with
+`@tmux_agents_interface_limit` defaulting to 5. TUI and web interface names show
+`(N/LIMIT agents)` and a subtle bold `full` when N reaches or exceeds the limit.
+Interface agents and crew entries also carry the helper fields. Each pane
+appears once in the project agents tree.
 Combine it with `--running` or `--projects`; the default remains the current
 project. Done folding and log tails only affect presentation, not JSON history.

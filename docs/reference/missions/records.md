@@ -2,7 +2,7 @@
 
 ## Project missions
 
-Main tracks independent missions without a cap using `tmux-agents mission add TITLE`, `show ID`, `list` and `tmux-agents board --watch`. Only the owner writes a mission; main may set any mission. `tmux-spawn --role designer --mission ID --open "brief"` validates the mission, tags the agent, logs the spawn and opens the pane for the user. The designer sets `mission set ID --status plan-ready` without notification flags and sends main one request with the plan path and a short summary. Revisions send an updated summary directly instead of resetting the same status to notify. After plan approval, spawn interfaces and workers with `tmux-spawn --mission ID` to join the mission. Spawning preserves its responsible owner; use `mission set ID --owner NAME` to transfer responsibility explicitly.
+Main tracks independent missions without a cap using `tmux-agents mission add TITLE`, `show ID`, `list` and `tmux-agents board --watch`. Only the owner writes a mission; main may set any mission. `tmux-spawn --role designer --mission ID --open "brief"` validates the mission, tags the agent, logs the spawn and opens the pane for the user. The designer sets `mission set ID --status plan-ready` without notification flags and sends main one request with the plan path and a short summary; revisions send an updated summary directly instead of resetting the same status to notify. After plan approval, main uses `mission send ID [TEXT|-]`, which assigns the spawned interface as owner; interfaces spawn workers with `tmux-spawn --mission ID`. Direct spawning preserves the responsible owner; use `mission set ID --owner NAME` for explicit transfers.
 
 Trusted panes infer the author and default owner. Supply `--from NAME` for unpinned
 Codex or offline use without a running tmux server, as in these examples:
@@ -20,7 +20,11 @@ Register plans, reports and decisions with `mission set ID --doc PATH` or
 `mission add TITLE --doc PATH`, repeated for several files. Paths resolve from
 the caller's current directory, including subfolders. Documents must exist;
 missing-file errors name the absolute path checked. Stored document paths are
-relative to the mission worktree when inside it, otherwise to the repository.
+relative to the mission worktree when inside it, otherwise repository-relative
+when inside the repository. Outside both roots, paths under the home directory
+use `~/...`; other paths stay absolute. Quoted `~/...` input also resolves from
+the home directory. Existing `../...` records remain readable without migration;
+outside-root documents still show the web reader's themed unavailable page.
 `add` and `set` accept `--worktree PATH`: the directory must exist and is stored
 as an absolute, canonical path. Older relative worktree records still resolve
 from the repository root. To register a document that exists only in another
