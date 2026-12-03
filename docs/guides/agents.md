@@ -8,10 +8,14 @@ Choose `claude`, `codex`, a configured Codex profile or an executable name on PA
 
 ## Known agents
 
-Rows come from contributors and record verified configurations for the tested CLI version. No configurations have been contributed yet; an entry here does not imply full adapter support.
+Claude and Codex have full integration. The rows below summarize existing adapter support; they are not a CLI-version compatibility matrix.
 
-| Agent | Model args | Effort args | Tested version |
-| --- | --- | --- | --- |
+| Agent | Known to work | Adapter differences |
+| --- | --- | --- |
+| Claude | Launch and initial task delivery; connected messages; tracked helpers and saved conversation resume; installed skills and chain roles | Turn and tool hooks report activity and permission prompts. Helpers default to `--permission-mode auto`. |
+| Codex, including configured profiles | Launch and initial task delivery; connected messages; tracked helpers and saved conversation resume; installed skills and chain roles; separate account homes | No turn-start hook; message delivery and progress reports start work. Helpers default to auto review. Resume requires a conversation ID recorded after a completed turn. |
+
+More rows come from contributors. Include model and effort arguments and the tested CLI version when contributing a verified configuration; a contributed row alone does not imply full adapter support.
 
 ## Capabilities
 

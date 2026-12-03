@@ -2,7 +2,23 @@
 
 tmux-agents keeps coding agents in real tmux panes, with messages, helpers and a board for following work. Start with the [README workflow](../README.md#how-i-use-it), then choose a topic below.
 
+## Contents
+
+- [Core ideas](#core-ideas)
+- [Common use cases](#common-use-cases)
+- [Install and update](#install-and-update)
+- [Start a workspace](#start-a-workspace)
+- [Connect and message](#connect-and-message)
+- [Work with helpers](#work-with-helpers)
+- [Follow missions](#follow-missions)
+- [Run shell commands](#run-shell-commands)
+- [Choose agents and accounts](#choose-agents-and-accounts)
+- [Diagnose delays](#diagnose-delays)
+- [Reference and design](#reference-and-design)
+
 ## Core ideas
+
+Keep one place to direct the work while every agent stays visible and reachable.
 
 - **Stay in control.** Open any agent to read its history, answer a question or redirect it.
 - **One main, several missions.** Talk to the main; helpers handle design, implementation and review.
@@ -11,8 +27,10 @@ tmux-agents keeps coding agents in real tmux panes, with messages, helpers and a
 
 ## Common use cases
 
-- Lead a team: “plan the parser rewrite and have a worker add tests”. Follow its [missions](guides/missions.md).
-- Get a second opinion: “connect codex and ask it to review this diff”. See [messages](guides/messages.md).
+Ask an agent to coordinate work, or use the commands and shortcuts yourself.
+
+- Lead a team. Say to main: “plan the parser rewrite and have a worker add tests”. Follow its [missions](guides/missions.md).
+- Get a second opinion. Say to your agent: “connect codex and ask it to review this diff”. See [messages](guides/messages.md).
 - Return to work: restore projects, agents and shells with [main-sequence](guides/workspace.md#project-launchers).
 - Check CI: run `tmux-agents ci --watch` in the repository. See [CI results](reference/commands.md#checking-ci).
 - Run a project command: use `prefix + C-s`, or open a shell with `prefix + S`. See [shell popups](guides/shell.md).
@@ -27,42 +45,58 @@ tmux-agents keeps coding agents in real tmux panes, with messages, helpers and a
 
 ## Install and update
 
-Install the skills and commands, configure tmux, or test installation in a separate home.
+Install the commands and skills, then load the tmux bindings.
+The installer also supports updates and a separate home for trying the setup.
+
 [Installation guide](guides/install.md).
 
 ## Start a workspace
 
-Launch an agent or team, pick a project, and save the windows you want to reopen.
+Run `tmux-agents start main` in a tmux shell, or use `tmux-agents chain` to pick a project.
+Save project windows with main-sequence so you can return to the same workspace.
+
 [Workspace guide](guides/workspace.md).
 
 ## Connect and message
 
-Connect existing panes, send work, read quiet progress notes and handle queued messages.
+Ask an agent to connect to another pane and send it a task or review request.
+Requests and replies carry the conversation; quiet notes carry progress you can read later.
+
 [Messaging guide](guides/messages.md).
 
 ## Work with helpers
 
-Start a helper, use the list and state indicators, then close or reopen its conversation.
+Ask your agent to start a helper for a focused task. Open `prefix + a` to follow its state or visit its pane.
+Close finished helpers when their results are collected; saved conversations can be reopened.
+
 [Sub-agent guide](guides/sub-agents.md).
 
 ## Follow missions
 
-Track plans and results in the terminal board, or use List, Lanes and Timeline on the web and phone.
+Missions keep a goal, plan, owner and results together as work moves through the team.
+Run `tmux-agents board --watch`, or follow List, Lanes and Timeline on the web and phone.
+
 [Mission guide](guides/missions.md).
 
 ## Run shell commands
 
-Pick commands from shell history and keep their output available in a popup.
+Use `prefix + C-s` to pick a command from shell history, or `prefix + S` for an interactive shell.
+Command output stays available while you inspect the result or continue in the shell.
+
 [Shell guide](guides/shell.md).
 
 ## Choose agents and accounts
 
-Compare supported agents, configure another Codex account and check command access after upgrades.
+Claude and Codex integrate with messages, helper lifecycles and chain roles. Other executables have limited support.
+Use Codex profiles for separate accounts, and check command access after CLI upgrades.
+
 [Agent guide](guides/agents.md).
 
 ## Diagnose delays
 
-Measure shell startup and popup latency before changing settings.
+Slow shell startup can delay every popup and helper launch. Measure it before changing settings.
+The performance guide separates shell costs from list building and popup dispatch.
+
 [Performance guide](guides/performance.md).
 
 ## Reference and design
