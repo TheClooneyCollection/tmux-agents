@@ -36,6 +36,18 @@ assert not demo.leaks(readme), 'README fixture leaks private text'
 assert 'Update available' not in readme
 assert all(number in readme for number in ('M1', 'M2', 'M3', 'M4'))
 assert not re.search('[\u4e00-\u9fff]', readme), 'README chat must be English'
+chat_spec = importlib.util.spec_from_file_location('chat', 'ci/readme-chat.py')
+chat = importlib.util.module_from_spec(chat_spec)
+chat_spec.loader.exec_module(chat)
+for width in (60, 109, 140):
+    rows = [chat.ANSI.sub('', row) for row in chat.frame(readme, width, 58, '11:19')]
+    assert len(rows[-5]) == width and rows[-5].endswith('tmux-agents main agent ─'), rows[-5]
+    assert rows[-3] == '─' * width, rows[-3]
+    assert all(len(row) <= width for row in rows), rows
+    if width >= 109:
+        assert 'ctx:80k/1M 8% tmux-agents (dev) ✉ 5 unread [Opus 5.5] [██████░░░]1220k 11:19' in rows[-2], rows[-2]
+        later = chat.frame(readme, width, 58, '11:20')
+        assert '11:20' in later[-2], later[-2]
 # Generate the fish startup file without starting fish or a tmux server.
 with tempfile.TemporaryDirectory(prefix='readme-init-test-') as scratch:
     scene = demo.Demo(Path(scratch))
@@ -43,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix='readme-init-test-') as scratch:
     init = (Path(scratch) / 'readme.fish').read_text()
     assert 'set -gx USER demo' in init, init
     assert 'function prompt_hostname; printf studio; end' in init, init
-    assert "function prompt_pwd; printf '~/tmux-agents'; end" in init, init
+    assert "function prompt_pwd; printf '~/Source/Projects/tmux-agents'; end" in init, init
     assert 'readme.fish' in command and '/stub/fish -i -C' in command, command
     assert not demo.leaks(init), init
     try:
@@ -61,7 +73,7 @@ if os.environ.get('RELEASE_DEMO_TEST') == '1' or os.environ.get('README_SET_TEST
             config = Path(scratch) / 'tmux.conf'
             config.write_text('set -g mouse on\nset -g status-style fg=colour123\n')
             shell = Path(scratch) / 'stub-shell'
-            shell.write_text("#!/bin/sh\nprintf '~/tmux-agents (main) $ '\nexec cat\n")
+            shell.write_text("#!/bin/sh\nprintf '~/Source/Projects/tmux-agents (dev) $ '\nexec cat\n")
             shell.chmod(0o755)
             main = scene.readme_set(config=config, shell=str(shell))
             assert scene.tmux('show', '-gv', 'mouse') == 'on'
@@ -90,8 +102,20 @@ if os.environ.get('RELEASE_DEMO_TEST') == '1' or os.environ.get('README_SET_TEST
                     assert Path(directory).resolve() == (Path(scratch) / 'tmux-agents').resolve(), row
             demo.wait_for(lambda: 'auto mode on' in scene.tmux('capture-pane', '-p', '-t', main),
                           'README chat replay')
-            demo.wait_for(lambda: '~/tmux-agents (main) $' in scene.tmux(
+            demo.wait_for(lambda: '~/Source/Projects/tmux-agents (dev) $' in scene.tmux(
                 'capture-pane', '-p', '-t', positions[2][0]), 'neutral shell prompt')
+            names = scene.tmux('list-panes', '-a', '-F', '#{@agent}')
+            assert 'tmux-agents-main' in names and 'claude-tmux-agents-m3-interface' in names, names
+            assert 'codex-tmux-agents-m3-worker' in names, names
+            assert scene.tmux('show', '-gv', 'set-titles-string') == 'tmux-main-sequence ~'
+            border = scene.tmux('display', '-p', '-t', main, '#{pane-border-format}')
+            assert '⇄' in border, border
+            # Resizing the real private pane must trigger a fresh full-width rule.
+            scene.tmux('resize-pane', '-t', main, '-x', '120')
+            new_width = int(scene.tmux('display', '-p', '-t', main, '#{pane_width}'))
+            demo.wait_for(lambda: any(len(line) == new_width and line.endswith('tmux-agents main agent ─')
+                                     for line in scene.tmux('capture-pane', '-p', '-t', main).splitlines()),
+                          'resized full-width chat input rule')
             for pane, _, _ in positions:
                 capture = scene.tmux('capture-pane', '-p', '-t', pane)
                 assert not demo.leaks(capture), capture

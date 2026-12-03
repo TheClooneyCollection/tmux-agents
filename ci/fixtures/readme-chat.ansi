@@ -1,22 +1,22 @@
 
 [91m ▐▛███▛█[0m   [1mClaude Code[0m
-[91m▝▜█████▀[0m   [2mOpus · Claude Max[0m
-[91m ▝▝   ▝▝[0m   [2m~/tmux-agents[0m
+[91m▝▜█████▀[0m   [2mOpus 5.5 · Claude Max[0m
+[91m ▝▝   ▝▝[0m   [2m~/Source/Projects/tmux-agents[0m
 
 [100;97m❯ Keep the four missions moving. What needs my attention?[0m
 
   [2mRan 2 shell commands[0m
 
 [97m⏺[0m Four missions are running under their own interfaces.
-  Each interface coordinates its worker and reports back here.
+  tmux-agents-main coordinates each interface and its worker.
 
   [94mM4  README refresh[0m
   Two layouts are ready. The interface needs your choice of
   opening screenshot before it finishes the README.
 
   [94mM3  Multi-line mission briefs[0m
-  The interface is integrating the parser change while its
-  Codex worker checks quoted multi-line input.
+  claude-tmux-agents-m3-interface is integrating the change.
+  codex-tmux-agents-m3-worker checks quoted multi-line input.
 
   [94mM2  Stable release branch[0m
   Release checks are running. The worker is checking install
@@ -36,9 +36,3 @@
   I'll bring back decisions and completed work here.
 
 [2m✻ Coordinating four missions[0m
-
-[90m────────────────────────────────────────────────────────────────────[0m
-❯
-[90m────────────────────────────────────────────────────────────────────[0m
-  [32mctx:24k/1M 2%[0m [34mtmux-agents[0m [90m(main) [Opus][0m
-  [93m⏵⏵ auto mode on[0m [2m(shift+tab to cycle)[0m
