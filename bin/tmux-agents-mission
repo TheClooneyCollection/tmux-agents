@@ -141,7 +141,9 @@ fi
 get() { awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); value=$0} END {printf "%s", value}' "$file"; }
 # Shared with board snapshots; count historical spawn entries, not live panes.
 helper_usage() {
-  read -r helpers limit < <(perl "$here/tmux-agents-helper-usage.pl" "$dir/$id.log")
+  read -r helpers limit < <(perl "$here/tmux-agents-helper-usage.pl" "$dir/$id.log") || true
+  helpers=${helpers:-0}
+  limit=${limit:-5}
 }
 # Rewrite only named fields; preserve unknown keys and literal backslashes.
 write_record() {
