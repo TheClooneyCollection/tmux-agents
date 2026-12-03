@@ -21,6 +21,7 @@ Send preserves multi-line text; omit TEXT or use - to read stdin (not a terminal
 Empty text is rejected. Stored goals flatten tab/LF/CR to spaces; delivered briefs stay unchanged.
 Limit: @tmux_agents_interface_limit (default 5). --from-parent records the parent branch tip; otherwise use the project base branch (default main).
 Send --base BRANCH overrides the project base for this dispatch; with --from-parent it changes only the landing target.
+Send --landing cannot be combined with --from-parent.
 Send --landing (automatic for ready-to-push) reuses or replaces the interface regardless of the helper limit.
 Sub-missions use M<root>-<n> IDs and a title from the first non-empty task line.
 Show includes helpers N/LIMIT. Send spawn failures remain marked needs-decision.
@@ -76,6 +77,7 @@ while [ "$#" -gt 0 ]; do
     *) append_argument "$1"; shift ;;
   esac
 done
+[ "$landing" = 0 ] || [ "$from_parent" = 0 ] || die '--landing cannot be combined with --from-parent'
 [ "$notice" = 0 ] || [ -n "$notify" ] || die '--notice requires --notify'
 if [ -n "$notify" ] && [ "$command" = set ]; then
   has_status=0
@@ -252,6 +254,7 @@ case "$command" in
     helper_usage
     owner="$(get owner)"; title="$(get title)"
     [ "$(get status)" != ready-to-push ] || landing=1
+    [ "$landing" = 0 ] || [ "$from_parent" = 0 ] || die '--landing cannot be combined with --from-parent'
     if [ "$helpers" -lt "$limit" ] || [ "$landing" = 1 ]; then
       pane="$(find_pane "$owner" 2>/dev/null)" || pane=''
       if [ -n "$pane" ] &&
@@ -269,7 +272,7 @@ case "$command" in
 $(tail -n 10 "$dir/$id.log")"
       fi
       rmdir "$dir/.lock"; locked=0
-      "$0" set "$id" --from "$from" --status active
+      [ "$landing" = 1 ] || "$0" set "$id" --from "$from" --status active
       action=spawned
       spawn_interface
       exit 0
@@ -303,7 +306,17 @@ $(tail -n 10 "$dir/$id.log")"
       case "$number" in ''|*[!0-9]*|0*) continue ;; esac
       [ "$number" -le "$sequence" ] || sequence="$number"
     done
-    task_title="$(printf '%s' "${args[1]}" | perl -CSD -0777 -ne 'for (split /\n/) {s/\s+/ /g; s/^ | $//g; if (length) {print substr($_,0,60); last}}')"
+    # Older continuations have plain IDs but reserve their visible root-N label.
+    for record in "$dir"/M*.mission; do
+      [ -f "$record" ] || continue
+      file="$record"; legacy_title="$(get title)"
+      case "$legacy_title" in "$root"-*:*)
+        number="${legacy_title#"$root"-}"; number="${number%%:*}"
+        case "$number" in ''|*[!0-9]*|0*) continue ;; esac
+        [ "$number" -le "$sequence" ] || sequence="$number" ;;
+      esac
+    done
+    task_title="$(printf '%s' "${args[1]}" | perl -MEncode=decode,encode -0777 -ne '$_=decode("UTF-8",$_); for (split /\n/) {s/\s+/ /g; s/^ | $//g; if (length) {print encode("UTF-8",substr($_,0,60)); last}}')"
     [ -n "$task_title" ] || task_title='Follow-up task'
     id="$root-$((sequence + 1))"; now="$(date +%s)"; file=''
     keys=(id title owner status created updated goal parent base-branch base-commit)
