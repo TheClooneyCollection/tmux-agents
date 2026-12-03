@@ -17,11 +17,11 @@
 - Silence background tmux hooks so command output does not open a full-screen view over the active pane.
 - Send one plan-ready request with the plan path and summary; revisions send an updated summary directly.
 - Batch mission landings on `main` or `dev` without per-landing CI waits; one fresh runner checks the final branch heads and failures become fix missions.
-- agent-chain: after an interface spawns 5 helpers, route new work to a fresh interface in a separately branched sub-mission while the original finishes its assigned work.
+- agent-chain: after an interface spawns 5 helpers, route new work to a fresh interface in a separately branched sub-mission with a real child ID such as `M85-1` and a task-derived title. Workers integrate tested parts with atomic ref updates; interface reviews and checks the result.
 
 - Accept `tmux-ask --mission ID` for plain requests, replies and notices, adding the mission label once and logging progress.
 - Configure the chain base branch per project for mission dispatch, landing instructions and board Git views; defaults to `main`.
-- Add `mission send` as the chain task entry point: start or replace an interface, send it a request, or open a separately branched sub-mission at the helper limit. `mission show` displays `helpers N/LIMIT`; configure the default limit of 5 with `@tmux_agents_interface_limit`.
+- Add `mission send` as the chain task entry point: start or replace an interface, send it a request, or open a separately branched sub-mission at the helper limit. Landing turns use `--landing` (automatic for `ready-to-push`) and stay with the current interface even at the limit. `mission show` displays `helpers N/LIMIT`; configure the default limit of 5 with `@tmux_agents_interface_limit`.
 
 ## v2.8.1 (2026-12-03)
 

@@ -2,6 +2,8 @@
 
 Date: 2026-12-02
 
+The ID, integration and landing rules below are superseded by [Sub-mission IDs and worker integration](2026-12-03-sub-mission-ids-and-integration.md). The original decision is retained as history.
+
 ## Context
 
 The starling M21 interface spawned 36 agents and used 25M tokens. An estimate based on that run suggests using a fresh interface every 5 agents could save about 57% of tokens; this is an estimate, not a measured result of this workflow.

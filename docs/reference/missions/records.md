@@ -9,7 +9,7 @@ Codex or offline use without a running tmux server, as in these examples:
 
 See the [mission workflow](../../guides/missions.md#project-missions) for command examples.
 
-`add` prints the allocated ID. `add` and `set` accept `--goal TEXT` (empty clears it). `set` changes title, owner, status, branch or worktree;
+`add` prints the allocated root ID (`M85`); sub-missions created by `send` use real IDs such as `M85-1` and `M85-2`, with task-derived titles. `add` and `set` accept `--goal TEXT` (empty clears it). `set` changes title, owner, status, branch or worktree;
 status changes also append a progress log. `log` accepts progress (default), decision,
 handoff, done, decision-request, needs-decision or report. Statuses are design, plan-ready, active, needs-decision,
 ready-to-push and done. `list` hides done missions unless `--all` is supplied. TSV
