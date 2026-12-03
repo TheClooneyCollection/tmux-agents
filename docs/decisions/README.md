@@ -7,6 +7,8 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 | Date | Decision |
 | --- | --- |
 | 2026-12-03 | [Agent roles at setup and contributing back](2026-12-03-agent-roles-and-contributing.md) |
+| 2026-12-03 | [Plan-ready handoff](2026-12-03-plan-ready-handoff.md) |
+| 2026-12-03 | [Batch landing](2026-12-03-batch-landing.md) |
 | 2026-12-03 | [Stable main and development on dev](2026-12-03-stable-main-dev.md) |
 | 2026-12-01 | [Compare main-sequence config with the live group](2026-12-01-main-sequence-diff.md) |
 | 2026-12-01 | [Web board project picker and URL state](2026-12-01-board-project-picker.md) |

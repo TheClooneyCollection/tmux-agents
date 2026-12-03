@@ -6,6 +6,9 @@
 - Install every bundled skill for Claude automatically, matching Codex skill discovery.
 - Silence background tmux hooks so command output does not open a full-screen view over the active pane.
 
+- Send one plan-ready request with the plan path and summary; revisions send an updated summary directly.
+- Batch mission landings on `main` or `dev` without per-landing CI waits; one fresh runner checks the final branch heads and failures become fix missions.
+
 ## v2.8.1 (2026-12-03)
 
 - Keep `main` at the latest stable release and use `dev` for development and pull requests.
