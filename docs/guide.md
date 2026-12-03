@@ -352,7 +352,7 @@ A full-screen jump destroys an unattached grouped session (for example, `main-1`
 | `✗ exited` | Process exited; its pane/history remains until closed. |
 | `- untracked` | No turn tracking or worked time; messaging still works. |
 
-Before ending a turn waiting for the user's answer, run `tmux-agent-report --from <you> --needs-you "<question in a few words>"`. Claude's `AskUserQuestion` sets needs-you through hooks; Codex question tools need the report. Tracked top-level agents also appear in the default list and status chip while they need you. The reason is shown as activity and survives turn end; ordinary progress or a non-notice turn start clears the attention. Notice-only turns preserve existing needs-you attention.
+Only when you have asked the user a question or need their decision, run `tmux-agent-report --from <you> --needs-you "<question in a few words>"`. Awaiting new work stays idle. Claude's `AskUserQuestion` sets needs-you through hooks; Codex question tools need the report. Tracked top-level agents also appear in the default list and status chip while they need you. The reason is shown as activity and survives turn end; ordinary progress or a non-notice turn start clears the attention. Notice-only turns preserve existing needs-you attention.
 
 Done agents show their last report as `done · <text>` in list activity and the status chip. With no report, the list keeps `no report yet` and the chip shows `done`. The list truncates the combined text to its activity column; tmux clips the chip to available status-line space. Stored activity and preview text stay unchanged.
 

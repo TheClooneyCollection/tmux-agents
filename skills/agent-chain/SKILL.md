@@ -76,7 +76,7 @@ A small follow-up joins its open mission. Sibling interfaces are not peers. When
 
 ## Messages and checks
 
-Before ending a turn waiting for the user, run `tmux-agent-report --from <you> --needs-you "<question in a few words>"`; Claude's `AskUserQuestion` already sets it through hooks.
+Only when you have asked the user a question or need their decision, run `tmux-agent-report --from <you> --needs-you "<question in a few words>"`; Claude's `AskUserQuestion` already sets it through hooks. Awaiting new work stays idle.
 
 Follow the [message rules](../tmux-agents/SKILL.md#receiving-a-message): notes by default in both directions, replies for awaited results, requests for decisions (state the default and what is blocked). Main does not restate interface messages the user already sees.
 
