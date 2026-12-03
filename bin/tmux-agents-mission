@@ -11,7 +11,7 @@ usage: tmux-agents mission COMMAND [--from ME] [arguments]
          [--doc PATH|--remove-doc PATH]... [--notify PEER [--notice]]
   done ID TEXT [--notify NAME]
   log ID TEXT [--kind progress|decision|decision-request|needs-decision|report|handoff|done]
-  send ID [TEXT|-] [--from-parent] [--base BRANCH]
+  send ID [TEXT|-] [--from-parent] [--base BRANCH] [--landing]
   show ID [--log N]
   list [--all] [--tsv]
 Statuses: design, plan-ready, active, needs-decision, ready-to-push, done.
@@ -21,6 +21,8 @@ Send preserves multi-line text; omit TEXT or use - to read stdin (not a terminal
 Empty text is rejected. Stored goals flatten tab/LF/CR to spaces; delivered briefs stay unchanged.
 Limit: @tmux_agents_interface_limit (default 5). --from-parent records the parent branch tip; otherwise use the project base branch (default main).
 Send --base BRANCH overrides the project base for this dispatch; with --from-parent it changes only the landing target.
+Send --landing (automatic for ready-to-push) reuses or replaces the interface regardless of the helper limit.
+Sub-missions use M<root>-<n> IDs and a title from the first non-empty task line.
 Show includes helpers N/LIMIT. Send spawn failures remain marked needs-decision.
 TSV columns: id, status, owner, title, branch, worktree, created, updated.
 Put --from and all options before -- when a title/text starts with --.
@@ -34,7 +36,7 @@ valid_value() {
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 command="${1:-}"; [ "$#" -gt 0 ] || die 'mission command required'; shift
 case "$command" in add|set|done|log|show|list|send) ;; *) die 'unknown mission command' ;; esac
-from='' notify='' notice=0 kind=progress count=5 all=0 tsv=0 from_parent=0 explicit_base=''
+from='' notify='' notice=0 kind=progress count=5 all=0 tsv=0 from_parent=0 explicit_base='' landing=0
 args=() keys=() values=() doc_ops=() doc_paths=()
 append_argument() {
   if [ "$command" != send ] || [ "${#args[@]}" -ne 1 ]; then
@@ -63,6 +65,7 @@ while [ "$#" -gt 0 ]; do
            keys+=("${option#--}"); values+=("$2") ;;
       esac
       shift 2 ;;
+    --landing) [ "$command" = send ] || die '--landing requires send'; landing=1; shift ;;
     --from-parent) [ "$command" = send ] || die '--from-parent requires send'; from_parent=1; shift ;;
     --notice) [ "$command" = set ] || die '--notice requires set'; notice=1; shift ;;
     --all|--tsv)
@@ -140,7 +143,7 @@ case "$command" in
 esac
 if [ "$command" != add ] && [ "$command" != list ]; then
   id="${args[0]}"
-  case "$id" in M[1-9]*) case "${id#M}" in *[!0-9]*) die 'unknown mission ID' ;; esac ;; *) die 'unknown mission ID' ;; esac
+  [[ "$id" =~ ^M[1-9][0-9]*(-[1-9][0-9]*)?$ ]] || die 'unknown mission ID'
   file="$dir/$id.mission"
   [ -f "$file" ] || die 'unknown mission ID'
 fi
@@ -248,7 +251,8 @@ case "$command" in
     [ -n "$project_base" ] || project_base="$(project_base_branch)"
     helper_usage
     owner="$(get owner)"; title="$(get title)"
-    if [ "$helpers" -lt "$limit" ]; then
+    [ "$(get status)" != ready-to-push ] || landing=1
+    if [ "$helpers" -lt "$limit" ] || [ "$landing" = 1 ]; then
       pane="$(find_pane "$owner" 2>/dev/null)" || pane=''
       if [ -n "$pane" ] &&
           [ "$(tmux show-option -pqv -t "$pane" @role 2>/dev/null)" = interface ] &&
@@ -276,11 +280,11 @@ $(tail -n 10 "$dir/$id.log")"
     goal_text="${goal_text//$'\r'/ }"
     parent="$id"; parent_branch="$(get branch)"
     root="$(get goal | sed -n 's/^Continues \(M[1-9][0-9]*\)\..*/\1/p')"
+    case "$id" in *-*) root="${id%%-*}" ;; esac
     [ -n "$root" ] || root="$id"
     mission_docs; parent_docs="$doc_brief"
     file="$dir/$root.mission"
     [ -f "$file" ] || die 'continuation root mission not found'
-    root_title="$(get title)"
     base_branch="$project_base"; base_commit=''
     if [ "$from_parent" = 1 ]; then
       [ -n "$parent_branch" ] || die 'parent mission has no branch'
@@ -293,23 +297,17 @@ $(tail -n 10 "$dir/$id.log")"
       base_branch="$explicit_base"; selected_base="$explicit_base"
     fi
     mission_docs
-    sequence=0; next=0
-    for record in "$dir"/M*.mission "$dir"/M*.log; do
-      number="${record##*/M}"; number="${number%.*}"
+    sequence=0
+    for record in "$dir"/"$root"-*.mission "$dir"/"$root"-*.log; do
+      number="${record##*/"$root"-}"; number="${number%.*}"
       case "$number" in ''|*[!0-9]*|0*) continue ;; esac
-      [ "$number" -le "$next" ] || next="$number"
-      case "$record" in *.mission)
-        file="$record"; title="$(get title)"
-        case "$title" in "$root"-*:*)
-          number="${title#"$root"-}"; number="${number%%:*}"
-          case "$number" in ''|*[!0-9]*|0*) continue ;; esac
-          [ "$number" -le "$sequence" ] || sequence="$number" ;;
-        esac ;;
-      esac
+      [ "$number" -le "$sequence" ] || sequence="$number"
     done
-    id="M$((next + 1))"; now="$(date +%s)"; file=''
+    task_title="$(printf '%s' "${args[1]}" | perl -CSD -0777 -ne 'for (split /\n/) {s/\s+/ /g; s/^ | $//g; if (length) {print substr($_,0,60); last}}')"
+    [ -n "$task_title" ] || task_title='Follow-up task'
+    id="$root-$((sequence + 1))"; now="$(date +%s)"; file=''
     keys=(id title owner status created updated goal parent base-branch base-commit)
-    values=("$id" "$root-$((sequence + 1)): $root_title" "$from" active "$now" "$now" "Continues $root. $goal_text" "$parent" "$base_branch" "$base_commit")
+    values=("$id" "$task_title" "$from" active "$now" "$now" "Continues $root. $goal_text" "$parent" "$base_branch" "$base_commit")
     write_record
     # Spawn logs membership itself, so it must run outside the mission lock.
     rmdir "$dir/.lock"; locked=0
@@ -363,7 +361,13 @@ $(tail -n 10 "$dir/$id.log")"
       else
         printf '%s  %s  %s  %s\n' "$(get id)" "$status" "$(get owner)" "$(get title)"
       fi
-    done | sort -k1.2,1n ;;
+    done | perl -e '
+      print sort {
+        my ($ar,$an)=$a =~ /^M([0-9]+)(?:-([0-9]+))?/;
+        my ($br,$bn)=$b =~ /^M([0-9]+)(?:-([0-9]+))?/;
+        $ar <=> $br || ($an // 0) <=> ($bn // 0)
+      } <STDIN>;
+    ' ;;
 esac
 
 # Notify only actual status changes; explicit done reports still notify.
