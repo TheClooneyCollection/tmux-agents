@@ -7,10 +7,8 @@
 - Add `tmux-agents-roles` for configuring chain roles and `tmux-agents-contribute` for contributing agent support.
 - Install every bundled skill for Claude automatically, matching Codex skill discovery.
 - Silence background tmux hooks so command output does not open a full-screen view over the active pane.
-
 - Send one plan-ready request with the plan path and summary; revisions send an updated summary directly.
 - Batch mission landings on `main` or `dev` without per-landing CI waits; one fresh runner checks the final branch heads and failures become fix missions.
-- agent-chain: after an interface spawns 5 helpers, route new work to a fresh interface in a separately branched sub-mission while the original finishes its assigned work.
 - agent-chain: after an interface spawns 5 helpers, route new work to a fresh interface in a separately branched sub-mission while the original finishes its assigned work.
 
 - Accept `tmux-ask --mission ID` for plain requests, replies and notices, adding the mission label once and logging progress.
