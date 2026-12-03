@@ -39,7 +39,7 @@ if [ -n "${SHARD:-}" ]; then
 fi
 mkdir -p "$logs"
 logs="$(cd "$logs" && pwd)"
-unset TMUX TMUX_PANE
+. "$here/tests/helpers/environment.sh"
 # Hosted runners vary in speed. Structural process/snapshot budgets stay strict.
 export TMUX_LIST_BUDGET_SKIP_TIME=1
 passed=0

@@ -59,8 +59,9 @@ grep -qx 'LateCancelled: cancelled (10)' "$tmp/out"
 echo 'ok CI success, failure, pending, watch, empty and offline'
 
 # Exercise the real suite runner in a disposable repository with tiny suites.
-mkdir -p "$tmp/runner/ci" "$tmp/runner/tests"
+mkdir -p "$tmp/runner/ci" "$tmp/runner/tests/helpers"
 cp "$here/ci/suites.sh" "$tmp/runner/ci/"
+cp "$here/tests/helpers/environment.sh" "$tmp/runner/tests/helpers/"
 printf '0 a.sh\n1 b.sh\n2 c.sh\n3 d.sh\n' > "$tmp/runner/ci/shards.txt"
 for name in a b c d unlisted; do
   printf '#!/bin/bash\n[ ! -t 0 ]\necho %s\n' "$name" > "$tmp/runner/tests/$name.sh"
