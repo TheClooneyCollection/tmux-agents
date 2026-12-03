@@ -371,6 +371,8 @@ for landing_mode in explicit automatic; do
 done
 unset MISSION_LIVE
 check 'automatic landing replaces closed full interface in place' test "$(mission send "$root" 'Finish landing')" = "$root: spawned stub-$root-interface"
+check 'automatic landing replacement preserves ready-to-push' grep -qx status=ready-to-push "$dir/$root.mission"
+check 'automatic landing refuses parent start' reject send "$root" 'Conflicting start' --from-parent
 mission log "$root" 'spawned over-limit (worker)'
 check 'explicit landing replaces closed over-limit interface in place' test "$(mission send "$root" 'Finish landing' --landing)" = "$root: spawned stub-$root-interface"
 export MISSION_LIVE="stub-$root-interface"
@@ -522,6 +524,8 @@ for invalid_id in M0 M01 M1-0 M1-01 M1-1-1 M1- M1-x; do
   rm "$dir/$invalid_id.mission"
 done
 check 'landing only allowed on send' reject show "$child" --landing
+check 'landing refuses parent start' reject send "$child" 'Conflicting start' --landing --from-parent
+check 'landing conflict explains options' grep -Fq -- '--landing cannot be combined with --from-parent' "$tmp/err"
 # An orphan child log reserves its suffix without affecting plain mission IDs.
 printf 'old log\n' > "$dir/$root-20.log"
 reserved=$(mission send "$root" $'\n  \t\n  A   focused\t task title\nIgnored second line')
@@ -557,6 +561,14 @@ ids = [line.split('\t')[0] for line in pathlib.Path(sys.argv[1]).read_text().spl
 key = lambda value: tuple(map(int, (value[1:].split('-') + ['0'])[:2]))
 assert ids == sorted(ids, key=key), ids
 PYTEST
+# Historical visible labels also reserve a sequence, even with plain record IDs.
+mission set "$plain" --title "$root-40: Legacy child" --status 'done'
+legacy_reserved=$(mission send "$root" 'After legacy label'); legacy_reserved=${legacy_reserved%%:*}
+check 'legacy title reserves child sequence' test "$legacy_reserved" = "$root-41"
+# Malformed bytes cannot produce Perl diagnostics or prevent task delivery.
+malformed=$(mission send "$root" $'Task \xff title' 2> "$tmp/malformed-stderr"); malformed=${malformed%%:*}
+check 'malformed UTF-8 title uses replacement character' grep -Fqx 'title=Task � title' "$dir/$malformed.mission"
+check 'malformed UTF-8 produces no diagnostic' test "$(cat "$tmp/malformed-stderr")" = "spawned stub (%99) as stub-$malformed-interface, hidden"
 # Notify uses a sibling executable; copy the command with a recording boundary.
 mkdir -p "$tmp/notify-bin"
 cp "$here/bin/tmux-agents" "$here/bin/tmux-agents-mission" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux-agents-board-git.pl" "$tmp/notify-bin/"
