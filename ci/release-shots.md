@@ -21,7 +21,7 @@ returns while the private server and its temporary state remain running.
 The printed cleanup commands stop only that server and remove its state;
 detaching with `prefix + d` keeps the set available for another photo.
 
-The left pane replays the hand-written English `ci/fixtures/readme-chat.ansi` through `ci/readme-chat.py`, which wraps unbroken transcript paragraphs to the live pane width with ANSI colours, hanging indents and wide-character cell widths, redraws full-width input rules on resize and updates the status clock each minute. Its footer shows illustrative context, unread and usage counts.
+The left pane replays the hand-written English `ci/fixtures/readme-chat.ansi` through `ci/readme-chat.py`, which wraps unbroken transcript paragraphs to the live pane width with two-cell side gutters, full-width user-message highlights, ANSI colours, hanging indents and wide-character cell widths, redraws full-width input rules on resize and updates the status clock each minute. Its footer shows illustrative context, unread and usage counts.
 The top right is a live `board --watch` with four matching missions, Claude
 interfaces and Codex workers, saved model arguments, progress and a pending
 screenshot decision. The bottom right runs `$SHELL` (fish for the author) with a neutral prompt. Window
