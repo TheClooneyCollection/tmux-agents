@@ -1,15 +1,164 @@
 # Commits and releases
 
+## Commits and history
+
 - Commit style: `feat: ...`, `fix: ...`, `docs: ...`, `test: ...`, `chore: ...`.
-- **Branches:** `main` is the stable GitHub default branch and moves to release tags. It also takes any change the user approves for `main` (docs, skills or code). Those changes land on `main` with `git merge --ff-only`, then `dev` is rebased onto `main`. Without user approval, changes land on `dev` and reach `main` through a release. Development and pull requests target `dev`. Keep unfinished work on mission or feature branches so `dev` stays releasable. Fix bugs on `dev` and cut a patch release; do not create hotfix branches.
-- **History is one straight line.** No merge or squash commits. Rebase finished work onto current `origin/dev`, rerun CI if the base changed, and land with `git merge --ff-only <branch>` on `dev`. Push rebased feature branches with `--force-with-lease`. Confirm `git log --oneline --graph -5 origin/dev` remains one line. Never bypass required CI without explicit user approval.
-- Release: for work on `dev`, turn CHANGELOG.md's "Unreleased" entries into the version and retain an empty "Unreleased" section (semver: minor for new options or changed behaviour, patch for fixes and docs). Run every suite, create the release commit and an annotated tag with `git tag -a vX.Y.Z -m "vX.Y.Z"`, then push `dev` and the tag. Fast-forward `main` to the tagged commit with `git push origin vX.Y.Z^{commit}:refs/heads/main`. A release may instead be tagged directly on `main` without going through `dev`; afterwards rebase `dev` onto `main` and push it with `--force-with-lease`. Publish separately with `gh release create vX.Y.Z --target main --title "vX.Y.Z: <concise summary>"`. Before tagging, check new messages, HEAD and existing tags; a hold on the release must be lifted explicitly.
-- Release notes: one or two plain summary sentences, screenshots only for a big visible UI change, with one-line captions (demo data, uploaded as release assets, kept small, close-ups at most about 400px tall as displayed), 3–5 short user-facing bullets, then links to the tagged CHANGELOG.md and previous-tag compare. Keep detailed options and internals in CHANGELOG.md. Before making screenshots, compare with those in the last few releases (`gh release view vX.Y.Z`); skip them when the UI looks essentially the same. When including screenshots, lead with the full-window shot (`python3 ci/release-demo.py --window`), then the board and web close-ups; read [ci/release-shots.md](../../ci/release-shots.md) before making them, and inspect every PNG before upload.
-- After a Codex CLI upgrade and before each release, run `ci/codex-probe.sh` against the installed Codex homes and rules; it needs real Codex authentication and is intentionally outside CI. Unescalated heredoc rows are diagnostic: they may FAIL under the Codex sandbox without blocking the release, while argv, message-file and escalated-heredoc must pass.
-- Reply as soon as the release is out; send follow-ups (syncs, announcements) as notices.
-- Never move or delete a published tag. If something missed a release, ship a follow-up patch.
-- After releasing, update your installed copy (the author: see [Author only](author.md)). Develop only in this repo, never in an installed copy. When a task says not to release or update, don't, and say in your reply what's left.
+- **History is one straight line.** No merge or squash commits.
+- Rebase finished work onto current `origin/dev`.
+- Rerun CI if the base changed.
+- Land on `dev` with:
+
+  ```sh
+  git merge --ff-only <branch>
+  ```
+
+- Push rebased feature branches with `--force-with-lease`.
+- Confirm the history remains one line:
+
+  ```sh
+  git log --oneline --graph -5 origin/dev
+  ```
+
+- Never bypass required CI without explicit user approval.
+
+## Branches
+
+- `main` is the stable GitHub default branch and moves to release tags.
+- `main` also takes any change the user approves for it: docs, skills or code.
+- Land those approved changes on `main` with:
+
+  ```sh
+  git merge --ff-only <branch>
+  ```
+
+- Then rebase `dev` onto `main`.
+- Without user approval, changes land on `dev` and reach `main` through a release.
+- Development and pull requests target `dev`.
+- Keep unfinished work on mission or feature branches so `dev` stays releasable.
+- Fix bugs on `dev` and cut a patch release; do not create hotfix branches.
+
+## Release steps
+
+### Before tagging (both flows)
+
+- Check new messages.
+- Check HEAD.
+- Check existing tags.
+- A hold on the release must be lifted explicitly.
+
+### A: Tag directly on main
+
+A release may be tagged directly on `main` without going through `dev`.
+
+1. Complete the pre-tag checks above.
+2. Create an annotated tag on `main`:
+
+   ```sh
+   git tag -a vX.Y.Z -m "vX.Y.Z"
+   ```
+
+3. Rebase `dev` onto `main`.
+4. Push `dev` with `--force-with-lease`.
+
+### B: Release work on dev
+
+1. Turn CHANGELOG.md's "Unreleased" entries into the version.
+   Retain an empty "Unreleased" section.
+   Use semver: minor for new options or changed behaviour, patch for fixes and docs.
+2. Run every suite.
+3. Create the release commit.
+4. Complete the pre-tag checks above, then create an annotated tag:
+
+   ```sh
+   git tag -a vX.Y.Z -m "vX.Y.Z"
+   ```
+
+5. Push `dev` and the tag.
+6. Fast-forward `main` to the tagged commit:
+
+   ```sh
+   git push origin vX.Y.Z^{commit}:refs/heads/main
+   ```
+
+### Publish (both flows)
+
+Publish separately:
+
+```sh
+gh release create vX.Y.Z --target main --title "vX.Y.Z: <concise summary>"
+```
+
+## Release notes
+
+- Start with one or two plain summary sentences.
+- Include screenshots only for a big visible UI change.
+- Use one-line screenshot captions.
+- Use demo data and upload screenshots as release assets.
+- Keep screenshots small; close-ups should be at most about 400px tall as displayed.
+- Follow with 3–5 short user-facing bullets.
+- End with links to the tagged CHANGELOG.md and previous-tag compare.
+- Keep detailed options and internals in CHANGELOG.md.
+
+Before making screenshots:
+
+1. Compare with screenshots in the last few releases:
+
+   ```sh
+   gh release view vX.Y.Z
+   ```
+
+2. Skip screenshots when the UI looks essentially the same.
+3. Read [ci/release-shots.md](../../ci/release-shots.md).
+
+When including screenshots:
+
+1. Lead with the full-window shot:
+
+   ```sh
+   python3 ci/release-demo.py --window
+   ```
+
+2. Follow with the board and web close-ups.
+3. Inspect every PNG before upload.
+
+## Codex probe
+
+After a Codex CLI upgrade and before each release, run against the installed
+Codex homes and rules:
+
+```sh
+ci/codex-probe.sh
+```
+
+- The probe needs real Codex authentication and is intentionally outside CI.
+- Unescalated heredoc rows are diagnostic: they may FAIL under the Codex sandbox
+  without blocking the release.
+- argv, message-file and escalated-heredoc must pass.
+
+## Tags
+
+- Never move or delete a published tag.
+- If something missed a release, ship a follow-up patch.
+
+## After the release
+
+- Reply as soon as the release is out.
+- Send follow-ups (syncs, announcements) as notices.
+- Update your installed copy; the author follows [Author only](author.md).
+- Develop only in this repo, never in an installed copy.
+- When a task says not to release or update, don't, and say in your reply what's left.
 
 ## Working together
 
-- Agents may share one checkout. Agree file ownership first and hand over shared files in turn. Commit only your own paths (`git commit -- <paths>`), never `git add -A` while others are working; reread HEAD and your diff before committing; never reset, stash or rebase over others' uncommitted changes (push directly if origin hasn't moved, otherwise coordinate).
+- Agents may share one checkout.
+- Agree file ownership first and hand over shared files in turn.
+- Commit only your own paths:
+
+  ```sh
+  git commit -- <paths>
+  ```
+
+- Never use `git add -A` while others are working.
+- Reread HEAD and your diff before committing.
+- Never reset, stash or rebase over others' uncommitted changes.
+- Push directly if origin hasn't moved; otherwise coordinate.

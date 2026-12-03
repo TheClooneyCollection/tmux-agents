@@ -1,5 +1,45 @@
 # Layout
 
-`bin/` commands, `tmux/tmux-agents.conf` bindings and hooks, `skills/` (one folder per skill, shared by Claude and Codex: `tmux-agents`, whose Codex sandbox section only applies to Codex, `tmux-agents-setup`, `tmux-agents-roles`, `tmux-agents-contribute`, `tmux-agents-perf` and `agent-chain`; keep each at `skills/<name>/SKILL.md` so `npx skills` finds them), `integrations/` per-tool glue, `install.sh`, `tests/`. Docs: README (users), `docs/guide.md` (entry page), `docs/guides/` (how-to), `docs/reference/` (specifications), `docs/reference/configuration/README.md` (user settings and overrides), DESIGN.md and `docs/design/` (how and why), `docs/decisions/` (what the user decided), `docs/guides/performance.md`. Keep them and the skills in sync when behaviour changes. No em dashes; keep the README short and move details to the guide.
+## Top-level paths
 
-**README.zh-CN.md must always match README.md.** Any change to README.md updates README.zh-CN.md in the same commit: same sections in the same order, same commands, links and code blocks, in natural Chinese rather than word for word.
+| Path | What goes there |
+| --- | --- |
+| `bin/` | Commands. |
+| `tmux/tmux-agents.conf` | Bindings and hooks. |
+| `skills/` | Skills shared by Claude and Codex; see below. |
+| `integrations/` | Per-tool glue. |
+| `install.sh` | Installer. |
+| `tests/` | Tests. |
+| `ci/` | CI checks and release tooling. |
+
+Keep each skill at `skills/<name>/SKILL.md` so `npx skills` finds it.
+
+| Skill | For whom / what goes there |
+| --- | --- |
+| `tmux-agents` | Claude and Codex; its Codex sandbox section applies only to Codex. |
+| `tmux-agents-setup` | Claude and Codex; installation and setup. |
+| `tmux-agents-roles` | Claude and Codex; role configuration. |
+| `tmux-agents-contribute` | Claude and Codex; contributions. |
+| `tmux-agents-perf` | Claude and Codex; performance troubleshooting. |
+| `agent-chain` | Claude and Codex; mission-based agent teams. |
+
+## Documentation
+
+| Path | For whom / what goes there |
+| --- | --- |
+| `README.md` | Users; short introduction. |
+| `docs/guide.md` | Guide entry page. |
+| `docs/guides/` | How-to guides, including `performance.md`. |
+| `docs/reference/` | Specifications. |
+| `docs/reference/configuration/README.md` | User settings and overrides. |
+| `DESIGN.md` and `docs/design/` | How and why. |
+| `docs/decisions/` | What the user decided. |
+
+- Keep docs and skills in sync when behaviour changes.
+- No em dashes.
+- Keep the README short and move details to the guide.
+
+**README.zh-CN.md must always match README.md.** Any change to README.md
+updates README.zh-CN.md in the same commit: same sections in the same order,
+same commands, links and code blocks, in natural Chinese rather than word for word.
+See the parity rule in [AGENTS.md](../../AGENTS.md).
