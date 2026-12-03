@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+## v2.8.1 (2026-12-03)
+
+- Keep `main` at the latest stable release and use `dev` for development and pull requests.
+- Document linear landing on `dev` and promoting release tags to `main`.
+- Run push CI on both `main` and `dev`.
+
 ## v2.8.0 (2026-12-02)
 
 - Add read-only `main-sequence diff` with aligned text and JSON output to compare configured windows, order, directories, main agents and resume IDs against the live session group.
