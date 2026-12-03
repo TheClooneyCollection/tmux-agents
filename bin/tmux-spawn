@@ -775,30 +775,44 @@ fi
 # Log membership before releasing a child that may immediately log progress.
 if [ -n "$mission" ]; then
   "$here/tmux-agents" mission log --from "$name" "$mission" "spawned $name (${role:-none})" --kind progress
-  if [ "$role" != interface ]; then
-    mission_dir="$(mission_directory)"
-    read -r helpers limit < <(perl "$here/tmux-agents-helper-usage.pl" "$mission_dir/$mission.log") || true
-    if [ "${helpers:-0}" -gt "${limit:-5}" ]; then
-      warning="$mission: helpers $helpers/$limit after spawning $name. Ask main to send follow-ups via mission send so a sub-mission takes over."
-      printf 'tmux-spawn: warning: %s\n' "$warning" >&2
-      "$here/tmux-agents" mission log --from "$name" "$mission" "$warning" --kind progress
-      main_pane="$(tmux show-options -pqv -t "$self" @parent)"
-      main_name=""
-      [ -z "$main_pane" ] || main_name="$(pane_name "$main_pane" 2>/dev/null || true)"
-      [ -n "$main_name" ] || main_name="$(pane_project "$self")-main"
-      # A main spawning directly already sees the warning. Note delivery is
-      # best effort: an unavailable main must not undo the successful spawn.
-      if [ "$(tmux show-options -pqv -t "$self" @role)" != main ] && [ "$main_name" != "$me" ]; then
-        "$here/tmux-ask" --from "$me" --note "$main_name" "$warning" >/dev/null \
-          || printf 'tmux-spawn: warning: could not quietly notify %s\n' "$main_name" >&2
-      fi
-    fi
-  fi
 fi
 # Complete every pane-state write before a fast child can exit and clear it.
 if [ -n "$split_gate" ]; then
   tmux wait-for -S "$split_gate"
   trap - EXIT
+fi
+
+# Advisory work must not hold the child at its gate or undo a successful spawn.
+if [ -n "$mission" ] && [ "$role" != interface ]; then
+  mission_dir="$(mission_directory)" || mission_dir=""
+  if [ -n "$mission_dir" ]; then
+    read -r helpers limit < <(perl "$here/tmux-agents-helper-usage.pl" "$mission_dir/$mission.log") || true
+    if [ "${helpers:-0}" -gt "${limit:-5}" ]; then
+      warning="$mission: helpers $helpers/$limit after spawning $name. Ask main to send follow-ups via mission send so a sub-mission takes over."
+      printf 'tmux-spawn: warning: %s\n' "$warning" >&2
+      "$here/tmux-agents" mission log --from "$name" "$mission" "$warning" --kind progress \
+        || printf 'tmux-spawn: warning: could not log helper limit warning for %s\n' "$mission" >&2
+      main_pane="$(tmux show-options -pqv -t "$self" @parent)" || main_pane=""
+      main_name=""
+      [ -z "$main_pane" ] || main_name="$(pane_name "$main_pane" 2>/dev/null || true)"
+      if [ -z "$main_name" ]; then
+        main_project="$(pane_project "$self")" || main_project=""
+        [ -z "$main_project" ] || main_name="$main_project-main"
+      fi
+      # A main spawning directly already sees the warning. Note delivery is
+      # best effort: an unavailable main must not undo the successful spawn.
+      if [ "$(tmux show-options -pqv -t "$self" @role 2>/dev/null || true)" != main ] && [ "$main_name" != "$me" ]; then
+        if [ -n "$main_name" ]; then
+          "$here/tmux-ask" --from "$me" --note "$main_name" "$warning" >/dev/null \
+            || printf 'tmux-spawn: warning: could not quietly notify %s\n' "$main_name" >&2
+        else
+          printf 'tmux-spawn: warning: could not resolve main for %s\n' "$mission" >&2
+        fi
+      fi
+    fi
+  else
+    printf 'tmux-spawn: warning: could not locate helper usage for %s\n' "$mission" >&2
+  fi
 fi
 
 finish_spawn() {

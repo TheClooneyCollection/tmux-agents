@@ -347,6 +347,30 @@ check 'unroled over-limit helper survives missing main' wait_ready "$(pane_of cl
 check 'unroled helper also warns' grep -Fq 'helpers 6/3 after spawning claude-project-unavailable-main.' "$tmp/warning"
 check 'unavailable main is reported without failing spawn' grep -Fq 'could not quietly notify project-main' "$tmp/warning"
 tmux set-option -p -t "$mission_interface" @parent %0
+# Acquire the mission lock only when the shared counter runs, after the
+# membership log. Keep it held through the warning log's real retry timeout.
+cat >"$tmp/bin/perl" <<'STUB'
+#!/bin/sh
+case "$1" in
+  */tmux-agents-helper-usage.pl)
+    if grep -Fq 'spawned codex-project-locked-warning (worker)' "$2"; then
+      mkdir "$SPAWN_WARNING_LOCK"
+    fi ;;
+esac
+exec /usr/bin/perl "$@"
+STUB
+chmod +x "$tmp/bin/perl"
+PATH="$tmp/bin:$PATH" SPAWN_WARNING_LOCK="$mission_dir/.lock" \
+  "$B/tmux-spawn" --from main --role worker --mission M85-1 --name locked-warning --for "$limit_interface" </dev/null >"$tmp/spawn" 2>"$tmp/warning" \
+    || { cat "$tmp/warning"; exit 1; }
+check 'warning log was held beyond its retry window' grep -Fq 'mission directory locked after retries' "$tmp/warning"
+check 'failed warning log is explicitly reported' grep -Fq 'could not log helper limit warning for M85-1' "$tmp/warning"
+check 'locked warning still prints usage' grep -Fq 'helpers 7/3 after spawning codex-project-locked-warning.' "$tmp/warning"
+check 'for-owner spawn succeeds despite warning log failure' grep -Fq 'as codex-project-locked-warning for claude-project-mission-preamble' "$tmp/spawn"
+check 'child passed its gate while warning log lock remains held' wait_ready "$(pane_of codex-project-locked-warning)"
+check 'warning test retained the lock' test -d "$mission_dir/.lock"
+rmdir "$mission_dir/.lock"
+rm "$tmp/bin/perl"
 tmux set-option -gu @tmux_agents_interface_limit
 
 # Mission work keeps names distinct from reusable role labels and preserves
