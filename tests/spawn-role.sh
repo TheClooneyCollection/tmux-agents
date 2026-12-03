@@ -321,12 +321,14 @@ check 'at-limit spawn is quiet' test ! -s "$tmp/warning"
 "$B/tmux-notes" --from main --all >"$tmp/notes"
 check 'at or below limit sends no helper warning note' test -z "$(grep 'helpers .*after spawning' "$tmp/notes" || true)"
 check 'at or below limit logs no helper warning' test -z "$(grep 'helpers .*after spawning' "$mission_dir/M85-1.log" || true)"
+tmux set-option -p -t "$mission_interface" @mission M85-1
 main_state="$(tmux show-option -pqv -t %0 @state)"
 "$B/tmux-spawn" --from "$limit_interface" --role worker --mission M85-1 --name over-limit </dev/null >"$tmp/spawn" 2>"$tmp/warning"
 check 'over-limit spawn still starts' wait_ready "$(pane_of codex-project-over-limit)"
 warning='M85-1: helpers 4/3 after spawning codex-project-over-limit. Ask main to send follow-ups via mission send so a sub-mission takes over.'
 check 'over-limit warning includes count and next action' grep -Fxq "tmux-spawn: warning: $warning" "$tmp/warning"
-check 'over-limit warning is a progress log' grep -Fq "$(printf '\tprogress\t%s' "$warning")" "$mission_dir/M85-1.log"
+check 'over-limit warning is a note log' grep -Fq "$(printf '\tnote\t%s' "$warning")" "$mission_dir/M85-1.log"
+check 'over-limit warning logs exactly once' test "$(grep -Fc "$warning" "$mission_dir/M85-1.log")" = 1
 "$B/tmux-notes" --from main --all >"$tmp/notes"
 check 'parent main receives quiet warning' grep -Fq "$warning" "$tmp/notes"
 check 'quiet warning does not change main state' test "$(tmux show-option -pqv -t %0 @state)" = "$main_state"

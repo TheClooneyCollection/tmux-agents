@@ -790,7 +790,7 @@ if [ -n "$mission" ] && [ "$role" != interface ]; then
     if [ "${helpers:-0}" -gt "${limit:-5}" ]; then
       warning="$mission: helpers $helpers/$limit after spawning $name. Ask main to send follow-ups via mission send so a sub-mission takes over."
       printf 'tmux-spawn: warning: %s\n' "$warning" >&2
-      "$here/tmux-agents" mission log --from "$name" "$mission" "$warning" --kind progress \
+      "$here/tmux-agents" mission log --from "$name" "$mission" "$warning" --kind note \
         || printf 'tmux-spawn: warning: could not log helper limit warning for %s\n' "$mission" >&2
       main_pane="$(tmux show-options -pqv -t "$self" @parent)" || main_pane=""
       main_name=""
@@ -803,7 +803,7 @@ if [ -n "$mission" ] && [ "$role" != interface ]; then
       # best effort: an unavailable main must not undo the successful spawn.
       if [ "$(tmux show-options -pqv -t "$self" @role 2>/dev/null || true)" != main ] && [ "$main_name" != "$me" ]; then
         if [ -n "$main_name" ]; then
-          "$here/tmux-ask" --from "$me" --note "$main_name" "$warning" >/dev/null \
+          TMUX_ASK_SKIP_AUTO_LOG=1 "$here/tmux-ask" --from "$me" --note "$main_name" "$warning" >/dev/null \
             || printf 'tmux-spawn: warning: could not quietly notify %s\n' "$main_name" >&2
         else
           printf 'tmux-spawn: warning: could not resolve main for %s\n' "$mission" >&2

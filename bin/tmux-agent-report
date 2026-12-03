@@ -236,13 +236,17 @@ else
   pane="$(self_pane)"
 fi
 
+explicit_mission="$mission"
 # Human reports inherit membership; hook-driven state changes never log.
 if [ -z "$turn$perm$tool" ] && [ "$save_work" -eq 0 ] && [ -n "$*" ]; then
   [ -n "$mission" ] || mission="$(tmux show-option -pqv -t "$pane" @mission)"
   if [ -n "$mission" ]; then
     require_agent_pane "$pane"
     mission_text="$(printf '%s' "$*" | perl -CSDA -0777 -pe 's/[\r\n].*//s; s/\t/ /g; $_=substr($_,0,240)')"
-    "$(dirname "$0")/tmux-agents-mission" log --from "$(pane_name "$pane")" --kind report -- "$mission" "$mission_text"
+    if ! "$(dirname "$0")/tmux-agents-mission" log --from "$(pane_name "$pane")" --kind report -- "$mission" "$mission_text"; then
+      [ -z "$explicit_mission" ] || exit 1
+      printf "tmux-agent-report: warning: could not log inherited mission '%s'; continuing report\n" "$mission" >&2
+    fi
   fi
 fi
 
