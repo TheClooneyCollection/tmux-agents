@@ -14,6 +14,7 @@ set -g @tmux_agents_name_format exact
 | `@tmux_agents_name_format` | `TMUX_AGENTS_NAME_FORMAT` | `prefixed` | Given-name format: `exact` or `prefixed` |
 | `@tmux_agents_sub_exit` | `TMUX_AGENTS_SUB_EXIT` | `shell` | New visible splits: `shell` returns to the default shell on agent exit; `keep` retains the dead pane. Hidden and resumed agents are unchanged. |
 | `@tmux_agents_sub_auto` | `TMUX_AGENTS_SUB_AUTO` | `on` | Spawned and resumed Claude/Codex agents, including members: `on` adds auto permission flags; `off` uses agent defaults. Does not affect `start`. |
+| `@tmux_agents_interface_limit` | none | `5` | Helper threshold for `mission send` to open a sub-mission; positive integer, unreadable or invalid values use 5. See [project missions](../missions/dispatch.md#mission-send). |
 | `@tmux_agents_chain_main` | `TMUX_AGENTS_CHAIN_MAIN` | `claude` | Main agent for a new `start chain` window |
 | `@tmux_agents_chain_designer` | none | `claude` | Designer for a new chain |
 | `@tmux_agents_chain_interface` | `TMUX_AGENTS_CHAIN_SECONDARY` | `claude` | Interface; `@tmux_agents_chain_secondary` is the fallback alias |

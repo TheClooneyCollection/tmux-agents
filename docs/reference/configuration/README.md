@@ -6,4 +6,4 @@ Exact settings, defaults and overrides.
 - [Notes, exits and shell keys](interaction.md)
 - [Codex profiles](profiles.md)
 - [Chain roles](roles.md)
-- [Project launchers](projects.md)
+- [Project launchers and base branch](projects.md)

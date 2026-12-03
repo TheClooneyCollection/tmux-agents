@@ -6,7 +6,7 @@ Claude's `UserPromptSubmit` hook supplies an unread-note summary at turn start, 
 
 Agent coordination, digest handling and reply rules live in the [tmux-agents skill](../../../skills/tmux-agents/SKILL.md#receiving-a-message).
 
-Notes follow stable agent IDs across closure and reopening for seven days; empty notes are rejected. `--note` excludes `--reply` and `--notice`, and accepts `--any`, summary and file input. Mission logging is local; a mission label in the body is plain text.
+Notes follow stable agent IDs across closure and reopening for seven days; empty notes are rejected. `--note` excludes `--reply` and `--notice`, and accepts `--any`, summary and file input. Adding `--mission ID` to `tmux-ask --note` appends progress to the local mission log. For requests, replies and notices, `--mission ID` adds `[ID title]` unless the body already starts with that mission label, and appends a `progress` entry. Positional, stdin and file bodies follow the same rule. Unknown mission IDs fail before sending. Retained summaries keep the report behaviour described below. Mission logging is local only.
 
 Read `tmux-notes` to see unread notes grouped by sender, ordered by time within each group, with `HH:MM` and message IDs. Each receiver has one read cursor over increasing note IDs. Reading advances it to the last printed note; `--keep-unread` preserves them. `--all` includes read notes, `--since 10m` or `--since 2h` limits the time range, and `--count` prints only the unread count without consuming notes. Summary attachments still use `tmux-read <id>` for their full text.
 
@@ -32,6 +32,8 @@ Message markers separate agent text from any user draft submitted with it. Agent
 Compatibility accepts old `--request-id` arguments but ignores their values with a note. Old report `--waiting` and `--local` forms become plain progress; `--local-done` is a successful no-op. Existing archived `r…` IDs remain readable until expiry. This deprecation window lasts at least through the following release; removing the flags needs a separate decision.
 
 ## Standard input
+
+`tmux-agents mission send` reads stdin when TEXT is omitted or `-`, with a two-second deadline. Use a quoted heredoc for Claude or one quoted multi-line TEXT argument for Codex; see [mission send](../missions/dispatch.md#mission-send) for body preservation and validation.
 
 For `tmux-ask` and `tmux-spawn`, positional text conflicts with immediately available non-empty stdin. Empty stdin and open idle pipes are accepted without waiting. Stdin-only input must reach EOF within two seconds, including when a producer sends data but leaves its pipe open. A timeout rejects the whole body. `--message-file` still ignores stdin. Inputs are read and validated before identity or queue locks; lock acquisition fails after five seconds with the lock path. A single `tmux-ask` argument that is not a known recipient fails with `missing recipient`; supply the recipient before the body, or use `--reply -- "body"`.
 
