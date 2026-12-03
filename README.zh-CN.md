@@ -16,7 +16,7 @@
 
 [English](README.md) | 简体中文
 
-<p align="center"><img src="docs/mission-board.png" width="640" alt="main agent 与实时任务看板并排显示"></p>
+<p align="center"><img src="docs/shots/main-driving-four-missions.png" width="640" alt="左侧 main 对话推进四项任务，右上方是任务看板，右下方是 shell"></p>
 
 <p align="center">与 main agent 对话，同时在看板上跟进团队的任务。</p>
 
