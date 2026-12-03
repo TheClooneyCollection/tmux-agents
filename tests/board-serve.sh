@@ -260,7 +260,7 @@ const last=[agent('older','done',[latest]),agent('other')];
 assert(texts(agents(last)).some(t=>t.startsWith('latest ·')&&t.endsWith('waiting for user')));
 assert(texts(agents(last)).includes('✓ 2 done'));latest.keep_done=false;assert(texts(agents(last)).includes('✓ 3 done'));
 const project=DATA.projects[0],base=project.missions.find(m=>m.id==='M1');
-const active={...base,id:'M10',title:'Build the board',status:'active',goal:'Make progress legible',needs_you:true,ask:MALICIOUS,entries:[{author:'worker',time:1,kind:'progress',text:MALICIOUS},{author:'reviewer',time:2,kind:'progress',text:'Reviewed'}],branch:'feat/views',worktree:'/tmp/views',docs:[{path:'docs/decision.md',source:'set'}],commits:[{sha:'abc1234',subject:'Add views',time:2}],crew:[{name:'worker',short:'worker',role:'worker',kind:'codex',status:'working',first:1,last:2,activity:'Built views'},{name:'reviewer',short:'reviewer',role:'reviewer',status:'done',first:1,last:2,activity:'Reviewed'}]};
+const active={...base,id:'M85-1',title:'Build the board',status:'active',goal:'Make progress legible',needs_you:true,ask:MALICIOUS,entries:[{author:'worker',time:1,kind:'progress',text:MALICIOUS},{author:'reviewer',time:2,kind:'progress',text:'Reviewed'}],branch:'feat/views',worktree:'/tmp/views',docs:[{path:'docs/decision.md',source:'set'}],commits:[{sha:'abc1234',subject:'Add views',time:2}],crew:[{name:'worker',short:'worker',role:'worker',kind:'codex',status:'working',first:1,last:2,activity:'Built views'},{name:'reviewer',short:'reviewer',role:'reviewer',status:'done',first:1,last:2,activity:'Reviewed'}]};
 const ready={...base,id:'M11',title:'Ready mission',status:'plan-ready',needs_you:false,crew:[],entries:[]};
 const old={...base,id:'M12',title:'Old completion',crew:[],status:'done',done_time:1,updated:1};
 // Use a fixed modern day for the done-today rule.
@@ -483,14 +483,14 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
  docs.append(dict(report=expired,expires=1,source='report'))
  linked='m123456789abe';(reports/(linked+'.txt')).symlink_to(outside)
  docs.append(dict(report=linked,expires=expiry,source='report'))
- doc_mission=dict(id='M49',worktree=str(worktree),docs=docs)
+ doc_mission=dict(id='M85-1',worktree=str(worktree),docs=docs)
  doc_data=dict(projects=[dict(project='doc-fixture',repo=str(repo),missions=[doc_mission])])
  stub=tmp/'doc-snapshot';stub.write_text('#!/usr/bin/env python3\nprint('+repr(json.dumps(doc_data))+')\n');stub.chmod(0o755)
  doc_server=module.BoardHTTPServer(('127.0.0.1',0),module.make_handler(stub))
  thread=threading.Thread(target=doc_server.serve_forever,daemon=True);thread.start()
  doc_base=f'http://127.0.0.1:{doc_server.server_port}'
  def document_response(**values):
-  url=doc_base+'/doc?'+urlencode(dict(project='doc-fixture',mission='M49',**values))
+  url=doc_base+'/doc?'+urlencode(dict(project='doc-fixture',mission='M85-1',**values))
   try:
    with urlopen(url,timeout=5) as response:return response.status,response.read().decode()
   except HTTPError as error:return error.code,error.read().decode()
@@ -520,7 +520,7 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
   stub.write_text('#!/usr/bin/env python3\nprint('+repr(json.dumps(doc_data))+')\n')
   code,rendered=document_response(path='docs/plan.md',root='repo',view='timeline')
   assert code==200,rendered
-  for expected in ('<h1 id="plan">Plan</h1>','<strong>bold</strong>','<em>emphasized</em>','<code>inline &lt;code&gt;</code>','<blockquote>','<table>','<ul>','<ol>','&lt;script&gt;','Back to mission dossier','scope=project&amp;project=doc-fixture&amp;mode=timeline&amp;mission=doc-fixture%2FM49','path=docs%2Fnext.md','<a href="#plan">'):
+  for expected in ('<h1 id="plan">Plan</h1>','<strong>bold</strong>','<em>emphasized</em>','<code>inline &lt;code&gt;</code>','<blockquote>','<table>','<ul>','<ol>','&lt;script&gt;','Back to mission dossier','scope=project&amp;project=doc-fixture&amp;mode=timeline&amp;mission=doc-fixture%2FM85-1','path=docs%2Fnext.md','<a href="#plan">'):
    assert expected in rendered,expected
   assert '<script>alert' not in rendered and 'href="javascript:' not in rendered
   assert 'href="missing.md"' not in rendered
@@ -530,7 +530,7 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
   for params in [dict(path=path) for path in ['docs/private.md','../outside.md',str(outside),'docs/link.md','docs/not-markdown.txt','docs/large.md','docs/../docs/plan.md']]+[dict(report=r) for r in [expired,linked,'m000000000000','../outside']]+[dict(path='work.md',root='repo')]:
    assert document_response(**params)[0]==404,params
   for params,reason in [
-   (dict(path='docs/private.md'),'This document is not registered for M49'),
+   (dict(path='docs/private.md'),'This document is not registered for M85-1'),
    (dict(path='docs/missing.md'),'File not found at docs/missing.md (root: repo)'),
    (dict(path='docs/not-markdown.txt'),'Not a Markdown file'),
    (dict(path='docs/link.md'),'This document is outside its registered root'),
@@ -547,7 +547,7 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
   doc_mission['worktree']=''
   update_doc_snapshot()
   code,reason_page=document_response(path='work.md',root='worktree')
-  assert code==404 and 'M49 has no worktree recorded' in reason_page
+  assert code==404 and 'M85-1 has no worktree recorded' in reason_page
   doc_mission['worktree']='../doc-worktree'
   update_doc_snapshot()
   assert document_response(path='work.md',root='worktree')[0]==200

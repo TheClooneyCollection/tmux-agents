@@ -255,6 +255,22 @@ try:
  assert result.returncode==0 and '"helper_limit":5' in result.stdout and not result.stderr,result
 finally:
  perl_stub.unlink()
+# Handwritten continuation records exercise consumers without mission allocation.
+mission_dir=record.parent
+for mid,created in [('M85',10),('M85-10',40),('M85-2',30),('M85-1',20),('M9',9)]:
+ (mission_dir/(mid+'.mission')).write_text(f'id={mid}\ntitle=Family {mid}\nowner=absent\nstatus=active\ncreated={created}\nupdated={created}\n')
+ (mission_dir/(mid+'.log')).write_text(f'{created}\tworker\tprogress\tProgress {mid}\n')
+for mid in ['M85-0','M85-01','M85-1-2','M0-1']:
+ (mission_dir/(mid+'.mission')).write_text(f'id={mid}\ntitle=Invalid\nowner=absent\nstatus=active\ncreated=50\nupdated=50\n')
+(mission_dir/'M85-3.mission').write_text('id=M85-4\ntitle=Mismatch\nowner=absent\nstatus=active\ncreated=50\nupdated=50\n')
+ms=snapshot()
+assert list(ms)[:5]==['M85','M85-1','M85-2','M85-10','M9'],list(ms)
+assert not any(mid in ms for mid in ['M85-0','M85-01','M85-1-2','M0-1','M85-3','M85-4']),ms
+assert ms['M85-1']['latest']=='Progress M85-1'
+text=board()
+assert text.index('M85  ')<text.index('M85-1  ')<text.index('M85-2  ')<text.index('M85-10  '),text
+assert 'Progress M85-1' in text
+print('PASS: continuation IDs, numeric family ordering, logs and malformed record rejection')
 print('PASS: tagged mission priority, first owner match, legacy role fallback and quiet helper failures')
 print('PASS: shared helper capacity, configured/default limits, full and historical helpers')
 print('PASS: board goal, docs, commits, crew, decisions, cache invalidation and bounds')
