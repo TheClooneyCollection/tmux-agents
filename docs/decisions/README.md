@@ -7,6 +7,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 | Date | Decision |
 | --- | --- |
 | 2026-12-03 | [Tolerate unstarted macOS suite cancellations](2026-12-03-ci-unqueued-macos.md) |
+| 2026-12-03 | [Auto-log mission reports](2026-12-03-auto-log-reports.md) |
 | 2026-12-03 | [Skip heavy CI for documentation-only changes](2026-12-03-ci-docs-gate.md) |
 | 2026-12-03 | [Warn when a mission spawn exceeds its helper limit](2026-12-03-spawn-helper-limit-warning.md) |
 | 2026-12-03 | [Explicit mission dispatch base](2026-12-03-mission-explicit-base.md) |

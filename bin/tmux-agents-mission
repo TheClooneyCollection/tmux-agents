@@ -10,7 +10,7 @@ usage: tmux-agents mission COMMAND [--from ME] [arguments]
   set ID [--title T] [--owner N] [--status S] [--branch B] [--worktree W] [--goal TEXT]
          [--doc PATH|--remove-doc PATH]... [--notify PEER [--notice]]
   done ID TEXT [--notify NAME]
-  log ID TEXT [--kind progress|decision|decision-request|needs-decision|report|handoff|done]
+  log ID TEXT [--kind spawn|status|report|request|note|progress|decision|decision-request|needs-decision|handoff|done]
   send ID [TEXT|-] [--from-parent] [--base BRANCH] [--landing]
   show ID [--log N]
   list [--all] [--tsv]
@@ -84,7 +84,7 @@ if [ -n "$notify" ] && [ "$command" = set ]; then
   for key in "${keys[@]+"${keys[@]}"}"; do [ "$key" != status ] || has_status=1; done
   [ "$has_status" = 1 ] || die '--notify requires --status'
 fi
-case "$kind" in progress|decision|decision-request|needs-decision|report|handoff|done) ;; *) die 'unknown log kind' ;; esac
+case "$kind" in spawn|status|report|request|note|progress|decision|decision-request|needs-decision|handoff|done) ;; *) die 'unknown log kind' ;; esac
 case "$count" in ''|*[!0-9]*) die '--log must be a nonnegative integer' ;; esac
 for ((i=0; i<${#keys[@]}; i++)); do
   case "${keys[i]}" in title|owner) [ -n "${values[i]}" ] || die "${keys[i]} must not be empty" ;; esac
@@ -236,7 +236,7 @@ spawn_interface() {
     "$0" log "$id" 'send spawn failed; inspect any partial interface before retrying' --from "$from" --kind decision-request
     die "$id: interface spawn failed; mission marked needs-decision"
   fi
-  owner="$(awk -F '\t' -v before="$before" 'NR > before && $3 == "progress" && $4 ~ /^spawned [^ ]+ \(interface\)$/ {split($4,a," "); name=a[2]} END {print name}' "$dir/$id.log" 2>/dev/null)" || owner=''
+  owner="$(awk -F '\t' -v before="$before" 'NR > before && ($3 == "spawn" || $3 == "progress") && $4 ~ /^spawned [^ ]+ \(interface\)$/ {split($4,a," "); name=a[2]} END {print name}' "$dir/$id.log" 2>/dev/null)" || owner=''
   if [ -z "$owner" ]; then
     "$0" set "$id" --from "$from" --status needs-decision
     "$0" log "$id" 'send spawn returned without an interface membership entry; inspect before retrying' --from "$from" --kind decision-request
@@ -356,7 +356,7 @@ $(tail -n 10 "$dir/$id.log")"
       printf '%s\t%s\t%s\t%s\n' "$now" "$from" "$kind" "${args[1]}" >> "$dir/$id.log"
     fi
     if [ "$command" != 'done' ] && [ "$old_status" != "$new_status" ]; then
-      printf '%s\t%s\tprogress\tstatus: %s -> %s\n' "$now" "$from" "$old_status" "$new_status" >> "$dir/$id.log"
+      printf '%s\t%s\tstatus\tstatus: %s -> %s\n' "$now" "$from" "$old_status" "$new_status" >> "$dir/$id.log"
       if [ "$command" = log ]; then
         printf '%s status: %s -> %s\n' "$id" "$old_status" "$new_status"
       fi

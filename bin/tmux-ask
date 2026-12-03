@@ -432,7 +432,7 @@ marked as needing no response, which stops endless back-and-forth.
               stdin is ignored in both modes; put options before the summary
 --from ME: your own name (needed where $TMUX_PANE is wrong, e.g. Codex)
 --note:    store a quiet note without pasting or starting a turn
---mission ID: label and log requests/replies/notices; with --note, append progress;
+--mission ID: override sender @mission; label and log requests/replies/notices;
               with a retained summary, link the report to the mission
 --notice:  a message that needs no answer (tmux-connect sends one when
            it connects agents in different windows)
@@ -460,6 +460,7 @@ Settings (environment overrides option):
 EOF
 }
 
+explicit_mission=""
 target="" reply=0 notice=0 note=0 mission="" any=0 msg="" full_message="" FROM_PANE="" message_file="" message_file_given=0 positional_message=0 summary="" summary_given=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -487,6 +488,7 @@ done
 [ "$note" -eq 0 ] || [ "$((reply + notice))" -eq 0 ] || die '--note conflicts with --reply and --notice'
 [ "$summary_given" -eq 0 ] || [ "$message_file_given" -eq 0 ] || [ "$positional_message" -eq 0 ] || die "--summary with --message-file cannot also take positional text"
 # Read-only preflight before publishing any mission message.
+explicit_mission="$mission"
 if [ -n "$mission" ]; then
   mission_record="$("$here/tmux-agents-mission" show --from "${FROM_PANE:-tmux-ask}" --log 0 -- "$mission")" ||
     die "cannot read mission '$mission'; message was not saved"
@@ -563,6 +565,13 @@ if [ -z "$me" ]; then
   trusted_pane || die "this pane has no name; run tmux-connect first, or pass --from <your name>"
   me="$(auto_name "$self")" || die "couldn't give pane $self a name"
 fi
+if [ -z "$mission" ]; then
+  mission="$(tmux show-option -pqv -t "$self" @mission)"
+  if [ -n "$mission" ]; then
+    "$here/tmux-agents-mission" show --from "$me" --log 0 -- "$mission" >/dev/null ||
+      die "cannot read mission '$mission'; message was not saved"
+  fi
+fi
 from_id="$(pane_agent_id "$self")"
 peer="" to_id="" to_name=""
 if [ "$note" -eq 1 ] && [ -z "$named_target" ] && ! is_target "$target"; then
@@ -612,28 +621,28 @@ if [ "$summary_given" -eq 1 ] || { [ "$message_file_given" -eq 1 ] && [ "$positi
   msg="$msg
 Read the full message here: tmux-read $message_id"
 fi
-# Match mission send's [ID title] label, preserving an existing same-ID label.
-# Notes and retained reports keep their established progress/report behaviour.
-if [ -n "$mission" ] && [ "$note" -eq 0 ] && [ "$retain" -eq 0 ]; then
+# Only explicit missions add delivery labels; membership supplies logging context.
+if [ -n "$explicit_mission" ] && [ "$note" -eq 0 ] && [ "$retain" -eq 0 ]; then
   case "$msg" in
     "[$mission]"*|"[$mission "*|"[$mission"$'\t'*|"[$mission"$'\n'*) ;;
     *)
       mission_title="$(printf '%s\n' "$mission_record" | sed -n 's/^title=//p')"
       msg="[$mission $mission_title] $msg" ;;
   esac
-  mission_text="$(printf '%s' "$msg" | tr '\n\r\t' '   ')"
-  "$here/tmux-agents-mission" log --from "$me" --kind progress -- "$mission" "$mission_text" ||
-    die "cannot log mission '$mission'; message was not saved"
+  report_summary="$msg"
 fi
-if [ -n "$mission" ] && [ "$note" -eq 1 ]; then
-  mission_text="$(printf '%s' "$msg" | tr '\n\r\t' '   ')"
-  "$here/tmux-agents-mission" log --from "$me" --kind progress -- "$mission" "$mission_text" ||
-    die "cannot log mission '$mission'; note was not saved"
-fi
-if [ -n "$mission" ] && [ "$retain" -eq 1 ]; then
-  report_data="$(perl -MJSON::PP -e 'print JSON::PP->new->encode({report=>$ARGV[0],summary=>$ARGV[1],time=>0+$ARGV[2],expires=>$ARGV[2]+604800,source=>"report"})' "$message_id" "$report_summary" "$(date +%s)")"
-  "$here/tmux-agents-mission" log --from "$me" --kind report -- "$mission" "$report_data" ||
-    die "cannot link report to mission '$mission'; message was not saved"
+if [ -n "$mission" ]; then
+  log_kind=request
+  [ "$reply" -eq 0 ] || log_kind=report
+  [ "$note" -eq 0 ] && [ "$notice" -eq 0 ] || log_kind=note
+  mission_text="$(printf '%s' "$report_summary" | perl -CSDA -0777 -pe 's/[\r\n].*//s; s/\t/ /g; $_=substr($_,0,240)')"
+  if [ "$retain" -eq 1 ]; then
+    mission_text="$(perl -CSDA -MJSON::PP -e 'print JSON::PP->new->encode({report=>$ARGV[0],summary=>$ARGV[1],time=>0+$ARGV[2],expires=>$ARGV[2]+604800,source=>"report"})' "$message_id" "$mission_text" "$(date +%s)")"
+  fi
+  failure_kind=message
+  [ "$note" -eq 0 ] || failure_kind=note
+  "$here/tmux-agents-mission" log --from "$me" --kind "$log_kind" -- "$mission" "$mission_text" ||
+    die "cannot log mission '$mission'; $failure_kind was not saved"
 fi
 [ "$retain" -eq 0 ] || store_message "$full_message" "$message_id"
 

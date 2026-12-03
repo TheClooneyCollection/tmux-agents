@@ -774,7 +774,7 @@ if [ -n "$for_name" ]; then
 fi
 # Log membership before releasing a child that may immediately log progress.
 if [ -n "$mission" ]; then
-  "$here/tmux-agents" mission log --from "$name" "$mission" "spawned $name (${role:-none})" --kind progress
+  "$here/tmux-agents" mission log --from "$name" "$mission" "spawned $name (${role:-none})" --kind spawn
 fi
 # Complete every pane-state write before a fast child can exit and clear it.
 if [ -n "$split_gate" ]; then

@@ -184,7 +184,7 @@ grep -Fq "cannot read mission 'M3'; message was not saved" "$tmp/error" || fail 
 mission_id="$("$B/tmux-agents-mission" add --from sender 'Note progress')"
 ask --any --mission "$mission_id" receiver 'mission progress'
 "$B/tmux-agents-mission" show --from sender "$mission_id" >"$tmp/mission"
-grep -q $'sender\tprogress\tmission progress' "$tmp/mission" || fail 'local mission log'
+grep -q $'sender\tnote\tmission progress' "$tmp/mission" || fail 'local mission log'
 notes --keep-unread >"$tmp/read"
 grep -q 'mission progress' "$tmp/read" || fail 'mission note missing'
 notes >"$tmp/read"

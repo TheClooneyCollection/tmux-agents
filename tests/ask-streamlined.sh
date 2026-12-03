@@ -250,9 +250,9 @@ ask --notice --mission "$mission" receiver 'mission plain notice'
 f="$(find_message 'mission plain notice')"
 grep -Fq "[$mission Messaging flow] mission plain notice" "$f" || fail 'notice mission label'
 "$B/tmux-agents-mission" show --from sender --log 20 "$mission" >"$tmp/mission"
-grep -Fq $'sender\tprogress\t'"[$mission Messaging flow] mission plain request" "$tmp/mission" || fail 'request mission log'
-grep -Fq 'mission stdin line one line two' "$tmp/mission" || fail 'stdin mission log'
-grep -Fq $'receiver\tprogress\t'"[$mission Messaging flow] mission plain reply" "$tmp/mission" || fail 'reply mission log'
+grep -Fq $'sender\trequest\t'"[$mission Messaging flow] mission plain request" "$tmp/mission" || fail 'request mission log'
+grep -Fq 'mission stdin line one' "$tmp/mission" || fail 'stdin mission log'
+grep -Fq $'receiver\treport\t'"[$mission Messaging flow] mission plain reply" "$tmp/mission" || fail 'reply mission log'
 reject ask --mission M999 receiver 'unknown mission plain request'
 grep -q 'unknown mission ID' "$tmp/error" || fail 'unknown mission error'
 if (find_message 'unknown mission plain request') > /dev/null 2>&1; then fail 'unknown mission published'; fi
@@ -263,7 +263,7 @@ grep -q "cannot log mission '$mission'; message was not saved" "$tmp/error" || f
 if (find_message 'locked plain request') > /dev/null 2>&1; then fail 'locked mission published'; fi
 ask --note --mission "$mission" receiver $'progress line one\nline two'
 "$B/tmux-agents-mission" show --from sender "$mission" >"$tmp/mission"
-grep -q $'sender\tprogress\tprogress line one line two' "$tmp/mission" || fail 'local note log'
+grep -q $'sender\tnote\tprogress line one' "$tmp/mission" || fail 'local note log'
 ask --note --mission "$mission" --summary 'mission summary' receiver "$body"
 "$B/tmux-notes" --from receiver --keep-unread >"$tmp/notes"
 grep -q 'mission summary' "$tmp/notes" || fail 'summary note missing'
@@ -283,7 +283,7 @@ python3 - "$(mission_directory)/$mission.log" <<'PYREPORT'
 import json, sys
 from pathlib import Path
 entries=[line.split('\t',3) for line in Path(sys.argv[1]).read_text().splitlines()]
-reports=[json.loads(e[3]) for e in entries if e[2]=='report']
+reports=[json.loads(e[3]) for e in entries if e[2] in ('report','request','note') and e[3].startswith('{')]
 assert {r['summary'] for r in reports}=={'mission summary','mission request report','mission file report','legacy mission report'},reports
 assert all(r['expires']-r['time']==604800 and r['source']=='report' for r in reports),reports
 assert not any(e[2]=='progress' and 'mission request report' in e[3] for e in entries),entries
@@ -309,6 +309,48 @@ reject "$B/tmux-agent-report" --from sender --mission M999 'invalid mission repo
 "$B/tmux-notes" --from receiver --keep-unread >"$tmp/notes"
 if grep -Eq 'invalid mission|locked mission' "$tmp/notes"; then fail 'invalid mission published note'; fi
 reject "$B/tmux-agent-report" --from sender --mission "$mission" --turn-end
+# Membership auto-logs each action once, with explicit overrides and quiet hooks.
+auto_mission="$("$B/tmux-agents-mission" add --from sender 'Automatic logging')"
+tmux set -p -t %0 @mission "$auto_mission"
+tmux set -p -t %1 @mission "$auto_mission"
+ask receiver $'auto request first\nprivate second line'
+reply sender $'auto reply first\nprivate second line'
+ask --note receiver $'auto note first\nprivate second line'
+ask --note --summary $'auto retained note\nprivate summary line' receiver "$body"
+reply --summary '自动 retained reply' sender "$body"
+"$B/tmux-agent-report" --from sender $'auto report first\nprivate second line'
+long_line="$(python3 -c 'print("字"*300)')"
+"$B/tmux-agent-report" --from sender "$long_line"
+ask --note receiver "$long_line"
+ask --note --mission "$mission" receiver 'explicit mission wins'
+"$B/tmux-agent-report" --from sender --mission "$mission" 'explicit report wins'
+# Turn and permission hooks must leave the mission log byte-for-byte unchanged.
+cp "$(mission_directory)/$auto_mission.log" "$tmp/before-hooks"
+"$B/tmux-agent-report" --pane %0 --turn-start
+"$B/tmux-agent-report" --pane %0 --turn-end
+"$B/tmux-agent-report" --pane %0 --perm on
+"$B/tmux-agent-report" --pane %0 --perm off
+cmp "$tmp/before-hooks" "$(mission_directory)/$auto_mission.log" || fail 'hooks logged'
+python3 - "$(mission_directory)/$auto_mission.log" "$(mission_directory)/$mission.log" <<'PYAUTO'
+import json, sys
+from pathlib import Path
+entries=[line.split('\t',3) for line in Path(sys.argv[1]).read_text().splitlines()]
+assert len(entries)==8,entries
+assert [e[2] for e in entries]==['request','report','note','note','report','report','report','note'],entries
+assert [e[3] for e in entries[:3]]==['auto request first','auto reply first','auto note first'],entries
+assert entries[5][3]=='auto report first',entries
+assert entries[6][3]==entries[7][3]=='字'*240,entries
+for entry,summary in zip(entries[3:5],['auto retained note','自动 retained reply']):
+    data=json.loads(entry[3]); assert data['summary']==summary and data['report'].startswith('m'),data
+other=Path(sys.argv[2]).read_text()
+assert other.count('explicit mission wins')==other.count('explicit report wins')==1,other
+PYAUTO
+tmux set -pu -t %0 @mission
+tmux set -pu -t %1 @mission
+cp "$(mission_directory)/$auto_mission.log" "$tmp/untagged"
+ask --note receiver "[$auto_mission] label alone is not membership"
+"$B/tmux-agent-report" --from sender 'untagged main report'
+cmp "$tmp/untagged" "$(mission_directory)/$auto_mission.log" || fail 'untagged agent logged'
 # Reusing a cleared pane must not inherit the previous agent's requester.
 clear_agent %1
 [ -z "$(tmux show-option -pqv -t %1 @last_requester)" ] || fail 'cleared pane retained requester'

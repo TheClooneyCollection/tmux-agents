@@ -198,7 +198,7 @@ if (opendir my $dir, $mission_dir) {
    }
    my %reports;
    for my $entry (@entries) {
-    next unless $entry->{kind} eq 'report';
+    next unless $entry->{kind} =~ /^(?:report|request|note)$/;
     my $r=eval { JSON::PP->new->decode($entry->{text}) };
     next unless ref($r) eq 'HASH' && ($r->{report}//'') =~ /^[rm][0-9a-f]{12}$/ &&
       ($r->{expires}//'') =~ /^[0-9]+$/ && $r->{expires}>time && ($r->{time}//'') =~ /^[0-9]+$/ && defined $r->{summary} && !ref($r->{summary});
@@ -209,7 +209,7 @@ if (opendir my $dir, $mission_dir) {
   }
   # Report metadata stays in the raw log contract; visible history shows its summary.
   for my $entry (@entries) {
-   next unless $entry->{kind} eq 'report';
+   next unless $entry->{kind} =~ /^(?:report|request|note)$/;
    my $r=eval { JSON::PP->new->decode($entry->{text}) };
    if (ref($r) eq 'HASH' && defined($r->{summary}) && !ref($r->{summary})) {
     $entry->{text}=$r->{summary}; $entry->{text} =~ s/[\x00-\x1f\x7f]/ /g;
@@ -379,7 +379,7 @@ for my $record (@missions) {
  push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)},scalar(@{$record->{log}}),$history_open,($record->{owner_live} || $record->{tagged_live} ? 1 : 0),$record->{goal});
  my @lines=map {
   my @parts=split /\t/,$_,4;
-  if (@parts==4 && $parts[2] eq 'report') {
+  if (@parts==4 && $parts[2] =~ /^(?:report|request|note)$/) {
    my $r=eval { JSON::PP->new->decode($parts[3]) };
    if (ref($r) eq 'HASH' && defined($r->{summary}) && !ref($r->{summary})) {
     $parts[3]=$r->{summary}; $parts[3] =~ s/[\x00-\x1f\x7f]/ /g;
