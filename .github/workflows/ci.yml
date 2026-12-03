@@ -34,6 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - run: python3 ci/test_changes.py
+      - run: python3 ci/test_ci_ok.py
       - name: Install ShellCheck 0.11.0
         run: |
           curl --fail --location --retry 3 https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz -o "$RUNNER_TEMP/shellcheck.tar.xz"
@@ -101,17 +102,13 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - uses: actions/checkout@v7.0.1
       - name: Check all job results
         env:
           JOB_RESULTS: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PYRESULT'
-          import json, os, sys
-          results = json.loads(os.environ['JOB_RESULTS'])
-          failed = [name for name, job in results.items()
-                    if job['result'] not in ('success', 'skipped')]
-          if failed:
-              print('Unsuccessful jobs: ' + ', '.join(failed))
-          sys.exit(bool(failed))
-          PYRESULT
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ci/ci_ok.py
