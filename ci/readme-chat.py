@@ -8,22 +8,90 @@ import signal
 import sys
 import threading
 import time
+import unicodedata
 
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 RESET = '\x1b[0m'
 
 
-def fit(line, width):
-    """Clip fixture text without counting its SGR colours as terminal cells."""
-    cells, output = 0, []
+def cell_width(text):
+    return sum(0 if unicodedata.category(char) in ('Mn', 'Me', 'Cf') else
+               2 if unicodedata.east_asian_width(char) in ('W', 'F') else 1
+               for char in text)
+
+
+def glyphs(line):
+    """Pair each displayed cluster with its SGR state and terminal cell width."""
+    result, style = [], ''
     for part in re.split(r'(\x1b\[[0-9;]*m)', line):
         if ANSI.fullmatch(part):
-            output.append(part)
+            # Replay the SGR history at a wrap boundary. This also preserves
+            # compound resets and truecolour sequences containing zero channels.
+            style += part
         else:
-            remaining = max(0, width - cells)
-            output.append(part[:remaining])
-            cells += len(part[:remaining])
+            for char in part:
+                width = cell_width(char)
+                if not width and result:
+                    previous, colour, cells = result[-1]
+                    result[-1] = (previous + char, colour, cells)
+                else:
+                    result.append((char, style, width))
+    return result
+
+
+def paint(items):
+    output, active = [], None
+    for text, style, _ in items:
+        if style != active:
+            output.append(RESET + style)
+            active = style
+        output.append(text)
     return ''.join(output) + RESET
+
+
+def fit(line, width):
+    items, used = [], 0
+    for item in glyphs(line):
+        if used + item[2] > width:
+            break
+        items.append(item)
+        used += item[2]
+    return paint(items)
+
+
+def wrap(line, width):
+    """Wrap one unbroken paragraph, hanging continuations below its prefix."""
+    remaining = glyphs(line)
+    plain = ANSI.sub('', line)
+    prefix = re.match(r'^\s*(?:(?:[⏺❯•*-]|[0-9]+[.)]|[└├]─?)\s+)?', plain)[0]
+    indent = min(cell_width(prefix), max(0, width - 2))
+    rows, first = [], True
+    while remaining:
+        padding = 0 if first else indent
+        available = width - padding
+        used, end = 0, 0
+        while end < len(remaining) and used + remaining[end][2] <= available:
+            used += remaining[end][2]
+            end += 1
+        if not end:
+            # A two-cell glyph cannot fit in a one-cell terminal.
+            rows.append(' ' * padding + '�')
+            remaining = remaining[1:]
+            first = False
+            continue
+        if end < len(remaining):
+            breaks = [i for i in range(end) if remaining[i][0].isspace()
+                      and any(not item[0].isspace() for item in remaining[:i])]
+            if breaks and not remaining[end][0].isspace():
+                end = breaks[-1]
+        chunk, remaining = remaining[:end], remaining[end:]
+        while chunk and chunk[-1][0].isspace():
+            chunk.pop()
+        while remaining and remaining[0][0].isspace():
+            remaining.pop(0)
+        rows.append(' ' * padding + paint(chunk))
+        first = False
+    return rows or ['']
 
 
 def frame(fixture, width, height, clock):
@@ -39,7 +107,8 @@ def frame(fixture, width, height, clock):
         '\x1b[32m[██████\x1b[90m░░░\x1b[32m]1220k \x1b[90m' + clock + RESET,
         '  \x1b[93m▶▶ auto mode on\x1b[90m (shift+tab to cycle)' + RESET,
     ]
-    content = fixture.strip('\n').splitlines()
+    content = [row for paragraph in fixture.strip('\n').splitlines()
+               for row in wrap(paragraph, width)]
     room = max(0, height - len(footer))
     content = content[-room:] if room else []
     rows = content + [''] * (room - len(content)) + footer

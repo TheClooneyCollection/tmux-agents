@@ -48,6 +48,28 @@ for width in (60, 109, 140):
         assert 'ctx:80k/1M 8% tmux-agents (dev) ✉ 5 unread [Opus 5.5] [██████░░░]1220k 11:19' in rows[-2], rows[-2]
         later = chat.frame(readme, width, 58, '11:20')
         assert '11:20' in later[-2], later[-2]
+# The transcript reflows as a paragraph, retaining colours and hanging prefixes.
+paragraph = '\x1b[32m⏺ Alpha bravo charlie delta echo foxtrot golf hotel india juliet.\x1b[0m'
+for width in (24, 40, 80):
+    rendered = chat.frame(paragraph, width, 30, '11:19')[:-5]
+    text = [chat.ANSI.sub('', row) for row in rendered if chat.ANSI.sub('', row)]
+    assert ' '.join(row.strip() for row in text) == chat.ANSI.sub('', paragraph), text
+    assert all(chat.cell_width(row) <= width for row in text), text
+    assert all(row.startswith('  ') for row in text[1:]), text
+    assert all('\x1b[32m' in row for row in rendered if chat.ANSI.sub('', row)), rendered
+    if width < 80:
+        assert len(text) > 1 and len(text[0]) >= width - 8, text
+for prefix in ('  - ', '  1. ', '  └ '):
+    text = [chat.ANSI.sub('', row) for row in chat.frame(prefix + 'alpha bravo charlie delta echo', 20, 30, '11:19')[:-5]]
+    text = [row for row in text if row]
+    assert all(row.startswith(' ' * len(prefix)) for row in text[1:]), text
+wide = '\x1b[34m⏺ 界界界界界界界界 e\u0301 e\u0301 e\u0301\x1b[0m'
+wide_rows = [row for row in chat.frame(wide, 12, 30, '11:19')[:-5] if chat.ANSI.sub('', row)]
+assert all(chat.cell_width(chat.ANSI.sub('', row)) <= 12 for row in wide_rows), wide_rows
+assert sum(chat.ANSI.sub('', row).count('界') for row in wide_rows) == 8, wide_rows
+assert sum(chat.ANSI.sub('', row).count('e\u0301') for row in wide_rows) == 3, wide_rows
+assert all('\x1b[34m' in row for row in wide_rows), wide_rows
+assert chat.cell_width(chat.ANSI.sub('', chat.fit('界界e\u0301', 5))) == 5
 # Generate the fish startup file without starting fish or a tmux server.
 with tempfile.TemporaryDirectory(prefix='readme-init-test-') as scratch:
     scene = demo.Demo(Path(scratch))
@@ -110,12 +132,18 @@ if os.environ.get('RELEASE_DEMO_TEST') == '1' or os.environ.get('README_SET_TEST
             assert scene.tmux('show', '-gv', 'set-titles-string') == 'tmux-main-sequence ~'
             border = scene.tmux('display', '-p', '-t', main, '#{pane-border-format}')
             assert '⇄' in border, border
-            # Resizing the real private pane must trigger a fresh full-width rule.
-            scene.tmux('resize-pane', '-t', main, '-x', '120')
-            new_width = int(scene.tmux('display', '-p', '-t', main, '#{pane_width}'))
-            demo.wait_for(lambda: any(len(line) == new_width and line.endswith('tmux-agents main agent ─')
-                                     for line in scene.tmux('capture-pane', '-p', '-t', main).splitlines()),
-                          'resized full-width chat input rule')
+            # A user resizes narrow then wide: the actual prose must reflow too.
+            for requested_width in (65, 140):
+                scene.tmux('resize-pane', '-t', main, '-x', str(requested_width))
+                width, height = map(int, scene.tmux('display', '-p', '-t', main,
+                                                  '#{pane_width} #{pane_height}').split())
+                expected = [chat.ANSI.sub('', row).rstrip() for row in
+                            chat.frame(readme, width, height, '11:19')][:-5]
+                def reflowed():
+                    capture = scene.tmux('capture-pane', '-p', '-t', main).splitlines()
+                    return (capture[:-5] == expected and len(capture[-5]) == width
+                            and capture[-5].endswith('tmux-agents main agent ─'))
+                demo.wait_for(reflowed, 'transcript reflow at ' + str(width) + ' columns')
             for pane, _, _ in positions:
                 capture = scene.tmux('capture-pane', '-p', '-t', pane)
                 assert not demo.leaks(capture), capture

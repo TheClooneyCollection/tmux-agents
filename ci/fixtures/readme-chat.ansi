@@ -7,20 +7,16 @@
 
   [2mRan 2 shell commands[0m
 
-[97m⏺[0m Four missions are running under their own interfaces.
-  tmux-agents-main coordinates each interface and its worker.
+[97m⏺[0m Four missions are running under their own interfaces. tmux-agents-main coordinates each interface and its worker.
 
   [94mM4  README refresh[0m
-  Two layouts are ready. The interface needs your choice of
-  opening screenshot before it finishes the README.
+  Two layouts are ready. The interface needs your choice of opening screenshot before it finishes the README.
 
   [94mM3  Multi-line mission briefs[0m
-  claude-tmux-agents-m3-interface is integrating the change.
-  codex-tmux-agents-m3-worker checks quoted multi-line input.
+  claude-tmux-agents-m3-interface is integrating the change. codex-tmux-agents-m3-worker checks quoted multi-line input.
 
   [94mM2  Stable release branch[0m
-  Release checks are running. The worker is checking install
-  and upgrade paths on the new branch layout.
+  Release checks are running. The worker is checking install and upgrade paths on the new branch layout.
 
   [94mM1  Board helper counts[0m
   Review and helper count checks passed. Ready to push.
@@ -29,10 +25,8 @@
 
 [100;97m❯ Can M2 and M3 keep going while I choose the photo?[0m
 
-[97m⏺[0m Yes. Both teams can continue independently. M1 is ready
-  for landing; only M4 is waiting for your screenshot choice.
+[97m⏺[0m Yes. Both teams can continue independently. M1 is ready for landing; only M4 is waiting for your screenshot choice.
 
-  You can follow each team on the board beside this chat.
-  I'll bring back decisions and completed work here.
+  You can follow each team on the board beside this chat. I'll bring back decisions and completed work here.
 
 [2m✻ Coordinating four missions[0m
