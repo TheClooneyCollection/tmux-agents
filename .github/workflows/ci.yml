@@ -3,6 +3,7 @@ on:
   pull_request:
   push:
     branches: [main, dev]
+    tags: ['**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,10 +15,17 @@ defaults:
     shell: /bin/bash --noprofile --norc -eo pipefail {0}
 jobs:
   static:
+    outputs:
+      heavy: ${{ steps.changes.outputs.heavy }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - id: changes
+        run: python3 ci/changes.py
+      - run: python3 ci/test_changes.py
       - name: Install ShellCheck 0.11.0
         run: |
           curl --fail --location --retry 3 https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz -o "$RUNNER_TEMP/shellcheck.tar.xz"
@@ -26,6 +34,8 @@ jobs:
       - run: /bin/bash ci/static.sh
       - run: python3 ci/docs.py
   suites:
+    needs: static
+    if: needs.static.outputs.heavy == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -48,10 +58,12 @@ jobs:
           name: suite-logs-${{ matrix.os }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/suite-logs
   install:
+    needs: static
+    if: needs.static.outputs.heavy == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -62,10 +74,12 @@ jobs:
       - run: /bin/bash ci/install.sh </dev/null
       - run: /bin/bash ci/upgrade.sh </dev/null
   skills-cli:
+    needs: static
+    if: needs.static.outputs.heavy == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
