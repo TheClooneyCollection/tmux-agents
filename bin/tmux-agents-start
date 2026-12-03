@@ -10,7 +10,9 @@ usage() {
 }
 case "${1:-}" in -h|--help) usage; exit 0 ;; '') usage >&2; exit 1 ;; esac
 case "${1:-}:${2:-}" in chain:-h|chain:--help) usage; exit 0 ;; esac
-require_tmux
+original_args=("$@")
+command -v tmux >/dev/null 2>&1 || die "tmux not found"
+[ -z "${TMUX:-}" ] || require_tmux
 launch_env_snapshot
 resolve_codex_homes codex_homes
 # Child panes get the caller-resolved profile mapping, not a stale server value.
@@ -127,9 +129,27 @@ else
 fi
 [ "$explicit_exact" != 1 ] || [ -n "$name" ] || die '--exact requires --name'
 name_kind_for "$kind" >/dev/null || die "unknown agent '$kind': not a configured profile or executable on PATH"
-if [ -n "$window" ]; then
+outside=0
+if [ -z "${TMUX:-}" ] && [ -z "$target" ]; then outside=1; fi
+if [ -n "$window" ] || [ "$outside" = 1 ]; then
+  chain_window="$window"
+  new_session=0
+  if [ "$outside" = 1 ]; then
+    session="${dir##*/}"
+    session="${session:-root}"
+    session="${session//./_}"
+    session="${session//:/_}"
+    [ -n "$window" ] || window="$session"
+    if tmux has-session -t "=$session" 2>/dev/null; then
+      target="=$session:"
+    else
+      new_session=1
+    fi
+  fi
   window_args=(-P -F '#{pane_id}')
-  if [ -n "$target" ]; then
+  if [ "$outside" = 1 ]; then
+    window_args+=(-d)
+  elif [ -n "$target" ]; then
     window_args+=(-d)
     case "$target" in *:*) ;; *) target="$target:" ;; esac
   else
@@ -144,35 +164,58 @@ if [ -n "$window" ]; then
   if [ -n "$chain_resume" ]; then
     chain_env=("TMUX_START_CHAIN_RESUME=$chain_resume" "CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "CODEX_HOME=${CODEX_HOME:-$HOME/.codex}")
   fi
-  for role in "${CHAIN_ROLES[@]}"; do
-    chain_role_env "$role" env_key
-    value="chain_$role"; role_args_key="chain_${role}_args"
-    chain_env+=("$env_key=${!value}" "${env_key}_ARGS=${!role_args_key}")
-  done
-  args=(env "${chain_env[@]}" TMUX_START_CHAIN_ROLE=main TMUX_START_NAME_EXACT=1 "TMUX_START_CHAIN_WORK=$start_chain_work" "TMUX_START_CODEX_HOMES=$codex_homes" "TMUX_SPAWN_BIN=${TMUX_SPAWN_BIN:-}" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "$here/tmux-agents-start" "$kind")
-  if ! full_agent_kind "$kind"; then args=(env "PATH=$PATH" "${args[@]}"); fi
-  [ -z "$name" ] || args+=(--name "$name")
-  args+=(-- "$@")
+  if [ -n "$chain_window" ]; then
+    for role in "${CHAIN_ROLES[@]}"; do
+      chain_role_env "$role" env_key
+      value="chain_$role"; role_args_key="chain_${role}_args"
+      chain_env+=("$env_key=${!value}" "${env_key}_ARGS=${!role_args_key}")
+    done
+    args=(env "${chain_env[@]}" TMUX_START_CHAIN_ROLE=main TMUX_START_NAME_EXACT=1 "TMUX_START_CHAIN_WORK=$start_chain_work" "TMUX_START_CODEX_HOMES=$codex_homes" "TMUX_SPAWN_BIN=${TMUX_SPAWN_BIN:-}" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "$here/tmux-agents-start" "$kind")
+    if ! full_agent_kind "$kind"; then args=(env "PATH=$PATH" "${args[@]}"); fi
+    [ -z "$name" ] || args+=(--name "$name")
+    args+=(-- "$@")
+  else
+    # Reparse the original role invocation in its pane, preserving templates.
+    args=(env "TMUX_START_CODEX_HOMES=$codex_homes" "$here/tmux-agents-start" "${original_args[@]}")
+  fi
+  if [ "$outside" = 1 ]; then
+    caller_env=("CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "HOME=$HOME" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}")
+    for i in "${!launch_env_names[@]}"; do
+      if [ "${launch_env_present[$i]}" = 1 ]; then
+        caller_env+=("${launch_env_names[$i]}=${launch_env_values[$i]}")
+      fi
+    done
+    args=(env "${caller_env[@]}" "${args[@]}")
+  fi
   command=""
   quote_escape="'\\''"
   for arg in "${args[@]}"; do
     quoted="${arg//\'/$quote_escape}"
     command="$command '$quoted'"
   done
-  shell="$(tmux show-options -gv default-shell)"
+  shell="$(tmux show-options -gv default-shell 2>/dev/null || printf '%s' "${SHELL:-/bin/sh}")"
   shell_command="'${shell//\'/$quote_escape}'"
   # wait-for remembers an early signal, so this has no startup timing race.
   # Hold the agent until terminal titles and automatic renaming are disabled.
   gate="tmux-agents-chain-$$-$RANDOM-$RANDOM"
   command="tmux wait-for '$gate' && $command; exec $shell_command"
-  pane="$(tmux new-window "${window_args[@]}" -t "$target" -n "$window" -c "$dir" "$command")"
+  if [ "$new_session" = 1 ]; then
+    pane="$(tmux new-session -d -P -F '#{pane_id}' -s "$session" -n "$window" -c "$dir" "$command")"
+  else
+    pane="$(tmux new-window "${window_args[@]}" -t "$target" -n "$window" -c "$dir" "$command")"
+  fi
   if ! tmux set-option -w -t "$pane" automatic-rename off ||
      ! tmux set-option -w -t "$pane" allow-rename off ||
      ! tmux wait-for -S "$gate"; then
     tmux kill-pane -t "$pane" 2>/dev/null || true
     die 'could not prepare the chain window'
   fi
-  printf '%s\n' "$pane"
+  if [ "$outside" = 1 ]; then
+    tmux select-window -t "$pane"
+    tmux attach-session -t "=$session" || exec tmux switch-client -t "=$session"
+  else
+    printf '%s\n' "$pane"
+  fi
   exit 0
 fi
 pane="$(self_pane)"
