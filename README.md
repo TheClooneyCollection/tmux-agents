@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Run teams of coding agents on missions, with every conversation visible in tmux.</b></p>
+<p align="center"><b>Run teams of coding agents on missions, with every conversation within reach without getting overwhelmed.</b></p>
 
 <p align="center">
   <a href="https://github.com/TheClooneyCollection/tmux-agents/actions/workflows/ci.yml"><img src="https://github.com/TheClooneyCollection/tmux-agents/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -20,18 +20,18 @@ English | [简体中文](README.zh-CN.md)
 
 <p align="center">Talk to the main agent while the board tracks the team's missions.</p>
 
-- **One conversation, a team at work.** Give the main a goal; it coordinates missions and the helpers doing the work.
-- **Keep every conversation within reach.** Agents live in real tmux panes you can preview, open and steer.
+- **One main conversation, teams at work behind the scenes.** Give the main a goal; it coordinates missions and the helpers doing the work.
+- **Keep every conversation within reach.** Preview, open and steer agents in real tmux panes whenever you need them, without feeling overwhelmed.
 - **See what is happening.** Follow progress on the board and open any agent's pane when you want to step in.
 - **The right agent for each job.** Set the agent and model per role: Opus to plan, Codex to build, Haiku to watch CI.
 - **Optimized for cost.** Easy tasks run on cheap models, and the main stays lean while each mission's agents do the heavy lifting in their own panes.
 - **Keep it local.** Scripts on top of tmux, with persistent state in plain files and an optional web board.
 
-Claude and Codex have full support; other agents have [limited support](docs/guides/agents.md).
+Claude and Codex have full support; your coding agent can easily [configure support for other agents](docs/guides/agents.md) with the tmux-agents-roles skill.
 
 ## Install
 
-Ask Claude Code or Codex:
+Ask your coding agent:
 
 > Install tmux-agents for me by following https://github.com/TheClooneyCollection/tmux-agents/blob/main/skills/tmux-agents-setup/SKILL.md
 
@@ -51,9 +51,7 @@ Follow the installer's printed steps to configure tmux, PATH and Claude permissi
 
 ## Quick start
 
-In tmux:
-
-1. Run `tmux-agents start chain`. It opens a window for the team with the main agent ready.
+1. Run `tmux-agents start chain` in your project directory. It opens a window for the team with the main agent ready; outside tmux, it creates or attaches to a session named after the project.
 2. In another pane, run `tmux-agents board --watch` to keep the live board open.
 3. Give the main a goal, such as “add parser tests and arrange a review”. Watch it open missions and spawn helpers on the board.
 4. Press `prefix + a` to preview a helper, or open it to give direction.
@@ -82,7 +80,7 @@ When I leave my desk, the read-only web board lets me check progress on my phone
 
 - [Guide](docs/guide.md): missions, messages, navigation and commands.
 - [Configuration](docs/reference/configuration/README.md): shortcuts, roles and Codex accounts.
-- [Agent support](docs/guides/agents.md): Claude and Codex have full support; other agents have limited support.
+- Agent support: Claude and Codex have full support; your coding agent can easily [configure support for other agents](docs/guides/agents.md) with the tmux-agents-roles skill.
 - [Performance](docs/guides/performance.md): help if popups feel slow.
 
 ## Contributing
