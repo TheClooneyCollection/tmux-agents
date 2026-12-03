@@ -59,16 +59,21 @@ span.avatar{display:inline-grid;place-items:center;line-height:1}.avatar.emoji{f
 .empty-state{border:1px dashed var(--line);border-radius:12px;padding:22px 18px;margin:20px 0;background:var(--panel);max-width:640px}
 .empty-state h2{margin:0 0 6px}.empty-state p{margin:0 0 14px;color:var(--muted)}.empty-state .acts{display:flex;gap:8px;flex-wrap:wrap}
 .empty-state .acts button{padding:8px 14px;border-radius:99px}.empty-state .acts .primary{background:var(--accent);color:var(--panel);border-color:var(--accent);font-weight:650}
+#load-state{margin:24px 0;color:var(--muted)}
+.loading::before{content:"";display:inline-block;width:.85em;height:.85em;margin-right:.6em;border:2px solid var(--line);border-top-color:var(--muted);border-radius:50%;vertical-align:-.1em;animation:board-spin 1s linear infinite}
+@keyframes board-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.loading::before{animation:none}}
 </style>
 <header><div class="top"><h1>Mission board</h1><label>Theme <select id="theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
 <div class="controls"><nav class="seg" aria-label="View mode"><button data-mode="list" aria-pressed="true">List</button><button data-mode="lanes" aria-pressed="false">Lanes</button><button data-mode="timeline" aria-pressed="false">Timeline</button></nav><nav class="seg" aria-label="Project scope"><button id="pick" class="pick" data-view="project" aria-pressed="true" aria-haspopup="dialog" aria-expanded="false" aria-label="Select project"><span class="pdot" hidden></span><span class="pname">Project</span><span class="caret">▾</span></button><button data-view="running" aria-pressed="false">Running</button><button data-view="all" aria-pressed="false">All projects</button></nav><div id="picker"></div></div>
-<div class="toggles"><label><input id="all" type="checkbox"> Show earlier completed missions</label><label><input id="done-agents" type="checkbox"> Show done agents</label></div><details class="legend"><summary>What the avatars mean</summary><div id="avatar-legend"></div></details><p id="status" role="status">Loading…</p></header>
-<div class="app"><main id="board"></main></div>
+<div class="toggles"><label><input id="all" type="checkbox"> Show earlier completed missions</label><label><input id="done-agents" type="checkbox"> Show done agents</label></div><details class="legend"><summary>What the avatars mean</summary><div id="avatar-legend"></div></details><p id="status" role="status"></p></header>
+<div class="app"><p id="load-state" class="loading" role="status">Loading missions...</p><main id="board"></main></div>
 <div id="agent-info" class="agent-info" role="status" hidden><p id="agent-identity"></p><button id="close-agent-info">Close agent details</button></div>
 <dialog id="dossier" aria-labelledby="dossier-title"><div class="sheet-top"><span id="dossier-label" class="id">Mission dossier</span><button id="close-dossier" autofocus>Close</button></div><div id="dossier-body" class="sheet-body"></div></dialog>
 <script>
 let view='project', mode='list', refreshing=false, snapshot=null, selection=null, lastOpener=null, agentOpener=null, personFilter=null;
 let scopeProject='',startProject='',projectIndex=[],hiddenProjects=0,initialized=false,restoring=false,pickerOpen=false,pickerFilter='',desiredMission=null;
+const loadState=document.querySelector('#load-state');
 const earlierProjects=new Set(), opened=new Set(), board=document.querySelector('#board'), status=document.querySelector('#status'), sheet=document.querySelector('#dossier');
 // Snapshot strings are always text, never parsed markup or filesystem URLs.
 function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
@@ -200,14 +205,16 @@ function changeScope(next,project=scopeProject){closePicker(false);view=next;sco
 async function refresh(){
  if(refreshing)return;refreshing=true;const requestedView=view,requestedProject=scopeProject;
  const current=()=>requestedView===view&&requestedProject===scopeProject;
+ if(!snapshot){loadState.hidden=false;loadState.className='loading';loadState.textContent='Loading missions...';status.textContent='';}
+ const slow=setTimeout(()=>{if(current()&&snapshot){status.className='loading';status.textContent='Updating missions...';}},800);
  const params=new URLSearchParams({view:!initialized&&!scopeProject&&view==='project'?'current':view==='all'?'projects':view});if(params.get('view')==='project')params.set('project',scopeProject);
  try{const response=await fetch('/board.json?'+params,{cache:'no-store'});if(!response.ok)throw new Error('Board unavailable');const data=await response.json();if(!current())return;
  startProject=data.start_project||'';projectIndex=data.project_index||[];hiddenProjects=data.projects_without_missions||0;
  const first=!initialized;if(first){initialized=true;restoring=true;readURL();restoring=false;}
- snapshot=data;paintScope();redraw();await restoreDossier();if(!current()&&!first)return;if(first)commit('replace');
+ snapshot=data;loadState.hidden=true;paintScope();redraw();await restoreDossier();if(!current()&&!first)return;if(first)commit('replace');
  status.textContent='Updated '+new Date().toLocaleTimeString()+' · refreshes every 3 seconds';}
- catch(error){if(current())status.textContent='Refresh failed; retrying in 3 seconds.';}
- finally{refreshing=false;if(!current())refresh();}
+ catch(error){if(current()){const message=snapshot?'Refresh failed; retrying in 3 seconds.':'Could not load missions; retrying in 3 seconds.';status.textContent=snapshot?message:'';if(!snapshot){loadState.className='';loadState.textContent=message;}}}
+ finally{clearTimeout(slow);status.className='';refreshing=false;if(!current())refresh();}
 }
 function setMode(next,save=true){mode=['list','lanes','timeline'].includes(next)?next:'list';for(const b of document.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));if(save){stored('board-view',mode);commit();}redraw();}
 function paintScope(){

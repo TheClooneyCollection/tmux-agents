@@ -70,5 +70,8 @@ accent border and **✕**, and the heading shows the matching/total entry counts
 Tap it again or **Clear ✕** to reset. Timeline identity chips are labels only.
 Historical contributors remain available in the dossier regardless of the board's done-agent toggle. Escape or
 Close dismisses it and restores focus. Polling every three seconds preserves the
-view, open dossier, Team filter, keyboard focus and scroll positions. Snapshot
-failures show a retry message without discarding the previous board.
+view, open dossier, Team filter, keyboard focus and scroll positions. The first
+load shows “Loading missions...” with a subtle spinner that respects
+reduced-motion preferences. Slow refreshes show “Updating missions...” while
+keeping the previous board visible. Snapshot failures show a readable error and
+retry on the next three-second poll without discarding the previous board.

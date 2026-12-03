@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show loading and retry states on the web board, keeping existing missions visible during slow refreshes and failures.
+
 - Add `tmux-agents-roles` for configuring chain roles and `tmux-agents-contribute` for contributing agent support.
 - Install every bundled skill for Claude automatically, matching Codex skill discovery.
 - Silence background tmux hooks so command output does not open a full-screen view over the active pane.
