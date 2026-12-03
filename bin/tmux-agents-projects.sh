@@ -67,7 +67,7 @@ projects_hooks() {
   local target="$1" owner="$2" hook command
   command="$(projects_quote env "HOME=$HOME" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "TMUX=$(tmux display -p '#{socket_path}')" "$here/tmux-agents-project-sync" "$owner")"
   for hook in window-linked window-unlinked window-renamed session-window-changed client-session-changed after-new-window; do
-    tmux set-hook -t "$target" "${hook}[46]" "run-shell -b $(projects_quote "$command")"
+    tmux set-hook -t "$target" "${hook}[46]" "run-shell -b $(projects_quote "$command >/dev/null 2>&1")"
   done
 }
 projects_enable() {
