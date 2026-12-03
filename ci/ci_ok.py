@@ -22,8 +22,8 @@ def check_results(results, jobs, log=print):
                 if job['conclusion'] == 'success':
                     continue
                 # Missing fields alone are not proof. Reject any evidence of execution.
-                unstarted = (job.get('runner_id') in (None, 0) and not job.get('steps')
-                             and ('runner_id' in job or job.get('steps') == []))
+                unstarted = ('runner_id' in job and job['runner_id'] in (None, 0)
+                             and not job.get('steps'))
                 if (job['name'].startswith('suites (macos-latest, ')
                         and job['conclusion'] == 'cancelled' and unstarted):
                     log('Tolerated unstarted macOS shard: ' + job['name'])
