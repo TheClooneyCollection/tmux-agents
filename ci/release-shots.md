@@ -24,10 +24,16 @@ detaching with `prefix + d` keeps the set available for another photo.
 The left pane replays the hand-written English `ci/fixtures/readme-chat.ansi`.
 The top right is a live `board --watch` with four matching missions, Claude
 interfaces and Codex workers, saved model arguments, progress and a pending
-screenshot decision. The bottom right is a shell with a neutral prompt. Window
+screenshot decision. The bottom right runs `$SHELL` (fish for the author) with a neutral prompt. Window
 names are home, blog, tmux-agents, api-server and dotfiles. All agent processes
-are marker-checked stubs. The user's terminal supplies its own font and colours;
-the isolated tmux configuration supplies the project borders and chips.
+are marker-checked stubs. The user's terminal supplies its own font and colours. This keep-running mode
+loads `~/.tmux.conf` on the private server, preserving mouse resizing, theme,
+status and chips. The default split is 52% chat, with 75% of the right column
+for the board. Fish loads the user's config and prompt, replacing only the
+username, hostname and displayed directory with demo values.
+`README_SET_CONFIG` and `README_SET_SHELL` override the config file and shell
+executable for hermetic tests; automated release captures still use their
+existing isolated configuration and stub agents.
 The existing release scene and `demo-chat.ansi` are unchanged.
 
 `README_SET_TEST=1 bash tests/release-shots.sh </dev/null` checks the new scene's
