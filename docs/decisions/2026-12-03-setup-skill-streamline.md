@@ -1,6 +1,6 @@
 # Streamline the setup skill
 
-Date: 2026-12-03. Mission M73. To be copied to docs/decisions/2026-12-03-setup-skill-streamline.md and indexed.
+Date: 2026-12-03. Mission M73.
 
 ## Context
 
