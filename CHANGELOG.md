@@ -6,6 +6,8 @@
 
 - Let ci-ok tolerate macOS suite shards cancelled before getting a runner, logging each exception while preserving failures for executed shards and all other jobs.
 
+- Add `mission send --base BRANCH` to override the dispatch base and landing target; `--from-parent` keeps the parent starting commit when combined.
+
 ## v2.9.0 (2026-12-03)
 
 - Show loading and retry states on the web board, keeping existing missions visible during slow refreshes and failures.

@@ -392,6 +392,19 @@ check 'show excludes interface' test "$(mission show "$second" --log 0 | tail -1
 check 'unknown send rejected' reject send M999 'No mission'
 check 'done send rejected' reject send M2 'Done mission'
 check 'superseded continue command absent' reject continue "$root" 'Old entry point'
+# Invalid explicit bases fail before dispatch, without changing mission state.
+cp "$dir/$root.mission" "$tmp/base-record"
+cp "$MISSION_SPAWN_ARGS" "$tmp/base-spawn"
+for invalid_base in '' 'bad..branch' 'bad branch' '-option' 'topic.lock' 'topic@{1}' $'bad\nbranch'; do
+  check "invalid explicit base rejected: $invalid_base" reject send "$root" body --base "$invalid_base"
+done
+check 'base requires a value' reject send "$root" body --base
+for other_command in add set 'done' log show list; do
+  check "base rejected by $other_command" reject "$other_command" --base dev
+  check 'non-send error names base' grep -Fq -- '--base requires send' "$tmp/err"
+done
+check 'invalid bases leave record unchanged' cmp -s "$dir/$root.mission" "$tmp/base-record"
+check 'invalid bases never spawn' cmp -s "$MISSION_SPAWN_ARGS" "$tmp/base-spawn"
 # Configured base is read from the worktree root even in a subdirectory.
 config="$(git rev-parse --show-toplevel)/.tmux-agents.conf"
 printf '[chain]\nbaseBranch = dev\n' > "$config"
@@ -417,12 +430,38 @@ limited=$(mission send "$second" 'Configured limit')
 limited=${limited%%:*}
 check 'configured threshold creates next child' grep -Fqx "title=$root-5: Send feature" "$dir/$limited.mission"
 check 'dependent send needs branch' reject send "$second" 'Missing branch' --from-parent
+# Explicit base wins over project config for each dispatch path.
+printf '[chain]\nbaseBranch = dev\n' > "$config"
+export MISSION_LIVE="stub-$limited-interface"
+mission send "$limited" 'Land on release' --base release/next >/dev/null
+check 'live interface honors explicit base' grep -Fq 'Project base branch: release/next. Rebase and land into release/next.' "$MISSION_ASK_ARGS"
+mission send "$limited" 'Use default again' >/dev/null
+check 'override applies only to one send' grep -Fq 'Project base branch: dev. Rebase and land into dev.' "$MISSION_ASK_ARGS"
+unset MISSION_LIVE
+mission send "$limited" 'Restart on release' --base release/next >/dev/null
+check 'replacement names explicit project base' grep -Fq 'Project base branch: release/next.' "$MISSION_SPAWN_ARGS"
+check 'replacement starts and lands on explicit base' grep -Fq 'Independent work starts from release/next; rebase and land into release/next.' "$MISSION_SPAWN_ARGS"
+explicit=$(mission send "$root" 'Independent release' --base release/next); explicit=${explicit%%:*}
+check 'explicit child records base' grep -Fqx 'base-branch=release/next' "$dir/$explicit.mission"
+check 'explicit child starts at base' grep -Fq 'Independent work starts from release/next.' "$MISSION_SPAWN_ARGS"
+check 'explicit child lands on base' grep -Fq 'Rebase and land into release/next.' "$MISSION_SPAWN_ARGS"
+check 'explicit child selects base' grep -Fq 'Selected base: release/next.' "$MISSION_SPAWN_ARGS"
+check 'explicit independent child has no pinned commit' grep -Fxq 'base-commit=' "$dir/$explicit.mission"
+dependent=$(mission send "$child" 'Dependent release' --base release/next --from-parent); dependent=${dependent%%:*}
+check 'explicit dependency records landing base' grep -Fqx 'base-branch=release/next' "$dir/$dependent.mission"
+check 'explicit dependency pins parent start' grep -Fqx "base-commit=$(git rev-parse linked)" "$dir/$dependent.mission"
+check 'explicit dependency selects landing and start separately' grep -Fq "Selected base: release/next. Selected start: linked at $(git rev-parse linked)." "$MISSION_SPAWN_ARGS"
+check 'explicit dependency lands parent first' grep -Fq "$child must land into release/next first" "$MISSION_SPAWN_ARGS"
+printf '[chain]\nbaseBranch = bad..branch\n' > "$config"
+mission send "$explicit" 'Override invalid config' --base release/next >/dev/null
+check 'explicit base bypasses project default validation' grep -Fq 'Project base branch: release/next.' "$MISSION_SPAWN_ARGS"
+rm "$config"
 export MISSION_LIMIT=invalid
 check 'invalid limit falls back' test "$(mission show "$limited" --log 0 | tail -1)" = 'helpers 0/5'
 export MISSION_LIMIT=0
 check 'zero limit falls back' test "$(mission show "$limited" --log 0 | tail -1)" = 'helpers 0/5'
 unset MISSION_LIMIT
-failed_id="M$((${limited#M} + 1))"
+failed_id="M$((${dependent#M} + 1))"
 export MISSION_SPAWN_FAIL=1
 check 'spawn failure returns nonzero' reject send "$root" 'Failed spawn'
 check 'spawn failure marked' grep -qx status=needs-decision "$dir/$failed_id.mission"

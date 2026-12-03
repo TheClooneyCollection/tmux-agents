@@ -11,7 +11,7 @@ usage: tmux-agents mission COMMAND [--from ME] [arguments]
          [--doc PATH|--remove-doc PATH]... [--notify PEER [--notice]]
   done ID TEXT [--notify NAME]
   log ID TEXT [--kind progress|decision|decision-request|needs-decision|report|handoff|done]
-  send ID [TEXT|-] [--from-parent]
+  send ID [TEXT|-] [--from-parent] [--base BRANCH]
   show ID [--log N]
   list [--all] [--tsv]
 Statuses: design, plan-ready, active, needs-decision, ready-to-push, done.
@@ -20,6 +20,7 @@ Send starts or replaces an interface, delivers a request, or starts a sub-missio
 Send preserves multi-line text; omit TEXT or use - to read stdin (not a terminal).
 Empty text is rejected. Stored goals flatten tab/LF/CR to spaces; delivered briefs stay unchanged.
 Limit: @tmux_agents_interface_limit (default 5). --from-parent records the parent branch tip; otherwise use the project base branch (default main).
+Send --base BRANCH overrides the project base for this dispatch; with --from-parent it changes only the landing target.
 Show includes helpers N/LIMIT. Send spawn failures remain marked needs-decision.
 TSV columns: id, status, owner, title, branch, worktree, created, updated.
 Put --from and all options before -- when a title/text starts with --.
@@ -33,7 +34,7 @@ valid_value() {
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 command="${1:-}"; [ "$#" -gt 0 ] || die 'mission command required'; shift
 case "$command" in add|set|done|log|show|list|send) ;; *) die 'unknown mission command' ;; esac
-from='' notify='' notice=0 kind=progress count=5 all=0 tsv=0 from_parent=0
+from='' notify='' notice=0 kind=progress count=5 all=0 tsv=0 from_parent=0 explicit_base=''
 args=() keys=() values=() doc_ops=() doc_paths=()
 append_argument() {
   if [ "$command" != send ] || [ "${#args[@]}" -ne 1 ]; then
@@ -44,11 +45,16 @@ append_argument() {
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
-    --from|--title|--owner|--status|--branch|--worktree|--goal|--doc|--remove-doc|--kind|--log|--notify)
+    --from|--title|--owner|--status|--branch|--worktree|--goal|--doc|--remove-doc|--kind|--log|--notify|--base)
       option="$1"; [ "$#" -ge 2 ] || die "missing value for $option"
       valid_value "$2" "$option"
       case "$option" in
         --doc|--remove-doc) case "$command:$option" in set:*|add:--doc) ;; *) die "$option requires set" ;; esac; [ -n "$2" ] || die "$option needs a path"; doc_ops+=("$option"); doc_paths+=("$2") ;;
+        --base)
+          [ "$command" = send ] || die '--base requires send'
+          case "$2" in ''|-*) die 'invalid --base branch' ;; esac
+          git check-ref-format "refs/heads/$2" >/dev/null 2>&1 || die 'invalid --base branch'
+          explicit_base="$2" ;;
         --from) from="$2" ;;
         --notify) case "$command" in set|done) ;; *) die '--notify requires set or done' ;; esac; [ -n "$2" ] || die '--notify needs a name'; case "$2" in -*) die '--notify needs a peer name, not an option' ;; esac; notify="$2" ;;
         --kind) [ "$command" = log ] || die '--kind requires log'; kind="$2" ;;
@@ -238,7 +244,8 @@ case "$command" in
     [ "$(get status)" != 'done' ] || die 'cannot send to a done mission'
     mkdir "$dir/.send-$id.lock" 2>/dev/null || die "mission send already in progress ($dir/.send-$id.lock); remove a stale lock only after verifying no writer remains"
     send_lock="$dir/.send-$id.lock"
-    project_base="$(project_base_branch)"
+    project_base="$explicit_base"
+    [ -n "$project_base" ] || project_base="$(project_base_branch)"
     helper_usage
     owner="$(get owner)"; title="$(get title)"
     if [ "$helpers" -lt "$limit" ]; then
@@ -280,6 +287,11 @@ $(tail -n 10 "$dir/$id.log")"
       base_branch="$parent_branch"
       base_commit="$(git rev-parse --verify --end-of-options "$parent_branch^{commit}" 2>/dev/null)" || die 'parent mission branch tip not found'
     fi
+    selected_base="$base_branch${base_commit:+ at $base_commit}"; selected_start=''
+    if [ -n "$explicit_base" ] && [ "$from_parent" = 1 ]; then
+      selected_start=" Selected start: $parent_branch at $base_commit."
+      base_branch="$explicit_base"; selected_base="$explicit_base"
+    fi
     mission_docs
     sequence=0; next=0
     for record in "$dir"/M*.mission "$dir"/M*.log; do
@@ -301,7 +313,7 @@ $(tail -n 10 "$dir/$id.log")"
     write_record
     # Spawn logs membership itself, so it must run outside the mission lock.
     rmdir "$dir/.lock"; locked=0
-    brief="Continues $root. Parent mission: $parent. Parent plan/docs: ${parent_docs:-none registered}. Root plan/docs: ${doc_brief:-none registered}. Independent work starts from $project_base. Dependent work starts from parent branch $parent_branch at its latest commit, and $parent must land into $project_base first. Rebase and land into $project_base. Selected base: $base_branch${base_commit:+ at $base_commit}. Create a separate branch/worktree; do not share the parent branch. ${args[1]}"
+    brief="Continues $root. Parent mission: $parent. Parent plan/docs: ${parent_docs:-none registered}. Root plan/docs: ${doc_brief:-none registered}. Independent work starts from $project_base. Dependent work starts from parent branch $parent_branch at its latest commit, and $parent must land into $project_base first. Rebase and land into $project_base. Selected base: $selected_base.$selected_start Create a separate branch/worktree; do not share the parent branch. ${args[1]}"
     action=sub-mission
     spawn_interface ;;
   add)
