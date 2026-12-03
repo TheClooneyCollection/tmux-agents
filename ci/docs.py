@@ -8,17 +8,14 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SECTIONS = [
-    (2, "Core ideas", "核心理念"),
-    (2, "Screenshots", "截图"),
-    (2, "Run a team", "运行团队"),
     (2, "Install", "安装"),
     (3, "By hand", "手动安装"),
-    (3, "If popups feel slow", "如果 popup 打开很慢"),
     (2, "Quick start", "快速上手"),
-    (2, "Configuration", "配置"),
-    (2, "Common use cases", "常见使用场景"),
-    (2, "Keys", "快捷键"),
-    (2, "Commands", "命令"),
+    (2, "How I use it", "我的日常用法"),
+    (3, "One main, several missions", "一个 main，多项任务"),
+    (3, "Step in when it helps", "需要时就介入"),
+    (3, "Come back to the same workspace", "回到熟悉的工作区"),
+    (2, "More", "更多资料"),
     (2, "Contributing", "参与贡献"),
     (2, "License", "许可证"),
 ]
