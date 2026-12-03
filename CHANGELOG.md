@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v2.9.0 (2026-12-03)
+
 - Show loading and retry states on the web board, keeping existing missions visible during slow refreshes and failures.
 - Start agents and chains outside tmux by creating or reusing a project-named session and attaching from a terminal; redirected launches leave the session running and print the pane ID.
 - Add `tmux-agents-roles` for configuring chain roles and `tmux-agents-contribute` for contributing agent support.
