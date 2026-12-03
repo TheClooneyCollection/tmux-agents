@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `tmux-agents-roles` for configuring chain roles and `tmux-agents-contribute` for contributing agent support.
+- Install every bundled skill for Claude automatically, matching Codex skill discovery.
+
 ## v2.8.1 (2026-12-03)
 
 - Keep `main` at the latest stable release and use `dev` for development and pull requests.

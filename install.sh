@@ -195,10 +195,10 @@ link "$here/bin/lib.sh" "$bin_dir/lib.sh"
 link "$here/bin/turn-state.sh" "$bin_dir/turn-state.sh"
 link "$here/bin/notes-lib.sh" "$bin_dir/notes-lib.sh"
 
-link "$here/skills/tmux-agents" "$HOME/.claude/skills/tmux-agents"
-link "$here/skills/tmux-agents-setup" "$HOME/.claude/skills/tmux-agents-setup"
-link "$here/skills/tmux-agents-perf" "$HOME/.claude/skills/tmux-agents-perf"
-link "$here/skills/agent-chain" "$HOME/.claude/skills/agent-chain"
+for skill in "$here"/skills/*; do
+  [ -f "$skill/SKILL.md" ] || continue
+  link "$skill" "$HOME/.claude/skills/$(basename "$skill")"
+done
 
 # Always cover the standard home as well as an explicitly selected account.
 seen_homes=()
