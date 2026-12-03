@@ -25,13 +25,16 @@
 
 - `main` is the stable GitHub default branch and moves to release tags.
 - `main` also takes any change the user approves for it: docs, skills or code.
+- Build each approved change as its own commits on `origin/main`.
+- If a mission's `base-branch` says `dev` but its brief says `main`, the brief wins: branch from `origin/main`.
+- Outside a release, never move `main` to a `dev` commit or fast-forward `main` to `dev`.
 - Land those approved changes on `main` with:
 
   ```sh
   git merge --ff-only <branch>
   ```
 
-- Then rebase `dev` onto `main`.
+- Then rebase `dev` onto `main` and push `dev` with `--force-with-lease`.
 - Without user approval, changes land on `dev` and reach `main` through a release.
 - Development and pull requests target `dev`.
 - Keep unfinished work on mission or feature branches so `dev` stays releasable.
