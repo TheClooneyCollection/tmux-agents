@@ -181,6 +181,8 @@ agent 会替你运行消息和助手管理命令。每个命令都支持 `--help
 
 ## 参与贡献
 
+`main` 是稳定分支，始终指向最新发布版本。开发在 `dev` 上进行；请从 `dev` 创建分支，并将 pull request 的目标设为 `dev`。
+
 非常欢迎各种贡献：报告 bug、修正文档、新功能，或者[为其他 agent 提供完整支持](docs/agents.md#contributing-full-support)。
 
 - 较大的改动请先开 issue 讨论，再提 PR。
