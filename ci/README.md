@@ -13,7 +13,9 @@ python3 ci/docs.py
 
 The workflow runs runtime and installation checks on macOS and Ubuntu. It pins ShellCheck 0.11.0, fzf 0.65.2 and skills 1.7.0. Local runs need tmux, fzf, Perl, Python 3, Git and `column` (Ubuntu: `bsdextrautils`). The static check also needs ShellCheck. The upgrade check needs the local `v1.9.0` tag. The board web DOM rendering test uses Node.js (no packages or network), skipping with a message when it is unavailable locally; the suites CI job installs Node 22 explicitly. HTTP and JSON tests still run without Node. Only the skills CLI check needs npm and network access.
 
-Suites use private tmux sockets and stub agents. Installation checks use temporary homes. The suite runner retains logs and runs all suites even after one fails. It disables the list's wall-clock budget on shared CI runners while retaining the process-count limits; running `tests/list-budget.sh` directly still checks its time budget.
+Suites use private tmux sockets and stub agents. The runner clears inherited tmux-agent identity, runtime overrides and launch forwarding before suite setup. For the same isolation when running one suite, use `/bin/bash tests/helpers/run.sh tests/ask-streamlined.sh`; suites can still set their own overrides after the reset. CI selectors, log paths and `TMUX_LIST_BUDGET_*` test controls are preserved.
+
+Installation checks use temporary homes. The suite runner retains logs and runs all suites even after one fails. It disables the list's wall-clock budget on shared CI runners while retaining the process-count limits; running `tests/list-budget.sh` directly still checks its time budget.
 
 CI runs four suite shards per OS with fail-fast disabled and artifacts named `suite-logs-<os>-<shard>`. Locally, `SHARD=0/4 /bin/bash ci/suites.sh /tmp/suite-logs-0` runs one shard; selectors `1/4`, `2/4` and `3/4` run the others. With no `SHARD`, every suite runs. Each invocation needs its own log directory if run concurrently. Unlisted suites warn and run in shard 0, so adding a test cannot silently remove coverage.
 

@@ -1,0 +1,10 @@
+# Clear caller identity, launch forwarding and runtime overrides before test setup.
+# Keep CI selectors/log paths and TMUX_LIST_BUDGET_* test controls intact.
+# Enumerate names (not env output) so multiline values and new chain roles are safe.
+while IFS= read -r _test_env_name; do
+  case "$_test_env_name" in
+    TMUX|TMUX_PANE|CLAUDECODE|TMUX_AGENTS_*|TMUX_SPAWN_*|TMUX_ASK_*|TMUX_START_*|TMUX_CONNECT_*|TMUX_MAIN_SEQUENCE_*|TMUX_CHAIN_*)
+      unset "$_test_env_name" ;;
+  esac
+done < <(compgen -v)
+unset _test_env_name
