@@ -4,7 +4,7 @@ A mission keeps a goal, its team and its results together. Use the terminal boar
 
 ## Project missions
 
-Main creates missions with `mission add` and dispatches new tasks, including the first and small follow-ups, with `mission send ID [TEXT|-]`. It starts an interface if needed, sends a request to a live interface below the helper limit, or opens a sub-mission at the limit. Closed interfaces below the limit are replaced with recent mission log context. Old interfaces finish through the usual flow. See [project missions](../reference/missions/dispatch.md#mission-send) for limits and branch rules.
+Main creates missions with `mission add` and dispatches new tasks, including the first and small follow-ups, with `mission send ID [TEXT|-]`. It starts an interface if needed, sends a request to a live interface below the helper limit, or opens a sub-mission at the limit. Closed interfaces below the limit are replaced with recent mission log context. Old interfaces finish through the usual flow. Use `mission send ID "Task" --base BRANCH` to override the project base for one dispatch. With `--from-parent`, work still starts at the parent tip and lands into the explicit base. Repeat `--base` on follow-ups that need it. See [project missions](../reference/missions/dispatch.md#mission-send) for limits and branch rules.
 
 These examples use `my-agent` as the author's actual name. Replace `M1` with the ID returned by `add`:
 
