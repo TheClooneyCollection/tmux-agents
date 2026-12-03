@@ -1,0 +1,53 @@
+# Install and update
+
+For user-level skill installation, use the [skills CLI](https://skills.sh) below or `./install.sh` in the manual steps. After using the CLI, tell your agent "set up tmux-agents" to install the commands and configure tmux:
+
+```sh
+npx skills add TheClooneyCollection/tmux-agents -g
+```
+
+To list the available skills without installing them, add `--list`. This previews discovery only; `./install.sh --dry-run` previews the checkout installer.
+
+### Manual installation
+
+Needs tmux 3.2+ and bash. The agent list and command picker require `fzf`: install it with `brew install fzf` (macOS) or `apt install fzf` (Debian/Ubuntu). Plain shell mode and direct commands do not need fzf.
+
+```sh
+git clone https://github.com/TheClooneyCollection/tmux-agents.git
+cd tmux-agents
+./install.sh            # --dry-run to see what it does first
+```
+
+`install.sh`:
+
+- links the `tmux-*` commands into `~/.local/bin` (`BIN_DIR` to change)
+- links the `tmux-agents`, `tmux-agents-setup`, `tmux-agents-perf` and `agent-chain` skills into `~/.claude/skills/` and your Codex home
+- copies the Codex rules (Codex skips symlinked `.rules` files)
+- preserves real files and directories at link destinations unless `--force` backs them up as `DEST.bak.YYYYmmddHHMMSS` before linking
+
+Then add these to your own config (`install.sh` prints them with your paths):
+
+| | |
+| --- | --- |
+| **tmux** | `source-file ~/path/to/tmux-agents/tmux/tmux-agents.conf` in `~/.tmux.conf`, then reload |
+| **PATH** | `~/.local/bin` |
+| **Claude** | the `allow` rules from [`integrations/claude/settings.json`](../../integrations/claude/settings.json), into `~/.claude/settings.json` |
+| **Codex (optional)** | identity-only wrapper: [`integrations/fish/functions/`](../../integrations/fish/functions) or [`integrations/sh/codex.sh`](../../integrations/sh/codex.sh) |
+
+<details>
+<summary>What each one is for</summary>
+
+- **tmux:** `prefix + a` (agents), `prefix + A` (connect), `prefix + C-s` (command), `prefix + S` (shell), the sub agent chip, and hooks for border refresh, bell alerts and queued messages. If you linked the commands somewhere other than `~/.local/bin`, put `%hidden TMUX_AGENTS_BIN="/that/dir"` before the `source-file` line.
+- **Claude:** agents can message, peek, spawn, report, rename themselves or descendants, and close their own sub agents without prompting. `tmux-connect` (without `--from`), `tmux-disconnect`, plain `tmux-dismiss` and plain `tmux-rename` stay yours and still prompt.
+- **Codex:** use `tmux-agents start codex` (or a configured profile) for identity pins and turn tracking. The optional wrapper only pins identity when you type `codex` directly; it does not add tracking. Copy the fish functions into `~/.config/fish/functions/`, or `source` the sh file from `~/.bashrc` / `~/.zshrc`. Launch hooks are passed per process; no global Claude or Codex hook configuration is changed.
+- **Optional:** tell your agents to use `tmux-spawn` for every sub agent, in `CLAUDE.md` / `AGENTS.md`. The skill explains how.
+
+</details>
+
+Update the actual installed checkout: on a branch, use `git pull --ff-only`; for a detached/tag install, use `git fetch --tags` and `git checkout <new-tag>` with your chosen tag. Then re-run `./install.sh` there to refresh rules and rebuild skill links, including links to the old skill folders.
+
+## Try a sandbox install
+
+Run `./install.sh --home /tmp/tmux-agents-home` to try the installer in a separate home; add `--dry-run` to preview.
+
+Details: [installer guards and account discovery](../reference/commands.md#installation).

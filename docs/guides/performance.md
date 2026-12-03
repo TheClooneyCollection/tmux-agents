@@ -1,20 +1,8 @@
 # Performance
 
-tmux-agents does little work per action, but two things made it feel slow in real use. This page records them, with measurements, so they don't come back.
-
-## The agent list was slow to build (fixed in v1.7.0)
-
-**Symptom.** `prefix + a` took several seconds to open, and so did every `ctrl-t` switch between "this window" and "all windows": 4.5s and 4.9s on 28 panes and 45 session records.
-
-**Cause.** Each list build looked things up one agent at a time: a tmux call per name, a tmux call per step when walking up an agent's parents, a `git` call per directory, plus `awk`, `basename` and `date` per row. One build launched about 850 processes on that data, and about 2,650 on a 50-pane, 100-record test fixture.
-
-**Fix.** One `tmux list-panes -a` snapshot and one read of the session records per build; every lookup and parent walk runs in memory (awk), and each directory's project is computed once. That reduced a build to about 0.1s and 12 to 15 processes. With cached tmux-option configuration, the 50-pane/100-record fixture uses 14 processes for a list rebuild and up to 18 for opening with a selected row, including the configuration parser. `tests/list-budget.sh` fails any build over 20 external processes (counted through a PATH shim) or over a loose time cap, so per-agent lookups can't creep back in. Since v1.7.1 the picker also draws its frame before the rows are ready (`start:reload`), so the popup appears in about 50ms.
+Measure shell startup first when popups or helpers feel slow. Ask your agent to use the tmux-agents-perf skill for a full diagnosis.
 
 ## Your shell's startup is paid on every popup and spawn
-
-**Symptom.** Even with a fast list, `prefix + a` took 0.5 to 0.7s to open.
-
-**Cause.** tmux runs a popup's command, and the command of every new window or split, through your `default-shell` with `-c`. That shell reads its startup files first, even though nobody will type into it. A fish config that loaded thefuck and mise and called `brew` cost 0.26 to 0.47s per `fish -c`, before tmux-agents even started. So it was paid on every `prefix + a`, every `prefix + A`, and every `tmux-spawn`. (`run-shell`, which runs the hooks, uses `/bin/sh` and isn't affected.)
 
 **Check.**
 
@@ -42,6 +30,10 @@ With that, `fish -c true` took 0.01 to 0.02s. Interactive shells and new panes l
 
 **Trade-offs.** Commands run with `fish -c` no longer see what the skipped parts set up: mise-managed tools, aliases and functions from the rest of the config. If a non-interactive command needs a mise tool, put mise's shims on PATH instead of activating it (`fish_add_path --append ~/.local/share/mise/shims`), or call the tool by full path. Prefer computing paths once over running a program to find them (Homebrew's unversioned `/opt/homebrew/opt/<formula>` links instead of `brew --prefix <formula>`).
 
+**Symptom.** Even with a fast list, `prefix + a` took 0.5 to 0.7s to open.
+
+**Cause.** tmux runs a popup's command, and the command of every new window or split, through your `default-shell` with `-c`. That shell reads its startup files first, even though nobody will type into it. A fish config that loaded thefuck and mise and called `brew` cost 0.26 to 0.47s per `fish -c`, before tmux-agents even started. So it was paid on every `prefix + a`, every `prefix + A`, and every `tmux-spawn`. (`run-shell`, which runs the hooks, uses `/bin/sh` and isn't affected.)
+
 ## Shell popup startup (command mode)
 
 Shell startup now combines opener metadata into one read and pane option changes into one tmux invocation. Popup dispatch precedes deferred label refresh. `tests/shell-runtime-perf.sh` compares the implementation with commit `4ca5879` on a private socket using a marker shell and intercepted popup dispatch, including the child startup gate in call counts.
@@ -62,3 +54,5 @@ Command records share the existing batched record read. The list budget suite pa
 ## Where to look next time
 
 The `tmux-agents-perf` skill walks an agent through measuring each part of the path: the shell's startup, the list build against the budget, fzf and the popup, and process counts per command.
+
+Details: [list-build measurements and budget](../design/list-build-performance.md).
