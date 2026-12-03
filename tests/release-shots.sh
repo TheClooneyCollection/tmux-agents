@@ -70,6 +70,40 @@ assert sum(chat.ANSI.sub('', row).count('界') for row in wide_rows) == 8, wide_
 assert sum(chat.ANSI.sub('', row).count('e\u0301') for row in wide_rows) == 3, wide_rows
 assert all('\x1b[34m' in row for row in wide_rows), wide_rows
 assert chat.cell_width(chat.ANSI.sub('', chat.fit('界界e\u0301', 5))) == 5
+# User-message backgrounds fill every terminal cell, including both margins
+# and wrapped continuation lines; assistant prose keeps clear side gutters.
+def background_rows(capture):
+    background, rows = None, [[]]
+    for part in re.split(r'(\x1b\[[0-9;]*m)', capture):
+        if chat.ANSI.fullmatch(part):
+            for value in part[2:-1].split(';'):
+                code = int(value or '0')
+                if code in (0, 49):
+                    background = None
+                elif 40 <= code <= 47 or 100 <= code <= 107:
+                    background = code
+        else:
+            for char in part:
+                if char == '\n':
+                    rows.append([])
+                else:
+                    rows[-1].extend([background] * chat.cell_width(char))
+    return rows
+
+
+def background_cells(line):
+    return background_rows(line)[0]
+user = '\x1b[100;97m❯ Please keep these four missions moving while I choose the screenshot.\x1b[0m'
+for width in (24, 60, 109, 140):
+    rows = [row for row in chat.frame(user, width, 30, '11:19')[:-5] if chat.ANSI.sub('', row).strip()]
+    for row in rows:
+        text = chat.ANSI.sub('', row)
+        assert text.startswith('  ') and text.endswith('  '), text
+        assert background_cells(row) == [100] * width, (width, row, background_cells(row))
+    prose = [chat.ANSI.sub('', row) for row in chat.frame(paragraph, width, 30, '11:19')[:-5]
+             if chat.ANSI.sub('', row).strip()]
+    assert all(row.startswith('  ') and row.endswith('  ') for row in prose), prose
+    assert all(chat.cell_width(row.rstrip()) <= width - 2 for row in prose), prose
 # Generate the fish startup file without starting fish or a tmux server.
 with tempfile.TemporaryDirectory(prefix='readme-init-test-') as scratch:
     scene = demo.Demo(Path(scratch))
@@ -133,7 +167,7 @@ if os.environ.get('RELEASE_DEMO_TEST') == '1' or os.environ.get('README_SET_TEST
             border = scene.tmux('display', '-p', '-t', main, '#{pane-border-format}')
             assert '⇄' in border, border
             # A user resizes narrow then wide: the actual prose must reflow too.
-            for requested_width in (65, 140):
+            for requested_width in (40, 140):
                 scene.tmux('resize-pane', '-t', main, '-x', str(requested_width))
                 width, height = map(int, scene.tmux('display', '-p', '-t', main,
                                                   '#{pane_width} #{pane_height}').split())
@@ -144,6 +178,14 @@ if os.environ.get('RELEASE_DEMO_TEST') == '1' or os.environ.get('README_SET_TEST
                     return (capture[:-5] == expected and len(capture[-5]) == width
                             and capture[-5].endswith('tmux-agents main agent ─'))
                 demo.wait_for(reflowed, 'transcript reflow at ' + str(width) + ' columns')
+                expected_user_rows = [index for index, row in enumerate(chat.frame(readme, width, height, '11:19')[:-5])
+                                      if background_cells(row) == [100] * width]
+                assert expected_user_rows, 'No user highlights remain visible after resize'
+                def highlighted_frame():
+                    capture = background_rows(scene.tmux('capture-pane', '-e', '-N', '-p', '-t', main))
+                    return all(capture[index] == [100] * width
+                               for index in expected_user_rows)
+                demo.wait_for(highlighted_frame, 'full-width highlight after resize to ' + str(width))
             for pane, _, _ in positions:
                 capture = scene.tmux('capture-pane', '-p', '-t', pane)
                 assert not demo.leaks(capture), capture

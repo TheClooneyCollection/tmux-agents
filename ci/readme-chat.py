@@ -94,6 +94,26 @@ def wrap(line, width):
     return rows or ['']
 
 
+def transcript(paragraph, width):
+    """Inset prose while painting user-message backgrounds edge to edge."""
+    if not ANSI.sub('', paragraph).strip():
+        return ['']
+    margin = min(2, (width - 1) // 2)
+    highlighted = ANSI.sub('', paragraph).lstrip().startswith('❯')
+    rows = []
+    for row in wrap(paragraph, width - 2 * margin):
+        items = glyphs(' ' * margin + row)
+        used = sum(item[2] for item in items)
+        padding = width - used if highlighted else margin
+        items.extend((' ', '', 1) for _ in range(padding))
+        if highlighted:
+            # Apply after each run's SGR history, including resets and hanging
+            # indentation, so no foreground transition punches a background gap.
+            items = [(text, style + '\x1b[100m', cells) for text, style, cells in items]
+        rows.append(paint(items))
+    return rows
+
+
 def frame(fixture, width, height, clock):
     width, height = max(1, width), max(1, height)
     label = ' tmux-agents main agent ─'
@@ -108,7 +128,7 @@ def frame(fixture, width, height, clock):
         '  \x1b[93m▶▶ auto mode on\x1b[90m (shift+tab to cycle)' + RESET,
     ]
     content = [row for paragraph in fixture.strip('\n').splitlines()
-               for row in wrap(paragraph, width)]
+               for row in transcript(paragraph, width)]
     room = max(0, height - len(footer))
     content = content[-room:] if room else []
     rows = content + [''] * (room - len(content)) + footer
