@@ -127,6 +127,7 @@ else
     fi
   fi
 fi
+[ -z "$target" ] || require_tmux
 [ "$explicit_exact" != 1 ] || [ -n "$name" ] || die '--exact requires --name'
 name_kind_for "$kind" >/dev/null || die "unknown agent '$kind': not a configured profile or executable on PATH"
 outside=0
@@ -181,11 +182,12 @@ if [ -n "$window" ] || [ "$outside" = 1 ]; then
   if [ "$outside" = 1 ]; then
     caller_env=("CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "HOME=$HOME" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}")
     for i in "${!launch_env_names[@]}"; do
+      case "${launch_env_names[$i]}" in CLAUDECODE|TMUX_AGENTS_PINNED|TMUX_AGENTS_DEPTH|TMUX_AGENTS_KIND) continue ;; esac
       if [ "${launch_env_present[$i]}" = 1 ]; then
         caller_env+=("${launch_env_names[$i]}=${launch_env_values[$i]}")
       fi
     done
-    args=(env "${caller_env[@]}" "${args[@]}")
+    args=(env -u CLAUDECODE -u TMUX_AGENTS_PINNED -u TMUX_AGENTS_DEPTH -u TMUX_AGENTS_KIND "${caller_env[@]}" "${args[@]}")
   fi
   command=""
   quote_escape="'\\''"
@@ -212,7 +214,10 @@ if [ -n "$window" ] || [ "$outside" = 1 ]; then
   fi
   if [ "$outside" = 1 ]; then
     tmux select-window -t "$pane"
-    tmux attach-session -t "=$session" || exec tmux switch-client -t "=$session"
+    if [ -t 0 ] && [ -t 1 ]; then
+      exec tmux attach-session -t "=$session"
+    fi
+    printf '%s\n' "$pane"
   else
     printf '%s\n' "$pane"
   fi

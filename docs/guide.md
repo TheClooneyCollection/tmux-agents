@@ -52,7 +52,7 @@ The installer also supports updates and a separate home for trying the setup.
 
 ## Start a workspace
 
-Run `tmux-agents start chain` from your project directory. Outside tmux it creates or reuses a session named after the project and attaches to it; inside tmux it opens a new window.
+Run `tmux-agents start chain` from your project directory. Outside tmux it creates or reuses a session named after the project and attaches when stdin and stdout are terminals; redirected launches print the pane ID and leave the session running. Inside tmux it opens a new window.
 Use `tmux-agents start main` for a single main agent, or `tmux-agents chain` to pick a project.
 Save project windows with main-sequence so you can return to the same workspace.
 
