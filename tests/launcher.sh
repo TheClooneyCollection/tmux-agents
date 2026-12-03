@@ -396,7 +396,8 @@ for direction in right below; do
 done
 check 'rejected split allocates no pane' test "$(tmux list-panes -a -F '#{pane_id}')" = "$before"
 check 'rejected split leaves no agent state' test -z "$(info %0 agent_id)$(info %0 agent)$(info %0 tracked)"
-check 'launcher help omits --split' bash -c '! "$1/tmux-agents-start" --help | grep -q -- --split' _ "$B"
+out=$("$B/tmux-agents-start" --help)
+check 'launcher help omits --split' bash -c '[[ $1 != *--split* ]]' _ "$out"
 # Unnamed profile launches use the same codex prefix as explicit short names.
 expected_auto_name="$(suggest_name "$plain")"
 auto_pane="$(tmux new-window -d -P -F '#{pane_id}' -c "$tmp" "'$B/tmux-agents-start' extra; exec cat")"

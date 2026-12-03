@@ -7,7 +7,12 @@ watch=0 interval=2 BOARD_ALL=0 BOARD_SHOW_DONE=0 BOARD_VIEW=current BOARD_PREV_V
 usage() { echo 'usage: tmux-agents board [--all] [--running|--projects] [--json] [--log N] [--watch [SECS]] [--serve [PORT]]'; }
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --help|-h) printf "%s\n" "$(usage)" 'Show the three most recently completed missions; --all expands earlier done missions.' 'Watch keys: p current, r running, A projects (current view key returns to previous view; no previous view leaves it unchanged); j/k or arrows select; Enter/Space history; a toggles all missions; d toggles done agents; q or Ctrl-C quits.'; exit 0 ;;
+    --help|-h)
+      help_text="$(usage)
+Show the three most recently completed missions; --all expands earlier done missions.
+Watch keys: p current, r running, A projects (current view key returns to previous view; no previous view leaves it unchanged); j/k or arrows select; Enter/Space history; a toggles all missions; d toggles done agents; q or Ctrl-C quits."
+      printf '%s\n' "$help_text"
+      exit 0 ;;
     --serve) serve=1; shift
       if [ "$#" -gt 0 ] && [[ "$1" != --* ]]; then port="$1"; shift; fi ;;
     --running) view_options=1; BOARD_VIEW=running; shift ;;

@@ -156,7 +156,8 @@ for ((i=0;i<100;i++)); do
 done
 tmux capture-pane -p -t "$pane" | grep -q CUSTOM
 echo 'PASS custom agent command override'
-"$B/tmux-agents" --help | grep -q main-sequence
+out=$("$B/tmux-agents" --help)
+[[ $out == *main-sequence* ]]
 
 cp "$new_config" "$tmp/pre-add"
 "$B/tmux-agents" main-sequence add "$tmp/alpha" name=appended shell > "$tmp/added" 2>/dev/null

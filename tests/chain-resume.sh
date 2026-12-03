@@ -217,5 +217,6 @@ PY
   [ ! -e "$tmp/$launched_pane.input" ]
   echo "PASS $invalid ID falls back with warning and pane-only stdout"
 done
-"$B/tmux-agents" start --help | grep -q -- '--main-resume ID'
+out=$("$B/tmux-agents" start --help)
+[[ $out == *'--main-resume ID'* ]]
 echo 'PASS help describes --main-resume'
