@@ -47,7 +47,7 @@ When the user says "compare live and config" / "对比 live 和 config", run `tm
 - `tmux-agents open NAME`: main opens an agent's pane for the user, such as the mission designer.
 - `tmux-spawn --role ROLE`: start a new helper with the role's configured agent, args and default name; inspect `tmux-agents chain-config --args`. Main is user-started; roles cannot be applied on resume.
 - `tmux-peers`: your name and the agents you can reach. Names come from here. Add `--ids` to see stable agent IDs when identifying an agent across renames or reopenings.
-- `tmux-ask PEER "message"`: send a request; use the direct long-message forms below.
+- `tmux-ask PEER "message"`: send a request; use the direct long-message forms below. Add `--mission ID` to label and log requests, replies and notices as mission progress; an existing same-mission label is preserved. Notes and retained summaries keep their progress/report behaviour.
 - `tmux-ask --reply -- "answer"`: Codex replies to the latest requester. Nameless replies are safe only with a single open request; otherwise use `--reply PEER "answer"`. Copy the exact command from the generated request footer and preserve `--any` when supplied.
 - `tmux-ask --notice PEER "message"`: interrupt with information needing no reply, such as a rule change or CI failure.
 - `tmux-ask --note PEER --mission ID "progress"`: store a quiet update without a prompt, turn or reply obligation, and append a local mission progress log. Omit `--mission` outside a mission. Notes support `--summary` and authorized `--any`, but not `--reply` or `--notice`; closed receivers retain them by agent ID.
