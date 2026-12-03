@@ -276,7 +276,7 @@ Both changes are fixes that bring behaviour in line with the docs, so this is a 
 - **Worked time.** Rows show time in state and accumulated working time. Permission and message waits pause accounting; turn completions and pauses checkpoint the totals, so abrupt pane removal loses at most the active interval. Removal hooks mark saved records closed, and reopening preserves their work. Preview headers show the full name, wrapped activity in three fixed lines, start time, age, last turn and turn count, separated from pane content by a dim line. Closing also saves the last activity. Older agents retain unknown start times and do not invent past work.
 - **Preview scrolling.** Mouse-wheel and Shift/Alt-arrow preview scrolling pause follow and automatic refresh, keeping the exact content and offset fixed; `ctrl-f` or selecting another agent refreshes and resumes follow. PageUp/PageDown retain normal list paging. The fixed seven-line header stays visible over long captures.
 - **fzf is required for the agent list.** `prefix + a` without fzf shows install instructions until a key is pressed instead of flashing closed; `install.sh` and the setup skill note a missing fzf without failing. Other commands work without it.
-- **Docs:** settings moved to [docs/reference/configuration.md](docs/reference/configuration.md); the quick start now asks your agent to open another agent next to it.
+- **Docs:** settings moved to [docs/reference/configuration/README.md](docs/reference/configuration/README.md); the quick start now asks your agent to open another agent next to it.
 
 ## v1.10.0 (2026-10-05)
 

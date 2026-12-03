@@ -1,12 +1,12 @@
-# Main-sequence reference
+# Project launchers
 
 ## Project launchers
 
-For daily use, reopen your projects and their main agents with `tmux-agents main-sequence`, which [automatically saves your window order and current main conversations](../guides/workspace.md#project-launchers), then restores each main beside its project board and a shell. Run `tmux-agents main-sequence diff` to compare the saved configuration with the live group without changing either.
+For daily use, reopen your projects and their main agents with `tmux-agents main-sequence`, which [automatically saves your window order and current main conversations](../../guides/workspace.md#project-launchers), then restores each main beside its project board and a shell. Run `tmux-agents main-sequence diff` to compare the saved configuration with the live group without changing either.
 
 `tmux-agents chain [DIR]` wraps `start chain`. With no DIR, fzf offers the current directory, configured project directories, then Git repositories under the configured scan root at depths 1 and 2. There are no built-in projects and no default scan root. Scanning stops at a repository; `--include-worktrees` also includes `.git` files. Without a terminal or fzf it warns and uses the current directory. Esc cancels. `--filter QUERY` selects noninteractively through fzf.
 
-Use `--target session[:index]`, `--name NAME` and `--main-resume ID` as with `start chain`. A successful launch saves a bare directory line unless `--no-save` is used; `--save` restores saving, and the last save flag wins. Existing lines with that directory, including field-carrying lines, prevent duplicates. The picker chooses directories; configured window fields apply when opening the sequence. Set an explicit `--main-resume` to resume a picker launch. Both launchers honor the [project settings](configuration.md#project-launchers).
+Use `--target session[:index]`, `--name NAME` and `--main-resume ID` as with `start chain`. A successful launch saves a bare directory line unless `--no-save` is used; `--save` restores saving, and the last save flag wins. Existing lines with that directory, including field-carrying lines, prevent duplicates. The picker chooses directories; configured window fields apply when opening the sequence. Set an explicit `--main-resume` to resume a picker launch. Both launchers honor the [project settings](../configuration/projects.md#project-launchers).
 
 `tmux-agents main-sequence` opens the configured windows in line order in session `main`, then joins through a separate `main-N` client session. Clients share windows but select them independently; their sessions disappear on detach. The base session survives. Existing windows stay unchanged unless `--add-missing` adds missing names, using the configured index when free or appending otherwise. `--no-attach` opens windows without creating a client session. Empty configuration creates no session. Configure unique names when opening the same directory more than once.
 

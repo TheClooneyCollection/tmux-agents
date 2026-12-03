@@ -16,4 +16,4 @@ tmux-shell --from ME --command 'printf "%s\n" "hello world"'
 
 History supports fish, bash and zsh. The picker needs fzf; direct commands and plain shells do not. Completed results keep command text and status, rather than a transcript or a rerunnable conversation.
 
-Details: [history and ownership](../reference/commands.md#shell-panes), [shortcut and timeout settings](../reference/configuration.md#shell-popup-key).
+Details: [history and ownership](../reference/commands/shell-and-ci.md#shell-panes), [shortcut and timeout settings](../reference/configuration/interaction.md#shell-popup-key).

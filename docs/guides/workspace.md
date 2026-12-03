@@ -28,7 +28,7 @@ tmux-agents chain-config --args --sources
 - Check `chain-config` before launching to see which agents and model arguments each role uses.
 - Use `tmux-agents status --notes` to orient yourself and read progress after returning. Add `--handoff` when you want to read the handoff document.
 
-Details: [launch and resume options](../reference/commands.md#starting-agents), [role settings](../reference/configuration.md#chain-roles).
+Details: [launch and resume options](../reference/commands/lifecycle.md#starting-agents), [role settings](../reference/configuration/roles.md#chain-roles).
 
 ## Project launchers
 
@@ -63,4 +63,4 @@ Window changes and the latest main conversation are saved automatically after th
 
 Run `main-sequence diff` to compare saved configuration with the live group without changing either. It reports window order, names, directories and conversation differences, with fix hints where available; `--json` returns structured results.
 
-Details: [row grammar, autosave and diff results](../reference/main-sequence.md), [launcher settings](../reference/configuration.md#project-launchers).
+Details: [row grammar, autosave and diff results](../reference/main-sequence/README.md), [launcher settings](../reference/configuration/projects.md#project-launchers).

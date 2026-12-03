@@ -1,0 +1,5 @@
+# Status notifications
+
+## Status notifications
+
+`tmux-agents mission set ID --status S [--notify PEER] [--notice]` changes state and optionally sends a note, or a notice with `--notice`. The default notification is `ID status: old -> new`. `mission done ID "report path or summary" [--notify NAME]` marks done, logs completion and optionally sends a note. `tmux-ask --note PEER --mission ID "progress"` and `tmux-agent-report --mission ID "progress"` also append local mission progress; `mission log ID TEXT --kind K` remains available. Logging `--kind decision` clears `needs-decision` to `active`, appends the usual status-change entry under the same lock and prints the transition. Other statuses and log kinds leave status unchanged. Routine updates are notes; send the awaited completion reply separately. Main dismisses the team only after that reply, once changes are landed and checks complete. See the [chain skill](../../../skills/agent-chain/SKILL.md#missions) for the approval and landing flow.

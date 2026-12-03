@@ -79,7 +79,7 @@ Before the first rewrite, original record files are copied once to `sessions/.pr
 
 `settings_load` lazily reads the global `@tmux_agents_*` options in one `tmux show-options -g` snapshot per shell, decoding quoted values as data rather than evaluating them. `settings_get OUTPUT ENV OPTION DEFAULT` assigns in the caller's shell, preserving the cache and choosing a non-empty environment override before the option and default. Derived values remain shell variables, not exported overrides. Spawn retains the extra Codex homes global-environment fallback and passes its resolved account map across the startup boundary in a temporary internal variable.
 
-The initial picker does not load settings before fzf draws. List, chip and preview paths load what they need when they run; `list-budget.sh` counts the parser as well as tmux calls. See [Configuration](../reference/configuration.md) for the complete table.
+The initial picker does not load settings before fzf draws. List, chip and preview paths load what they need when they run; `list-budget.sh` counts the parser as well as tmux calls. See [Configuration](../reference/configuration/README.md) for the complete table.
 
 ## Connecting
 

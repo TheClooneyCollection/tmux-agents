@@ -73,4 +73,4 @@ A `--member` helper stays attached to its owner for ongoing work and is excluded
 
 Run `tmux-rename --from ME PEER main` to rename yourself or a descendant, adding `--exact` for a verbatim label. Use the printed full name afterward; saved history and queued messages follow the same identity.
 
-Details: [spawn and lifecycle](../reference/commands.md#sub-agents), [naming](../reference/commands.md#renaming-agents), [state accounting](../design/state-and-protocol.md#working-time-accounting).
+Details: [spawn and lifecycle](../reference/commands/sub-agents.md#sub-agents), [naming](../reference/commands/sub-agents.md#renaming-agents), [state accounting](../design/state-and-protocol.md#working-time-accounting).

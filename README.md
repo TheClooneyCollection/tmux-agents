@@ -80,7 +80,7 @@ When I leave my desk, the read-only web board lets me check progress on my phone
 ## More
 
 - [Guide](docs/guide.md): missions, messages, navigation and commands.
-- [Configuration](docs/reference/configuration.md): shortcuts, roles and Codex accounts.
+- [Configuration](docs/reference/configuration/README.md): shortcuts, roles and Codex accounts.
 - [Agent support](docs/guides/agents.md): Claude and Codex have full support; other agents have limited support.
 - [Performance](docs/guides/performance.md): help if popups feel slow.
 

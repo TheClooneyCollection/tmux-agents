@@ -1,0 +1,13 @@
+# Mission board
+
+## Mission board
+
+Pick a project, Running or All projects; share the current scope, layout and open dossier in the URL, and use browser Back/Forward to return.
+
+The web board offers **List**, **Lanes** and **Timeline**, shared light/dark themes, and emoji-and-name agent chips, and mission dossiers with goals, a Team timeline filter and readable docs.
+
+Register existing docs with `mission add/set --doc PATH` and worktrees with `--worktree PATH`; both resolve from your current directory. The [mission guide](../../guides/missions.md#project-missions) explains stored paths and removal. Unavailable web docs explain why and link back to the dossier.
+
+Done agents fold by default. An unfinished mission with only done agents keeps its most recently active agent visible. Press `d` in watch or use **Show done agents** on the web to reveal all.
+
+Press `r` in watch (or use `--running`) to show active work across projects: working, needs-you, permission and message-waiting agents with their ancestors. Missions need active work in a tagged agent or owner tree; idle-only projects disappear.

@@ -29,4 +29,4 @@ This makes roles independent of agent kind while preserving user instructions, a
 - Matching arbitrary `codex*` names, accepting arbitrary executables or adding model configuration.
 - Treating option/default snapshots as permanent environment overrides, or claiming Codex notify supplies a turn-start hook.
 
-See [Configuration](../reference/configuration.md#chain-roles) for usage and migration, and [Environment](../design/environment.md#top-level-launch-and-tracking) for launch propagation.
+See [Configuration](../reference/configuration/roles.md#chain-roles) for usage and migration, and [Environment](../design/environment.md#top-level-launch-and-tracking) for launch propagation.
