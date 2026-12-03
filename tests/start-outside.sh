@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Outside-tmux start creates/reuses project sessions; attach/switch is stubbed.
+# Outside-tmux start creates/reuses project sessions; terminal attachment is stubbed.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 sock="tmux-agents-start-outside-$$"
@@ -28,6 +28,7 @@ for agent in claude codex; do
 printf 'FAKE %s\n' "${0##*/}"
 printf '%s\0' "$@" > "$TEST_LOG/$TMUX_PANE.args"
 printf '%s\n' "${CODEX_HOME:-}" > "$TEST_LOG/$TMUX_PANE.home"
+printf '%s\n' "${CLAUDECODE-unset}" "${TMUX_AGENTS_PINNED-unset}" "${TMUX_AGENTS_DEPTH-unset}" "${TMUX_AGENTS_KIND-unset}" > "$TEST_LOG/$TMUX_PANE.identity"
 printf '%s\n' "${0##*/}" > "$TEST_LOG/$TMUX_PANE.ready"
 exec cat
 STUB
@@ -39,6 +40,7 @@ cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 python3 - "$here" "$tmp" <<'PY'
 import os
+import pty
 from pathlib import Path
 import subprocess
 import sys
@@ -81,19 +83,30 @@ bad = subprocess.run([launcher, 'start', 'chain', '--main', 'missing-m83-agent']
                      cwd=project, env=env, capture_output=True, text=True)
 assert bad.returncode != 0 and 'unknown main' in bad.stderr, bad
 assert subprocess.run(['tmux', 'has-session'], capture_output=True).returncode != 0
-start('chain', '--main', 'codex', '--name', 'team window')
+missing = subprocess.run([launcher, 'start', 'chain', '--target', 'missing'],
+                         cwd=project, env=env, capture_output=True, text=True)
+assert missing.returncode != 0 and 'no tmux server running' in missing.stderr, missing
+first_result = start('chain', '--main', 'codex', '--name', 'team window')
 first = ready('=' + session, 'codex')
 assert tmux('display', '-p', '-t', first, '#{window_name}') == 'team window'
 assert tmux('display', '-p', '-t', first, '#{@role}') == 'main'
 assert b'start the chain' in args(first)[-1]
-assert (tmp / 'clients').read_text().splitlines() == ['attach-session -t =' + session]
+assert first_result.stdout == first + '\n'
+assert not (tmp / 'clients').exists()
 assert tmux('list-panes', '-s', '-t', '=' + session, '-F', '#{pane_id}') == first
-print('ok    no server: chain creates one project session, starts main and attaches')
+print('ok    no server: chain creates one project session, starts main and prints pane ID without attaching')
 
 # Reuse the same session, keep its existing work and focus the new team window.
-start('chain', '--main', 'claude')
+second_result = start('chain', '--main', 'claude', extra={
+    'CLAUDECODE': 'parent-claude', 'TMUX_AGENTS_PINNED': 'parent-pin',
+    'TMUX_AGENTS_DEPTH': 'parent-depth', 'TMUX_AGENTS_KIND': 'parent-kind'})
 second = ready('=' + session, 'claude')
 assert first != second
+assert second_result.stdout == second + '\n'
+assert (tmp / (second + '.identity')).read_text().splitlines() == ['unset', '1', '0', 'claude']
+assert tmux('display', '-p', '-t', second, '#{window_active}') == '1'
+command = tmux('display', '-p', '-t', second, '#{pane_start_command}')
+assert not any(value in command for value in ['parent-claude', 'parent-pin', 'parent-depth', 'parent-kind'])
 assert set(tmux('list-panes', '-s', '-t', '=' + session, '-F', '#{pane_id}').splitlines()) == {first, second}
 print('ok    existing project session is reused with a fresh focused window')
 
@@ -117,11 +130,29 @@ assert args(role)[-2:] == [b'--name', b'role-project-main']
 assert tmux('display', '-p', '-t', role, '#{@role}') == 'main'
 print('ok    role start preserves configured args and name expansion')
 
-# A nested caller without TMUX cannot attach; switch its client instead.
+# Terminal attachment requires both stdin and stdout to be terminals.
+def terminal_start(stdin_tty, stdout_tty, expected=0):
+    master, slave = pty.openpty()
+    try:
+        result = subprocess.run([launcher, 'start', 'codex'], cwd='/', env=env,
+                                stdin=slave if stdin_tty else subprocess.DEVNULL,
+                                stdout=slave if stdout_tty else subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+        assert result.returncode == expected, result
+        if not stdout_tty and expected == 0:
+            assert result.stdout == tmux('display', '-p', '-t', '=root:', '#{pane_id}') + '\n'
+    finally:
+        os.close(slave)
+        os.close(master)
+    ready('=root', 'codex')
+
+terminal_start(True, False)
+terminal_start(False, True)
+assert not (tmp / 'clients').exists()
+terminal_start(True, True)
+assert (tmp / 'clients').read_text().splitlines() == ['attach-session -t =root']
 (tmp / 'nested').touch()
-start('codex', cwd=Path('/'))
-ready('=root', 'codex')
-assert (tmp / 'clients').read_text().splitlines()[-2:] == [
-    'attach-session -t =root', 'switch-client -t =root']
-print('ok    root directory names session root; failed attachment switches client')
+terminal_start(True, True, expected=1)
+assert (tmp / 'clients').read_text().splitlines() == ['attach-session -t =root'] * 2
+print('ok    root session: attach only with both ttys; failure never switches another client')
 PY
