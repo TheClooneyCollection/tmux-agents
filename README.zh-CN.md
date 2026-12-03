@@ -85,7 +85,7 @@ cd tmux-agents
 
 ## 参与贡献
 
-`main` 是稳定分支，会推进到发布标签，也接受用户批准直接落到 `main` 的任何改动（文档、技能或代码）。这些改动通过 `git merge --ff-only` 落到 `main`，随后将 `dev` rebase 到 `main`。未经用户批准的改动先落到 `dev`，再通过发布进入 `main`。开发在 `dev` 上进行；请从 `dev` 创建分支，并将 pull request 的目标设为 `dev`。
+`main` 是稳定分支。请从 `dev` 创建分支，并将 pull request 的目标设为 `dev`。
 
 非常欢迎参与贡献：报告 bug、修正文档、添加功能，或为[其他 agent 实现完整支持](docs/guides/agents.md#contributing-full-support)。
 
