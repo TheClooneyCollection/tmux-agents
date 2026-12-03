@@ -45,5 +45,5 @@ State follows running turns: turn end means idle at the top level and done for s
 - [Codex turn-start observability](docs/design/codex-turn-start-proposal.md): superseded proposal and evidence about the missing direct-input start signal.
 - [Environment](docs/design/environment.md): macOS bash 3.2, Codex's sandbox and shared daemon, permissions, install layout.
 - [Pitfalls and testing](docs/design/pitfalls-and-testing.md): traps found while building, how to test without touching the user's server, known limitations.
-- [Performance](docs/performance.md): what made it slow, the measurements, and how shell startup affects popups and spawns.
+- [Performance](docs/guides/performance.md): what made it slow, the measurements, and how shell startup affects popups and spawns.
 - [Product decisions](docs/decisions/README.md): what the user decided about behaviour, and why, one per file.

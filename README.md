@@ -26,7 +26,7 @@ English | [简体中文](README.zh-CN.md)
 - **Choose models by role.** Use different models for implementation, review and routine tasks. Quiet progress notes keep updates out of the main conversation.
 - **Keep it local.** Scripts on top of tmux, with persistent state in plain files and an optional web board.
 
-Claude and Codex have full support; other agents have [limited support](docs/agents.md).
+Claude and Codex have full support; other agents have [limited support](docs/guides/agents.md).
 
 ## Install
 
@@ -46,7 +46,7 @@ cd tmux-agents
 ./install.sh            # --dry-run to see what it does first
 ```
 
-Follow the installer's printed steps to configure tmux, PATH and Claude permissions. See [installation and upgrades](docs/guide.md#installation) for details and skills CLI installation.
+Follow the installer's printed steps to configure tmux, PATH and Claude permissions. See [installation and upgrades](docs/guides/install.md) for details and skills CLI installation.
 
 ## Quick start
 
@@ -73,22 +73,22 @@ The board gives me the overview. prefix + a gives me a live preview of individua
 
 I run tmux-agents main-sequence to reopen my projects with their main conversations, boards and shells. It saves window order and current main conversations along the way.
 
-When I leave my desk, the read-only web board lets me check progress on my phone over Tailscale. [Set up the phone board](docs/guide.md#phone-board).
+When I leave my desk, the read-only web board lets me check progress on my phone over Tailscale. [Set up the phone board](docs/guides/missions.md#phone-board).
 
 <p align="center"><img src="docs/web-board-phone.png" width="220" alt="Check mission progress from a phone"></p>
 
 ## More
 
 - [Guide](docs/guide.md): missions, messages, navigation and commands.
-- [Configuration](docs/configuration.md): shortcuts, roles and Codex accounts.
-- [Agent support](docs/agents.md): Claude and Codex have full support; other agents have limited support.
-- [Performance](docs/performance.md): help if popups feel slow.
+- [Configuration](docs/reference/configuration.md): shortcuts, roles and Codex accounts.
+- [Agent support](docs/guides/agents.md): Claude and Codex have full support; other agents have limited support.
+- [Performance](docs/guides/performance.md): help if popups feel slow.
 
 ## Contributing
 
 `main` is the stable branch and moves to release tags. It also takes any change the user approves for `main` (docs, skills or code). Those changes land on `main` with `git merge --ff-only`, then `dev` is rebased onto `main`. Without user approval, changes land on `dev` and reach `main` through a release. Development happens on `dev`; branch from `dev` and target it with pull requests.
 
-Contributions are more than welcome: bug reports, docs fixes, new features, or [full support for another agent](docs/agents.md#contributing-full-support).
+Contributions are more than welcome: bug reports, docs fixes, new features, or [full support for another agent](docs/guides/agents.md#contributing-full-support).
 
 - Open an issue to discuss larger changes before a PR.
 - Read [AGENTS.md](AGENTS.md) for the testing rules: tests run on their own tmux socket with stub agents, never your tmux server or a real Claude or Codex session.

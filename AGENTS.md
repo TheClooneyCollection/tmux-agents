@@ -45,7 +45,7 @@ Notes for AI agents working on tmux-agents.
 
 ## Rules that keep it fast and correct
 
-- **The list build has a budget:** one `tmux list-panes -a` snapshot and one read of the session records per build, lookups and ancestor walks in memory, never an external command per agent or per ancestor step. A change to the open path measures start→fzf and start→first rows. See [docs/performance.md](docs/performance.md) and its [decision](docs/decisions/2026-10-04-list-build-budget.md); `tests/list-budget.sh` enforces it.
+- **The list build has a budget:** one `tmux list-panes -a` snapshot and one read of the session records per build, lookups and ancestor walks in memory, never an external command per agent or per ancestor step. A change to the open path measures start→fzf and start→first rows. See [list-build performance](docs/design/list-build-performance.md) and its [decision](docs/decisions/2026-10-04-list-build-budget.md); `tests/list-budget.sh` enforces it.
 - **Sub agent states** (working, idle, done, needs you, permission, message waiting): before changing how `@state` or its markers are set, read [docs/design/sub-agents.md](docs/design/sub-agents.md) ("Done state and cleanup") and add a `needs-you.sh` case for the workflow.
 - **Decisions first:** record behaviour changes the user decides in [docs/decisions/](docs/decisions/README.md), one file each, indexed in its README, and answer UX questions before building.
 
@@ -55,7 +55,7 @@ Notes for AI agents working on tmux-agents.
 
 ## Layout
 
-`bin/` commands, `tmux/tmux-agents.conf` bindings and hooks, `skills/` (one folder per skill, shared by Claude and Codex: `tmux-agents`, whose Codex sandbox section only applies to Codex, `tmux-agents-setup`, `tmux-agents-roles`, `tmux-agents-contribute`, `tmux-agents-perf` and `agent-chain`; keep each at `skills/<name>/SKILL.md` so `npx skills` finds them), `integrations/` per-tool glue, `install.sh`, `tests/`. Docs: README (users), `docs/guide.md` (details), `docs/configuration.md` (user settings and overrides), DESIGN.md and `docs/design/` (how and why), `docs/decisions/` (what the user decided), `docs/performance.md`. Keep them and the skills in sync when behaviour changes. No em dashes; keep the README short and move details to the guide.
+`bin/` commands, `tmux/tmux-agents.conf` bindings and hooks, `skills/` (one folder per skill, shared by Claude and Codex: `tmux-agents`, whose Codex sandbox section only applies to Codex, `tmux-agents-setup`, `tmux-agents-roles`, `tmux-agents-contribute`, `tmux-agents-perf` and `agent-chain`; keep each at `skills/<name>/SKILL.md` so `npx skills` finds them), `integrations/` per-tool glue, `install.sh`, `tests/`. Docs: README (users), `docs/guide.md` (entry page), `docs/guides/` (how-to), `docs/reference/` (specifications), `docs/reference/configuration.md` (user settings and overrides), DESIGN.md and `docs/design/` (how and why), `docs/decisions/` (what the user decided), `docs/guides/performance.md`. Keep them and the skills in sync when behaviour changes. No em dashes; keep the README short and move details to the guide.
 
 **README.zh-CN.md must always match README.md.** Any change to README.md updates README.zh-CN.md in the same commit: same sections in the same order, same commands, links and code blocks, in natural Chinese rather than word for word.
 
