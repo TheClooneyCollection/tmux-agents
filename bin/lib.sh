@@ -2000,3 +2000,18 @@ chain_prompt_input() {
 chain_claude_prompt() {
   chain_prompt_input "$1" "$2" ❯
 }
+
+# Project policy travels with the checkout and is read from its worktree root.
+project_base_branch() {
+  local root base
+  root="$(git rev-parse --show-toplevel 2>/dev/null)" || { printf 'main\n'; return; }
+  base=main
+  if [ -f "$root/.tmux-agents.conf" ]; then
+    base="$(git config --file "$root/.tmux-agents.conf" --get chain.baseBranch)" || {
+      [ "$?" = 1 ] || die 'cannot read .tmux-agents.conf'
+      base=main
+    }
+  fi
+  git check-ref-format "refs/heads/$base" >/dev/null 2>&1 || die 'invalid chain.baseBranch'
+  printf '%s\n' "$base"
+}

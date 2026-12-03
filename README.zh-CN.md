@@ -87,6 +87,8 @@ cd tmux-agents
 
 `main` 是稳定分支。请从 `dev` 创建分支，并将 pull request 的目标设为 `dev`。
 
+团队工具使用[项目基准分支](docs/reference/configuration/projects.md#project-base-branch)，默认为 `main`；本仓库在 `.tmux-agents.conf` 中设为 `dev`。
+
 非常欢迎参与贡献：报告 bug、修正文档、添加功能，或为[其他 agent 实现完整支持](docs/guides/agents.md#contributing-full-support)。
 
 - 较大的改动请先开 issue 讨论，再提交 PR。

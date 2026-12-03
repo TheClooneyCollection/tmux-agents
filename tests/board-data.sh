@@ -87,6 +87,20 @@ git('commit','-qm','Second','--allow-empty'); second=git('rev-parse','--short=7'
 assert second in {c['sha'] for c in snapshot()['M1']['commits']}
 git('branch','-f','main','HEAD')
 assert {c['sha'] for c in snapshot()['M1']['commits']}=={base}
+# Configured dev wins over stable main and origin/HEAD, including cache changes.
+git('branch','dev',head)
+git('update-ref','refs/remotes/origin/main',git('rev-parse','main'))
+git('symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main')
+(repo/'.tmux-agents.conf').write_text('[chain]\nbaseBranch = dev\n')
+assert {c['sha'] for c in snapshot()['M1']['commits']}=={base,second}
+git('branch','-f','dev','HEAD')
+assert {c['sha'] for c in snapshot()['M1']['commits']}=={base}
+git('update-ref','refs/remotes/origin/dev',git('rev-parse','dev'))
+git('branch','-D','dev')
+assert {c['sha'] for c in snapshot()['M1']['commits']}=={base}
+(repo/'.tmux-agents.conf').write_text('[chain]\nbaseBranch = missing\n')
+assert {c['sha'] for c in snapshot()['M1']['commits']}=={base}
+(repo/'.tmux-agents.conf').unlink()
 mission('log','M1',f'Completed {second}','--kind','done')
 assert {c['sha'] for c in snapshot()['M1']['commits']}=={base,second}
 mission('set','M1','--status','active')

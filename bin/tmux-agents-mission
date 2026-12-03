@@ -17,7 +17,7 @@ usage: tmux-agents mission COMMAND [--from ME] [arguments]
 Statuses: design, plan-ready, active, needs-decision, ready-to-push, done.
 Logging a decision moves needs-decision to active and prints the status change.
 Send starts or replaces an interface, delivers a request, or starts a sub-mission at the helper limit.
-Limit: @tmux_agents_interface_limit (default 5). --from-parent records the parent branch tip; otherwise use main.
+Limit: @tmux_agents_interface_limit (default 5). --from-parent records the parent branch tip; otherwise use the project base branch (default main).
 Show includes helpers N/LIMIT. Send spawn failures remain marked needs-decision.
 TSV columns: id, status, owner, title, branch, worktree, created, updated.
 Put --from and all options before -- when a title/text starts with --.
@@ -230,6 +230,7 @@ case "$command" in
     [ "$(get status)" != 'done' ] || die 'cannot send to a done mission'
     mkdir "$dir/.send-$id.lock" 2>/dev/null || die "mission send already in progress ($dir/.send-$id.lock); remove a stale lock only after verifying no writer remains"
     send_lock="$dir/.send-$id.lock"
+    project_base="$(project_base_branch)"
     helper_usage
     owner="$(get owner)"; title="$(get title)"
     if [ "$helpers" -lt "$limit" ]; then
@@ -238,12 +239,12 @@ case "$command" in
           [ "$(tmux show-option -pqv -t "$pane" @role 2>/dev/null)" = interface ] &&
           [ "$(tmux display-message -p -t "$pane" '#{pane_dead}' 2>/dev/null)" = 0 ]; then
         rmdir "$dir/.lock"; locked=0
-        tmux-ask --from "$from" "$owner" "[$id $title] ${args[1]}" >&2 || die "$id: task delivery to $owner failed"
+        tmux-ask --from "$from" "$owner" "[$id $title] Project base branch: $project_base. Rebase and land into $project_base. ${args[1]}" >&2 || die "$id: task delivery to $owner failed"
         printf '%s: %s/%s helpers; sent to %s\n' "$id" "$helpers" "$limit" "$owner"
         exit 0
       fi
       mission_docs
-      brief="[$id $title] Plan/docs: ${doc_brief:-none registered}. ${args[1]}"
+      brief="[$id $title] Plan/docs: ${doc_brief:-none registered}. Project base branch: $project_base. Independent work starts from $project_base; rebase and land into $project_base. ${args[1]}"
       if [ -f "$dir/$id.log" ] && grep -Eq 'spawned [^ ]+ \(interface\)$' "$dir/$id.log"; then
         brief="$brief Take over this mission from $owner. Recent mission log:
 $(tail -n 10 "$dir/$id.log")"
@@ -261,7 +262,7 @@ $(tail -n 10 "$dir/$id.log")"
     file="$dir/$root.mission"
     [ -f "$file" ] || die 'continuation root mission not found'
     root_title="$(get title)"
-    base_branch=main; base_commit=''
+    base_branch="$project_base"; base_commit=''
     if [ "$from_parent" = 1 ]; then
       [ -n "$parent_branch" ] || die 'parent mission has no branch'
       base_branch="$parent_branch"
@@ -288,7 +289,7 @@ $(tail -n 10 "$dir/$id.log")"
     write_record
     # Spawn logs membership itself, so it must run outside the mission lock.
     rmdir "$dir/.lock"; locked=0
-    brief="Continues $root. Parent mission: $parent. Parent plan/docs: ${parent_docs:-none registered}. Root plan/docs: ${doc_brief:-none registered}. Independent work starts from main. Dependent work starts from parent branch $parent_branch at its latest commit, and $parent must land into main first. Selected base: $base_branch${base_commit:+ at $base_commit}. Create a separate branch/worktree; do not share the parent branch. ${args[1]}"
+    brief="Continues $root. Parent mission: $parent. Parent plan/docs: ${parent_docs:-none registered}. Root plan/docs: ${doc_brief:-none registered}. Independent work starts from $project_base. Dependent work starts from parent branch $parent_branch at its latest commit, and $parent must land into $project_base first. Rebase and land into $project_base. Selected base: $base_branch${base_commit:+ at $base_commit}. Create a separate branch/worktree; do not share the parent branch. ${args[1]}"
     action=sub-mission
     spawn_interface ;;
   add)

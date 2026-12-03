@@ -266,7 +266,7 @@ cp "$MISSION_SPAWN_ARGS" "$tmp/spawn-before"
 under=$(mission send "$root" 'Polish the feature')
 printf 'fixture b, below limit: %s\n' "$under"
 check 'below limit sends to owner' test "$under" = "$root: 3/5 helpers; sent to stub-$root-interface"
-check 'request includes mission label and task' grep -Fqx "[$root Send feature] Polish the feature" "$MISSION_ASK_ARGS"
+check 'request includes mission label and task' grep -Fqx "[$root Send feature] Project base branch: main. Rebase and land into main. Polish the feature" "$MISSION_ASK_ARGS"
 check 'request has explicit sender' test "$(head -2 "$MISSION_ASK_ARGS" | tail -1)" = tester
 check 'below limit leaves record unchanged' cmp -s "$dir/$root.mission" "$tmp/send-record"
 check 'below limit leaves log unchanged' cmp -s "$dir/$root.log" "$tmp/send-log"
@@ -309,22 +309,41 @@ check 'show excludes interface' test "$(mission show "$second" --log 0 | tail -1
 check 'unknown send rejected' reject send M999 'No mission'
 check 'done send rejected' reject send M2 'Done mission'
 check 'superseded continue command absent' reject continue "$root" 'Old entry point'
+# Configured base is read from the worktree root even in a subdirectory.
+config="$(git rev-parse --show-toplevel)/.tmux-agents.conf"
+printf '[chain]\nbaseBranch = dev\n' > "$config"
+custom=$(mission send "$root" 'Start on dev'); custom=${custom%%:*}
+check 'configured child starts from dev' grep -qx base-branch=dev "$dir/$custom.mission"
+check 'configured brief lands on dev' grep -Fq 'Rebase and land into dev' "$MISSION_SPAWN_ARGS"
+export MISSION_LIVE="stub-$custom-interface"
+mission send "$custom" 'Follow up on dev' >/dev/null
+check 'live interface uses dev' grep -Fq 'Project base branch: dev. Rebase and land into dev.' "$MISSION_ASK_ARGS"
+unset MISSION_LIVE
+for n in 1 2 3 4 5; do mission log "$custom" "spawned custom-$n (worker)"; done
+mission set "$custom" --branch linked
+custom_child=$(mission send "$custom" 'Dependent dev' --from-parent); custom_child=${custom_child%%:*}
+check 'configured dependency keeps parent start' grep -qx base-branch=linked "$dir/$custom_child.mission"
+check 'configured dependency lands parent on dev' grep -Fq "$custom must land into dev first" "$MISSION_SPAWN_ARGS"
+printf '[chain]\nbaseBranch = bad..branch\n' > "$config"
+check 'invalid configured branch rejected' reject send "$root" 'Invalid base'
+rm "$config"
 export MISSION_LIMIT=2
 check 'show uses configured limit' test "$(mission show "$second" --log 0 | tail -1)" = 'helpers 0/2'
 for n in 1 2; do mission log "$second" "spawned limited-$n (runner)"; done
 limited=$(mission send "$second" 'Configured limit')
 limited=${limited%%:*}
-check 'configured threshold creates next child' grep -Fqx "title=$root-3: Send feature" "$dir/$limited.mission"
+check 'configured threshold creates next child' grep -Fqx "title=$root-5: Send feature" "$dir/$limited.mission"
 check 'dependent send needs branch' reject send "$second" 'Missing branch' --from-parent
 export MISSION_LIMIT=invalid
 check 'invalid limit falls back' test "$(mission show "$limited" --log 0 | tail -1)" = 'helpers 0/5'
 export MISSION_LIMIT=0
 check 'zero limit falls back' test "$(mission show "$limited" --log 0 | tail -1)" = 'helpers 0/5'
 unset MISSION_LIMIT
+failed_id="M$((${limited#M} + 1))"
 export MISSION_SPAWN_FAIL=1
 check 'spawn failure returns nonzero' reject send "$root" 'Failed spawn'
-check 'spawn failure marked' grep -qx status=needs-decision "$dir/M22.mission"
-check 'spawn failure actionable log' grep -Fq 'send spawn failed; inspect any partial interface before retrying' "$dir/M22.log"
+check 'spawn failure marked' grep -qx status=needs-decision "$dir/$failed_id.mission"
+check 'spawn failure actionable log' grep -Fq 'send spawn failed; inspect any partial interface before retrying' "$dir/$failed_id.log"
 check 'spawn failure releases global lock' test ! -d "$dir/.lock"
 check 'spawn failure releases send lock' test ! -d "$dir/.send-$root.lock"
 unset MISSION_SPAWN_FAIL
