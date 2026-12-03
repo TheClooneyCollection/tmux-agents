@@ -5,7 +5,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 shopt -s nullglob
 files=("$here"/skills/*/SKILL.md)
-for skill in tmux-agents tmux-agents-setup tmux-agents-perf agent-chain; do
+for skill in tmux-agents tmux-agents-setup tmux-agents-perf agent-chain tmux-agents-roles tmux-agents-contribute; do
   if [ ! -f "$here/skills/$skill/SKILL.md" ]; then
     echo "FAIL  missing required skill: $skill"
     exit 1
