@@ -152,6 +152,20 @@ assert dict(path='docs/worktree.md',root='repo',source='set') in snapshot()['M1'
 record=tmp/'state/tmux-agents/missions/project/M1.mission'
 record.write_text(record.read_text().replace('worktree='+str(linked.resolve()),'worktree=../linked'))
 assert dict(path='docs/worktree.md',root='repo',source='set') in snapshot()['M1']['docs']
+# New home paths and old parent-relative records both keep the mission readable.
+home=tmp/'home';home.mkdir();(home/'plan.md').write_text('# Home plan')
+os.environ['HOME']=str(home)
+mission('set','M1','--doc','~/plan.md')
+with record.open('a') as f:
+ f.write('doc=../home/plan.md\ndoc-root=repo:../home/plan.md\n')
+docs=snapshot()['M1']['docs']
+assert dict(path='~/plan.md',root='repo',source='set') in docs
+assert dict(path='../home/plan.md',root='repo',source='set') in docs
+assert 'M1' in board()
+# A home path without a root marker must expand before repo classification.
+(repo/'docs/home-alias.md').write_text('# Home alias')
+with record.open('a') as f: f.write('doc=~/../project/docs/home-alias.md\n')
+assert dict(path='docs/home-alias.md',root='repo',source='set') in snapshot()['M1']['docs']
 mission('set','M1','--worktree',str(repo)); git('branch','-f','main',base)
 for n in range(55): git('commit','-qm',f'Bounded {n}','--allow-empty')
 assert len(snapshot()['M1']['commits'])==50

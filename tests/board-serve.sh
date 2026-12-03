@@ -433,6 +433,7 @@ initialized=false;responseData={view:'current',projects:[],start_project:'',proj
  module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
  repo=tmp/'doc-repo';repo.mkdir();(repo/'docs').mkdir()
  outside=tmp/'outside.md';outside.write_text('outside secret')
+ os.environ['HOME']=str(tmp)
  markdown_text='''# Plan
 
 A **bold** and *emphasized* paragraph with `inline <code>`.
@@ -463,7 +464,7 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
  (repo/'docs/large.md').write_bytes(b'x'*(module.DOC_LIMIT+1))
  (repo/'docs/link.md').symlink_to(outside)
  worktree=tmp/'doc-worktree';worktree.mkdir();(worktree/'work.md').write_text('# Worktree')
- files=['docs/missing.md','docs/plan.md','docs/next.md','docs/not-markdown.txt','docs/large.md','docs/link.md','../outside.md']
+ files=['docs/missing.md','docs/plan.md','docs/next.md','docs/not-markdown.txt','docs/large.md','docs/link.md','../outside.md','~/outside.md','~/doc-repo/docs/plan.md']
  docs=[dict(path=path,root='repo',source='set') for path in files]+[dict(path='work.md',root='worktree',source='set')]
  report='m123456789abc';expiry=int(time.time())+600
  reports=tmp/'state/tmux-agents/doc-test/messages';reports.mkdir(parents=True)
@@ -514,6 +515,7 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
    assert expected in rendered,expected
   assert '<script>alert' not in rendered and 'href="javascript:' not in rendered
   assert 'href="missing.md"' not in rendered
+  assert document_response(path='~/doc-repo/docs/plan.md',root='repo')[0]==200
   assert document_response(path='work.md',root='worktree')[0]==200
   assert document_response(report=report)[0]==200
   for params in [dict(path=path) for path in ['docs/private.md','../outside.md',str(outside),'docs/link.md','docs/not-markdown.txt','docs/large.md','docs/../docs/plan.md']]+[dict(report=r) for r in [expired,linked,'m000000000000','../outside']]+[dict(path='work.md',root='repo')]:
@@ -524,6 +526,7 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
    (dict(path='docs/not-markdown.txt'),'Not a Markdown file'),
    (dict(path='docs/link.md'),'This document is outside its registered root'),
    (dict(path='../outside.md'),'This document is outside its registered root'),
+   (dict(path='~/outside.md'),'This document is outside its registered root'),
    (dict(path='docs/large.md'),'This document could not be read'),
    (dict(report=expired),'This report is not registered or has expired')]:
    code,reason_page=document_response(**params,view='timeline')
