@@ -392,6 +392,6 @@ if [ -n "$notify" ] && { [ "$command" != set ] || [ "$old_status" != "$new_statu
   [ "$command" != 'done' ] || text="$id done: ${args[1]}"
   mode=--note
   [ "$notice" = 0 ] || mode=--notice
-  "$here/tmux-ask" --from "$from" "$mode" "$notify" "$text" ||
+  TMUX_ASK_SKIP_AUTO_LOG=1 "$here/tmux-ask" --from "$from" "$mode" "$notify" "$text" ||
     die "mission saved, but notification to '$notify' failed; retry the notification only"
 fi

@@ -345,6 +345,35 @@ for entry,summary in zip(entries[3:5],['auto retained note','自动 retained rep
 other=Path(sys.argv[2]).read_text()
 assert other.count('explicit mission wins')==other.count('explicit report wins')==1,other
 PYAUTO
+# Mission notifications deliver notes/notices without duplicating source entries.
+notify_mission="$("$B/tmux-agents-mission" add --from sender 'Notify once')"
+tmux set -p -t %0 @mission "$notify_mission"
+"$B/tmux-agents-mission" set --from sender "$notify_mission" --status active --notify receiver
+"$B/tmux-agents-mission" set --from sender "$notify_mission" --status plan-ready --notify receiver --notice
+"$B/tmux-agents-mission" 'done' --from sender "$notify_mission" 'Finished once' --notify receiver
+python3 - "$(mission_directory)/$notify_mission.log" <<'PYNOTIFY'
+import sys
+from pathlib import Path
+entries=[line.split('\t',3) for line in Path(sys.argv[1]).read_text().splitlines()]
+assert [e[2] for e in entries]==['status','status','done'],entries
+PYNOTIFY
+"$B/tmux-notes" --from receiver --all >"$tmp/notification-notes"
+grep -Fq "$notify_mission status: design -> active" "$tmp/notification-notes" || fail 'status notification missing'
+grep -Fq "$notify_mission done: Finished once" "$tmp/notification-notes" || fail 'done notification missing'
+# An inherited logging failure must not block the activity chip or work state.
+tmux set -p -t %0 @mission "$auto_mission"
+cp "$(mission_directory)/$auto_mission.log" "$tmp/before-failed-report"
+mkdir "$(mission_directory)/.lock"
+"$B/tmux-agent-report" --from sender 'Report despite busy mission' >"$tmp/report-out" 2>"$tmp/report-error"
+rmdir "$(mission_directory)/.lock"
+grep -Fq 'continuing report' "$tmp/report-error" || fail 'missing inherited failure warning'
+[ "$(tmux show-option -pqv -t %0 @activity)" = 'Report despite busy mission' ] || fail 'busy mission blocked chip'
+[ "$(tmux show-option -pqv -t %0 @state)" = working ] || fail 'busy mission blocked work state'
+cmp "$tmp/before-failed-report" "$(mission_directory)/$auto_mission.log" || fail 'failed logging changed mission'
+tmux set -p -t %0 @mission M999
+"$B/tmux-agent-report" --from sender 'Report despite missing mission' >"$tmp/report-out" 2>"$tmp/report-error"
+grep -Fq 'continuing report' "$tmp/report-error" || fail 'missing stale mission warning'
+[ "$(tmux show-option -pqv -t %0 @activity)" = 'Report despite missing mission' ] || fail 'stale mission blocked chip'
 tmux set -pu -t %0 @mission
 tmux set -pu -t %1 @mission
 cp "$(mission_directory)/$auto_mission.log" "$tmp/untagged"
