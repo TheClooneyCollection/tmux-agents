@@ -16,7 +16,7 @@ tmux-agents mission list --from my-agent --all --tsv
 
 Register a plan or report with `tmux-agents mission set M1 --from my-agent --doc PATH`. Set `--worktree PATH` when the documents belong to a separate worktree. Record a decision with `mission log ... --kind decision`; it also returns a mission needing a decision to active.
 
-Details: [mission fields, document paths and logs](../reference/missions.md).
+Details: [mission fields, document paths and logs](../reference/missions/README.md).
 
 ## Mission board
 
@@ -58,7 +58,7 @@ Open Tailscale's HTTPS URL on a phone in your tailnet. Follow [Tailscale Serve s
 
 Add `--watch` to the first command to run both boards. Quitting watch stops its web server; a standalone server stops with Ctrl-C.
 
-Details: [board JSON, URLs and server behavior](../reference/board.md).
+Details: [board JSON, URLs and server behavior](../reference/board/README.md).
 
 ## Screenshots
 

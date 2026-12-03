@@ -177,7 +177,7 @@ Update these:
 
 - DESIGN.md, `docs/design/state-and-protocol.md` (including the notice-turn rule) and `docs/design/sub-agents.md`
 - the guide, and the list-layout description of worked time
-- `docs/reference/configuration.md`, which tells a Codex main to use `--local` / `--local-done`
+- `docs/reference/configuration/README.md`, which tells a Codex main to use `--local` / `--local-done`
 - both READMEs where they mention request IDs
 - the CHANGELOG
 

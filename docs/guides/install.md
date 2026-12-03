@@ -50,4 +50,4 @@ Update the actual installed checkout: on a branch, use `git pull --ff-only`; for
 
 Run `./install.sh --home /tmp/tmux-agents-home` to try the installer in a separate home; add `--dry-run` to preview.
 
-Details: [installer guards and account discovery](../reference/commands.md#installation).
+Details: [installer guards and account discovery](../reference/commands/installation.md#installation).

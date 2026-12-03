@@ -1,11 +1,11 @@
-# Mission reference
+# Project mission records
 
 ## Project missions
 
 Trusted panes infer the author and default owner. Supply `--from NAME` for unpinned
 Codex or offline use without a running tmux server, as in these examples:
 
-See the [mission workflow](../guides/missions.md#project-missions) for command examples.
+See the [mission workflow](../../guides/missions.md#project-missions) for command examples.
 
 `add` prints the allocated ID. `add` and `set` accept `--goal TEXT` (empty clears it). `set` changes title, owner, status, branch or worktree;
 status changes also append a progress log. `log` accepts progress (default), decision,
@@ -53,7 +53,3 @@ Values cannot contain tabs or line breaks. For text starting with `--`, put all
 options first, then `--` and the positional arguments, for example:
 `tmux-agents mission add --from my-agent -- "--flag documentation"`.
 Lists use numeric ID order; allocation also reserves IDs with surviving log files.
-
-## Status notifications
-
-`tmux-agents mission set ID --status S [--notify PEER] [--notice]` changes state and optionally sends a note, or a notice with `--notice`. The default notification is `ID status: old -> new`. `mission done ID "report path or summary" [--notify NAME]` marks done, logs completion and optionally sends a note. `tmux-ask --note PEER --mission ID "progress"` and `tmux-agent-report --mission ID "progress"` also append local mission progress; `mission log ID TEXT --kind K` remains available. Logging `--kind decision` clears `needs-decision` to `active`, appends the usual status-change entry under the same lock and prints the transition. Other statuses and log kinds leave status unchanged. Routine updates are notes; send the awaited completion reply separately. Main dismisses the team only after that reply, once changes are landed and checks complete. See the [chain skill](../../skills/agent-chain/SKILL.md#missions) for the approval and landing flow.

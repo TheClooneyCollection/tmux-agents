@@ -80,7 +80,7 @@ cd tmux-agents
 ## 更多资料
 
 - [使用指南](docs/guide.md)：任务、消息、导航和命令。
-- [配置](docs/reference/configuration.md)：快捷键、角色和 Codex 账号。
+- [配置](docs/reference/configuration/README.md)：快捷键、角色和 Codex 账号。
 - [Agent 支持](docs/guides/agents.md)：Claude 和 Codex 支持完整功能，其他 agent 提供有限支持。
 - [性能](docs/guides/performance.md)：popup 打开慢时的排查方法。
 

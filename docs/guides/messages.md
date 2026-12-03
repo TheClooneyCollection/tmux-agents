@@ -39,4 +39,4 @@ MSG
 
 Codex agents use one quoted multi-line positional argument; see the [agent messaging instructions](../../skills/tmux-agents/SKILL.md#long-messages).
 
-Details: [delivery and notes](../reference/commands.md#how-messages-flow), [input rules](../reference/commands.md#standard-input), [digest interval](../reference/configuration.md#note-digests).
+Details: [delivery and notes](../reference/commands/messages.md#how-messages-flow), [input rules](../reference/commands/messages.md#standard-input), [digest interval](../reference/configuration/interaction.md#note-digests).

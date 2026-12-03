@@ -4,7 +4,7 @@ Part of the [design notes](../../DESIGN.md).
 
 Agents are told (skill, Claude memory, `~/.codex/AGENTS.md`) to use `tmux-spawn` wherever they would use a built-in sub agent. Built-in subagents can't be switched off, so this is an instruction, not enforcement.
 
-User settings below also have `@tmux_agents_*` options; environment overrides win. See the [configuration table](../reference/configuration.md).
+User settings below also have `@tmux_agents_*` options; environment overrides win. See the [configuration table](../reference/configuration/README.md).
 
 ## Spawning
 
