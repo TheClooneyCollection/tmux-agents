@@ -34,6 +34,8 @@ Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/age
 
 > 请按照 https://github.com/TheClooneyCollection/tmux-agents/blob/main/skills/tmux-agents-setup/SKILL.md 帮我安装 tmux-agents
 
+想为各个角色选择 agent 和模型参数，可以请 agent 使用 [tmux-agents-roles](skills/tmux-agents-roles/SKILL.md) 技能。
+
 ### 手动安装
 
 需要 tmux 3.2+ 和 bash；agent 列表与命令选择器还需要 fzf。
