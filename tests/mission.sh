@@ -565,10 +565,15 @@ PYTEST
 mission set "$plain" --title "$root-40: Legacy child" --status 'done'
 legacy_reserved=$(mission send "$root" 'After legacy label'); legacy_reserved=${legacy_reserved%%:*}
 check 'legacy title reserves child sequence' test "$legacy_reserved" = "$root-41"
-# Malformed bytes cannot produce Perl diagnostics or prevent task delivery.
+# Malformed bytes must survive dispatch and inherited-doc filtering without
+# diagnostics (GNU awk warns on index/substr in a multibyte locale).
 malformed=$(mission send "$root" $'Task \xff title' 2> "$tmp/malformed-stderr"); malformed=${malformed%%:*}
+check 'malformed UTF-8 goal retains original bytes' env LC_ALL=C grep -Fqx "goal=Continues $root. "$'Task \xff title' "$dir/$malformed.mission"
+check 'malformed UTF-8 brief retains original bytes' env LC_ALL=C grep -Fq $'Task \xff title' "$MISSION_SPAWN_ARGS.body"
+check 'malformed UTF-8 child inherits document' grep -Fqx 'doc=sub/docs/a b.md' "$dir/$malformed.mission"
 check 'malformed UTF-8 title uses replacement character' grep -Fqx 'title=Task � title' "$dir/$malformed.mission"
-check 'malformed UTF-8 produces no diagnostic' test "$(cat "$tmp/malformed-stderr")" = "spawned stub (%99) as stub-$malformed-interface, hidden"
+printf 'spawned stub (%%99) as stub-%s-interface, hidden\n' "$malformed" > "$tmp/expected-malformed-stderr"
+check 'malformed UTF-8 produces no diagnostic' diff -u "$tmp/expected-malformed-stderr" "$tmp/malformed-stderr"
 # Notify uses a sibling executable; copy the command with a recording boundary.
 mkdir -p "$tmp/notify-bin"
 cp "$here/bin/tmux-agents" "$here/bin/tmux-agents-mission" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux-agents-board-git.pl" "$tmp/notify-bin/"
