@@ -34,6 +34,8 @@ Ask Claude Code or Codex:
 
 > Install tmux-agents for me by following https://github.com/TheClooneyCollection/tmux-agents/blob/main/skills/tmux-agents-setup/SKILL.md
 
+To choose agents and model arguments for each role, ask for the [tmux-agents-roles](skills/tmux-agents-roles/SKILL.md) skill.
+
 ### By hand
 
 Requires tmux 3.2+, bash and, for the agent list and command picker, fzf.

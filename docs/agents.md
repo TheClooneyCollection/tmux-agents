@@ -8,6 +8,13 @@ Claude, Codex and configured Codex profiles have full integration today, with th
 
 Prefer `tmux-spawn --role ROLE` for chain helpers. A user-requested agent override can precede options. After `--role ROLE`, only `claude`, `codex` or configured profiles are recognized as agent selectors; other executable overrides must precede options. Inspect the printed resolution and any role-args warning. A leading single word is validated as an agent selector; use the existing options-first task form for a bare task instead. `tmux-agents start AGENT -- ...` and `tmux-spawn AGENT [options] -- ARGS...` pass explicit agent arguments through unchanged; spawn records them and restores them on resume. Other executables receive no injected initial prompt and no Claude/Codex flags, but still receive arguments after `--`. Validation by `chain-config` does not run the executable, and its role/value/source output is unchanged.
 
+## Known agents
+
+Rows come from contributors and record verified configurations for the tested CLI version. No configurations have been contributed yet; an entry here does not imply full adapter support.
+
+| Agent | Model args | Effort args | Tested version |
+| --- | --- | --- | --- |
+
 ## Capabilities
 
 | Capability | Claude/Codex and configured profiles | Other executables |
@@ -70,7 +77,7 @@ Waiting logic is unchanged: a live untracked child can leave a tracked parent wo
 
 ## Contributing full support
 
-PRs adding full support for more agents are welcome. A full integration should document and test:
+PRs adding full support for more agents are welcome. Use [tmux-agents-contribute](../skills/tmux-agents-contribute/SKILL.md) to prepare a contribution from a clone or download and open a PR against `dev`. A full integration should document and test:
 
 - Launch arguments, initial prompt handling and readiness behavior.
 - Turn and permission hooks, or equivalent lifecycle events, including worked-time accounting.
