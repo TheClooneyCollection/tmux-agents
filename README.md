@@ -16,93 +16,17 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**Contents:** [Core ideas](#core-ideas) · [Screenshots](#screenshots) · [Run a team](#run-a-team) · [Install](#install) · [Quick start](#quick-start) · [Configuration](#configuration) · [Common use cases](#common-use-cases) · [Keys](#keys) · [Commands](#commands) · [Contributing](#contributing)
+<p align="center"><img src="docs/mission-board.png" width="640" alt="Main agent beside the live mission board"></p>
 
-- **Lead a team.** Talk to a main agent that coordinates [missions and their owners](docs/guide.md#project-missions), with workers, reviewers, runners and researchers chosen through [configured roles](docs/guide.md#sub-agents).
-- **Follow every mission.** The [live board](docs/guide.md#mission-board) shows each mission's tagged agents, models, states and progress: `tmux-agents board --watch`.
-- **Step in anytime.** [Preview helpers](docs/guide.md#watch-and-navigate), answer prompts or [open an agent's pane](docs/guide.md#opening-an-agent) to give direction.
-- **Keep context.** Check [team status](docs/guide.md#status-and-resuming), exchange [quiet progress notes](docs/guide.md#how-messages-flow) and [reopen saved conversations](docs/guide.md#close-and-reopen).
+<p align="center">Talk to the main agent while the board tracks the team's missions.</p>
 
-Claude and Codex have full support; other agents have [limited support](docs/agents.md). Contributions are more than welcome, see [Contributing](#contributing).
+- **One conversation, a team at work.** Give the main a goal; it coordinates missions and the helpers doing the work.
+- **Keep every conversation within reach.** Agents live in real tmux panes you can preview, open and steer.
+- **See what is happening.** Follow progress on the board and open any agent's pane when you want to step in.
+- **Choose models by role.** Use different models for implementation, review and routine tasks. Quiet progress notes keep updates out of the main conversation.
+- **Keep it local.** Scripts on top of tmux, with persistent state in plain files and an optional web board.
 
-## Core ideas
-
-- **Calm by default, yet always traceable.** The [board](docs/guide.md#mission-board) shows each mission and its agent tree; history, done missions and hidden agents are a key away.
-- **Visible and steerable.** Every agent is a real tmux pane you can see ([`prefix + a`](docs/guide.md#watch-and-navigate)), open, answer or redirect at any time.
-- **Cheap to run.** The main agent only coordinates at a high level. The rest of the work goes to [role agents](docs/guide.md#sub-agents) on models sized for each job, and progress travels as [quiet notes](docs/guide.md#how-messages-flow), not full replies.
-- **Local and plain.** Persistent state is files on disk and the tools are scripts on top of tmux: no database or separate service to manage. The optional web board listens only when you ask for it.
-
-## Screenshots
-
-<p align="center">
-  <img src="docs/mission-board.png" width="640" alt="Mission board with missions, tagged agents, agent models, states and latest progress">
-</p>
-
-<p align="center">Talk to your main agent (left pane) while the live board (right pane) tracks the team’s missions.</p>
-
-<details>
-<summary>More screenshots: messages between agents, the agent list and the web board</summary>
-
-<p align="center">
-  <img src="docs/message-request.png" width="360" alt="A request from Claude arriving in Codex's pane">
-  <img src="docs/message-reply.png" width="360" alt="Codex's reply arriving back in Claude's pane">
-</p>
-
-<p align="center">Claude asks Codex for a review, and the reply comes back as a new message.</p>
-
-<p align="center">
-  <img src="docs/agent-list.png" width="360" alt="The agent list: sub agents with their status and parent, and a live preview of the selected one">
-  <img src="docs/popup.png" width="360" alt="A hidden Codex sub agent opened in a popup from the list">
-</p>
-
-<p align="center"><code>prefix + a</code> lists your sub agents and hidden members with a live preview; members show <code>member of</code> their owner. Open one in a popup to answer it or give direction.</p>
-
-<p align="center">
-  <img src="docs/web-board.png" width="480" alt="The read-only web mission board on a desktop">
-  <img src="docs/web-board-phone.png" width="180" alt="The read-only web mission board on a phone">
-</p>
-
-<p align="center">The read-only web board, on a desktop and on a phone over Tailscale.</p>
-
-</details>
-
-## Run a team
-
-Start a team, then watch it:
-
-```sh
-tmux-agents start chain
-tmux-agents board --watch
-```
-
-Pick a project, Running or All projects; share the current scope, layout and open dossier in the URL, and use browser Back/Forward to return.
-
-The web board offers **List**, **Lanes** and **Timeline**, shared light/dark themes, and emoji-and-name agent chips, and mission dossiers with goals, a Team timeline filter and readable docs.
-
-Register existing docs with `mission add/set --doc PATH` and worktrees with `--worktree PATH`; both resolve from your current directory. The [mission guide](docs/guide.md#project-missions) explains stored paths and removal. Unavailable web docs explain why and link back to the dossier.
-
-Done agents fold by default. An unfinished mission with only done agents keeps its most recently active agent visible. Press `d` in watch or use **Show done agents** on the web to reveal all.
-
-Press `r` in watch (or use `--running`) to show active work across projects: working, needs-you, permission and message-waiting agents with their ancestors. Missions need active work in a tagged agent or owner tree; idle-only projects disappear.
-
-To check the read-only board from your phone (Python 3 required):
-
-```sh
-tmux-agents board --serve 8765
-tailscale serve --bg http://127.0.0.1:8765
-```
-
-Add `--watch` to the first command to keep the terminal board open too; its footer shows the address, and quitting watch stops the server. Run the second command in another terminal, then open Tailscale's printed HTTPS URL on your phone. The board binds only to `127.0.0.1` (default port `8765`); tmux-agents never runs Tailscale itself. See the [board views and history](docs/guide.md#mission-board) and [Tailscale Serve documentation](https://tailscale.com/docs/reference/tailscale-cli/serve).
-
-A chain is your team: one main agent you talk to, plus the helpers it spawns by role.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-w03-dark.png">
-    <img src="docs/brand/hero-w03-light.png" width="480" alt="A main agent sending work to three helper agents and receiving their replies">
-  </picture>
-  <br><sub><b>Mission control: one main, every helper on track</b></sub>
-</p>
+Claude and Codex have full support; other agents have [limited support](docs/agents.md).
 
 ## Install
 
@@ -122,10 +46,6 @@ cd tmux-agents
 
 Follow the installer's printed steps to configure tmux, PATH and Claude permissions. See [installation and upgrades](docs/guide.md#installation) for details and skills CLI installation.
 
-### If popups feel slow
-
-Ask your agent to “find out why tmux-agents is slow”, or follow the [performance guide](docs/performance.md).
-
 ## Quick start
 
 In tmux:
@@ -135,49 +55,32 @@ In tmux:
 3. Give the main a goal, such as “add parser tests and arrange a review”. Watch it open missions and spawn helpers on the board.
 4. Press `prefix + a` to preview a helper, or open it to give direction.
 
-Use `tmux-agents start main` to launch the configured main in the current pane, or `tmux-agents start main -- --resume ID` to resume Claude. Role launches use the configured agent and arguments with the exact name `<project>-<role>`; `--name NAME` overrides it and `-- ARGS` replaces role arguments. For an explicit agent, use `tmux-agents start AGENT --role ROLE`.
+## How I use it
 
-Check configured roles and model arguments with `tmux-agents chain-config --args`. See [starting agents](docs/guide.md#starting-agents).
+### One main, several missions
 
-For daily use, reopen your projects and their main agents with `tmux-agents main-sequence`, which [automatically saves your window order and current main conversations](docs/guide.md#project-launchers), then restores each main beside its project board and a shell. Run `tmux-agents main-sequence diff` to compare the saved configuration with the live group without changing either.
+I keep a main agent for each project. I give it a few goals, such as adding tests, reviewing a change and following CI, and let it coordinate several missions. The board sits beside our conversation so I can see who is working and who needs me.
 
-## Configuration
+### Step in when it helps
 
-See [settings and defaults](docs/configuration.md), including shortcuts, chain roles and Codex accounts.
+The board gives me the overview. prefix + a gives me a live preview of individual helpers; I open a pane when I want to answer a question or change direction.
 
-## Common use cases
+<p align="center"><img src="docs/mission-board.png" width="640" alt="Main agent beside the live mission board"></p>
 
-- **Lead a team:** “plan the parser rewrite and have a worker add tests”. The main opens a mission and hands it to helpers; follow it with `tmux-agents board --watch`. [Project missions](docs/guide.md#project-missions).
-- **Second opinion:** “connect codex and ask it to review this diff”. [Connecting agents](docs/guide.md#connecting-agents).
-- **Reopen a workspace:** launch teams, shells and command windows in your configured order. [Project launchers](docs/guide.md#project-launchers).
-- **Follow CI:** `tmux-agents ci --watch` summarizes GitHub Actions results. [Checking CI](docs/guide.md#checking-ci).
-- **Project commands:** `prefix + C-s` picks or runs a command; `prefix + S` opens a shell. [Shell panes](docs/guide.md#shell-panes).
+### Come back to the same workspace
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-s01-dark.png">
-    <img src="docs/brand/hero-s01-light.png" width="360" alt="Four agent teams, each a group of tmux panes, passing messages between them">
-  </picture>
-  <br><sub><b>Agent chaos: scattered sessions, crossed wires</b></sub>
-</p>
+I run tmux-agents main-sequence to reopen my projects with their main conversations, boards and shells. It saves window order and current main conversations along the way.
 
-## Keys
+When I leave my desk, the read-only web board lets me check progress on my phone over Tailscale. [Set up the phone board](docs/guide.md#phone-board).
 
-| Key | Action |
-| --- | --- |
-| `prefix + a` | Agent list with live preview |
-| `prefix + A` | Connect panes |
-| `prefix + C-s` | Pick or type a command |
-| `prefix + S` | Open a shell popup |
-| `prefix + d` | Leave the popup, keeping its pane running; close the list when in it |
+<p align="center"><img src="docs/web-board-phone.png" width="220" alt="Check mission progress from a phone"></p>
 
-In the list: `enter` opens an agent, `ctrl-o` jumps to it, and `ctrl-x` dismisses it. See [navigation](docs/guide.md#watch-and-navigate) and [status indicators](docs/guide.md#states-and-worked-time).
+## More
 
-## Commands
-
-`tmux-ask` and `tmux-spawn`: choose one message source: positional text, stdin, or `--message-file`. Positional text plus non-empty stdin is an error; empty stdin is allowed, and an open idle pipe is not awaited. Stdin-only input must finish within two seconds; input is read before queue locks, whose acquisition times out after five seconds. See [brief delivery](docs/agents.md#sending-the-first-task).
-
-Agents run the messaging and helper commands for you. Each command takes `--help`; see the [command reference](docs/guide.md#commands). Implementation details live in [DESIGN.md](DESIGN.md).
+- [Guide](docs/guide.md): missions, messages, navigation and commands.
+- [Configuration](docs/configuration.md): shortcuts, roles and Codex accounts.
+- [Agent support](docs/agents.md): Claude and Codex have full support; other agents have limited support.
+- [Performance](docs/performance.md): help if popups feel slow.
 
 ## Contributing
 
