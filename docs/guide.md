@@ -32,7 +32,7 @@ Ask an agent to coordinate work, or use the commands and shortcuts yourself.
 - Lead a team. Say to main: “plan the parser rewrite and have a worker add tests”. Follow its [missions](guides/missions.md).
 - Get a second opinion. Say to your agent: “connect codex and ask it to review this diff”. See [messages](guides/messages.md).
 - Return to work: restore projects, agents and shells with [main-sequence](guides/workspace.md#project-launchers).
-- Check CI: run `tmux-agents ci --watch` in the repository. See [CI results](reference/commands.md#checking-ci).
+- Check CI: run `tmux-agents ci --watch` in the repository. See [CI results](reference/commands/shell-and-ci.md#checking-ci).
 - Run a project command: use `prefix + C-s`, or open a shell with `prefix + S`. See [shell popups](guides/shell.md).
 
 <p align="center">
@@ -101,6 +101,6 @@ The performance guide separates shell costs from list building and popup dispatc
 
 ## Reference and design
 
-For exact behavior, use the [command reference](reference/commands.md), [configuration](reference/configuration.md), [board](reference/board.md), [mission records](reference/missions.md) and [main-sequence format](reference/main-sequence.md).
+For exact behavior, use the [command reference](reference/commands/README.md), [configuration](reference/configuration/README.md), [board](reference/board/README.md), [mission records](reference/missions/README.md) and [main-sequence format](reference/main-sequence/README.md).
 
 Implementation and recovery notes live in [DESIGN.md](../DESIGN.md). The [tmux-agents skill](../skills/tmux-agents/SKILL.md) and [chain skill](../skills/agent-chain/SKILL.md) describe how agents coordinate.
