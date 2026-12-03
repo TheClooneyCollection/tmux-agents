@@ -12,6 +12,7 @@
 - Batch mission landings on `main` or `dev` without per-landing CI waits; one fresh runner checks the final branch heads and failures become fix missions.
 - agent-chain: after an interface spawns 5 helpers, route new work to a fresh interface in a separately branched sub-mission while the original finishes its assigned work.
 - agent-chain: after an interface spawns 5 helpers, route new work to a fresh interface in a separately branched sub-mission while the original finishes its assigned work.
+- Configure the chain base branch per project for mission dispatch, landing instructions and board Git views; defaults to `main`.
 - Add `mission send` as the chain task entry point: start or replace an interface, send it a request, or open a separately branched sub-mission at the helper limit. `mission show` displays `helpers N/LIMIT`; configure the default limit of 5 with `@tmux_agents_interface_limit`.
 
 ## v2.8.1 (2026-12-03)

@@ -87,6 +87,8 @@ When I leave my desk, the read-only web board lets me check progress on my phone
 
 `main` is the stable branch. Branch from `dev` and target `dev` with pull requests.
 
+Chain tooling uses [the project base branch](docs/reference/configuration/projects.md#project-base-branch), default `main`; this repository sets `dev` in `.tmux-agents.conf`.
+
 Contributions are more than welcome: bug reports, docs fixes, new features, or [full support for another agent](docs/guides/agents.md#contributing-full-support).
 
 - Open an issue to discuss larger changes before a PR.

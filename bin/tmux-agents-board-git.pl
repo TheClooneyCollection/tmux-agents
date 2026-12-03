@@ -43,9 +43,12 @@ sub board_git_data {
  # Refs are validated independently before use as revisions; names never become options.
  my $head=board_git_read($repo,'rev-parse','--verify','--end-of-options',($branch || 'HEAD'). '^{commit}');
  return {commits=>[],docs=>[]} unless $head =~ /^[0-9a-f]{40,64}$/;
- my $default=board_git_read($repo,'symbolic-ref','--quiet','refs/remotes/origin/HEAD');
+ my $root=board_git_read($repo,'rev-parse','--show-toplevel');
+ my $config="$root/.tmux-agents.conf";
+ my $branch_base=(-f $config ? board_git_read($repo,'config','--file',$config,'--get','chain.baseBranch') : '') || 'main';
+ my $valid=board_git_read($repo,'check-ref-format','--normalize',"refs/heads/$branch_base") eq "refs/heads/$branch_base";
  my $base='';
- for my $ref (grep { $_ ne '' } ($default,'refs/heads/main','refs/heads/master','refs/remotes/origin/main','refs/remotes/origin/master')) {
+ for my $ref ($valid ? ("refs/heads/$branch_base","refs/remotes/origin/$branch_base") : ()) {
   $base=board_git_read($repo,'rev-parse','--verify','--end-of-options',"$ref\^{commit}");
   last if $base =~ /^[0-9a-f]{40,64}$/;
  }
