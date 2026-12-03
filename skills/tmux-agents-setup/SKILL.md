@@ -5,81 +5,44 @@ description: Install, update or configure tmux-agents for the user, then walk th
 
 # Setting up tmux-agents
 
-You are installing tmux-agents for the user and then showing them how to use it. Go step by step and keep the user in the loop:
+Configure it for the user, then guide them through daily use.
 
-- Before changing any file outside the tmux-agents checkout, show the exact change and wait for a yes. Back a file up before editing it.
-- Never kill, restart or rename the user's tmux sessions. During configuration, only run `tmux source-file` against their tmux server, after they agree. During the quick start, follow the `tmux-agents` skill for the connections, messages and agent launches the user requests.
-- Don't install system packages yourself; tell the user the command.
+- For every file change outside the checkout, show the exact diff or lines, ask once for approval, then back up existing files, apply the change yourself and verify it. Batch related changes into one approval; skip settings already correct. This includes installer writes and every required or optional configuration item below.
+- Never kill, restart or rename the user's tmux sessions. During configuration, only run `tmux source-file` against their server, after approval; for requested tour launches and messages, follow [tmux-agents](../tmux-agents/SKILL.md).
+- Never install system packages yourself; give the user the command.
 
-If tmux-agents is already installed (`command -v tmux-spawn` finds it and `tmux list-keys | grep tmux-agents` shows the bindings), still check fzf as below, then skip to the quick start, or to updating if the user asked for that.
+Already installed (`command -v tmux-spawn` and `tmux list-keys | grep tmux-agents` succeed): still check fzf, then follow [quick-start.md](quick-start.md), or step 2 for an update. For a configuration request, continue at step 4.
 
 ## 1. Check
 
-- `tmux -V` is 3.2 or newer, and `git` and `bash` exist. Run `command -v fzf`: the agent list (`prefix + a`) requires it. If missing, give a nonfatal note with `brew install fzf` (macOS) or `apt install fzf` (Debian/Ubuntu). Continue installation; other commands work without it, including the `tmux-connect` fallback picker. Do not install packages yourself.
-- The user's shell: `basename "$SHELL"` (fish, zsh, bash).
-- Which agents they use: `command -v claude codex`.
-- Whether you are inside tmux (`$TMUX` set). The quick start needs tmux.
+Confirm `tmux -V` is 3.2 or newer and `git` and `bash` exist; identify the shell with `basename "$SHELL"`, available agents with `command -v claude codex`, and whether `$TMUX` is set. The tour needs tmux. Check `command -v fzf`: if missing, give `brew install fzf` (macOS) or `apt install fzf` (Debian/Ubuntu), then continue; only the agent list requires it.
 
-## 2. Get the code
+## 2. Get the code or update
 
-Clone into `~/.local/share/tmux-agents` unless the user wants another place:
-
-```sh
-git clone https://github.com/TheClooneyCollection/tmux-agents.git ~/.local/share/tmux-agents
-```
-
-If it is already installed, update the actual installed checkout, not a separate development checkout:
-
-- On a branch, run `git pull --ff-only` there.
-- For a detached/tag install, run `git fetch --tags`, then `git checkout <new-tag>` for the new tag the user chooses.
-
-Then run the installer from that same checkout as below to refresh rules and rebuild skill links, including links to the old `skills/claude/` and `skills/codex/` folders.
+Clone with `git clone https://github.com/TheClooneyCollection/tmux-agents.git ~/.local/share/tmux-agents`, unless the user chooses another location. For updates, use the actual installed checkout: `git pull --ff-only` on a branch, or `git fetch --tags` then `git checkout <new-tag>` for the user's chosen tag on a detached install. Confirm the checkout and revision before installing from it.
 
 ## 3. Run install.sh
 
-Run `./install.sh --dry-run` from the checkout, summarize what it will link and copy, then run `./install.sh`.
+Run `./install.sh --dry-run` there; show its planned links and copies for approval, then run `./install.sh` and check the reported destinations.
 
-- The installer refuses linked worktrees and destinations or Codex homes outside `$HOME`, even in `--dry-run`. For a trial, use `--home DIR`. Otherwise show what blocked it and ask before re-running with `--force`.
-- `skipped ...: exists and isn't a link` means a real file or directory occupies a link destination. Show it and ask before re-running with `--force`, which backs it up as `DEST.bak.YYYYmmddHHMMSS` before creating the link.
-- The installer does not migrate the skills CLI canonical copies (such as `~/.agents/skills/`) or its lock metadata. CLI copies and checkout links can coexist and diverge; managing those duplicate sources is outside this installer's scope and remains the user's responsibility.
-- If they use more than one Codex account, ask for the homes, and run it with `TMUX_AGENTS_CODEX_HOMES="name=$HOME/.codex-name ..."` so every account gets the skills (including agent-chain) and the real rules file. Create a new profile home before rerunning the installer; setting `CODEX_HOME` or adding a profile mapping alone does not install these files. The query permission is scoped to `tmux-agents chain-config`, not every `tmux-agents` subcommand.
+- Linked worktrees and destinations or Codex homes outside `$HOME` are refused, even in dry-run mode. Use `--home DIR` for a trial; explain a refusal before proposing `--force`.
+- A real file at a link destination needs an approved `--force`, which backs it up as `DEST.bak.YYYYmmddHHMMSS`.
+- For several Codex accounts, collect their homes and install for each via `TMUX_AGENTS_CODEX_HOMES`; follow [More than one Codex account](../../docs/guides/agents.md#more-than-one-codex-account) and [Installation](../../docs/guides/install.md). Verify each home's skills and rules.
 
 ## 4. Configure
 
-One item at a time; skip what is already in place. See [Configuration](../../docs/reference/configuration/README.md) for user settings, defaults and environment overrides.
+Use the approval, backup, agent-applies and verification workflow above for **every** item, including optional ones. Read [Configuration](../../docs/reference/configuration/README.md) for settings; prepare related edits together.
 
-1. **tmux.** Add `source-file <checkout>/tmux/tmux-agents.conf` to the user's tmux config (`~/.tmux.conf`, or `~/.config/tmux/tmux.conf` if that is the one they use). If the commands were linked somewhere other than `~/.local/bin`, put `%hidden TMUX_AGENTS_BIN="<that dir>"` on the line before. Then offer to reload it with `tmux source-file <config>`.
-2. **PATH.** If `command -v tmux-ask` finds nothing, add `~/.local/bin`: `fish_add_path ~/.local/bin` for fish, or `export PATH="$HOME/.local/bin:$PATH"` in `~/.zshrc` / `~/.bashrc`.
-3. **Claude** (if they use it). Merge the `permissions.allow` entries from `<checkout>/integrations/claude/settings.json` into `~/.claude/settings.json`: keep everything already there, add only the missing entries, and write valid JSON with a script (python3 or jq), not by hand.
-4. **Agent launch.** Recommend `tmux-agents start claude`, `tmux-agents start codex` or `tmux-agents start PROFILE` inside tmux. The launcher supplies identity pins and turn hooks per process; do not add global hooks to Claude settings or Codex config. It runs in the current pane, keeps the agent's permission defaults and returns to the shell on exit. A Codex wrapper is optional for users who type `codex` directly; it pins identity only and does not enable tracking:
-   - fish: copy `<checkout>/integrations/fish/functions/*.fish` into `~/.config/fish/functions/`. If they already have a `codex.fish`, show both and ask.
-   - zsh/bash: add `source <checkout>/integrations/sh/codex.sh` to `~/.zshrc` / `~/.bashrc`.
-5. **Project launchers.** Ask whether they want help configuring frequently used projects. Ask for an optional Git scan root and store their choice as `@tmux_agents_chain_scan_root` in their tmux config; leaving it unset disables scanning, and no personal path is assumed. If they want project setup, propose candidates from recent/active repositories, the chosen scan root and available user context; let them select and order the list. Ask whether they want a plain shell window, its position and its name (no default name), then offer window names that differ from directory basenames. After the existing file-change approval, use `tmux-agents main-sequence add DIR [name=NAME] [shell] [--at N]` to build the list; preserve existing entries and use `list` to inspect them first. Do not request or add resume IDs during setup. Show `main-sequence list` afterward and explain `add --at N` (1-based positions), `set` and `unset`; see [Project launchers](../../docs/guides/workspace.md#project-launchers).
-6. **Optional.** Offer to add a line to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`: "Start sub agents with tmux-spawn (the tmux-agents skill), not the built-in sub agents."
-7. **Agent roles (skippable).** Follow [tmux-agents-roles](../tmux-agents-roles/SKILL.md): show `tmux-agents chain-config --args --sources`, ask "Here are the defaults, any changes?", and let the user defer.
+1. **Required tmux config.** Edit the active `~/.tmux.conf` or `~/.config/tmux/tmux.conf` to add `source-file <checkout>/tmux/tmux-agents.conf`. When commands are outside `~/.local/bin`, place `%hidden TMUX_AGENTS_BIN="<that dir>"` before the source line. Include `tmux source-file <config>` in the approval and reload only after a yes; verify the bindings.
+2. **Required PATH.** If `command -v tmux-ask` fails, configure the command directory yourself: `fish_add_path ~/.local/bin` for fish, or `export PATH="$HOME/.local/bin:$PATH"` in `~/.zshrc` / `~/.bashrc` (use the actual install directory). Show the exact command or edit before approval, back up affected existing configuration, and verify in a new shell.
+3. **Required for Claude users.** Merge missing `permissions.allow` entries from `<checkout>/integrations/claude/settings.json` into `~/.claude/settings.json` using a script (python3 or jq). Preserve existing settings; verify valid JSON and that every required entry is present.
+4. **Launch.** Recommend `tmux-agents start claude`, `tmux-agents start codex` or `tmux-agents start PROFILE` inside tmux for per-process pins and hooks. For direct `codex` users who want the optional identity-only wrapper, apply and verify the shell-specific files described in [Installation](../../docs/guides/install.md) through the same approval workflow.
+5. **Optional, skippable.** Offer roles and the sub-agent instruction together. For roles, follow [tmux-agents-roles](../tmux-agents-roles/SKILL.md), prepare the exact live commands and persistent config lines before approval, then apply and verify them (helpers hand live setters to main). For the instruction, offer to write “Start sub agents with tmux-spawn (the tmux-agents skill), not the built-in sub agents.” into `~/.claude/CLAUDE.md` and the applicable Codex home's `AGENTS.md`; verify the saved line.
 
 ## 5. Check it works
 
-In a new shell: `command -v tmux-ask tmux-spawn` finds both, and in tmux `tmux list-keys | grep tmux-agents` shows `prefix + a` and `prefix + A`.
+In a new shell, verify `command -v tmux-ask tmux-spawn` finds both; in tmux, `tmux list-keys | grep tmux-agents` must show `prefix + a` and `prefix + A`.
 
-Tell the user that agents already running (you included) won't see the new PATH, wrapper, skill or permissions until they are restarted. Suggest restarting with `tmux-agents start claude` or `tmux-agents start codex` (or their profile) inside tmux and saying "tmux-agents quick start" to continue.
+Tell the user running agents (including you) need restarting to see new PATH, wrappers, skills or permissions. Suggest restarting with `tmux-agents start claude`, `tmux-agents start codex` or their profile, then saying “tmux-agents quick start”.
 
-## Other executables
-
-For another executable or new agent support, follow [tmux-agents-roles](../tmux-agents-roles/SKILL.md), including its limited-support and manual first-task guidance. The tour below describes Claude/Codex.
-
-## 6. Quick start
-
-Walk the user through it one step at a time. Say what to do, then wait for them to do it before the next step. Keep explanations to a sentence or two.
-
-1. **Two agents side by side.** Ask the user to run `tmux-agents start claude` or `tmux-agents start codex` in tmux and tell that agent: "use tmux-agents to open a Codex to your right". If you are already that agent, have them give you that request. Follow the `tmux-agents` skill's identity rules, then use `tmux-spawn codex --from <your-name> --split <your-name> --right --name quick-start` for that explicit request; use the full name it prints. Honor a different agent kind or Codex profile if the user requests one; otherwise follow the same-kind default. Only use a visible split when the user asks for that layout.
-2. **Agents talking.** Tell the original agent: "ask the agent you just opened to review <a file in this project>". The agents are already connected. The request appears in the new pane, and the reply comes back to the original agent as a new message. Both panes show `name ⇄ peer` on their top border.
-3. **A sub agent.** Ask the original agent: "spawn a sub agent to <a small task, like adding a test>". It runs in a hidden window, and a line above the status bar shows it working.
-4. **Watch it.** If fzf is missing, explain that the list shows installation instructions until a key is pressed; continue the command-based tour. Otherwise press `prefix + a`: the agent list with a live preview. Arrow keys move, Enter opens the agent in a popup where you can answer it or give direction, `prefix + d` goes back to the list, and `prefix + d` again closes it.
-5. **Needs you.** If a sub agent waits for permission the line turns red; if it explicitly needs your attention or opens a question dialog, amber. Open it from the list to answer.
-6. **Clean up.** The parent closes its sub agents when it is done with them. You can close one yourself with `ctrl-x` in the list, or every finished one with `ctrl-d`.
-7. **A team.** In a new tmux window, run `tmux-agents start chain` and give the main a goal. In another pane, `tmux-agents board --watch` shows its missions, owners and progress. An agent already running claims main with `tmux-agents role main --from <its-name>`.
-
-For an independent top-level agent, the user can split the pane manually and run `tmux-agents start codex` in the new pane, then ask an agent to connect them. For a new chain, `tmux-agents start chain [DIR] [--main AGENT] [--interface AGENT] [--worker AGENT]` opens a window in DIR (default current directory); `--secondary` is an alias for `--interface`. The seven roles are main, designer, interface, worker, reviewer, runner and researcher. See [Configuration](../../docs/reference/configuration/README.md) for agent and model defaults; run `tmux-agents chain-config --args --sources` standalone to inspect settings. The agent-chain skill explains role startup and instruction-file preferences; an existing agent receiving "start the chain" remains main. Other executables require [manual first-task delivery](../../docs/guides/agents.md#sending-the-first-task). Codex mains report progress at the beginning of each user request because Codex has no turn-start hook. Agents launched without hooks show `-` with no worked time; they can still exchange messages.
-
-Finish by pointing them to the [guide](../../docs/guide.md) for the full command list and [Configuration](../../docs/reference/configuration/README.md) for more than one Codex account.
+Quick start: follow [quick-start.md](quick-start.md).

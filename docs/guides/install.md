@@ -25,7 +25,7 @@ cd tmux-agents
 - copies the Codex rules (Codex skips symlinked `.rules` files)
 - preserves real files and directories at link destinations unless `--force` backs them up as `DEST.bak.YYYYmmddHHMMSS` before linking
 
-Then add these to your own config (`install.sh` prints them with your paths):
+Then add these to your own config (`install.sh` prints them with your paths). Or tell your agent "set up tmux-agents": it shows each change, asks once, backs up and applies it:
 
 | | |
 | --- | --- |
@@ -44,7 +44,7 @@ Then add these to your own config (`install.sh` prints them with your paths):
 
 </details>
 
-Update the actual installed checkout: on a branch, use `git pull --ff-only`; for a detached/tag install, use `git fetch --tags` and `git checkout <new-tag>` with your chosen tag. Then re-run `./install.sh` there to refresh rules and rebuild skill links, including links to the old skill folders.
+Update the actual installed checkout: on a branch, use `git pull --ff-only`; for a detached/tag install, use `git fetch --tags` and `git checkout <new-tag>` with your chosen tag. Then re-run `./install.sh` there to refresh rules and rebuild skill links. The installer does not migrate skills CLI copies (`~/.agents/skills/`) or their lock metadata; CLI copies and checkout links can coexist and diverge.
 
 ## Try a sandbox install
 
