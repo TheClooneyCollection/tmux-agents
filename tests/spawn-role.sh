@@ -339,6 +339,7 @@ check 'exact name overrides mission default' wait_ready "$(pane_of exact-mission
 check 'helper roles preserve mission ownership' grep -Fxq 'owner=main' "$tmp/mission"
 check 'helper spawn still logs canonical role' grep -Fq 'spawned claude-project-mission-review (reviewer)' "$tmp/mission"
 "$B/tmux-spawn" --help >"$tmp/help"
+check 'help shows continuation mission naming' grep -Fq 'kind-project-m85-1-role' "$tmp/help"
 check 'help explains mission tag and preserved ownership' grep -Fq 'tag the agent for the mission; keep its existing owner' "$tmp/help"
 # The saved tag survives reopening the same stub conversation.
 designer_name="claude-project-$mission_name-designer"
