@@ -8,7 +8,9 @@ mkdir -p "$tmp/bin"
 cat > "$tmp/bin/tmux" <<'STUB'
 #!/bin/sh
 case "$1" in
- show-option) case "$*" in *@tmux_agents_interface_limit*) printf '%s\n' "${TEST_HELPER_LIMIT:-}" ;; *) printf 'agents\n' ;; esac ;;
+ show-option)
+  if [ -n "${TEST_MISSING_SOCKET:-}" ] && [ "$3" = @tmux_agents_interface_limit ]; then exec "$BOARD_REAL_TMUX" -S "$TEST_MISSING_SOCKET" "$@"; fi
+  case "$*" in *@tmux_agents_interface_limit*) printf '%s\n' "${TEST_HELPER_LIMIT:-}" ;; *) printf 'agents\n' ;; esac ;;
  list-panes) cat "$BOARD_FIXTURE" ;;
  *) exit 1 ;;
 esac
@@ -23,6 +25,8 @@ for agent in claude codex; do
 done
 chmod +x "$tmp/bin/"*
 BOARD_REAL_GIT="$(command -v git)"
+BOARD_REAL_TMUX="$(command -v tmux)"
+export BOARD_REAL_TMUX
 export BOARD_REAL_GIT BOARD_GIT_CALLS="$tmp/git-calls" BOARD_FIXTURE="$tmp/panes"
 export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" TMUX=/tmp/dossier-test,1,0 TMUX_PANE=%0 NO_COLOR=1
 python3 - "$here" "$tmp" <<'PY'
@@ -190,6 +194,55 @@ for limit,expected in [('',5),('2',2),('1',1),('0',5),('bad',5),('05',5)]:
   coloured=subprocess.check_output(['perl',str(here/'bin/tmux-agents-board.pl'),str(here/'bin')],cwd=repo,text=True,env=dict(os.environ,BOARD_MISSION_DIR=str(tmp/'state/tmux-agents/missions/project'),BOARD_HELPER_LIMIT='2',BOARD_COLOR='1'))
   assert '\x1b[1m (2/2 agents) full\x1b[0m' in coloured,coloured
  assert snapshot()['M2']['helpers']==0
+# Owner fallback supports older interfaces without role metadata or a mission tag.
+rows[-1][29]=''; rows[-1][30]=''
+def save_rows():
+ Path(os.environ['BOARD_FIXTURE']).write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
+def interface_usage():
+ data=json.loads(board('--json'))['projects'][0]
+ def flatten(agents):
+  return [a for agent in agents for a in [agent,*flatten(agent['children'])]]
+ return next(a['helpers'] for a in flatten(data['agents']) if a['name']=='claude-project-interface')
+save_rows()
+assert interface_usage()==2
+assert 'interface (2/5 agents)' in board()
+# The newest mission is visited first. Untagged owners keep that first match;
+# tagged panes always use their own mission, whether visited first or last.
+mission('set','M2','--owner','claude-project-interface')
+for mid,created in [('M1',1),('M2',2)]:
+ path=tmp/f'state/tmux-agents/missions/project/{mid}.mission'
+ path.write_text('\n'.join(f'created={created}' if line.startswith('created=') else line for line in path.read_text().splitlines())+'\n')
+assert interface_usage()==0
+assert 'interface (0/5 agents)' in board()
+rows[-1][29]='interface'
+for tag,expected in [('M1',2),('M2',0)]:
+ rows[-1][30]=tag; save_rows()
+ assert interface_usage()==expected,(tag,interface_usage())
+ assert f'interface ({expected}/5 agents)' in board()
+# A real tmux query against a nonexistent socket must silently use the default.
+os.environ['TEST_MISSING_SOCKET']=str(tmp/'nonexistent-socket')
+for args,expected in [(['perl',str(here/'bin/tmux-agents-helper-usage.pl'),'--limit'],'5'),
+                      (['perl',str(here/'bin/tmux-agents-helper-usage.pl'),str(record.with_suffix('.log'))],'2 5'),
+                      ([cli,'mission','show','M1','--from','claude-project-main'],'helpers 2/5'),
+                      ([cli,'board','--json'],'"helper_limit":5')]:
+ result=subprocess.run(args,cwd=repo,text=True,capture_output=True)
+ assert result.returncode==0 and not result.stderr,result
+ assert expected in result.stdout,result
+os.environ.pop('TEST_MISSING_SOCKET')
+# Failure of the optional helper subprocess must not abort mission show.
+import shutil
+real_perl=shutil.which('perl')
+perl_stub=tmp/'bin/perl'
+perl_stub.write_text('#!/bin/sh\ncase "$1" in */tmux-agents-helper-usage.pl) exit 1 ;; esac\nexec '+real_perl+' "$@"\n')
+perl_stub.chmod(0o755)
+try:
+ result=subprocess.run([cli,'mission','show','M1','--from','claude-project-main'],cwd=repo,text=True,capture_output=True)
+ assert result.returncode==0 and 'helpers 0/5' in result.stdout and not result.stderr,result
+ result=subprocess.run([cli,'board','--json'],cwd=repo,text=True,capture_output=True)
+ assert result.returncode==0 and '"helper_limit":5' in result.stdout and not result.stderr,result
+finally:
+ perl_stub.unlink()
+print('PASS: tagged mission priority, first owner match, legacy role fallback and quiet helper failures')
 print('PASS: shared helper capacity, configured/default limits, full and historical helpers')
 print('PASS: board goal, docs, commits, crew, decisions, cache invalidation and bounds')
 PY

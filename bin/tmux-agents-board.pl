@@ -324,6 +324,8 @@ for my $mission (@missions) {
   my $a=$agents{$pane};
   next unless $a->{project} eq $project;
   next unless ($a->{mission} eq $mission->{id} && $a->{role} eq 'interface') || ($a->{name} eq $mission->{owner} && ($a->{role} eq 'interface' || (!$a->{role} && $a->{name} =~ /(?:^|-)interface(?:-|$)/)));
+  # An explicit pane tag wins; otherwise keep the first matching mission.
+  next if exists($a->{helpers}) && $a->{mission} ne $mission->{id};
   @{$a}{qw(helpers helper_limit)}=@{$mission}{qw(helpers helper_limit)};
   push @data,join("\t",'H',$pane,$mission->{helpers},$mission->{helper_limit});
  }

@@ -2,7 +2,7 @@
 use strict;
 use warnings;
 sub mission_helper_limit {
- open my $tmux, '-|', 'tmux', 'show-option', '-gqv', '@tmux_agents_interface_limit' or return 5;
+ open my $tmux, '-|', 'sh', '-c', 'exec tmux show-option -gqv @tmux_agents_interface_limit 2>/dev/null' or return 5;
  my $limit=<$tmux> // ''; my $ok=close $tmux;
  chomp $limit;
  return $ok && $limit =~ /^[1-9][0-9]*$/ ? 0+$limit : 5;
