@@ -219,7 +219,7 @@ PY
 [ ! -e NEVER ] || fail 'literal shell text executed'
 # Local mission log failures do not publish a note/report.
 mission="$("$B/tmux-agents-mission" add --from sender 'Messaging flow')"
-# Plain positional and stdin requests use the mission-send label and log progress.
+# Plain positional, stdin and file requests use the mission-send label and log progress.
 ask --mission "$mission" receiver 'mission plain request'
 f="$(find_message 'mission plain request')"
 grep -Fq "[$mission Messaging flow] mission plain request" "$f" || fail 'request mission label'
@@ -228,6 +228,12 @@ printf 'mission stdin line one\nline two' | ask --mission "$mission" receiver
 f="$(find_message 'mission stdin line one')"
 grep -Fq "[$mission Messaging flow] mission stdin line one" "$f" || fail 'stdin mission label'
 grep -qx 'line two' "$f" || fail 'stdin newline lost'
+printf 'mission file body\nfile second line' >"$tmp/mission-body"
+ask --mission "$mission" --message-file "$tmp/mission-body" receiver
+f="$(find_message 'mission file body')"
+grep -Fxq "[$mission Messaging flow] mission file body" "$f" || fail 'file mission label'
+grep -Fxq 'file second line' "$f" || fail 'file mission newline lost'
+grep -q '^kind=request$' "${f%.msg}.meta" || fail 'file mission request kind'
 for tagged in "[$mission custom] mission existing label" "[$mission] mission ID only"; do
   ask --mission "$mission" receiver "$tagged"
   f="$(find_message "$tagged")"
