@@ -4,7 +4,7 @@ Claude, Codex and configured Codex profiles have full integration today, with th
 
 ## Choosing an agent
 
-Choose `claude`, `codex`, a configured Codex profile or an executable name on PATH. Prefer a configured role for chain helpers. See [launching a workspace](workspace.md) and [role settings](../reference/configuration.md#chain-roles).
+Choose `claude`, `codex`, a configured Codex profile or an executable name on PATH. Prefer a configured role for chain helpers. See [launching a workspace](workspace.md) and [role settings](../reference/configuration/roles.md#chain-roles).
 
 ## Known agents
 
@@ -47,7 +47,7 @@ tmux-ask --from ME PEER 'Review src/parser and report findings and checks.'
 
 Inspect the pane to confirm it accepted the message. Unknown agents need shell access to reply and do not receive the installed skills. Prefer a Claude/Codex coordinator; explicitly close an untracked helper when it finishes.
 
-Details: [manual delivery and chain limitations](../reference/commands.md#agent-selection-and-manual-delivery), [message input](../reference/commands.md#standard-input).
+Details: [manual delivery and chain limitations](../reference/commands/installation.md#agent-selection-and-manual-delivery), [message input](../reference/commands/messages.md#standard-input).
 
 ## Contributing full support
 
@@ -61,11 +61,11 @@ PRs adding full support for more agents are welcome. Use [tmux-agents-contribute
 - Skill installation or equivalent protocol integration, including chain roles.
 - Message transport, queue/retry behavior and isolated stub regression tests, plus a real-client smoke-test report recording the tested version.
 
-Publish adapter-specific limitations rather than assuming every client behaves like Claude or Codex. See [Configuration](../reference/configuration.md) for existing settings and the [guide](../guide.md) for the shared commands.
+Publish adapter-specific limitations rather than assuming every client behaves like Claude or Codex. See [Configuration](../reference/configuration/README.md) for existing settings and the [guide](../guide.md) for the shared commands.
 
 ## More than one Codex account
 
-Configure existing homes with the [Codex profiles recipe](../reference/configuration.md#codex-profiles), then rerun the installer for their skills and rules. `tmux-agents start work` launches a tracked top-level agent; `tmux-spawn work "task"` launches a helper whose children inherit that profile. Optional [shell wrappers](../../integrations/sh/codex.sh) pin identity only.
+Configure existing homes with the [Codex profiles recipe](../reference/configuration/profiles.md#codex-profiles), then rerun the installer for their skills and rules. `tmux-agents start work` launches a tracked top-level agent; `tmux-spawn work "task"` launches a helper whose children inherit that profile. Optional [shell wrappers](../../integrations/sh/codex.sh) pin identity only.
 
 ## Check Codex command access
 
