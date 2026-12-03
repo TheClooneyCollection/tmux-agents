@@ -181,7 +181,7 @@ agent 会替你运行消息和助手管理命令。每个命令都支持 `--help
 
 ## 参与贡献
 
-`main` 是稳定分支，只推进到发布标签；唯一例外是由人类明确指定直接落到 `main` 的纯文档改动（README、skills、docs/）。这些改动通过 `git merge --ff-only` 落到 `main`，随后将 `dev` rebase 到 `main`。Agent 不得自行选择这条例外路径。开发在 `dev` 上进行；请从 `dev` 创建分支，并将 pull request 的目标设为 `dev`。
+`main` 是稳定分支，会推进到发布标签，也接受用户批准直接落到 `main` 的任何改动（文档、技能或代码）。这些改动通过 `git merge --ff-only` 落到 `main`，随后将 `dev` rebase 到 `main`。未经用户批准的改动先落到 `dev`，再通过发布进入 `main`。开发在 `dev` 上进行；请从 `dev` 创建分支，并将 pull request 的目标设为 `dev`。
 
 非常欢迎各种贡献：报告 bug、修正文档、新功能，或者[为其他 agent 提供完整支持](docs/agents.md#contributing-full-support)。
 
