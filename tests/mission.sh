@@ -223,8 +223,26 @@ check 'branch-only doc relative to worktree' grep -Fqx 'doc=branch.md' "$dir/M17
 check 'branch-only doc root' grep -Fqx 'doc-root=worktree:branch.md' "$dir/M17.mission"
 touch "$tmp/outside.md"
 mission set M17 --doc ../../outside.md
-check 'outside doc stored relative to repo' grep -Fqx 'doc=../outside.md' "$dir/M17.mission"
-check 'outside doc retains repo root for containment checks' grep -Fqx 'doc-root=repo:../outside.md' "$dir/M17.mission"
+check 'outside doc stored absolute' grep -Fqx "doc=$(cd "$tmp" && pwd -P)/outside.md" "$dir/M17.mission"
+check 'outside doc retains repo root for containment checks' grep -Fqx "doc-root=repo:$(cd "$tmp" && pwd -P)/outside.md" "$dir/M17.mission"
+mkdir -p "$tmp/home/plans" "$tmp/home-sibling"
+touch "$tmp/home/plans/a b.md" "$tmp/home-sibling/plan.md"
+# Exercise application expansion of a literal home-relative path.
+# shellcheck disable=SC2088
+HOME="$tmp/home" mission set M17 --doc '~/plans/a b.md'
+check 'home doc stored with tilde' grep -Fqx 'doc=~/plans/a b.md' "$dir/M17.mission"
+HOME="$tmp/home" mission set M17 --doc "$tmp/home/plans/a b.md"
+check 'absolute and tilde input deduplicate' test "$(grep -Fc 'doc=~/plans/a b.md' "$dir/M17.mission")" = 1
+HOME="$tmp/home" mission set M17 --doc "$tmp/home-sibling/plan.md"
+check 'home prefix sibling stays absolute' grep -Fqx "doc=$(cd "$tmp" && pwd -P)/home-sibling/plan.md" "$dir/M17.mission"
+printf 'doc=../outside.md\ndoc-root=repo:../outside.md\n' >> "$dir/M17.mission"
+mission show M17 --log 0 > "$tmp/metadata"
+check 'show keeps old outside path' grep -Fqx 'doc=../outside.md' "$tmp/metadata"
+check 'show keeps home path' grep -Fqx 'doc=~/plans/a b.md' "$tmp/metadata"
+# Removal must match the literal stored path, without shell expansion.
+# shellcheck disable=SC2088
+mission set M17 --remove-doc '~/plans/a b.md'
+check 'remove home path literally' test "$(grep -Fc 'doc=~/plans/a b.md' "$dir/M17.mission")" = 0
 mission log M1 'Which design?' --kind decision-request
 check 'decision request logged' grep -q $'\tdecision-request\tWhich design?$' "$dir/M1.log"
 # Send's public boundaries are fakes: no real agents, messages or tmux server.
@@ -433,8 +451,8 @@ mission set M17 --status active
 for n in 1 2 3 4 5; do mission log M17 "spawned doc-$n (worker)"; done
 with_docs=$(mission send M17 'Use branch-only plan')
 with_docs=${with_docs%%:*}
-check 'worktree plan copied without assigning parent worktree' grep -Fqx 'doc=../linked/branch.md' "$dir/$with_docs.mission"
-check 'copied plan uses repo root' grep -Fqx 'doc-root=repo:../linked/branch.md' "$dir/$with_docs.mission"
+check 'worktree plan copied without assigning parent worktree' grep -Fqx "doc=$(cd "$tmp/linked" && pwd -P)/branch.md" "$dir/$with_docs.mission"
+check 'copied plan uses repo root' grep -Fqx "doc-root=repo:$(cd "$tmp/linked" && pwd -P)/branch.md" "$dir/$with_docs.mission"
 check 'parent worktree not reused' test "$(sed -n 's/^worktree=//p' "$dir/$with_docs.mission")" = ''
 check 'brief carries parent plan absolute path' grep -Fq "$(cd "$tmp/linked" && pwd -P)/branch.md" "$MISSION_SPAWN_ARGS"
 check 'no real agent or tmux invocation'  test ! -e "$MISSION_CALLS"

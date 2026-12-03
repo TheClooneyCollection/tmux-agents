@@ -173,14 +173,11 @@ write_record() {
       if [ "${doc_ops[j]}" = --doc ]; then
         classified="$(perl -MCwd -MFile::Basename -MFile::Spec -e '
           require $ARGV[0];
-          my $path=File::Spec->rel2abs($ARGV[1]);
+          my $path=File::Spec->rel2abs(board_doc_expand_home($ARGV[1]));
           die "document file not found: $path\n" unless -f $path;
           my $repo=board_repo_root(Cwd::getcwd()) || Cwd::getcwd();
           my $worktree=$ARGV[2] ? File::Spec->rel2abs($ARGV[2],$repo) : "";
           my $doc=board_doc(Cwd::abs_path($path),"set",$repo,$worktree,0);
-          if (File::Spec->file_name_is_absolute($doc->{path})) {
-            $doc={root=>"repo",path=>File::Spec->abs2rel(Cwd::abs_path($path),$repo)};
-          }
           print "$doc->{root}:$doc->{path}";
         ' "$here/tmux-agents-board-git.pl" "${doc_paths[j]}" "$worktree")" || exit 1
         root="${classified%%:*}"; doc_paths[j]="${classified#*:}"

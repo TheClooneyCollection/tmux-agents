@@ -313,7 +313,7 @@ def registered_document(project, mission, query):
         root = root / worktree
     # Check containment before existence: errors must never expose outside paths.
     root = root.resolve()
-    candidate = (root / path).resolve()
+    candidate = (root / (Path(path).expanduser() if path.startswith('~/') else path)).resolve()
     try:
         relative = candidate.relative_to(root)
     except ValueError:

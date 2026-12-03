@@ -105,8 +105,15 @@ sub board_repo_root {
  return Cwd::abs_path(File::Basename::dirname($common)) || '';
 }
 
+sub board_doc_expand_home {
+ my ($path)=@_;
+ $path =~ s{^~/}{$ENV{HOME}/} if $ENV{HOME};
+ return $path;
+}
+
 sub board_doc {
  my ($path,$source,$repo,$worktree,$existing)=@_;
+ $path=board_doc_expand_home($path);
  return unless $source eq 'set' || $path =~ /\.md$/;
  my @roots=grep { $_->[1] } (['worktree',$worktree],['repo',$repo]);
  @roots=(['repo',Cwd::getcwd()]) unless @roots;
@@ -120,7 +127,9 @@ sub board_doc {
     return {path=>substr($absolute,length($base)+1),root=>$candidate->[0],source=>$source};
    }
   }
-  return {path=>$absolute,root=>$root->[0],source=>$source};
+  my $home=$ENV{HOME} ? Cwd::abs_path($ENV{HOME}) : '';
+  $absolute='~/'.substr($absolute,length($home)+1) if $home && index($absolute,"$home/")==0;
+  return {path=>$absolute,root=>'repo',source=>$source};
  }
  return;
 }
