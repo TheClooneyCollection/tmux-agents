@@ -6,6 +6,8 @@
 
 - Let ci-ok tolerate macOS suite shards cancelled before getting a runner, logging each exception while preserving failures for executed shards and all other jobs.
 
+- Mark reports with hoverable dots on board Timeline bars and distinguish mission history log kinds, keeping legacy progress entries styled as status.
+
 - Warn, log helper usage and quietly notify main when `tmux-spawn --mission` exceeds the helper limit, while allowing the spawn and directing follow-ups through `mission send`.
 
 - Add `mission send --base BRANCH` to override the dispatch base and landing target; `--from-parent` keeps the parent starting commit when combined.

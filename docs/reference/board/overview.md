@@ -11,3 +11,5 @@ Register existing docs with `mission add/set --doc PATH` and worktrees with `--w
 Done agents fold by default. An unfinished mission with only done agents keeps its most recently active agent visible. Press `d` in watch or use **Show done agents** on the web to reveal all.
 
 Press `r` in watch (or use `--running`) to show active work across projects: working, needs-you, permission and message-waiting agents with their ancestors. Missions need active work in a tagged agent or owner tree; idle-only projects disappear.
+
+In **Timeline**, bars span first to latest activity in the last hour, hatched ends indicate working agents, diamonds mark decisions, dots mark reports, and rings indicate needs you. Hover over a report dot or decision diamond to read its text. Dossier history distinguishes spawn, status, report, request and note entries; legacy progress entries use the status style.

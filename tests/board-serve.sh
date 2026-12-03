@@ -104,6 +104,12 @@ try:
   finally: connection.close()
  page,headers=fetch('/')
  assert headers['Content-Type']=='text/html; charset=utf-8'
+ # Report dots differ from diamonds and accept hover for their entry title.
+ report_style=re.search(rb'\.mark\.report\{([^}]+)\}',page).group(1)
+ assert b'border-radius:50%' in report_style and b'pointer-events:auto' in report_style
+ assert b'rotate(' not in report_style
+ styles=[re.search(rb'\.history\.people \.'+kind+rb' \.entry-body\{([^}]+)\}',page).group(1) for kind in (b'report',b'request',b'note',b'status',b'spawn')]
+ assert len(set(styles))==5
  assert b'name="viewport"' in page and b'3000' in page
  assert b'id="load-state" class="loading" role="status">Loading missions...</p>' in page
  assert b'@media(prefers-reduced-motion:reduce){.loading::before{animation:none}}' in page
@@ -351,7 +357,26 @@ doneToggle.checked=true;const chart=timeline([recent],project);doneToggle.checke
 const bars=all(chart).filter(e=>e.className?.startsWith('bar '));assert.equal(bars.length,2);
 const finished=bars.find(e=>e.className==='bar done');assert.equal(finished.style.left,'0%');assert.equal(finished.style.width,'50%');
 const live=bars.find(e=>e.className==='bar working');assert.equal(live.style.left,'75%');assert.equal(live.style.width,'25%');
-assert(!all(chart).some(e=>e.className==='mark'));assert(texts(chart).includes('Agents · last hour'));
+assert(!all(chart).some(e=>e.className?.split(' ').includes('mark')));assert(texts(chart).includes('Agents · last hour'));
+// Reports mark their author's bar, preserve literal hover text, and exclude other kinds/times.
+const reportEntries=[
+ {author:'live',kind:'report',time:now-600,text:MALICIOUS},
+ {author:'finished',kind:'report',time:now-2000,text:'Finished report'},
+ {author:'live',kind:'decision',time:now-300,text:'Approved'},
+ ...['status','spawn','request','note','progress','done'].map(kind=>({author:'live',kind,time:now-400,text:kind})),
+ {author:'live',kind:'report',time:now-4000,text:'Too old'},
+ {author:'live',kind:'report',time:now+1,text:'Future'},
+ {author:'unknown',kind:'report',time:now-500,text:'Other author'}];
+doneToggle.checked=true;const marked=timeline([{...recent,entries:reportEntries}],project);doneToggle.checked=false;
+const reports=all(marked).filter(e=>e.className==='mark report');assert.deepEqual(reports.map(e=>e.title),['Finished report',MALICIOUS]);
+assert.equal(reports[1].style.left,`${(3000/3600)*100}%`);
+assert.equal(all(marked).filter(e=>e.className==='mark decision').length,1);
+assert(texts(marked).some(t=>t.includes('Dots: reports')&&t.includes('Diamonds: decisions')));
+const multi=timeline([{...recent,entries:reportEntries},{...recent,id:'M94',entries:[{author:'live',kind:'report',time:now-200,text:'Second mission'}]}],project);
+const stacked=all(multi).find(e=>e.title==='Second mission');assert(stacked);assert.equal(stacked.style.top,'47px');
+const kinds=['report','request','note','status','spawn','progress','decision','done'];
+const kindHistory=missionHistory(kinds.map(kind=>({author:'live',time:now,kind,text:`Entry ${kind}`})),new Map());
+for(const [i,kind] of kinds.entries()){const row=kindHistory.children[i];assert.equal(row.className,kind==='progress'?'status':kind);assert(texts(row).includes(`Entry ${kind}`));assert(texts(row).includes(kind==='done'?'✓ done':kind));}
 for(const button of scopes.slice(1)){button.events.click();await new Promise(resolve=>setImmediate(resolve));assert.equal(button.attrs['aria-pressed'],'true');}
 // Missing future fields produce usable dossiers and derive log authors.
 const fallback=dossierContent(project,base);assert(texts(fallback).includes(base.title));assert(texts(fallback).includes('No docs recorded.'));assert(texts(fallback).includes('No commits recorded.'));assert(texts(fallback).includes(MALICIOUS));

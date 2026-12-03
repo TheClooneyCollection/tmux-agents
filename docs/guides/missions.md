@@ -45,7 +45,7 @@ Start `tmux-agents board --serve` and open the printed local URL. Python 3 is re
 
 - **List** gives compact mission rows and the latest report.
 - **Lanes** separates work in progress, work ready for you and today's completions.
-- **Timeline** shows activity over the past hour; it is not measured working time.
+- **Timeline** shows activity over the past hour; it is not measured working time. Bars span first to latest activity, hatched ends mean working, diamonds mark decisions, dots mark reports, and rings mean needs you. Hover over a dot or diamond to read its entry.
 
 Each view puts **Needs you** first. Click a mission to see its goal, team, reports, history, docs and commits. A Team chip filters the history to that contributor. Scope, layout and the open dossier travel in the URL, so browser Back/Forward restores them.
 
