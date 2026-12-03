@@ -12,7 +12,7 @@ Use one main agent as your point of contact and let it bring in helpers for each
 
 ## Starting agents
 
-From a tmux shell, choose an agent, your configured main, or a new team window:
+From your project directory, choose an agent, your configured main, or a new team window. Outside tmux, `start` creates or reuses a session named after the directory and attaches to it. Inside tmux, agent and role launches use the current pane; a chain opens a new window:
 
 ```sh
 tmux-agents start codex
