@@ -8,6 +8,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 | --- | --- |
 | 2026-12-03 | [Tolerate unstarted macOS suite cancellations](2026-12-03-ci-unqueued-macos.md) |
 | 2026-12-03 | [Skip heavy CI for documentation-only changes](2026-12-03-ci-docs-gate.md) |
+| 2026-12-03 | [Warn when a mission spawn exceeds its helper limit](2026-12-03-spawn-helper-limit-warning.md) |
 | 2026-12-03 | [Explicit mission dispatch base](2026-12-03-mission-explicit-base.md) |
 | 2026-12-03 | [Sub-mission IDs and worker integration](2026-12-03-sub-mission-ids-and-integration.md) |
 | 2026-12-03 | [Split the guide into topic guides and reference pages](2026-12-03-split-the-guide.md) |

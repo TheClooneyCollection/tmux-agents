@@ -60,6 +60,8 @@ arguments cannot be reliably distinguished from task text.
   --mission ID  put mission before role name (kind-project-m85-1-role); log spawn
                 --name/--exact override; collisions get -2, -3, ...
                 tag the agent for the mission; keep its existing owner
+                above the helper limit (default 5), warn, log and quietly note main;
+                ask main to send follow-ups via mission send for a sub-mission
   --open        open the new agent for the user
   --member      start a long-lived member (top-level callers only); --done keeps it
   --exact       use --name verbatim, without its agent/directory prefix
@@ -95,6 +97,7 @@ Settings (environment overrides option):
     exact or prefixed (default prefixed); --exact wins for one call
   split exit: option @tmux_agents_sub_exit, env TMUX_AGENTS_SUB_EXIT
     shell (default) or keep; new visible splits only, hidden/resumed agents keep panes
+  mission helpers: option @tmux_agents_interface_limit (default 5; warning only)
   depth: option @tmux_agents_max_depth, env TMUX_AGENTS_MAX_DEPTH (default 2)
   sessions: option @tmux_agents_session_prefix, env TMUX_AGENTS_PREFIX (agents)
 Test hook: TMUX_SPAWN_BIN puts a directory first on the agent's PATH.
@@ -772,6 +775,25 @@ fi
 # Log membership before releasing a child that may immediately log progress.
 if [ -n "$mission" ]; then
   "$here/tmux-agents" mission log --from "$name" "$mission" "spawned $name (${role:-none})" --kind progress
+  if [ "$role" != interface ]; then
+    mission_dir="$(mission_directory)"
+    read -r helpers limit < <(perl "$here/tmux-agents-helper-usage.pl" "$mission_dir/$mission.log") || true
+    if [ "${helpers:-0}" -gt "${limit:-5}" ]; then
+      warning="$mission: helpers $helpers/$limit after spawning $name. Ask main to send follow-ups via mission send so a sub-mission takes over."
+      printf 'tmux-spawn: warning: %s\n' "$warning" >&2
+      "$here/tmux-agents" mission log --from "$name" "$mission" "$warning" --kind progress
+      main_pane="$(tmux show-options -pqv -t "$self" @parent)"
+      main_name=""
+      [ -z "$main_pane" ] || main_name="$(pane_name "$main_pane" 2>/dev/null || true)"
+      [ -n "$main_name" ] || main_name="$(pane_project "$self")-main"
+      # A main spawning directly already sees the warning. Note delivery is
+      # best effort: an unavailable main must not undo the successful spawn.
+      if [ "$(tmux show-options -pqv -t "$self" @role)" != main ] && [ "$main_name" != "$me" ]; then
+        "$here/tmux-ask" --from "$me" --note "$main_name" "$warning" >/dev/null \
+          || printf 'tmux-spawn: warning: could not quietly notify %s\n' "$main_name" >&2
+      fi
+    fi
+  fi
 fi
 # Complete every pane-state write before a fast child can exit and clear it.
 if [ -n "$split_gate" ]; then
