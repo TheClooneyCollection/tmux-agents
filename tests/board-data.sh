@@ -140,9 +140,9 @@ assert paths['docs/old plan.md']==dict(path='docs/old plan.md',root='worktree',s
 assert paths['docs/guide.md']['source']=='set' and 'docs/missing.md' not in paths,paths
 assert json.loads(board('--json'))['projects'][0]['repo']==str(repo.resolve())
 messages=sessions.parent/'messages'; messages.mkdir()
-for report_id,expires in [('m123456789abc',int(time.time())+604800),('m123456789abd',1)]:
+for report_id,expires,kind in [('m123456789abc',int(time.time())+604800,'request'),('m123456789abd',1,'note')]:
  (messages/(report_id+'.txt')).write_text('retained report')
- mission('log','M1',json.dumps(dict(report=report_id,summary='Report',time=1,expires=expires,source='report')),'--kind','report')
+ mission('log','M1',json.dumps(dict(report=report_id,summary='Report',time=1,expires=expires,source='report')),'--kind',kind)
 assert snapshot()['M1']['latest']=='Report'
 assert '· Report' in board('--log','1') and '\"expires\"' not in board('--log','1')
 reports=[d for d in snapshot()['M1']['docs'] if d['source']=='report']

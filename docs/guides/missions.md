@@ -20,6 +20,10 @@ tmux-agents mission list --from my-agent --all --tsv
 
 Register a plan or report with `tmux-agents mission set M1 --from my-agent --doc PATH`. Set `--worktree PATH` when the documents belong to a separate worktree. Record a decision with `mission log ... --kind decision`; it also returns a mission needing a decision to active.
 
+Agents spawned with `--mission ID` automatically log their `tmux-ask` messages and `tmux-agent-report` updates to that mission. Explicit `--mission` wins; untagged agents such as main supply it when needed. Text labels alone do not select a mission. Each action writes one entry using its first line, truncated to 240 characters, or the `--summary` text with its retained-message pointer. Working, idle and permission hooks do not add entries.
+
+Log kinds are `spawn` (new agents), `status` (mission status changes), `report` (agent reports and replies), `request`, `note` (quiet notes and notices), `decision` and `done`. Legacy `progress`, `decision-request`, `needs-decision` and `handoff` remain supported. Old `progress` spawn entries still count toward helper usage.
+
 Details: [mission fields, document paths and logs](../reference/missions/README.md).
 
 ## Mission board

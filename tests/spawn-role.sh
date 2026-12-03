@@ -298,8 +298,8 @@ child_pane="$(pane_of "$child_name")"
 check 'continuation worker starts with full mission ID in name' wait_ready "$child_pane"
 check 'continuation pane retains mission ID' test "$(tmux show-options -pqv -t "$child_pane" @mission)" = M85-1
 check 'continuation record retains mission ID' test "$(record_get "$(pane_agent_id "$child_pane")" mission)" = M85-1
-"$B/tmux-agent-report" --from "$child_name" --mission M85-1 'Continuation progress' >"$tmp/report"
-check 'continuation report uses its own log' grep -Fq 'Continuation progress' "$mission_dir/M85-1.log"
+"$B/tmux-agent-report" --from "$child_name" 'Continuation progress' >"$tmp/report"
+check 'continuation report inherits its mission' grep -Fq 'Continuation progress' "$mission_dir/M85-1.log"
 "$B/tmux-ask" --from main --mission M85-1 "$child_name" 'Continuation request' >"$tmp/ask"
 check 'continuation request retains label in delivery' owner_received "$child_pane" '[M85-1 Continuation] Continuation request'
 check 'continuation request is logged' grep -Fq '[M85-1 Continuation] Continuation request' "$mission_dir/M85-1.log"

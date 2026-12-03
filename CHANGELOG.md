@@ -8,6 +8,8 @@
 
 - Mark reports with hoverable dots on board Timeline bars and distinguish mission history log kinds, keeping legacy progress entries styled as status.
 
+- Automatically log mission members’ requests, replies, notes and reports once, with concise summaries and retained-message links; distinguish spawn, status, report, request and note entries while preserving older progress history.
+
 - Warn, log helper usage and quietly notify main when `tmux-spawn --mission` exceeds the helper limit, while allowing the spawn and directing follow-ups through `mission send`.
 
 - Add `mission send --base BRANCH` to override the dispatch base and landing target; `--from-parent` keeps the parent starting commit when combined.

@@ -11,7 +11,7 @@ sub mission_helper_count {
  my ($lines)=@_;
  return scalar grep {
   my @parts=split /\t/,$_, -1;
-  @parts>=4 && $parts[2] eq 'progress' &&
+  @parts>=4 && ($parts[2] eq 'spawn' || $parts[2] eq 'progress') &&
    $parts[3] =~ /^spawned [^ ]+ \([^() ]+\)$/ && $parts[3] !~ / \(interface\)$/
  } @$lines;
 }

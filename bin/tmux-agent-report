@@ -236,10 +236,14 @@ else
   pane="$(self_pane)"
 fi
 
-if [ -n "$mission" ]; then
-  require_agent_pane "$pane"
-  mission_text="$(printf '%s' "$*" | tr '\n\r\t' '   ')"
-  "$(dirname "$0")/tmux-agents-mission" log --from "$(pane_name "$pane")" --kind progress -- "$mission" "$mission_text"
+# Human reports inherit membership; hook-driven state changes never log.
+if [ -z "$turn$perm$tool" ] && [ "$save_work" -eq 0 ] && [ -n "$*" ]; then
+  [ -n "$mission" ] || mission="$(tmux show-option -pqv -t "$pane" @mission)"
+  if [ -n "$mission" ]; then
+    require_agent_pane "$pane"
+    mission_text="$(printf '%s' "$*" | perl -CSDA -0777 -pe 's/[\r\n].*//s; s/\t/ /g; $_=substr($_,0,240)')"
+    "$(dirname "$0")/tmux-agents-mission" log --from "$(pane_name "$pane")" --kind report -- "$mission" "$mission_text"
+  fi
 fi
 
 if [ "$needs_you" -eq 1 ]; then

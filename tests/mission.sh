@@ -66,7 +66,7 @@ check 'set bumps updated' grep -qx updated=200 "$dir/M1.mission"
 check 'set preserves created' grep -qx created=100 "$dir/M1.mission"
 check 'unknown key survives' grep -Fqx 'future=keep=literal\value' "$dir/M1.mission"
 check 'literal title survives' grep -Fqx 'title=New=title\literal' "$dir/M1.mission"
-check 'status transition recorded with author' grep -q $'\ttester\tprogress\tstatus: design -> plan-ready$' "$dir/M1.log"
+check 'status transition recorded with author' grep -q $'\ttester\tstatus\tstatus: design -> plan-ready$' "$dir/M1.log"
 mission set M1 --status plan-ready
 check 'same status produces no log' test "$(wc -l < "$dir/M1.log" | tr -d ' ')" = 1
 export MISSION_NOW=300
@@ -95,7 +95,7 @@ export MISSION_NOW=400
 check 'decision reports resumed status' test "$(mission log M1 'Use the approved layout' --kind decision)" = 'M1 status: needs-decision -> active'
 check 'decision resumes waiting mission' grep -qx status=active "$dir/M1.mission"
 check 'decision records text and author' grep -qx $'400\ttester\tdecision\tUse the approved layout' "$dir/M1.log"
-check 'decision records usual status entry' grep -qx $'400\ttester\tprogress\tstatus: needs-decision -> active' "$dir/M1.log"
+check 'decision records usual status entry' grep -qx $'400\ttester\tstatus\tstatus: needs-decision -> active' "$dir/M1.log"
 for status in active design plan-ready ready-to-push 'done'; do
   mission set M1 --status "$status"
   before=$(wc -l < "$dir/M1.log")
@@ -104,7 +104,7 @@ for status in active design plan-ready ready-to-push 'done'; do
   check "decision on $status adds only decision entry" test "$(wc -l < "$dir/M1.log")" -eq "$((before + 1))"
 done
 mission set M1 --status needs-decision
-for kind in progress handoff 'done'; do
+for kind in spawn status request note report progress handoff 'done'; do
   before=$(wc -l < "$dir/M1.log")
   check "$kind log prints no transition" test -z "$(mission log M1 "Still waiting: $kind" --kind "$kind")"
   check "$kind preserves needs-decision" grep -qx status=needs-decision "$dir/M1.mission"

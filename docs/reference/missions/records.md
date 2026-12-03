@@ -10,8 +10,8 @@ Codex or offline use without a running tmux server, as in these examples:
 See the [mission workflow](../../guides/missions.md#project-missions) for command examples.
 
 `add` prints the allocated root ID (`M85`); sub-missions created by `send` use real IDs such as `M85-1` and `M85-2`, with task-derived titles. `add` and `set` accept `--goal TEXT` (empty clears it). `set` changes title, owner, status, branch or worktree;
-status changes also append a progress log. `log` accepts progress (default), decision,
-handoff, done, decision-request, needs-decision or report. Statuses are design, plan-ready, active, needs-decision,
+status changes also append a `status` log. `log` accepts spawn, status, report, request, note, progress (legacy default), decision,
+handoff, done, decision-request or needs-decision. Statuses are design, plan-ready, active, needs-decision,
 ready-to-push and done. `list` hides done missions unless `--all` is supplied. TSV
 columns are id, status, owner, title, branch, worktree, created and updated, without
 a header. `show` includes fields and the last five log entries by default.
@@ -44,9 +44,8 @@ needs a decision.
 
 `tmux-ask --summary "Result" --mission ID PEER "Full report"` links a retained
 report to the mission for seven days. `--message-file FILE --summary "Result"
---mission ID` also works, as does a file with positional summary. With `--note`,
-the existing progress log is still appended. Other message kinds link the report
-without adding a progress entry. Designers and workers register file deliverables
+--mission ID` also works, as does a file with positional summary. The action writes exactly one entry (`request`, `report` for replies, or `note`),
+including the concise summary and retained pointer. Designers and workers register file deliverables
 with `--doc` and use `--summary --mission ID` for retained message reports.
 
 Records live in `${XDG_STATE_HOME:-$HOME/.local/state}/tmux-agents/missions/PROJECT/`,
