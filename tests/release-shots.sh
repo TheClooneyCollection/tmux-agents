@@ -7,6 +7,8 @@ import importlib.util
 import os
 from pathlib import Path
 import struct
+import subprocess
+import re
 import tempfile
 
 spec = importlib.util.spec_from_file_location('shots', 'ci/release-shots.py')
@@ -29,6 +31,53 @@ assert scrubbed == '~/demo-studio progress', scrubbed
 assert demo.leaks('see /Users/someone/project') and not demo.leaks(scrubbed)
 assert not demo.leaks(Path('ci/fixtures/demo-chat.ansi').read_text()), 'Chat fixture leaks private text'
 assert 'Update available!' not in Path('ci/fixtures/demo-chat.ansi').read_text(), 'Chat fixture shows a stale update banner'
+readme = demo.README_FIXTURE.read_text()
+assert not demo.leaks(readme), 'README fixture leaks private text'
+assert 'Update available' not in readme
+assert all(number in readme for number in ('M1', 'M2', 'M3', 'M4'))
+assert not re.search('[\u4e00-\u9fff]', readme), 'README chat must be English'
+# Opt in to real private sockets; every agent is a marker-checked stub.
+if os.environ.get('RELEASE_DEMO_TEST') == '1' or os.environ.get('README_SET_TEST') == '1':
+    with tempfile.TemporaryDirectory(prefix='readme-set-test-') as scratch:
+        scene = demo.Demo(Path(scratch))
+        try:
+            scene.start()
+            main = scene.readme_set()
+            board = scene.tmux('capture-pane', '-p', '-t', scene.board)
+            for text in ('M1', 'M2', 'M3', 'M4', 'sonnet', 'gpt-5.5', 'needs you',
+                         'Checking install and upgrade paths', 'Helper count checks passed'):
+                assert text in board, (text, board)
+            panes = scene.tmux('list-panes', '-t', main, '-F',
+                              '#{pane_id} #{pane_left} #{pane_top}').splitlines()
+            assert len(panes) == 3, panes
+            positions = [row.split() for row in panes]
+            assert int(positions[0][1]) < int(positions[1][1]) == int(positions[2][1]), panes
+            assert int(positions[1][2]) < int(positions[2][2]), panes
+            windows = scene.tmux('list-windows', '-t', 'work', '-F', '#{window_name}').splitlines()
+            assert windows == ['home', 'blog', 'tmux-agents', 'api-server', 'dotfiles'], windows
+            demo.wait_for(lambda: 'auto mode on' in scene.tmux('capture-pane', '-p', '-t', main),
+                          'README chat replay')
+            demo.wait_for(lambda: '~/tmux-agents (main) $' in scene.tmux(
+                'capture-pane', '-p', '-t', positions[2][0]), 'neutral shell prompt')
+            for pane, _, _ in positions:
+                capture = scene.tmux('capture-pane', '-p', '-t', pane)
+                assert not demo.leaks(capture), capture
+                assert 'Update available' not in capture
+        finally:
+            scene.close()
+    # The CLI must return while retaining a usable set, not delete its scratch directory.
+    result = subprocess.check_output(['python3', 'ci/release-demo.py', '--readme-set'], text=True)
+    socket_name = re.search(r'tmux -L (release-demo-[^ ]+) attach -t work', result)[1]
+    retained = Path(re.search(r'  rm -rf (.+)', result)[1])
+    try:
+        subprocess.run(['tmux', '-L', socket_name, 'has-session', '-t', 'work'], check=True)
+        assert retained.is_dir(), result
+        assert (retained / 'readme.ansi').is_file(), result
+    finally:
+        subprocess.run(['tmux', '-L', socket_name, 'kill-server'], check=True)
+        import shutil
+        shutil.rmtree(retained)
+    print('PASS: README set, private scene, privacy, layout and retained attach mode')
 clean = shots.terminal_html('\x1b[31mMission one\x1b[0m\n\nMission two')
 padded = shots.terminal_html('\x1b[31mMission one\x1b[0m\n\nMission two\n \x1b[0m\n\x1b[39m\n')
 assert clean == padded, 'ANSI-only trailing rows must not enlarge the capture'

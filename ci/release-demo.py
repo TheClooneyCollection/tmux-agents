@@ -4,11 +4,13 @@
 Usage: python3 ci/release-demo.py OUTPUT_DIR
        python3 ci/release-demo.py --window OUTPUT_DIR
        python3 ci/release-demo.py --record OUTPUT_DIR
+       python3 ci/release-demo.py --readme-set
 Needs tmux and Chrome (see release-shots.py). Outputs stay under TMPDIR.
 Extend build_scene for the release; keep both agents stubbed and all state private.
 --window replays ci/fixtures/demo-chat.ansi as the main agent's chat in a full
 tmux window; --record is the one run with a real claude that rewrites it.
 """
+import base64
 import getpass
 import html
 import importlib.util
@@ -31,6 +33,7 @@ shots = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shots)
 
 FIXTURE = ROOT / 'ci/fixtures/demo-chat.ansi'
+README_FIXTURE = ROOT / 'ci/fixtures/readme-chat.ansi'
 WINDOW = (186, 50)  # window cells; the two status rows sit below
 MAIN = 'claude-demo-studio-main'
 NOTICE = 'Theme toggle is wired up; theme tokens next'
@@ -195,6 +198,66 @@ class Demo:
         self.mission('demo-trails', 'M1', 'Weekend route notes', 'plan-ready', 'claude-demo-trails-main', 12)
         self.agent('demo-workshop', 'main', 'idle', 'Inventory ready for review', kind='claude')
         self.mission('demo-workshop', 'M1', 'Workshop inventory', 'plan-ready', 'claude-demo-workshop-main', 18)
+
+    def readme_set(self):
+        """Leave an English, four-mission set ready for a real terminal photo."""
+        project = 'tmux-agents'
+        directory = self.scratch / project
+        directory.mkdir()
+        conf = self.scratch / 'readme.conf'
+        conf.write_text(f'%hidden TMUX_AGENTS_BIN="{ROOT}/bin"\nsource-file "{ROOT}/tmux/tmux-agents.conf"\n' + STYLE)
+        self.tmux('source-file', str(conf))
+        # No personal shell configuration, history or filesystem prompt.
+        shell = "exec env ENV=/dev/null PS1='~/tmux-agents (main) $ ' /bin/sh -i"
+        self.tmux('new-session', '-d', '-s', 'work', '-n', 'home',
+                  '-x', '210', '-y', '58', '-c', str(directory), shell)
+        self.tmux('new-window', '-d', '-t', 'work:', '-n', 'blog', shell)
+        replay = self.scratch / 'readme.ansi'
+        replay.write_text('\x1b[?25l' + README_FIXTURE.read_text().replace('\n', '\r\n'))
+        main = self.tmux('new-window', '-t', 'work:', '-n', project, '-P', '-F', '#{pane_id}',
+                         '-c', str(directory), 'cat ' + shlex.quote(str(replay)) + '; exec sleep 86400')
+        self.agent(project, 'main', 'idle', 'Coordinating four missions', kind='claude', pane=main)
+        self.readme_model(main, 'claude', 'opus')
+        scenes = [
+            ('M4', 'README refresh', 'needs-decision', 'needs_you', 'Choose the opening screenshot',
+             'idle', 'Two layouts ready for review'),
+            ('M3', 'Multi-line mission briefs', 'active', 'working', 'Integrating the parser change',
+             'working', 'Checking quoted multi-line input'),
+            ('M2', 'Stable release branch', 'active', 'working', 'Running the release checks',
+             'working', 'Checking install and upgrade paths'),
+            ('M1', 'Board helper counts', 'ready-to-push', 'idle', 'Review passed; ready to push',
+             'idle', 'Helper count checks passed'),
+        ]
+        for number, title, status, state, progress, worker_state, worker_progress in scenes:
+            suffix = number.lower()
+            interface = self.agent(project, 'interface-' + suffix, state, progress, main, number, 'claude')
+            self.readme_model(interface, 'claude', 'sonnet')
+            worker = self.agent(project, 'worker-' + suffix, worker_state, worker_progress, interface, number)
+            self.readme_model(worker, 'codex', 'gpt-5.5')
+            owner = 'claude-tmux-agents-interface-' + suffix
+            self.mission(project, number, title, status, owner, 5 - int(number[1:]), [
+                (3, 'codex-tmux-agents-worker-' + suffix, 'progress', worker_progress),
+                (1, owner, 'progress', progress)])
+        board = self.tmux('split-window', '-h', '-l', '49%', '-t', main, '-P', '-F', '#{pane_id}',
+                          '-c', str(directory), 'exec ' + shlex.quote(str(ROOT / 'bin/tmux-agents')) + ' board --watch')
+        self.board = board
+        self.tmux('split-window', '-v', '-l', '14%', '-t', board, '-c', str(directory), shell)
+        for name in ('api-server', 'dotfiles'):
+            self.tmux('new-window', '-d', '-t', 'work:', '-n', name, '-c', str(directory), shell)
+        self.tmux('select-window', '-t', main)
+        self.tmux('select-pane', '-t', main)
+        subprocess.run([str(ROOT / 'bin/tmux-agents'), '--chip-layout', 'on'], env=self.env, check=True)
+        wait_for(lambda: all(text in self.tmux('capture-pane', '-p', '-t', board)
+                            for text in ('M4', 'M3', 'M2', 'M1', 'q quit')), 'four-mission board')
+        return main
+
+    def readme_model(self, pane, kind, model):
+        agent_id = 'a%012x' % (int(pane[1:]) + 1)
+        self.tmux('set', '-p', '-t', pane, '@agent_id', agent_id)
+        records = self.scratch / 'state/tmux-agents' / self.socket / 'sessions'
+        records.mkdir(parents=True, exist_ok=True)
+        args = base64.b64encode(('--model\0' + model).encode()).decode()
+        (records / agent_id).write_text(f'kind={kind}\ncli_args={args}\n')
 
     def capture(self, output):
         command = 'exec ' + shlex.quote(str(ROOT / 'bin/tmux-agents')) + ' board --watch --projects --serve 0'
@@ -551,6 +614,23 @@ b{{display:inline-block;font-weight:inherit;text-align:center;overflow:visible}}
 
 
 def main():
+    if sys.argv[1:] == ['--readme-set']:
+        scratch = Path(tempfile.mkdtemp(prefix='release-demo-'))
+        demo = Demo(scratch)
+        try:
+            demo.start()
+            demo.readme_set()
+        except BaseException:
+            demo.close()
+            import shutil
+            shutil.rmtree(scratch)
+            raise
+        print('Attach from a plain terminal tab:\n'
+              f'  env -u TMUX tmux -L {demo.socket} attach -t work\n'
+              'Detach with prefix + d. When finished, clean up:\n'
+              f'  tmux -L {demo.socket} kill-server\n'
+              f'  rm -rf {shlex.quote(str(scratch))}', flush=True)
+        return
     mode = sys.argv[1] if sys.argv[1:2] in (['--window'], ['--record']) else ''
     output = Path(sys.argv[2 if mode else 1]).resolve()
     if not any(output.is_relative_to(Path(p).resolve()) for p in (tempfile.gettempdir(), '/tmp')):

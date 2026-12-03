@@ -1,0 +1,44 @@
+
+[91m ▐▛███▛█[0m   [1mClaude Code[0m
+[91m▝▜█████▀[0m   [2mOpus · Claude Max[0m
+[91m ▝▝   ▝▝[0m   [2m~/tmux-agents[0m
+
+[100;97m❯ Keep the four missions moving. What needs my attention?[0m
+
+  [2mRan 2 shell commands[0m
+
+[97m⏺[0m Four missions are running under their own interfaces.
+  Each interface coordinates its worker and reports back here.
+
+  [94mM4  README refresh[0m
+  Two layouts are ready. The interface needs your choice of
+  opening screenshot before it finishes the README.
+
+  [94mM3  Multi-line mission briefs[0m
+  The interface is integrating the parser change while its
+  Codex worker checks quoted multi-line input.
+
+  [94mM2  Stable release branch[0m
+  Release checks are running. The worker is checking install
+  and upgrade paths on the new branch layout.
+
+  [94mM1  Board helper counts[0m
+  Review and helper count checks passed. Ready to push.
+
+[2m✻ Worked for 12s[0m
+
+[100;97m❯ Can M2 and M3 keep going while I choose the photo?[0m
+
+[97m⏺[0m Yes. Both teams can continue independently. M1 is ready
+  for landing; only M4 is waiting for your screenshot choice.
+
+  You can follow each team on the board beside this chat.
+  I'll bring back decisions and completed work here.
+
+[2m✻ Coordinating four missions[0m
+
+[90m────────────────────────────────────────────────────────────────────[0m
+❯
+[90m────────────────────────────────────────────────────────────────────[0m
+  [32mctx:24k/1M 2%[0m [34mtmux-agents[0m [90m(main) [Opus][0m
+  [93m⏵⏵ auto mode on[0m [2m(shift+tab to cycle)[0m
