@@ -23,7 +23,8 @@ English | [简体中文](README.zh-CN.md)
 - **One conversation, a team at work.** Give the main a goal; it coordinates missions and the helpers doing the work.
 - **Keep every conversation within reach.** Agents live in real tmux panes you can preview, open and steer.
 - **See what is happening.** Follow progress on the board and open any agent's pane when you want to step in.
-- **Choose models by role.** Use different models for implementation, review and routine tasks. Quiet progress notes keep updates out of the main conversation.
+- **The right agent for each job.** Set the agent and model per role: Opus to plan, Codex to build, Haiku to watch CI.
+- **Optimized for cost.** Easy tasks run on cheap models, and the main stays lean while each mission's agents do the heavy lifting in their own panes.
 - **Keep it local.** Scripts on top of tmux, with persistent state in plain files and an optional web board.
 
 Claude and Codex have full support; other agents have [limited support](docs/guides/agents.md).
