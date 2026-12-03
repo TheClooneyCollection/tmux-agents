@@ -12,6 +12,7 @@ Notes for AI agents working on tmux-agents.
 - Update README.zh-CN.md with README.md in the same commit: same sections, order, commands, links and code blocks, in natural Chinese.
 - Keep one straight history, no merge or squash commits; land with `git merge --ff-only`. Commit style: `feat:`, `fix:`, `docs:`, `test:`, `chore:`.
 - `main` is the stable GitHub default branch and takes releases and user-approved changes; development and pull requests target `dev`. Releases may tag `main` directly, then rebase `dev` onto `main`.
+- Outside releases, approved `main` changes use their own commits built on `origin/main`; never move `main` to a `dev` commit.
 - In shared checkouts, agree file ownership first and commit only your own paths; never reset, stash or rebase over others' uncommitted changes.
 - Every fix gets a test that fails without it; every new workflow gets a case in its suite.
 - Keep list builds within their budget and read the state rules before changing `@state` or its markers; see [testing](docs/agents/testing.md#rules-that-keep-it-fast-and-correct).
