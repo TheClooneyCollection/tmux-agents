@@ -105,6 +105,8 @@ try:
  page,headers=fetch('/')
  assert headers['Content-Type']=='text/html; charset=utf-8'
  assert b'name="viewport"' in page and b'3000' in page
+ assert b'id="load-state" class="loading" role="status">Loading missions...</p>' in page
+ assert b'@media(prefers-reduced-motion:reduce){.loading::before{animation:none}}' in page
  assert b"node('details')" in page and b'textContent=text' in page
  assert b'id="done-agents"' in page and b"document.querySelector('#done-agents').addEventListener('change',redraw)" in page
  assert b'innerHTML' not in page and malicious.encode() not in page
@@ -182,7 +184,7 @@ class Element {
 }
 function all(e){return [e,...e.children.flatMap(all)];}
 function texts(e){return all(e).map(e=>e.textContent);}
-const elements=new Map(['picker','pick','controls','avatar-legend','board','status','dossier','dossier-body','dossier-label','theme','all','done-agents','close-dossier','agent-info','agent-identity','close-agent-info'].map(id=>[id,new Element(id)]));
+const elements=new Map(['load-state','picker','pick','controls','avatar-legend','board','status','dossier','dossier-body','dossier-label','theme','all','done-agents','close-dossier','agent-info','agent-identity','close-agent-info'].map(id=>[id,new Element(id)]));
 elements.get('dossier').append(elements.get('dossier-body'));
 const modes=['list','lanes','timeline'].map(mode=>{const b=new Element('button');b.dataset.mode=mode;return b;});
 const scopes=['project','running','all'].map(view=>{const b=view==='project'?elements.get('pick'):new Element('button');b.dataset.view=view;return b;});
@@ -196,13 +198,29 @@ const navigation=[];const window={events:{},scrollY:240,scrollTo(x,y){this.scrol
 const media={matches:true,addEventListener(){}};
 const matchMedia=()=>media;
 let responseData={view:'current',projects:[],start_project:'tmux-agents',project_index:[]}, failFetch=false;
-let fetch=async()=>{if(failFetch)throw Error('offline');return {ok:true,json:async()=>responseData};};
-const setInterval=()=>{};
+let firstReject;
+const firstResponse=new Promise((resolve,reject)=>{firstReject=reject;});
+const liveFetch=async()=>{if(failFetch)throw Error('offline');return {ok:true,json:async()=>responseData};};
+let fetch=()=>firstResponse;
+let poll;
+const setInterval=(fn,ms)=>{assert.equal(ms,3000);poll=fn;};
+const timers=new Map();let timerId=0;
+const setTimeout=(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;};
+const clearTimeout=id=>timers.delete(id);
+const advanceSlowRefresh=()=>{for(const {fn,ms} of timers.values()){assert.equal(ms,800);fn();}};
 Date.now=()=>14402000;
 '''
  checks=r'''
 (async()=>{
+// First visit stays legible while pending, then recovers on the ordinary poll.
+const loading=elements.get('load-state'),refreshStatus=elements.get('status');
+assert.equal(loading.hidden,false);assert.equal(loading.textContent,'Loading missions...');
+assert.equal(loading.className,'loading');
+firstReject(Error('offline'));await new Promise(resolve=>setImmediate(resolve));
+assert.equal(loading.className,'');assert(loading.textContent.includes('Could not load missions; retrying'));
+fetch=liveFetch;await poll();
 await new Promise(resolve=>setImmediate(resolve));
+assert.equal(loading.hidden,true);assert.equal(timers.size,0);
 assert.equal(modes[2].attrs['aria-pressed'],'true'); // URL wins over storage.
 assert.equal(location.href,'http://localhost/?scope=project&project=tmux-agents&mode=timeline');assert.deepEqual(navigation,['replace']);
 assert.equal(document.documentElement.dataset.theme,'dark');
@@ -359,6 +377,19 @@ initialized=false;location.href='http://localhost/?project='+encodeURIComponent(
 scopes[1].events.click();await tick();assert(elements.get('dossier').open);assert(new URL(location.href).searchParams.has('mission'));
 const normalFetch=fetch;fetch=async url=>({ok:true,json:async()=>url.includes('view=project')?indexed:{...indexed,view:'running',projects:[]}});location.href='http://localhost/?scope=running&mode=list&mission='+encodeURIComponent(project.project+'/'+active.id);window.events.popstate();await tick();assert(elements.get('dossier').open);assert(texts(target).includes('Nothing running right now'));fetch=normalFetch;
 elements.get('close-dossier').events.click();await tick();
+// Polling preserves rendered missions, shows only a delayed hint, and recovers.
+const retained=target.children.slice();const savedFetch=fetch;
+let finishSlow;fetch=()=>new Promise(resolve=>{finishSlow=resolve;});
+const slowPoll=poll();assert.equal(loading.hidden,true);assert(!refreshStatus.className);
+assert.deepEqual(target.children,retained);advanceSlowRefresh();
+assert.equal(refreshStatus.textContent,'Updating missions...');assert.equal(refreshStatus.className,'loading');
+assert.deepEqual(target.children,retained);finishSlow({ok:false});await slowPoll;
+assert(refreshStatus.textContent.includes('Refresh failed; retrying'));assert.equal(refreshStatus.className,'');
+assert.deepEqual(target.children,retained);assert.equal(timers.size,0);
+fetch=async()=>({ok:true,json:async()=>{throw Error('Invalid JSON');}});await poll();
+assert(refreshStatus.textContent.includes('retrying'));assert.deepEqual(target.children,retained);
+fetch=savedFetch;await poll();assert(refreshStatus.textContent.startsWith('Updated '));
+assert.equal(loading.hidden,true);assert.equal(timers.size,0);
 // First load outside a project defaults to all, including canonical replacement.
 initialized=false;responseData={view:'current',projects:[],start_project:'',project_index:[]};location.href='http://localhost/';readURL();await refresh();await tick();assert.equal(location.href,'http://localhost/?scope=all&mode='+memory.get('board-view'));
 
