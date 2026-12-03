@@ -11,12 +11,14 @@ usage: tmux-agents mission COMMAND [--from ME] [arguments]
          [--doc PATH|--remove-doc PATH]... [--notify PEER [--notice]]
   done ID TEXT [--notify NAME]
   log ID TEXT [--kind progress|decision|decision-request|needs-decision|report|handoff|done]
-  send ID TEXT [--from-parent]
+  send ID [TEXT|-] [--from-parent]
   show ID [--log N]
   list [--all] [--tsv]
 Statuses: design, plan-ready, active, needs-decision, ready-to-push, done.
 Logging a decision moves needs-decision to active and prints the status change.
 Send starts or replaces an interface, delivers a request, or starts a sub-mission at the helper limit.
+Send preserves multi-line text; omit TEXT or use - to read stdin (not a terminal).
+Empty text is rejected. Stored goals flatten tab/LF/CR to spaces; delivered briefs stay unchanged.
 Limit: @tmux_agents_interface_limit (default 5). --from-parent records the parent branch tip; otherwise use the project base branch (default main).
 Show includes helpers N/LIMIT. Send spawn failures remain marked needs-decision.
 TSV columns: id, status, owner, title, branch, worktree, created, updated.
@@ -33,8 +35,13 @@ command="${1:-}"; [ "$#" -gt 0 ] || die 'mission command required'; shift
 case "$command" in add|set|done|log|show|list|send) ;; *) die 'unknown mission command' ;; esac
 from='' notify='' notice=0 kind=progress count=5 all=0 tsv=0 from_parent=0
 args=() keys=() values=() doc_ops=() doc_paths=()
+append_argument() {
+  if [ "$command" != send ] || [ "${#args[@]}" -ne 1 ]; then
+    valid_value "$1" argument
+  fi
+  args+=("$1")
+}
 while [ "$#" -gt 0 ]; do
-  valid_value "$1" argument
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --from|--title|--owner|--status|--branch|--worktree|--goal|--doc|--remove-doc|--kind|--log|--notify)
@@ -55,9 +62,9 @@ while [ "$#" -gt 0 ]; do
     --all|--tsv)
       [ "$command" = list ] || die "$1 requires list"
       case "$1" in --all) all=1 ;; --tsv) tsv=1 ;; esac; shift ;;
-    --) shift; while [ "$#" -gt 0 ]; do valid_value "$1" argument; args+=("$1"); shift; done ;;
+    --) shift; while [ "$#" -gt 0 ]; do append_argument "$1"; shift; done ;;
     --*) die 'unknown mission option' ;;
-    *) args+=("$1"); shift ;;
+    *) append_argument "$1"; shift ;;
   esac
 done
 [ "$notice" = 0 ] || [ -n "$notify" ] || die '--notice requires --notify'
@@ -82,10 +89,17 @@ for ((i=0; i<${#keys[@]}; i++)); do
     case "${values[i]}" in design|plan-ready|active|needs-decision|ready-to-push|done) ;; *) die 'unknown mission status' ;; esac
   fi
 done
-case "$command:${#args[@]}" in add:1|set:1|done:2|log:2|send:2|show:1|list:0) ;; *) die 'wrong number of mission arguments' ;; esac
+case "$command:${#args[@]}" in add:1|set:1|done:2|log:2|send:1|send:2|show:1|list:0) ;; *) die 'wrong number of mission arguments' ;; esac
+if [ "$command" = send ] && { [ "${#args[@]}" -eq 1 ] || [ "${args[1]}" = - ]; }; then
+  [ ! -t 0 ] || die 'send needs text as an argument or on stdin'
+  text=''
+  read_message_stdin text 'supply text as an argument or on stdin (close stdin when finished)'
+  args[1]="$text"
+fi
 case "$command" in
   add) [ -n "${args[0]}" ] || die 'title must not be empty' ;;
-  log|done|send) [ -n "${args[1]}" ] || die 'log text must not be empty' ;;
+  send) [ -n "${args[1]}" ] || die 'send text must not be empty' ;;
+  log|done) [ -n "${args[1]}" ] || die 'log text must not be empty' ;;
   set) [ "$((${#keys[@]} + ${#doc_ops[@]}))" -gt 0 ] || die 'set requires at least one field' ;;
 esac
 if [ -z "$from" ]; then
@@ -255,6 +269,10 @@ $(tail -n 10 "$dir/$id.log")"
       spawn_interface
       exit 0
     fi
+    # Only the stored goal is flattened; dispatch always uses the original body.
+    goal_text="${args[1]//$'\t'/ }"
+    goal_text="${goal_text//$'\n'/ }"
+    goal_text="${goal_text//$'\r'/ }"
     parent="$id"; parent_branch="$(get branch)"
     root="$(get goal | sed -n 's/^Continues \(M[1-9][0-9]*\)\..*/\1/p')"
     [ -n "$root" ] || root="$id"
@@ -285,7 +303,7 @@ $(tail -n 10 "$dir/$id.log")"
     done
     id="M$((next + 1))"; now="$(date +%s)"; file=''
     keys=(id title owner status created updated goal parent base-branch base-commit)
-    values=("$id" "$root-$((sequence + 1)): $root_title" "$from" active "$now" "$now" "Continues $root. ${args[1]}" "$parent" "$base_branch" "$base_commit")
+    values=("$id" "$root-$((sequence + 1)): $root_title" "$from" active "$now" "$now" "Continues $root. $goal_text" "$parent" "$base_branch" "$base_commit")
     write_record
     # Spawn logs membership itself, so it must run outside the mission lock.
     rmdir "$dir/.lock"; locked=0

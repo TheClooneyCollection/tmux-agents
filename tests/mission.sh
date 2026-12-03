@@ -233,6 +233,7 @@ cat > "$tmp/stubs/tmux-spawn" <<'STUB'
 #!/bin/bash
 set -eu
 printf '%s\n' "$@" > "$MISSION_SPAWN_ARGS"
+printf '%s' "${8}" > "$MISSION_SPAWN_ARGS.body"
 [ "${MISSION_SPAWN_FAIL:-0}" = 0 ] || exit 1
 [ "$1" = --from ] && [ "$3" = --role ] && [ "$4" = interface ] && [ "$5" = --member ] && [ "$6" = --mission ] || exit 2
 [ "${MISSION_SPAWN_NO_LOG:-0}" = 0 ] || exit 0
@@ -242,6 +243,7 @@ STUB
 cat > "$tmp/stubs/tmux-ask" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$@" > "$MISSION_ASK_ARGS"
+printf '%s' "$4" > "$MISSION_ASK_ARGS.body"
 [ "${MISSION_ASK_FAIL:-0}" = 0 ]
 STUB
 chmod +x "$tmp/stubs/tmux-spawn" "$tmp/stubs/tmux-ask"
@@ -272,6 +274,61 @@ check 'below limit leaves record unchanged' cmp -s "$dir/$root.mission" "$tmp/se
 check 'below limit leaves log unchanged' cmp -s "$dir/$root.log" "$tmp/send-log"
 check 'below limit never spawns' cmp -s "$MISSION_SPAWN_ARGS" "$tmp/spawn-before"
 check 'show counts only automatic helpers' test "$(mission show "$root" --log 0 | tail -1)" = 'helpers 3/5'
+# Text reaches the live interface byte-for-byte, including trailing newlines.
+body=$'First\tline\r\nSecond line\n\n'
+printf '[%s Send feature] Project base branch: main. Rebase and land into main. %s' "$root" "$body" > "$tmp/expected-body"
+mission send "$root" "$body"
+check 'multiline argument delivered unchanged' cmp -s "$tmp/expected-body" "$MISSION_ASK_ARGS.body"
+"$MISSION_BIN" mission send --from tester -- "$root" "$body"
+check 'multiline argument after separator unchanged' cmp -s "$tmp/expected-body" "$MISSION_ASK_ARGS.body"
+mission send "$root" <<'BRIEF'
+Literal $HOME and `commands`
+Second line
+BRIEF
+# Literal shell syntax must survive the quoted heredoc.
+# shellcheck disable=SC2016
+printf '[%s Send feature] Project base branch: main. Rebase and land into main. Literal $HOME and `commands`\nSecond line\n' "$root" > "$tmp/expected-stdin"
+check 'quoted heredoc delivered unchanged' cmp -s "$tmp/expected-stdin" "$MISSION_ASK_ARGS.body"
+printf '%s' "$body" | mission send "$root" -
+check 'dash stdin delivered unchanged' cmp -s "$tmp/expected-body" "$MISSION_ASK_ARGS.body"
+check 'empty argument rejected' reject send "$root" ''
+check 'empty send error names send' grep -Fxq 'tmux-agents-mission: send text must not be empty' "$tmp/err"
+check 'empty omitted stdin rejected' reject send "$root" </dev/null
+check 'empty send error names send' grep -Fxq 'tmux-agents-mission: send text must not be empty' "$tmp/err"
+check 'empty dash stdin rejected' reject send "$root" - </dev/null
+check 'empty send error names send' grep -Fxq 'tmux-agents-mission: send text must not be empty' "$tmp/err"
+check 'terminal stdin without text fails promptly' python3 - "$MISSION_BIN" "$root" <<'PYTEST'
+import os, pty, subprocess, sys
+master, slave = pty.openpty()
+try:
+    for suffix in ([], ['-']):
+        result = subprocess.run([sys.argv[1], 'mission', 'send', sys.argv[2],
+                                 '--from', 'tester', *suffix], stdin=slave,
+                                capture_output=True, timeout=5)
+        assert result.returncode != 0 and b'send needs text' in result.stderr, result
+finally:
+    os.close(slave)
+    os.close(master)
+PYTEST
+check 'open stdin times out with supported send input advice' python3 - "$MISSION_BIN" "$root" <<'PYTEST'
+import subprocess, sys
+with subprocess.Popen([sys.argv[1], 'mission', 'send', sys.argv[2], '--from', 'tester'],
+                      stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                      stderr=subprocess.PIPE) as proc:
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        raise
+    out, err = proc.communicate()
+    assert proc.returncode != 0 and not out, (proc.returncode, out, err)
+    assert err == (b'stdin timed out after 2 seconds; supply text as an argument '
+                   b'or on stdin (close stdin when finished)\n'), err
+PYTEST
+check 'extra send argument rejected' reject send "$root" body extra
+check 'multiline ID rejected' reject send "$root"$'\ninvalid' body
+check 'multiline option rejected' reject send "$root" body --from $'bad\nname'
+check 'send leaves TSV log unchanged' cmp -s "$dir/$root.log" "$tmp/send-log"
 # Closed interface below limit takes over the same mission, with recent context.
 unset MISSION_LIVE
 resume=$(mission send "$root" 'Resume polishing')
@@ -281,13 +338,21 @@ check 'takeover brief explains takeover' grep -Fq 'Take over this mission' "$MIS
 check 'takeover brief includes recent log' grep -Fq 'spawned test-reviewer (reviewer)' "$MISSION_SPAWN_ARGS"
 for role in researcher worker; do mission log "$root" "spawned extra-$role ($role)"; done
 export MISSION_LIVE="stub-$root-interface"
-full=$(mission send "$root" 'Polish the feature')
+full=$(mission send "$root" "$body")
 printf 'fixture c, at limit: %s\n' "$full"
 child=${full%%:*}
 check 'at limit reports new interface' test "$full" = "$child: sub-mission stub-$child-interface"
 check 'child uses normal mission ID' test "$child" = M19
 check 'first child title' grep -Fqx "title=$root-1: Send feature" "$dir/$child.mission"
-check 'child goal names root' grep -Fqx "goal=Continues $root. Polish the feature" "$dir/$child.mission"
+check 'child goal names root' grep -Fqx "goal=Continues $root. First line  Second line  " "$dir/$child.mission"
+check 'sub-mission brief preserves full body' python3 - "$MISSION_SPAWN_ARGS.body" "$body" <<'PYTEST'
+import pathlib, sys
+assert pathlib.Path(sys.argv[1]).read_bytes().endswith(sys.argv[2].encode())
+PYTEST
+# $0 belongs to awk.
+# shellcheck disable=SC2016
+check 'mission record stays single-line per field' awk 'index($0,"=")==0 || /[\t\r]/ {exit 1}' "$dir/$child.mission"
+check 'spawn log stays four-column TSV' awk -F '\t' 'NF != 4 || /\r/ {exit 1}' "$dir/$child.log"
 check 'child owner transferred' grep -Fqx "owner=stub-$child-interface" "$dir/$child.mission"
 check 'independent child starts from main' grep -qx base-branch=main "$dir/$child.mission"
 check 'child inherits root document' grep -Fqx 'doc=sub/docs/a b.md' "$dir/$child.mission"

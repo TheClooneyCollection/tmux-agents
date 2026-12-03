@@ -44,15 +44,17 @@ stdin_has_data() {
 # Bound the complete read, including a producer that writes but never closes.
 # Preserve trailing newlines and propagate timeout instead of sending a prefix.
 read_message_stdin() {
-  local destination="$1" contents
+  local destination="$1" contents timeout_hint
+  timeout_hint="${2:-supply positional text or --message-file, or close stdin}"
   contents="$(perl -e '
-    $SIG{ALRM} = sub { die "stdin timed out after 2 seconds; supply positional text or --message-file, or close stdin\n" };
+    my $hint = shift @ARGV;
+    $SIG{ALRM} = sub { die "stdin timed out after 2 seconds; $hint\n" };
     alarm 2;
     local $/;
     my $body = <STDIN>;
     alarm 0;
     print defined($body) ? $body : "", "\1";
-  ')" || return $?
+  ' "$timeout_hint")" || return $?
   printf -v "$destination" '%s' "${contents%$'\001'}"
 }
 
