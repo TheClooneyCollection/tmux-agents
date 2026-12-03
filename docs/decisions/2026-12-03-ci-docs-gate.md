@@ -8,7 +8,7 @@ Documentation pushes ran thirteen jobs, including six on macOS. A docs push can 
 
 Use a small Ubuntu changes job and keep independent static/docs checks on every run. For pushes, compare against the latest successful full CI run on the branch. Missing baselines or API failures run heavy CI. Keep all four macOS suite shards and the macOS install/upgrade job, including the v1.9.0 upgrade under Bash 3.2. Move only the separate skills CLI job to Ubuntu. Release tags matching `v*` and manual runs always run full CI.
 
-Require static and the always-running ci-ok aggregate, which rejects failed/cancelled dependencies and accepts intentional skips. Heavy jobs depend only on the changes job and can run even if static fails. Release main and tag pushes each run CI.
+Require static and the always-running ci-ok aggregate, which rejects failed/cancelled dependencies and accepts intentional skips. The later [unqueued macOS decision](2026-12-03-ci-unqueued-macos.md) adds a narrow exception for suite cancellations before execution. Heavy jobs depend only on the changes job and can run even if static fails. Release main and tag pushes each run CI.
 
 ## Why and coverage tradeoff
 

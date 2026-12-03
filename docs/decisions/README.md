@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-12-03 | [Tolerate unstarted macOS suite cancellations](2026-12-03-ci-unqueued-macos.md) |
 | 2026-12-03 | [Skip heavy CI for documentation-only changes](2026-12-03-ci-docs-gate.md) |
 | 2026-12-03 | [Split the guide into topic guides and reference pages](2026-12-03-split-the-guide.md) |
 | 2026-12-03 | [Streamline the setup skill](2026-12-03-setup-skill-streamline.md) |

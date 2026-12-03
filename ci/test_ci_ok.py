@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Offline CI aggregate scenarios; no agents, servers or network."""
+import subprocess
+import unittest
+from ci_ok import check_results
+from changes import latest_full_sha
+
+
+def results(**overrides):
+    return {name: {'result': overrides.get(name, 'success')}
+            for name in ('changes', 'static', 'suites', 'install', 'skills-cli')}
+
+
+def jobs(**overrides):
+    shards = [{'name': f'suites ({os_name}, {shard})', 'conclusion': 'success',
+               'runner_id': 123, 'steps': [{'conclusion': 'success'}]}
+              for os_name in ('macos-latest', 'ubuntu-latest') for shard in range(4)]
+    shards[0].update(overrides)
+    return shards
+
+
+class CiOk(unittest.TestCase):
+    def test_full_success_and_intentional_skips(self):
+        self.assertTrue(check_results(results(), jobs))
+        def unexpected():
+            self.fail('Skipped suites must not query jobs')
+        self.assertTrue(check_results(results(suites='skipped', install='skipped',
+                                             **{'skills-cli': 'skipped'}), unexpected))
+
+    def test_queue_cancellation_passes_and_names_each_tolerated_shard(self):
+        for runner in (0, None):
+            for aggregate in ('cancelled', 'failure', 'success'):
+                with self.subTest(runner=runner, aggregate=aggregate):
+                    data = jobs(conclusion='cancelled', runner_id=runner, steps=[])
+                    data[1].update(conclusion='cancelled', runner_id=runner, steps=[])
+                    messages = []
+                    self.assertTrue(check_results(results(suites=aggregate), lambda: data, messages.append))
+                    self.assertEqual(messages, ['Tolerated unstarted macOS shard: ' + job['name']
+                                                for job in data[:2]])
+
+    def test_one_explicit_unstarted_signal_suffices_without_conflicting_evidence(self):
+        for missing in ('runner_id', 'steps'):
+            data = jobs(conclusion='cancelled', runner_id=0, steps=[])
+            del data[0][missing]
+            self.assertTrue(check_results(results(suites='cancelled'), lambda: data))
+
+    def test_executed_or_non_cancelled_macos_shards_fail(self):
+        cases = [dict(conclusion=conclusion, runner_id=0, steps=[])
+                 for conclusion in ('failure', 'timed_out', 'skipped', None)]
+        cases += [dict(conclusion='cancelled', runner_id=42, steps=[]),
+                  dict(conclusion='cancelled', runner_id=0, steps=[{'name': 'checkout'}]),
+                  dict(conclusion='cancelled', runner_id=42, steps=[{'name': 'checkout'}])]
+        for case in cases:
+            with self.subTest(case=case):
+                self.assertFalse(check_results(results(suites='cancelled'), lambda: jobs(**case)))
+
+    def test_ubuntu_cancellation_and_other_failed_dependencies_still_fail(self):
+        data = jobs(conclusion='cancelled', runner_id=0, steps=[])
+        data[4].update(conclusion='cancelled', runner_id=0, steps=[])
+        self.assertFalse(check_results(results(suites='cancelled'), lambda: data))
+        for name in ('changes', 'static', 'install', 'skills-cli'):
+            for conclusion in ('failure', 'cancelled', 'timed_out'):
+                with self.subTest(name=name, conclusion=conclusion):
+                    self.assertFalse(check_results(results(**{name: conclusion}), jobs))
+
+    def test_mixed_failed_and_unstarted_shards_still_fail(self):
+        for index in (1, 4):
+            data = jobs(conclusion='cancelled', runner_id=0, steps=[])
+            data[index]['conclusion'] = 'failure'
+            self.assertFalse(check_results(results(suites='cancelled'), lambda: data))
+
+    def test_tolerated_run_does_not_advance_full_ci_baseline(self):
+        data = jobs(conclusion='cancelled', runner_id=0, steps=[])
+        data += [{'name': name, 'conclusion': 'success'} for name in
+                 ('install (macos-latest)', 'install (ubuntu-latest)', 'skills-cli (ubuntu-latest)')]
+        def api(endpoint):
+            if '/workflows/' in endpoint:
+                return {'workflow_runs': [{'id': 1, 'conclusion': 'success', 'event': 'push',
+                                           'head_branch': 'dev', 'head_sha': 'partial-coverage'}]}
+            return {'jobs': data}
+        self.assertTrue(check_results(results(suites='cancelled'), lambda: data))
+        self.assertIsNone(latest_full_sha('owner/repo', 'dev', api))
+
+    def test_api_error_missing_duplicate_or_unknown_evidence_fails_closed(self):
+        def unavailable():
+            raise subprocess.CalledProcessError(1, 'gh')
+        self.assertFalse(check_results(results(suites='cancelled'), unavailable))
+        data = jobs(conclusion='cancelled')
+        del data[0]['runner_id'], data[0]['steps']
+        for data in ([], jobs()[:-1], jobs()[:-1] + jobs()[:1], data):
+            self.assertFalse(check_results(results(suites='cancelled'), lambda: data))
+
+
+if __name__ == '__main__':
+    unittest.main()
