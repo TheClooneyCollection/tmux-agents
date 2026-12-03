@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-12-03 | [Skip heavy CI for documentation-only changes](2026-12-03-ci-docs-gate.md) |
 | 2026-12-03 | [Split the guide into topic guides and reference pages](2026-12-03-split-the-guide.md) |
 | 2026-12-03 | [Streamline the setup skill](2026-12-03-setup-skill-streamline.md) |
 | 2026-12-03 | [Agent roles at setup and contributing back](2026-12-03-agent-roles-and-contributing.md) |
