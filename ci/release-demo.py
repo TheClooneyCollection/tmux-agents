@@ -219,10 +219,15 @@ class Demo:
                   '-x', '210', '-y', '58', '-c', str(directory), shell)
         self.tmux('new-window', '-d', '-t', 'work:', '-n', 'blog', '-c', str(directory), shell)
         replay = self.scratch / 'readme.ansi'
-        replay.write_text('\x1b[?25l' + README_FIXTURE.read_text().replace('\n', '\r\n'))
+        replay.write_text(README_FIXTURE.read_text())
+        chat = 'exec ' + ' '.join(shlex.quote(str(part)) for part in
+                                  (sys.executable, ROOT / 'ci/readme-chat.py', replay))
         main = self.tmux('new-window', '-t', 'work:', '-n', project, '-P', '-F', '#{pane_id}',
-                         '-c', str(directory), 'cat ' + shlex.quote(str(replay)) + '; exec sleep 86400')
+                         '-c', str(directory), chat)
         self.agent(project, 'main', 'idle', 'Coordinating four missions', kind='claude', pane=main)
+        self.tmux('set', '-p', '-t', main, '@agent', 'tmux-agents-main')
+        self.tmux('set', '-g', 'set-titles', 'on')
+        self.tmux('set', '-g', 'set-titles-string', 'tmux-main-sequence ~')
         self.readme_model(main, 'claude', 'opus')
         scenes = [
             ('M4', 'README refresh', 'needs-decision', 'needs_you', 'Choose the opening screenshot',
@@ -234,15 +239,19 @@ class Demo:
             ('M1', 'Board helper counts', 'ready-to-push', 'idle', 'Review passed; ready to push',
              'idle', 'Helper count checks passed'),
         ]
+        interfaces = []
         for number, title, status, state, progress, worker_state, worker_progress in scenes:
             suffix = number.lower()
-            interface = self.agent(project, 'interface-' + suffix, state, progress, main, number, 'claude')
+            interface = self.agent(project, suffix + '-interface', state, progress, main, number, 'claude')
+            interfaces.append(interface)
+            self.tmux('set', '-p', '-t', interface, '@role', 'interface')
             self.readme_model(interface, 'claude', 'sonnet')
-            worker = self.agent(project, 'worker-' + suffix, worker_state, worker_progress, interface, number)
+            worker = self.agent(project, suffix + '-worker', worker_state, worker_progress, interface, number)
+            self.tmux('set', '-p', '-t', worker, '@role', 'worker')
             self.readme_model(worker, 'codex', 'gpt-5.5')
-            owner = 'claude-tmux-agents-interface-' + suffix
+            owner = 'claude-tmux-agents-' + suffix + '-interface'
             self.mission(project, number, title, status, owner, 5 - int(number[1:]), [
-                (3, 'codex-tmux-agents-worker-' + suffix, 'progress', worker_progress),
+                (3, 'codex-tmux-agents-' + suffix + '-worker', 'progress', worker_progress),
                 (1, owner, 'progress', progress)])
         board = self.tmux('split-window', '-h', '-l', '48%', '-t', main, '-P', '-F', '#{pane_id}',
                           '-c', str(directory), 'exec ' + shlex.quote(str(ROOT / 'bin/tmux-agents')) + ' board --watch')
@@ -255,6 +264,11 @@ class Demo:
         subprocess.run([str(ROOT / 'bin/tmux-agents'), '--chip-layout', 'on'], env=self.env, check=True)
         wait_for(lambda: all(text in self.tmux('capture-pane', '-p', '-t', board)
                             for text in ('M4', 'M3', 'M2', 'M1', 'q quit')), 'four-mission board')
+        # Fixture connections only: avoid real connect notices and record migration.
+        self.tmux('set', '-p', '-t', main, '@peers', ' '.join(interfaces))
+        for interface in interfaces:
+            self.tmux('set', '-p', '-t', interface, '@peers', main)
+        subprocess.run([str(ROOT / 'bin/tmux-peers'), '--refresh'], env=self.env, check=True)
         self.tmux('kill-session', '-t', '=agents-demo-studio')
         return main
 
@@ -265,11 +279,11 @@ class Demo:
             init = self.scratch / 'readme.fish'
             init.write_text("set -g fish_history ''; set -g fish_greeting ''; set -gx USER demo\n"
                             "function prompt_hostname; printf studio; end\n"
-                            "function prompt_pwd; printf '~/tmux-agents'; end\n"
+                            "function prompt_pwd; printf '~/Source/Projects/tmux-agents'; end\n"
                             "clear\n")
             shell = 'exec ' + shlex.quote(shell) + ' -i -C ' + shlex.quote('source ' + shlex.quote(str(init)))
         else:
-            shell = ("exec env ENV=/dev/null PS1='~/tmux-agents (main) $ ' "
+            shell = ("exec env ENV=/dev/null PS1='~/Source/Projects/tmux-agents (dev) $ ' "
                      + shlex.quote(shell or '/bin/sh') + ' -i')
         return shell
 
@@ -293,7 +307,7 @@ class Demo:
         first = wait_for(lambda: ready_frame('q quit', 'serve 127.0.0.1:'), 'complete watch frame')
         address = re.search(r'serve (127\.0\.0\.1:[0-9]+)', first)[1]
         self.tmux('send-keys', '-t', self.board, 'Enter')
-        capture = wait_for(lambda: ready_frame('16m ago', 'decision'), 'expanded M3 history')
+        capture = wait_for(lambda: ready_frame('16m ago', 'decision', 'q quit'), 'complete expanded M3 history')
         require_colour(capture)
         plain = re.sub(r'\x1b\[[0-9;]*m', '', capture)
         if not re.search(r'^    .*reviewer-m3.*needs you', plain, re.MULTILINE):

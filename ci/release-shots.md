@@ -21,7 +21,7 @@ returns while the private server and its temporary state remain running.
 The printed cleanup commands stop only that server and remove its state;
 detaching with `prefix + d` keeps the set available for another photo.
 
-The left pane replays the hand-written English `ci/fixtures/readme-chat.ansi`.
+The left pane replays the hand-written English `ci/fixtures/readme-chat.ansi` through `ci/readme-chat.py`, which redraws full-width input rules on resize and updates the status clock each minute. Its footer shows illustrative context, unread and usage counts.
 The top right is a live `board --watch` with four matching missions, Claude
 interfaces and Codex workers, saved model arguments, progress and a pending
 screenshot decision. The bottom right runs `$SHELL` (fish for the author) with a neutral prompt. Window
@@ -30,7 +30,7 @@ are marker-checked stubs. The user's terminal supplies its own font and colours.
 loads `~/.tmux.conf` on the private server, preserving mouse resizing, theme,
 status and chips. The default split is 52% chat, with 75% of the right column
 for the board. Fish loads the user's config and prompt, replacing only the
-username, hostname and displayed directory with demo values.
+username and hostname with demo values and the displayed directory with `~/Source/Projects/tmux-agents`. The main border connects `tmux-agents-main` to its named mission interfaces.
 `README_SET_CONFIG` and `README_SET_SHELL` override the config file and shell
 executable for hermetic tests; automated release captures still use their
 existing isolated configuration and stub agents.
