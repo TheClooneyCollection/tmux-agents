@@ -185,6 +185,7 @@ class Element {
 function all(e){return [e,...e.children.flatMap(all)];}
 function texts(e){return all(e).map(e=>e.textContent);}
 const elements=new Map(['load-state','picker','pick','controls','avatar-legend','board','status','dossier','dossier-body','dossier-label','theme','all','done-agents','close-dossier','agent-info','agent-identity','close-agent-info'].map(id=>[id,new Element(id)]));
+elements.get('load-state').textContent='Loading missions...';
 elements.get('dossier').append(elements.get('dossier-body'));
 const modes=['list','lanes','timeline'].map(mode=>{const b=new Element('button');b.dataset.mode=mode;return b;});
 const scopes=['project','running','all'].map(view=>{const b=view==='project'?elements.get('pick'):new Element('button');b.dataset.view=view;return b;});
@@ -218,6 +219,11 @@ assert.equal(loading.hidden,false);assert.equal(loading.textContent,'Loading mis
 assert.equal(loading.className,'loading');
 firstReject(Error('offline'));await new Promise(resolve=>setImmediate(resolve));
 assert.equal(loading.className,'');assert(loading.textContent.includes('Could not load missions; retrying'));
+const firstError=loading.textContent;
+let retryReject;fetch=()=>new Promise((resolve,reject)=>{retryReject=reject;});
+const retry=poll();assert.equal(loading.textContent,firstError);assert.equal(loading.className,'loading');
+retryReject(Error('still offline'));await retry;
+assert.equal(loading.textContent,firstError);assert.equal(loading.className,'');
 fetch=liveFetch;await poll();
 await new Promise(resolve=>setImmediate(resolve));
 assert.equal(loading.hidden,true);assert.equal(timers.size,0);
@@ -365,7 +371,10 @@ responseData={...indexed,project_index:Array.from({length:9},(_,i)=>({project:'P
 filter.value='';filter.events.input();document.events.keydown({key:'ArrowDown',preventDefault(){}});assert.equal(document.activeElement,rows()[0]);document.events.keydown({key:'ArrowDown',preventDefault(){}});assert.equal(document.activeElement,rows()[1]);document.events.keydown({key:'ArrowUp',preventDefault(){}});assert.equal(document.activeElement,rows()[0]);document.events.click({target:new Element('outside')});assert.equal(scopes[0].attrs['aria-expanded'],'false');
 responseData={...indexed,projects:[],known:false};await refresh();assert(texts(target).includes(`No project named ${project.project}`));assert(texts(target).includes('It may have been renamed, or this link came from another machine.'));responseData={...responseData,known:true};await refresh();assert(texts(target).includes(`No missions in ${project.project} yet`));assert(texts(target).includes('Select project'));
 // A response for the previous scope cannot overwrite the newly selected scope.
-let release;const oldFetch=fetch;fetch=()=>new Promise(resolve=>{release=resolve;});const pending=refresh();scopes[1].events.click();fetch=oldFetch;responseData={...indexed,view:'running',projects:[]};release({ok:true,json:async()=>indexed});await pending;await tick();assert(texts(target).includes('Nothing running right now'));
+let release;const oldFetch=fetch;fetch=()=>new Promise(resolve=>{release=resolve;});const pending=refresh();advanceSlowRefresh();scopes[1].events.click();
+assert.equal(loading.hidden,false);assert.equal(loading.textContent,'Loading missions...');assert.equal(loading.className,'loading');
+assert.equal(refreshStatus.textContent,'');assert.equal(refreshStatus.className,'');assert.equal(target.children.length,0);
+fetch=oldFetch;responseData={...indexed,view:'running',projects:[]};release({ok:true,json:async()=>indexed});await pending;await tick();assert(texts(target).includes('Nothing running right now'));assert.equal(loading.hidden,true);
 // Empty-state picker stays open when its click bubbles to the document.
 responseData={...indexed,view:'project',projects:[],known:true};location.href='http://localhost/?scope=project&project='+encodeURIComponent(project.project)+'&mode=list';window.events.popstate();await tick();
 let stopped=false;all(target).find(e=>e.textContent==='Select project').events.click({stopPropagation(){stopped=true;}});assert(stopped);assert.equal(scopes[0].attrs['aria-expanded'],'true');

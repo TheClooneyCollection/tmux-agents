@@ -201,11 +201,11 @@ async function restoreDossier(){
  restoring=false;
 }
 function applyURL(){restoring=true;closePicker(false);readURL();selection=null;if(sheet.open)sheet.close();restoring=false;refresh();}
-function changeScope(next,project=scopeProject){closePicker(false);view=next;scopeProject=project;snapshot=null;board.replaceChildren();paintScope();commit();refresh();}
+function changeScope(next,project=scopeProject){closePicker(false);view=next;scopeProject=project;snapshot=null;board.replaceChildren();loadState.hidden=false;loadState.className='loading';loadState.textContent='Loading missions...';status.className='';status.textContent='';paintScope();commit();refresh();}
 async function refresh(){
  if(refreshing)return;refreshing=true;const requestedView=view,requestedProject=scopeProject;
  const current=()=>requestedView===view&&requestedProject===scopeProject;
- if(!snapshot){loadState.hidden=false;loadState.className='loading';loadState.textContent='Loading missions...';status.textContent='';}
+ if(!snapshot){loadState.hidden=false;loadState.className='loading';status.textContent='';}
  const slow=setTimeout(()=>{if(current()&&snapshot){status.className='loading';status.textContent='Updating missions...';}},800);
  const params=new URLSearchParams({view:!initialized&&!scopeProject&&view==='project'?'current':view==='all'?'projects':view});if(params.get('view')==='project')params.set('project',scopeProject);
  try{const response=await fetch('/board.json?'+params,{cache:'no-store'});if(!response.ok)throw new Error('Board unavailable');const data=await response.json();if(!current())return;
