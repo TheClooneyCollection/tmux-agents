@@ -45,11 +45,9 @@ set -g @tmux_agents_name_format exact
 
 `TMUX_AGENTS_CODEX_HOMES` also keeps its tmux global-environment fallback when neither a local override nor the option is set. Settings are read once per command; restart an existing picker or chip daemon to apply changes to its cached settings. Set overrides after sourcing `tmux-agents.conf`, which installs the chip FPS default, except for `@tmux_agents_shell_key` and `@tmux_agents_command_key`: set them before sourcing, because their bindings are installed at source time. Internal pane state and test hooks are not user settings.
 
-`resume_days` controls closed-agent list retention. Explicit summary attachments have a separate fixed seven-day retention; queued messages remain available for delivery. See [long messages](design/state-and-protocol.md#long-messages).
+`resume_days` controls closed-agent list retention. Explicit summary attachments have a separate fixed seven-day retention; queued messages remain available for delivery. See [long messages](../design/state-and-protocol.md#long-messages).
 
 With `sub_auto` on, `tmux-spawn` adds Claude's `--permission-mode auto` or Codex's `-c approvals_reviewer="auto_review"`. With it off, neither flag is added. The setting applies to new and resumed Claude/Codex agents, including members. Other executables keep their own permission behavior; no permission flags or rules are added.
-
-`tmux-agents start PROFILE` uses the same Codex-home lookup and given-name preferences as `tmux-spawn`. The launcher runs in the current pane and supplies per-process identity pins and turn hooks without editing global agent config. It keeps the agent's permission defaults; pass agent-specific options after `--`. Shell wrappers are optional and provide identity pins only. See [Starting agents](guide.md#starting-agents).
 
 ## Note digests
 
@@ -82,7 +80,7 @@ Nonempty `TMUX_AGENTS_SHELL_KEY` and `TMUX_AGENTS_COMMAND_KEY` override their op
 
 Re-source after changing a shortcut. `tmux-agents --shell-binding` validates both keys before applying them, remembers the installed bindings, and removes a previous key only if it still holds this tool's binding. Swapping the two shortcuts is supported; user replacements are preserved. The lowercase `prefix + s` session picker is unchanged. Disabling a shortcut leaves the CLI available.
 
-`@tmux_agents_shell_close_secs` is a nonnegative integer, overridden by nonempty `TMUX_AGENTS_SHELL_CLOSE_SECS`. It controls successful commands only, defaults to three seconds, and is read for each launch. `0` closes immediately. Any key during a positive countdown keeps the pane open as an interactive shell. Failed commands always leave an interactive shell. See [Shell panes](guide.md#shell-panes) for history, results and ownership.
+`@tmux_agents_shell_close_secs` is a nonnegative integer, overridden by nonempty `TMUX_AGENTS_SHELL_CLOSE_SECS`. It controls successful commands only, defaults to three seconds, and is read for each launch. `0` closes immediately. Any key during a positive countdown keeps the pane open as an interactive shell. Failed commands always leave an interactive shell. See [Shell panes](../guides/shell.md) for history, results and ownership.
 
 ## Codex profiles
 
@@ -112,7 +110,7 @@ Rerun `./install.sh` from your installation checkout so each configured home get
 
 ## Chain roles
 
-Each role accepts `claude`, `codex`, an exact configured Codex profile name or an executable basename on PATH. Profiles win over same-named executables and retain their account selection; generated profile names use the `codex` prefix. The same selection rules apply to `start`, `tmux-spawn` and `chain-config`. Other executables have [limited support](agents.md): no initial task is sent, including the chain request for an unknown main. Send the actual brief manually with `tmux-ask` once the agent is at its prompt. Main and secondary roles require particular supervision because other agents have no agent-chain skill integration.
+Each role accepts `claude`, `codex`, an exact configured Codex profile name or an executable basename on PATH. Profiles win over same-named executables and retain their account selection; generated profile names use the `codex` prefix. The same selection rules apply to `start`, `tmux-spawn` and `chain-config`. Other executables have [limited support](../guides/agents.md): no initial task is sent, including the chain request for an unknown main. Send the actual brief manually with `tmux-ask` once the agent is at its prompt. Main and secondary roles require particular supervision because other agents have no agent-chain skill integration.
 
 ```tmux
 set -g @tmux_agents_chain_main codex
@@ -129,7 +127,7 @@ tmux-agents start chain . --main codex --interface claude --worker work
 
 The order of preference is this-chain explicit user choice or CLI flag, then an applicable user's `CLAUDE.md`/`AGENTS.md` role preference, then a non-empty environment override, then a non-empty tmux option, then the built-in default. Apply instruction-file preferences through launch flags or `chain-config set` before launching; the CLI does not read Markdown. Conflicting instruction files follow the agent's normal instruction hierarchy.
 
-Window placement and naming are per-launch options: `--target session[:index]` creates a detached window in an existing session, and `--name NAME` overrides the directory-derived window name. These options can appear in any order with DIR and the role flags; they do not change role selection or validation. See [Starting agents](guide.md#starting-agents) for socket selection, output and examples.
+Window placement and naming are per-launch options: `--target session[:index]` creates a detached window in an existing session, and `--name NAME` overrides the directory-derived window name. These options can appear in any order with DIR and the role flags; they do not change role selection or validation. See [Starting agents](commands.md#starting-agents) for socket selection, output and examples.
 
 The main setting only selects the agent launched by `tmux-agents start chain`. The shell cannot apply instruction files that the main has not read yet, so configure that initial main with an option, environment override or `--main`. Saying “start the chain” to an existing top-level agent keeps that agent as main. To use a different main, launch a new chain window.
 
@@ -168,10 +166,6 @@ set -g @tmux_agents_chain_worker codex-2nd
 
 Rerun `./install.sh` from your installation checkout after adding a profile so its home receives the skills and rules. Merely setting `CODEX_HOME` does not install them.
 
-The main keeps its agent permission defaults. Claude/Codex interface (secondary as an alias) and worker members use `sub_auto`, which defaults to `on`. Codex main uses identity pins and notify tracking, but has no turn-start hook: the main uses a plain progress report to show directly typed work before turn end. Ended turns show idle even if the task continues later. See [Starting agents](guide.md#starting-agents).
-
-Message length is not a setting. `tmux-ask` always pastes ordinary messages in full. `--summary TEXT` with a positional or stdin body creates a retained attachment for `tmux-read`; retention is fixed at 7 days. See [message delivery](guide.md#how-messages-flow).
-
 For Claude role launches, configure conversation and Remote Control names together:
 
 ```sh
@@ -182,7 +176,7 @@ tmux-agents chain-config set main claude -- --name '{name}' --remote-control '{n
 
 ## Project launchers
 
-`main-sequence` and `chain` share `${XDG_CONFIG_HOME:-$HOME/.config}/tmux-agents/projects`, falling back to `~/.config/tmux-main-sequence/projects` only while the new file is absent. An explicit config setting overrides both. Writes preserve fallback content in the new file, leaving the old one untouched. See [Project launchers](guide.md#project-launchers) for fields and editing commands.
+`main-sequence` and `chain` share `${XDG_CONFIG_HOME:-$HOME/.config}/tmux-agents/projects`, falling back to `~/.config/tmux-main-sequence/projects` only while the new file is absent. An explicit config setting overrides both. Writes preserve fallback content in the new file, leaving the old one untouched. See [Project launchers](../guides/workspace.md#project-launchers) for fields and editing commands.
 
 The scan root has no default. When neither environment nor option supplies a nonempty root, the picker lists only the current directory and configured projects. Set `@tmux_agents_chain_scan_root` to a directory you choose to enable scanning at depths 1 and 2. No personal project paths are built in. Session `main` is the only session-name default.
 
