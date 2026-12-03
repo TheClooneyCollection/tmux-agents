@@ -181,7 +181,7 @@ Agents run the messaging and helper commands for you. Each command takes `--help
 
 ## Contributing
 
-`main` is the stable branch and points to the latest release. Development happens on `dev`; branch from `dev` and target it with pull requests.
+`main` is the stable branch and moves only to release tags, except docs-only changes (README, skills, docs/) that a human explicitly names as a main exception. Those land on `main` with `git merge --ff-only`, then `dev` is rebased onto `main`. Agents never choose this exception themselves. Development happens on `dev`; branch from `dev` and target it with pull requests.
 
 Contributions are more than welcome: bug reports, docs fixes, new features, or [full support for another agent](docs/agents.md#contributing-full-support).
 
