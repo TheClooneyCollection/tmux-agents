@@ -356,12 +356,32 @@ check 'takeover brief explains takeover' grep -Fq 'Take over this mission' "$MIS
 check 'takeover brief includes recent log' grep -Fq 'spawned test-reviewer (reviewer)' "$MISSION_SPAWN_ARGS"
 for role in researcher worker; do mission log "$root" "spawned extra-$role ($role)"; done
 export MISSION_LIVE="stub-$root-interface"
+# Landing never rotates a full interface; ready-to-push implies --landing.
+cp "$MISSION_SPAWN_ARGS" "$tmp/landing-spawn"
+for landing_mode in explicit automatic; do
+  options=()
+  if [ "$landing_mode" = explicit ]; then
+    options+=(--landing)
+  else
+    mission set "$root" --status ready-to-push
+  fi
+  check "$landing_mode landing keeps full live interface" test "$(mission send "$root" 'Land now' "${options[@]+"${options[@]}"}" --base dev)" = "$root: 5/5 helpers; sent to stub-$root-interface"
+  check "$landing_mode landing honors base" grep -Fq 'Rebase and land into dev. Land now' "$MISSION_ASK_ARGS"
+  check "$landing_mode landing never spawns" cmp -s "$MISSION_SPAWN_ARGS" "$tmp/landing-spawn"
+done
+unset MISSION_LIVE
+check 'automatic landing replaces closed full interface in place' test "$(mission send "$root" 'Finish landing')" = "$root: spawned stub-$root-interface"
+mission log "$root" 'spawned over-limit (worker)'
+check 'explicit landing replaces closed over-limit interface in place' test "$(mission send "$root" 'Finish landing' --landing)" = "$root: spawned stub-$root-interface"
+export MISSION_LIVE="stub-$root-interface"
+check 'explicit landing reuses over-limit interface' test "$(mission send "$root" 'Land again' --landing)" = "$root: 6/5 helpers; sent to stub-$root-interface"
+mission set "$root" --status active
 full=$(mission send "$root" "$body")
 printf 'fixture c, at limit: %s\n' "$full"
 child=${full%%:*}
 check 'at limit reports new interface' test "$full" = "$child: sub-mission stub-$child-interface"
-check 'child uses normal mission ID' test "$child" = M19
-check 'first child title' grep -Fqx "title=$root-1: Send feature" "$dir/$child.mission"
+check 'child uses real sub-mission ID' test "$child" = "$root-1"
+check 'first child title' grep -Fqx "title=First line" "$dir/$child.mission"
 check 'child goal names root' grep -Fqx "goal=Continues $root. First line  Second line  " "$dir/$child.mission"
 check 'sub-mission brief preserves full body' python3 - "$MISSION_SPAWN_ARGS.body" "$body" <<'PYTEST'
 import pathlib, sys
@@ -382,7 +402,8 @@ unset MISSION_LIVE
 second_output=$(mission send "$child" 'Dependent polish' --from-parent)
 printf 'fixture d, closed at limit: %s\n' "$second_output"
 second=${second_output%%:*}
-check 'continued child keeps root sequence' grep -Fqx "title=$root-2: Send feature" "$dir/$second.mission"
+check 'continued child keeps root sequence' test "$second" = "$root-2"
+check 'continued child uses task title' grep -Fqx "title=Dependent polish" "$dir/$second.mission"
 check 'continued child keeps root goal' grep -Fqx "goal=Continues $root. Dependent polish" "$dir/$second.mission"
 check 'dependency records immediate parent' grep -Fqx "parent=$child" "$dir/$second.mission"
 check 'dependency records parent branch' grep -qx base-branch=linked "$dir/$second.mission"
@@ -428,7 +449,7 @@ check 'show uses configured limit' test "$(mission show "$second" --log 0 | tail
 for n in 1 2; do mission log "$second" "spawned limited-$n (runner)"; done
 limited=$(mission send "$second" 'Configured limit')
 limited=${limited%%:*}
-check 'configured threshold creates next child' grep -Fqx "title=$root-5: Send feature" "$dir/$limited.mission"
+check 'configured threshold creates next child' test "$limited" = "$root-5"
 check 'dependent send needs branch' reject send "$second" 'Missing branch' --from-parent
 # Explicit base wins over project config for each dispatch path.
 printf '[chain]\nbaseBranch = dev\n' > "$config"
@@ -461,7 +482,7 @@ check 'invalid limit falls back' test "$(mission show "$limited" --log 0 | tail 
 export MISSION_LIMIT=0
 check 'zero limit falls back' test "$(mission show "$limited" --log 0 | tail -1)" = 'helpers 0/5'
 unset MISSION_LIMIT
-failed_id="M$((${dependent#M} + 1))"
+failed_id="$root-$((${dependent##*-} + 1))"
 export MISSION_SPAWN_FAIL=1
 check 'spawn failure returns nonzero' reject send "$root" 'Failed spawn'
 check 'spawn failure marked' grep -qx status=needs-decision "$dir/$failed_id.mission"
@@ -494,6 +515,48 @@ check 'worktree plan copied without assigning parent worktree' grep -Fqx "doc=$(
 check 'copied plan uses repo root' grep -Fqx "doc-root=repo:$(cd "$tmp/linked" && pwd -P)/branch.md" "$dir/$with_docs.mission"
 check 'parent worktree not reused' test "$(sed -n 's/^worktree=//p' "$dir/$with_docs.mission")" = ''
 check 'brief carries parent plan absolute path' grep -Fq "$(cd "$tmp/linked" && pwd -P)/branch.md" "$MISSION_SPAWN_ARGS"
+# Real sub IDs work throughout CRUD and sort numerically by root then suffix.
+for invalid_id in M0 M01 M1-0 M1-01 M1-1-1 M1- M1-x; do
+  cp "$dir/$child.mission" "$dir/$invalid_id.mission"
+  check "malformed existing ID refused: $invalid_id" reject show "$invalid_id"
+  rm "$dir/$invalid_id.mission"
+done
+check 'landing only allowed on send' reject show "$child" --landing
+# An orphan child log reserves its suffix without affecting plain mission IDs.
+printf 'old log\n' > "$dir/$root-20.log"
+reserved=$(mission send "$root" $'\n  \t\n  A   focused\t task title\nIgnored second line')
+reserved=${reserved%%:*}
+check 'orphan child log reserves sequence' test "$reserved" = "$root-21"
+check 'child title uses first non-empty collapsed line' grep -Fqx 'title=A focused task title' "$dir/$reserved.mission"
+long_title=$(mission send "$root" 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 more text')
+long_title=${long_title%%:*}
+check 'task title limited to sixty characters' grep -Fqx 'title=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01234567' "$dir/$long_title.mission"
+# A large body must be consumed even after its title has been found.
+large_body=$(python3 -c 'print("中文标题"); print("正文" * 10000)')
+large_child=$(mission send "$root" "$large_body"); large_child=${large_child%%:*}
+check 'large Unicode brief gets intact first-line title' grep -Fqx 'title=中文标题' "$dir/$large_child.mission"
+mission set "$reserved" --title Updated --branch linked --doc 'docs/a b.md'
+check 'sub ID supports doc updates' grep -Fqx 'doc=sub/docs/a b.md' "$dir/$reserved.mission"
+mission log "$reserved" 'Child decision' --kind decision
+check 'sub ID supports log' grep -Fq 'Child decision' "$dir/$reserved.log"
+mission 'done' "$reserved" 'Completed child'
+check 'sub ID supports done and show' test "$(mission show "$reserved" --log 0 | sed -n 's/^status=//p')" = 'done'
+plain=$(mission add 'Legacy continuation' --goal "Continues $root. Older task")
+check 'plain allocation ignores sub IDs and logs' test "$plain" = M19
+for n in 1 2 3 4 5; do mission log "$plain" "spawned legacy-$n (worker)"; done
+legacy_child=$(mission send "$plain" 'Continue legacy'); legacy_child=${legacy_child%%:*}
+check 'legacy continuation goal retains root' test "$legacy_child" = "$root-24"
+# Real sub IDs determine the root even without a legacy Continues goal.
+mission set "$child" --goal 'An edited goal'
+next_child=$(mission send "$child" 'Continue real child'); next_child=${next_child%%:*}
+check 'real child root independent of goal' test "$next_child" = "$root-25"
+mission list --all --tsv > "$tmp/sorted-missions"
+check 'list sorts root then numeric suffix' python3 - "$tmp/sorted-missions" <<'PYTEST'
+import pathlib, sys
+ids = [line.split('\t')[0] for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+key = lambda value: tuple(map(int, (value[1:].split('-') + ['0'])[:2]))
+assert ids == sorted(ids, key=key), ids
+PYTEST
 # Notify uses a sibling executable; copy the command with a recording boundary.
 mkdir -p "$tmp/notify-bin"
 cp "$here/bin/tmux-agents" "$here/bin/tmux-agents-mission" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux-agents-board-git.pl" "$tmp/notify-bin/"
