@@ -26,11 +26,11 @@ the repo have no path to contribute what their agent figured out.
 4. **New agent support.** "Support" has two levels. Config level: an
    executable on PATH plus role args, done locally on the spot, never by
    editing the installed checkout. Full adapter: code (hooks, prompt delivery,
-   identity, resume, permissions, skills) per docs/agents.md "Contributing full
+   identity, resume, permissions, skills) per docs/guides/agents.md "Contributing full
    support", built in a separate clone or fork and offered as a PR only if the
    user wants it.
 5. **What gets contributed.** By default a row in a new "Known agents" table in
-   docs/agents.md (agent, model args, effort args, tested version). A full
+   docs/guides/agents.md (agent, model args, effort args, tested version). A full
    adapter is a separate, larger code PR.
 6. **Contribute skill.** A new `tmux-agents-contribute` skill works from a
    plain download or a clone without a fork: fork with `gh repo fork`, branch

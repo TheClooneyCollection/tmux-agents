@@ -237,7 +237,7 @@ Mission teams: one main agent leads helpers chosen by role, and a live mission b
 
 ## v1.14.0 (2026-10-13)
 
-- **Limited support for other agents.** `start`, `tmux-spawn`, chain roles and `chain-config` accept executable basenames on PATH; configured Codex profiles take precedence. Other agents launch without injected prompts or Claude/Codex flags and have no automatic tracking, worked time, permission setup or resume. Spawn tasks and unknown-main chain requests must be sent manually with `tmux-ask` once the agent is at its prompt. See [agent support](docs/agents.md) for capabilities and limitations. Claude/Codex and configured profiles keep their existing behavior.
+- **Limited support for other agents.** `start`, `tmux-spawn`, chain roles and `chain-config` accept executable basenames on PATH; configured Codex profiles take precedence. Other agents launch without injected prompts or Claude/Codex flags and have no automatic tracking, worked time, permission setup or resume. Spawn tasks and unknown-main chain requests must be sent manually with `tmux-ask` once the agent is at its prompt. See [agent support](docs/guides/agents.md) for capabilities and limitations. Claude/Codex and configured profiles keep their existing behavior.
 - **Behaviour change: `tmux-spawn`'s first bare word is an agent.** A single leading word is now validated as an agent selector (Claude, Codex, a configured profile or an executable on PATH), so `tmux-spawn summarize` fails and `tmux-spawn test` would launch `test`. Previously a word that was not a profile became the task. Put options first or pass the task on stdin.
 
 ## v1.13.1 (2026-10-13)
@@ -276,7 +276,7 @@ Both changes are fixes that bring behaviour in line with the docs, so this is a 
 - **Worked time.** Rows show time in state and accumulated working time. Permission and message waits pause accounting; turn completions and pauses checkpoint the totals, so abrupt pane removal loses at most the active interval. Removal hooks mark saved records closed, and reopening preserves their work. Preview headers show the full name, wrapped activity in three fixed lines, start time, age, last turn and turn count, separated from pane content by a dim line. Closing also saves the last activity. Older agents retain unknown start times and do not invent past work.
 - **Preview scrolling.** Mouse-wheel and Shift/Alt-arrow preview scrolling pause follow and automatic refresh, keeping the exact content and offset fixed; `ctrl-f` or selecting another agent refreshes and resumes follow. PageUp/PageDown retain normal list paging. The fixed seven-line header stays visible over long captures.
 - **fzf is required for the agent list.** `prefix + a` without fzf shows install instructions until a key is pressed instead of flashing closed; `install.sh` and the setup skill note a missing fzf without failing. Other commands work without it.
-- **Docs:** settings moved to [docs/configuration.md](docs/configuration.md); the quick start now asks your agent to open another agent next to it.
+- **Docs:** settings moved to [docs/reference/configuration.md](docs/reference/configuration.md); the quick start now asks your agent to open another agent next to it.
 
 ## v1.10.0 (2026-10-05)
 
@@ -313,7 +313,7 @@ Both changes are fixes that bring behaviour in line with the docs, so this is a 
 
 - **Tests:** resume delivery checks track each original message's metadata separately from bounce notices, avoiding false failures while notices are still queued.
 
-- **Docs:** `docs/performance.md` records what made tmux-agents slow and how your shell's startup affects popups and spawns; the README gets an "If popups feel slow" check; a new `tmux-agents-perf` skill walks an agent through finding where a delay comes from.
+- **Docs:** `docs/guides/performance.md` records what made tmux-agents slow and how your shell's startup affects popups and spawns; the README gets an "If popups feel slow" check; a new `tmux-agents-perf` skill walks an agent through finding where a delay comes from.
 - **Show the picker immediately.** The agent list starts fzf before building rows, then loads them asynchronously while preserving the selected agent. Startup avoids a redundant tmux check and defers the preview loop until rows arrive.
 - **Popup startup guidance.** Document how slow non-interactive shell configuration can delay tmux popups, and extend the list budget to measure time and tool calls before fzf starts.
 

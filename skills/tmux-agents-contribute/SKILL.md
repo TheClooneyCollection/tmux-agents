@@ -14,8 +14,8 @@ description: Prepare a tmux-agents contribution from a clone or download and ope
 
 ## Choose the contribution
 
-- **Known agents row (default).** Add only verified agent, model args, effort args and tested version to [Known agents](../../docs/agents.md#known-agents). Record unsupported settings explicitly. Help/docs establish flag syntax; claim testing only for checks actually performed. A configuration row does not claim full integration.
-- **Full adapter.** Treat this as a separate, larger code PR. Use the [full-support checklist](../../docs/agents.md#contributing-full-support) for launch/prompt delivery, hooks, identity, resume, permissions, skills and message behavior. Discuss larger changes in an issue before the PR. Ask before real-client tests, stating what they verify and roughly how many turns they use; record the tested version and limitations.
+- **Known agents row (default).** Add only verified agent, model args, effort args and tested version to [Known agents](../../docs/guides/agents.md#known-agents). Record unsupported settings explicitly. Help/docs establish flag syntax; claim testing only for checks actually performed. A configuration row does not claim full integration.
+- **Full adapter.** Treat this as a separate, larger code PR. Use the [full-support checklist](../../docs/guides/agents.md#contributing-full-support) for launch/prompt delivery, hooks, identity, resume, permissions, skills and message behavior. Discuss larger changes in an issue before the PR. Ask before real-client tests, stating what they verify and roughly how many turns they use; record the tested version and limitations.
 
 ## Validate and submit
 

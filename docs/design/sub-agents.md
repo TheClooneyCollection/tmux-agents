@@ -4,7 +4,7 @@ Part of the [design notes](../../DESIGN.md).
 
 Agents are told (skill, Claude memory, `~/.codex/AGENTS.md`) to use `tmux-spawn` wherever they would use a built-in sub agent. Built-in subagents can't be switched off, so this is an instruction, not enforcement.
 
-User settings below also have `@tmux_agents_*` options; environment overrides win. See the [configuration table](../guide.md#configuration).
+User settings below also have `@tmux_agents_*` options; environment overrides win. See the [configuration table](../reference/configuration.md).
 
 ## Spawning
 
@@ -41,7 +41,7 @@ What `--run` sets up (hooks, pins and profile setup are shared with `tmux-agents
 
 Command panes additionally carry a command ID, sanitized display command, status and exit code. Their separate per-socket `commands/` records store command, owner, origin, directory and result, never a resumable agent conversation. The list reads these records with session records in one batch and uses its one pane snapshot to suppress duplicate live/finished rows. Closed results persist until `ctrl-x`; owner dismissal removes owned records. Plain shells remain ephemeral. Status is `running`, `ok` or `failed N`, independent of agent `@state`.
 
-A runner executes the preserved command through the configured shell. Success starts the visible configurable countdown, with any key preserving an interactive shell; failure enters an interactive shell without a timer. Metadata initialization is batched, shell startup is gated until initialized, and popup scheduling precedes deferred border refresh. The saved-history picker never evaluates history text. See the [command-mode decision](../decisions/2026-10-16-command-shell-panes.md) and [usage](../guide.md#shell-panes).
+A runner executes the preserved command through the configured shell. Success starts the visible configurable countdown, with any key preserving an interactive shell; failure enters an interactive shell without a timer. Metadata initialization is batched, shell startup is gated until initialized, and popup scheduling precedes deferred border refresh. The saved-history picker never evaluates history text. See the [command-mode decision](../decisions/2026-10-16-command-shell-panes.md) and [usage](../guides/shell.md).
 
 ## Browsing: `tmux-agents`
 

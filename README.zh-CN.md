@@ -26,7 +26,7 @@
 - **按角色选择模型。** 实现、review 和日常任务可以使用不同模型；常规进度通过静默便笺传递，不挤占与 main 的对话。
 - **保留在本地。** 工具是运行在 tmux 之上的脚本，持久化状态保存在普通文件中，也可以按需开启网页看板。
 
-Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/agents.md)。
+Claude 和 Codex 支持完整功能；其他 agent 提供[有限支持](docs/guides/agents.md)。
 
 ## 安装
 
@@ -46,7 +46,7 @@ cd tmux-agents
 ./install.sh            # --dry-run to see what it does first
 ```
 
-按照安装器输出的步骤配置 tmux、PATH 和 Claude 权限。详细步骤和 skills CLI 安装方式见[安装与升级](docs/guide.md#installation)。
+按照安装器输出的步骤配置 tmux、PATH 和 Claude 权限。详细步骤和 skills CLI 安装方式见[安装与升级](docs/guides/install.md)。
 
 ## 快速上手
 
@@ -73,22 +73,22 @@ cd tmux-agents
 
 我用 tmux-agents main-sequence 重新打开各个项目，接上 main 的对话、看板和 shell。工作过程中，窗口顺序和当前 main 对话会随时保存。
 
-离开桌面后，我通过 Tailscale 在手机上打开只读网页看板，继续查看进展。[设置手机看板](docs/guide.md#phone-board)。
+离开桌面后，我通过 Tailscale 在手机上打开只读网页看板，继续查看进展。[设置手机看板](docs/guides/missions.md#phone-board)。
 
 <p align="center"><img src="docs/web-board-phone.png" width="220" alt="在手机上查看任务进展"></p>
 
 ## 更多资料
 
 - [使用指南](docs/guide.md)：任务、消息、导航和命令。
-- [配置](docs/configuration.md)：快捷键、角色和 Codex 账号。
-- [Agent 支持](docs/agents.md)：Claude 和 Codex 支持完整功能，其他 agent 提供有限支持。
-- [性能](docs/performance.md)：popup 打开慢时的排查方法。
+- [配置](docs/reference/configuration.md)：快捷键、角色和 Codex 账号。
+- [Agent 支持](docs/guides/agents.md)：Claude 和 Codex 支持完整功能，其他 agent 提供有限支持。
+- [性能](docs/guides/performance.md)：popup 打开慢时的排查方法。
 
 ## 参与贡献
 
 `main` 是稳定分支，会推进到发布标签，也接受用户批准直接落到 `main` 的任何改动（文档、技能或代码）。这些改动通过 `git merge --ff-only` 落到 `main`，随后将 `dev` rebase 到 `main`。未经用户批准的改动先落到 `dev`，再通过发布进入 `main`。开发在 `dev` 上进行；请从 `dev` 创建分支，并将 pull request 的目标设为 `dev`。
 
-非常欢迎参与贡献：报告 bug、修正文档、添加功能，或为[其他 agent 实现完整支持](docs/agents.md#contributing-full-support)。
+非常欢迎参与贡献：报告 bug、修正文档、添加功能，或为[其他 agent 实现完整支持](docs/guides/agents.md#contributing-full-support)。
 
 - 较大的改动请先开 issue 讨论，再提交 PR。
 - 阅读 [AGENTS.md](AGENTS.md) 中的测试规则：测试使用独立的 tmux socket 和 stub agent，不能使用你的 tmux server，也不能启动真实的 Claude 或 Codex 会话。

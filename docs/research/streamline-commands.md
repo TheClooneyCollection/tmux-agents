@@ -111,7 +111,7 @@ Everything is additive; no flag is removed or renamed.
 
 - `skills/tmux-agents/SKILL.md`: identity section (lines ~16-24): say to run `tmux-agents status` first and to omit `--from` unless unpinned Codex. Replace the `mktemp` recipes (sub agents, `--for`, report and reply rules, command list lines 52-62) with heredoc/stdin forms plus the Codex `--rm` form. "Sending a request" step 1 (`tmux-peers`) becomes `tmux-agents status`. Add `status PEER` to "slow reply" step 5.
 - `skills/agent-chain/SKILL.md`: "Starting the chain" step 1 loses the rename. "Spawn by consumer" line uses stdin and `--mission --open`. "Missions" documents the composite verbs. "Rejoining after a restart or clear" becomes: run `tmux-agents status --handoff`, then act; it replaces the peers/mission list/HANDOFF/notes sequence and the `tmux-peers --from <me>` presumption. "Messages and checks" drops the mktemp paragraph for `--message-file -`.
-- `docs/guide.md` (rejoin section, line ~266) and `docs/agents.md` (sending the first task): same replacements.
+- `docs/guide.md` (rejoin section, line ~266) and `docs/guides/agents.md` (sending the first task): same replacements.
 - The `missions`, `wrap-up` and `afk` skills (outside this repo) reference `--from` and HANDOFF; update after release through the usual skills repo flow.
 
 ## Savings summary

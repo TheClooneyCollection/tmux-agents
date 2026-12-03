@@ -18,7 +18,7 @@ After launch the caller sends the first task manually with tmux-ask once the
 agent is at its prompt. Spawn's existing result tells callers when a supplied
 task was not sent.
 
-Document the subset in [Supported agents](../agents.md), including uncertain
+Document the subset in [Supported agents](../guides/agents.md), including uncertain
 TUI delivery and chain main/secondary skill limitations. Keep the existing
 parent waiting behavior. Welcome contributions adding full adapters.
 

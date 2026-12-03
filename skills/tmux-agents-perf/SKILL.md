@@ -41,6 +41,6 @@ Give the user a short table: each step, its time, and what dominates, with the c
 - **Shell config doing interactive work for `-c` shells:** stop non-interactive shells after PATH and exported variables (fish: `status is-interactive; or return` in `config.fish`; bash: `[[ $- == *i* ]] || return` in `.bashrc`; zsh: put interactive setup in `.zshrc`, not `.zshenv`). Trade-off: `-c` commands lose aliases, functions and tools set up later in the config.
 - **Version managers that activate themselves (mise, asdf, rbenv init):** disable auto-activation for non-interactive shells (fish + mise: `set -g MISE_FISH_AUTO_ACTIVATE 0` in a `conf.d` file that sorts first); if `-c` commands need the tools, put the shims on PATH instead (`fish_add_path --append ~/.local/share/mise/shims`).
 - **Programs run just to compute a path** (`brew --prefix x`): use the fixed path.
-- **A slow list build:** a tmux-agents bug; report it with the numbers and the process counts (see `docs/performance.md`).
+- **A slow list build:** a tmux-agents bug; report it with the numbers and the process counts (see `docs/guides/performance.md`).
 
 Don't edit the user's shell config or tmux options without asking; show the change and its trade-off first.
