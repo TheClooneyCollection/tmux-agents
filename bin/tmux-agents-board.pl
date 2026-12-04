@@ -33,7 +33,8 @@ while (<$tmux>) { chomp; push @rows, [split /\t/, $_, -1]; }
 close $tmux or die "tmux-agents board: cannot read pane snapshot\n";
 # Effective formats inherit global/session values and can pick an active pane's
 # value. Read the two local option scopes explicitly, deduplicating linked IDs.
-# Each result ends with its ID, so unset options cannot shift the next result.
+# Non-value output quotes control characters onto one line; arbitrary option
+# contents cannot impersonate the resolved-ID boundary, including unset values.
 my %locations=map { ($_->[1]=>1, $_->[13]=>1) } @rows;
 my @locations=sort keys %locations;
 my %hidden;
@@ -43,7 +44,7 @@ while (@locations) {
  for my $id (@batch) {
   die "tmux-agents board: invalid location ID\n" unless $id =~ /^(?:%|@)[0-9]+$/;
   push @commands,';' if @commands;
-  push @commands,'show-options',($id =~ /^@/ ? '-wqv' : '-pqv'),'-t',$id,'@hidden',
+  push @commands,'show-options',($id =~ /^@/ ? '-wq' : '-pq'),'-t',$id,'@hidden',
    ';','display-message','-p','-t',$id,"board-hidden:".($id =~ /^@/ ? 'w' : 'p').substr($id,1).
     ($id =~ /^@/ ? ':#{window_id}' : ':#{pane_id}');
  }
@@ -53,10 +54,10 @@ while (@locations) {
  for my $id (@batch) {
   my $marker='board-hidden:'.($id =~ /^@/ ? 'w' : 'p').substr($id,1).":$id";
   # A vanished target or incomplete command queue invalidates this snapshot.
-  $output =~ s/\A(.*?)^\Q$marker\E\n//ms
+  $output =~ s/\A((?:[^\n]*\n)?)\Q$marker\E\n//
    or die "tmux-agents board: incomplete local visibility options\n";
   my $value=$1; $value =~ s/\n\z//;
-  $hidden{$id}=1 if $value eq '1' || $value eq 'true';
+  $hidden{$id}=1 if $value eq '@hidden 1' || $value eq '@hidden true';
  }
  die "tmux-agents board: unexpected local visibility options\n" if length $output;
 }
@@ -86,18 +87,35 @@ my ($self)=grep { $_->[1] eq ($ENV{TMUX_PANE}//'') } @rows;
 my $width=$ENV{BOARD_COLUMNS} || ($self ? $self->[28] : ($ENV{COLUMNS}//80));
 # Preserve project placement supplied by the original ancestry. This structural
 # context never supplies live content or edges from an excluded location.
-my (%placement, %had_project, %has_project, %excluded_names);
-for my $r (@inventory) {
+my (%placement, %tag_projects, %project_paths, %had_project, %has_project, %excluded_names);
+# Linked windows retain the same last-row project association as the live map.
+for my $pane (sort keys %inventory) {
+ my $r=$inventory{$pane};
  next if $r->[9] eq '' || $r->[2] eq '-' || $r->[3] eq '1' || $r->[23] eq '1';
- $had_project{row_project($r)}=1;
+ my $own_project=row_project($r);
+ $had_project{$own_project}=1;
+ push @{$project_paths{$own_project}},$r->[9];
  $excluded_names{$r->[2]}=1 if $excluded{$r->[1]};
  next if $excluded{$r->[1]};
+ $tag_projects{$r->[1]}{$own_project}=1;
+ my $tag=$r->[30] // '';
+ my ($tag_blocked,$crossed_hidden)=(0,0);
  my $p=$r->[1]; my %seen;
  while ($inventory{$p} && !$seen{$p}++) {
   my $ancestor=$inventory{$p};
   last if $ancestor->[9] eq '' || $ancestor->[2] eq '-' || $ancestor->[3] eq '1' || $ancestor->[23] eq '1';
+  $crossed_hidden=1 if $excluded{$p};
   my $group=row_project($ancestor);
   $placement{$r->[1]}{$group}=1; $has_project{$group}=1;
+  # A same-tag ancestor supplied this child's original mission association.
+  # Recover only severed ancestry, retaining ordinary surviving associations.
+  # Stop at another tag; unrelated projects with the same ID never attach it.
+  if ($p ne $r->[1] && !$tag_blocked && ($ancestor->[30] // '') ne '') {
+   if ($tag ne '' && $ancestor->[30] eq $tag) {
+    $tag_projects{$r->[1]}{$group}=1 if $crossed_hidden;
+   }
+   else { $tag_blocked=1; }
+  }
   $p=$ancestor->[6];
  }
 }
@@ -163,7 +181,9 @@ for my $pane (keys %agents) {
   $running_panes{$p}=1;
   $running_owners{$agents{$p}{name}}=1;
   $running_projects{$_}=1 for keys %{$placement{$p} || {}};
-  $running_missions{$agents{$p}{project}}{$agents{$p}{mission}}=1 if $agents{$p}{mission};
+  if ($agents{$p}{mission}) {
+   $running_missions{$_}{$agents{$p}{mission}}=1 for keys %{$tag_projects{$p} || {}};
+  }
   $p=$agents{$p}{parent};
  }
 }
@@ -176,7 +196,9 @@ for my $directory (@dirs) {
  ($project=$directory) =~ s{.*/}{};
  my $repo='';
  if (($ENV{BOARD_JSON}//0)==1) {
-  my @paths=map { $row_by_pane{$_}[9] } sort grep { $agents{$_}{project} eq $project } keys %agents;
+  # Repository identity also backs saved documents and Git history. Preserve
+  # the original structural paths without restoring any excluded live fields.
+  my @paths=@{$project_paths{$project} || []};
   unshift @paths,getcwd() if $project eq $current_project;
   my %tried;
   for my $path (@paths) { next if $tried{$path}++; $repo=board_repo_root($path); last if $repo; }
@@ -292,7 +314,7 @@ for my $m (@missions) { $family_created{$m->{id}}=$m->{created} if $m->{id} !~ /
 # owner fallback supports older panes, but never pulls in main or another mission.
 my %roots;
 for my $mission (@missions) {
- my @tagged=sort grep { $agents{$_}{project} eq $project && $agents{$_}{mission} eq $mission->{id} } keys %agents;
+ my @tagged=sort grep { $tag_projects{$_}{$project} && $agents{$_}{mission} eq $mission->{id} } keys %agents;
  my ($owner)=sort grep { $agents{$_}{name} eq $mission->{owner} } keys %agents;
  $mission->{owner_live}=defined($owner) ? JSON::PP::true : JSON::PP::false;
  $mission->{tagged_live}=@tagged ? JSON::PP::true : JSON::PP::false;
@@ -370,7 +392,7 @@ for my $mission (@missions) {
  }
  for my $pane (sort keys %agents) {
   my $a=$agents{$pane};
-  next unless $a->{project} eq $project && ($a->{mission} eq $mission->{id} || $crew{$a->{name}});
+  next unless ($tag_projects{$pane}{$project} && $a->{mission} eq $mission->{id}) || ($a->{project} eq $project && $crew{$a->{name}});
   my $c=$member->($a->{name}); my $r=$row_by_pane{$pane};
   $c->{kind}=$a->{kind}; $c->{role}=$a->{role};
   $c->{status}=$a->{status} =~ /^(working|needs you|idle|done)$/ ? $a->{status} : $a->{status} eq 'permission' ? 'needs you' : $a->{status} eq 'message waiting' ? 'working' : 'idle';
@@ -387,7 +409,7 @@ for my $mission (@missions) {
  }
  for my $pane (keys %agents) {
   my $a=$agents{$pane};
-  next unless $a->{project} eq $project;
+  next unless $tag_projects{$pane}{$project};
   next unless ($a->{mission} eq $mission->{id} && $a->{role} eq 'interface') || ($a->{name} eq $mission->{owner} && ($a->{role} eq 'interface' || (!$a->{role} && $a->{name} =~ /(?:^|-)interface(?:-|$)/)));
   # An explicit pane tag wins; otherwise keep the first matching mission.
   next if exists($a->{helpers}) && $a->{mission} ne $mission->{id};
