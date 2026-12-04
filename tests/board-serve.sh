@@ -248,7 +248,7 @@ for(const helpers of [0,2,3])for(const theme of ['light','dark']){
  assert(texts(agents([a])).some(t=>t.includes('interface '+label)));
 }
 
-for(const label of ['Main','Designer','Interface','Worker','Reviewer','Runner','Researcher','Role not recorded','Green dot: working now','Red ring: needs you','Dashed: done or gone'])assert(texts(elements.get('avatar-legend')).includes(label));
+for(const label of ['Main','Designer','Interface','Worker','Reviewer','Runner','Researcher','Role not recorded','Green dot: working now','Red ring: needs you','Dashed: done or historical'])assert(texts(elements.get('avatar-legend')).includes(label));
 function agent(name,status='done',children=[],role=''){return {name,status,children,role,kind:'codex',model:'default',activity:'-'};}
 for(const data of NESTED_VIEWS){
  const tree=agents(data.projects.flatMap(p=>p.agents)),parent=all(tree).find(e=>e.tag==='li'&&e.textContent.startsWith('tagged10 ·'));
@@ -431,6 +431,18 @@ assert(elements.get('agent-info').hidden);assert(!elements.get('agent-identity')
 assert(texts(elements.get('dossier-body')).includes('Saved mission report'));
 assert(!all(elements.get('dossier-body')).some(e=>e.title?.includes(' · working')));
 assert(all(elements.get('dossier-body')).some(e=>e.href?.includes('path=docs%2Fdecision.md')));
+assert(texts(target).includes(`Owner not shown: ${projectedMission.owner}`));
+assert(!texts(target).some(t=>t.startsWith('Owner offline:')));
+const historicalAvatar=all(target).find(e=>e.dataset.agent==='worker');historicalAvatar.events.click();
+assert.equal(elements.get('agent-identity').textContent,'worker · worker · codex · historical');
+assert.equal(historicalAvatar.attrs['aria-label'],'worker · worker · codex · historical');
+assert(all(elements.get('dossier-body')).some(e=>e.title==='worker · worker · codex · historical'));
+elements.get('close-agent-info').events.click();
+const historicalTimeline=timeline([{...projectedMission,crew:[{...projectedMission.crew[0],first:Date.now()/1000-60,last:Date.now()/1000,activity:''}]}],projected.projects[0]);
+assert(texts(historicalTimeline).includes(projectedMission.id+' · historical'));
+assert(all(historicalTimeline).some(e=>e.title===projectedMission.id+' · '+projectedMission.title+' · historical'));
+assert.equal(projectedMission.crew[0].status,'gone'); // Presentation leaves the schema untouched.
+
 // Running can lose the mission while its historical dossier remains open and fresh.
 responseData=indexed;await poll();
 const hiddenRunning={...indexed,view:'running',projects:[]};

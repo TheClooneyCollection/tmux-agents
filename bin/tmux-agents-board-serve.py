@@ -93,7 +93,7 @@ function visibleCrew(m,p){return crew(m,p).filter(a=>document.querySelector('#do
 function agents(items){
  const ul=node('ul',undefined,'agent-tree'), showDone=document.querySelector('#done-agents').checked;
  function visible(a){return showDone||a.status!=='done'||a.role==='main'||(a.children||[]).some(visible);}
- function append(items,target){let hidden=0;for(const a of items){if(!visible(a)&&!a.keep_done){hidden+=1+append(a.children||[],target);continue;}const li=node('li',`${a.name}${a.helper_limit?` (${a.helpers}/${a.helper_limit} agents)${a.helpers>=a.helper_limit?' full':''}`:''} · ${a.kind} · ${a.model} · ${a.status}${a.activity==='-'?'':' · '+a.activity}`,a.status==='done'?'agent-done':'');if(a.children?.length)li.append(agents(a.children));target.append(li);}return hidden;}
+ function append(items,target){let hidden=0;for(const a of items){if(!visible(a)&&!a.keep_done){hidden+=1+append(a.children||[],target);continue;}const li=node('li',`${a.name}${a.helper_limit?` (${a.helpers}/${a.helper_limit} agents)${a.helpers>=a.helper_limit?' full':''}`:''} · ${a.kind} · ${a.model} · ${agentStatus(a)}${a.activity==='-'?'':' · '+a.activity}`,a.status==='done'?'agent-done':'');if(a.children?.length)li.append(agents(a.children));target.append(li);}return hidden;}
  const hidden=append(items,ul);if(hidden)ul.append(node('li',`✓ ${hidden} done`,'meta'));return ul;
 }
 function relativeTime(epoch,now=Date.now()){const seconds=Math.max(0,Math.floor(now/1000-Number(epoch)));for(const [unit,size] of [['d',86400],['h',3600],['m',60],['s',1]])if(seconds>=size||size===1)return `${Math.floor(seconds/size)}${unit} ago`;}
@@ -113,7 +113,8 @@ function agentRole(a){
  return name.match(/(?:^|[-_])(designer|interface|worker|reviewer|runner|researcher)(?=$|[-_])/)?.[1]||'';
 }
 const roleEmoji={main:'🧭',designer:'🎨',interface:'💬',worker:'👷',reviewer:'👓',runner:'🏃',researcher:'🔬'};
-function identity(a){return `${a.name} · ${agentRole(a)||'role not recorded'} · ${a.kind||'agent'} · ${a.status||'unknown'}`;}
+function agentStatus(a){return a.status==='gone'?'historical':a.status||'unknown';}
+function identity(a){return `${a.name} · ${agentRole(a)||'role not recorded'} · ${a.kind||'agent'} · ${agentStatus(a)}`;}
 function face(a){const role=agentRole(a),e=node('span',roleEmoji[role]||'❔','avatar emoji '+String(a.status||'').replaceAll(' ','-'));if(role){e.style.setProperty('--role-ink',`var(--role-${role})`);e.style.setProperty('--role-bg',`var(--role-${role}-bg)`);}e.setAttribute('aria-hidden','true');return e;}
 function agentChip(a,tag='button',cls=''){
  const b=node(tag,undefined,'who '+cls);b.append(face(a),node('span',a.short||a.name,'who-name'));if(a.helper_limit){const full=a.helpers>=a.helper_limit;b.append(node('span',`(${a.helpers}/${a.helper_limit} agents)${full?' full':''}`,'helper-usage'+(full?' full':'')));}b.title=identity(a);return b;
@@ -125,7 +126,7 @@ function avatar(a,named=false){
 function avatarLegend(){
  const roles=node('div',undefined,'legend-grid'),states=node('div',undefined,'legend-grid');
  for(const role of [...Object.keys(roleEmoji),'']){const item=node('span',undefined,'legend-item');item.append(face({role}),node('span',role?role[0].toUpperCase()+role.slice(1):'Role not recorded'));roles.append(item);}
- for(const [state,label] of [['working','Green dot: working now'],['needs you','Red ring: needs you'],['gone','Dashed: done or gone']]){const item=node('span',undefined,'legend-item');item.append(face({role:'worker',status:state}),node('span',label));states.append(item);}
+ for(const [state,label] of [['working','Green dot: working now'],['needs you','Red ring: needs you'],['gone','Dashed: done or historical']]){const item=node('span',undefined,'legend-item');item.append(face({role:'worker',status:state}),node('span',label));states.append(item);}
  document.querySelector('#avatar-legend').append(roles,states,node('p','Main is left out of mission rows; it appears in Live agents and in each dossier. Tap a board avatar for its full name. Team chips filter the timeline.','legend-note'));
 }
 function card(m,p){
@@ -134,7 +135,7 @@ function card(m,p){
  const dots=node('span',undefined,'crew-dots');const team=visibleCrew(m,p).filter(a=>agentRole(a)!=='main');for(const a of team.slice(0,3))dots.append(avatar(a,true));if(team.length>3){const more=opener(p,m,`+${team.length-3}`,'who more');more.title=team.slice(3).map(a=>a.short||a.name).join(', ');more.setAttribute('aria-label',`${team.length-3} more: ${more.title}`);dots.append(more);}meta.append(dots);
  const summary=m.status==='done'?m.done:m.latest;if(summary){const latest=node('p',summary,'mission-summary');latest.title=summary;meta.append(latest);}article.append(meta);
  const attached=(p.agents||[]).filter(a=>a.board_mission===m.id);if(attached.length)article.append(fold('agents:'+keyFor(p,m),'Live agents',agents(attached)));
- if(m.status!=='done'&&!m.owner_live&&!m.tagged_live)article.append(node('p',`Owner offline: ${m.owner}`,'meta'));return article;
+ if(m.status!=='done'&&!m.owner_live&&!m.tagged_live)article.append(node('p',`Owner not shown: ${m.owner}`,'meta'));return article;
 }
 function doneToday(m){const today=new Date();today.setHours(0,0,0,0);return m.status==='done'&&Number(m.done_time||m.updated)*1000>=today.getTime();}
 function selectedMissions(p){return p.missions.filter(m=>m.status!=='done'||document.querySelector('#all').checked||earlierProjects.has(p.project)||doneToday(m));}
@@ -146,8 +147,8 @@ function timeline(ms,p){
  const now=Date.now()/1000,first=now-3600,span=3600;
  const axis=node('div',undefined,'timeline-axis'),ticks=node('div',undefined,'ticks');const label=t=>new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});ticks.append(node('span',label(first)),node('span',label(first+span/2)),node('span','Now'));axis.append(node('span','Agents · last hour'),ticks);box.append(axis);
  const percent=t=>Math.max(0,Math.min(100,(t-first)/span*100));
- for(const entries of rows.values()){const row=node('div',undefined,'timeline-row'),a=entries[0].a,b=node('div',undefined,'agent-label');b.append(avatar(a),opener(p,entries[0].m,a.short||a.role||a.name,'agent-name'),node('span',`${entries.map(e=>e.m.id).join(', ')} · ${a.status}`));const track=node('div',undefined,'track');track.style.height=`${Math.max(38,entries.length*30)}px`;
-  entries.forEach(({m,a},i)=>{const startTime=Number(a.first)||Number(m.created)||now,endTime=a.status==='working'?now:Number(a.last)||Number(a.first)||Number(m.updated)||startTime;if(endTime<first||startTime>now)return;const hue=`var(--h${ms.indexOf(m)%4})`,start=percent(startTime),finish=percent(Math.max(startTime,endTime)),bar=opener(p,m,undefined,'bar '+a.status);bar.style.setProperty('--hue',hue);bar.style.left=`${start}%`;bar.style.width=`${Math.max(0,finish-start)}%`;bar.style.top=`${15+i*30}px`;bar.title=`${m.id} · ${m.title} · ${a.activity||a.status}`;bar.setAttribute('aria-label',bar.title);track.append(bar);
+ for(const entries of rows.values()){const row=node('div',undefined,'timeline-row'),a=entries[0].a,b=node('div',undefined,'agent-label');b.append(avatar(a),opener(p,entries[0].m,a.short||a.role||a.name,'agent-name'),node('span',`${entries.map(e=>e.m.id).join(', ')} · ${agentStatus(a)}`));const track=node('div',undefined,'track');track.style.height=`${Math.max(38,entries.length*30)}px`;
+  entries.forEach(({m,a},i)=>{const startTime=Number(a.first)||Number(m.created)||now,endTime=a.status==='working'?now:Number(a.last)||Number(a.first)||Number(m.updated)||startTime;if(endTime<first||startTime>now)return;const hue=`var(--h${ms.indexOf(m)%4})`,start=percent(startTime),finish=percent(Math.max(startTime,endTime)),bar=opener(p,m,undefined,'bar '+a.status);bar.style.setProperty('--hue',hue);bar.style.left=`${start}%`;bar.style.width=`${Math.max(0,finish-start)}%`;bar.style.top=`${15+i*30}px`;bar.title=`${m.id} · ${m.title} · ${a.activity||agentStatus(a)}`;bar.setAttribute('aria-label',bar.title);track.append(bar);
    for(const e of m.entries||[])if(e.author===a.name&&(e.kind==='decision'||e.kind==='report')&&e.time>=first&&e.time<=now){const mark=node('span',undefined,'mark '+e.kind);mark.style.left=`${Math.min(97,Math.max(3,percent(e.time)))}%`;mark.style.top=`${(e.kind==='report'?17:11)+i*30}px`;mark.style.setProperty('--hue',hue);mark.title=e.text;track.append(mark);}
    if(needs(m,p)){const mark=node('span',undefined,'mark ask');mark.style.left=`${Math.min(96,Math.max(4,finish))}%`;mark.style.top=`${13+i*30}px`;track.append(mark);}
   });row.append(b,track);box.append(row);
