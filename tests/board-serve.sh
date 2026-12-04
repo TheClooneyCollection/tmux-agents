@@ -420,6 +420,51 @@ initialized=false;location.href='http://localhost/?project='+encodeURIComponent(
 scopes[1].events.click();await tick();assert(elements.get('dossier').open);assert(new URL(location.href).searchParams.has('mission'));
 const normalFetch=fetch;fetch=async url=>({ok:true,json:async()=>url.includes('view=project')?indexed:{...indexed,view:'running',projects:[]}});location.href='http://localhost/?scope=running&mode=list&mission='+encodeURIComponent(project.project+'/'+active.id);window.events.popstate();await tick();assert(elements.get('dossier').open);assert(texts(target).includes('Nothing running right now'));fetch=normalFetch;
 elements.get('close-dossier').events.click();await tick();
+// An open dossier and identity popover lose live overlays on the next projection.
+const projectedMission={...active,needs_you:false,latest:'Saved mission report',crew:[{...active.crew[0],status:'gone',activity:'Saved mission report'}],entries:[{author:'worker',kind:'report',time:1,text:'Saved mission report'}]};
+const projected={...indexed,projects:[{...project,agents:[],missions:[projectedMission]}]};
+responseData=indexed;changeScope('project',project.project);await tick();
+all(target).find(e=>e.dataset.mission&&e.textContent===active.title).events.click();
+all(target).find(e=>e.dataset.agent==='worker').events.click();assert(!elements.get('agent-info').hidden);
+responseData=projected;await poll();
+assert(elements.get('agent-info').hidden);assert(!elements.get('agent-identity').textContent.includes('working'));
+assert(texts(elements.get('dossier-body')).includes('Saved mission report'));
+assert(!all(elements.get('dossier-body')).some(e=>e.title?.includes(' · working')));
+assert(all(elements.get('dossier-body')).some(e=>e.href?.includes('path=docs%2Fdecision.md')));
+// Running can lose the mission while its historical dossier remains open and fresh.
+responseData=indexed;await poll();
+const hiddenRunning={...indexed,view:'running',projects:[]};
+fetch=async url=>({ok:true,json:async()=>url.includes('view=project')?projected:hiddenRunning});
+changeScope('running');await tick();
+assert(texts(target).includes('Nothing running right now'));assert(elements.get('dossier').open);
+assert(texts(elements.get('dossier-body')).includes('Saved mission report'));
+assert(!all(elements.get('dossier-body')).some(e=>e.title?.includes(' · working')));
+modes[2].events.click();assert(texts(elements.get('dossier-body')).includes('Saved mission report'));
+// Do not reuse the prior dossier while its project is still being revalidated.
+let finishDossier;
+fetch=async url=>url.includes('view=project')?new Promise(resolve=>{finishDossier=resolve;}):{ok:true,json:async()=>hiddenRunning};
+const pendingDossier=poll();await tick();assert(finishDossier);
+assert(!texts(elements.get('dossier-body')).includes('Saved mission report'));
+finishDossier({ok:false});await pendingDossier;
+assert(!texts(elements.get('dossier-body')).includes('Saved mission report'));
+fetch=async url=>({ok:true,json:async()=>url.includes('view=project')?projected:hiddenRunning});await poll();
+assert(texts(elements.get('dossier-body')).includes('Saved mission report'));
+// A delayed project response cannot restore a dossier closed and reopened in between.
+fetch=async url=>url.includes('view=project')?new Promise(resolve=>{finishDossier=resolve;}):{ok:true,json:async()=>hiddenRunning};
+const obsoleteDossier=poll();await tick();elements.get('close-dossier').events.click();
+openDossier(projected.projects[0],projectedMission,null);
+finishDossier({ok:true,json:async()=>indexed});await obsoleteDossier;
+assert(texts(elements.get('dossier-body')).includes('Saved mission report'));
+assert(!all(elements.get('dossier-body')).some(e=>e.title?.includes(' · working')));
+elements.get('close-dossier').events.click();await tick();
+// Switching away and back invalidates a response even when the scope names match.
+fetch=normalFetch;responseData=projected;changeScope('project',project.project);await tick();
+let finishScope;fetch=()=>new Promise(resolve=>{finishScope=resolve;});const obsoleteScope=poll();
+changeScope('running');changeScope('project',project.project);
+fetch=normalFetch;responseData=projected;finishScope({ok:true,json:async()=>indexed});await obsoleteScope;
+assert(!texts(target).includes(active.ask));await tick();
+assert(texts(target).includes('Saved mission report'));
+fetch=normalFetch;
 // Polling preserves rendered missions, shows only a delayed hint, and recovers.
 const retained=target.children.slice();const savedFetch=fetch;
 let finishSlow;fetch=()=>new Promise(resolve=>{finishSlow=resolve;});
@@ -540,6 +585,26 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
    with urlopen(doc_base+'/board.json?'+urlencode(dict(view=view,project='counts'))) as response: data=json.load(response)
    assert data['start_project']=='' and data['project_index']==[dict(project='counts',active=3,needs_you=4)],data
    assert data['projects_without_missions']==1,data
+  # Projected snapshots remove live attention, while registered history survives.
+  live_mission=dict(saved_data['projects'][0]['missions'][0],status='active',owner='worker',latest='Saved mission report',crew=[dict(name='worker',status='needs you',activity='Unique live pane activity')])
+  history_mission=dict(live_mission,crew=[dict(name='worker',status='gone',activity='Saved mission report')])
+  for visible in (True,False,True):
+   projected=dict(projects=[dict(saved_data['projects'][0],agents=[],missions=[live_mission if visible else history_mission])])
+   running=projected if visible else dict(projects=[])
+   stub.write_text('#!/usr/bin/env python3\nimport sys\nprint('+repr(json.dumps(running))+' if "--running" in sys.argv else '+repr(json.dumps(projected))+')\n')
+   for view in ('current','running','projects','project'):
+    with urlopen(doc_base+'/board.json?'+urlencode(dict(view=view,project='doc-fixture'))) as response:
+     assert response.headers['Cache-Control']=='no-store'
+     data=json.load(response)
+    assert data['project_index']==[dict(project='doc-fixture',active=1,needs_you=int(visible))],data
+    assert ('Unique live pane activity' in json.dumps(data))==visible,data
+    if view!='running' or visible:
+     historical=data['projects'][0]['missions'][0]
+     assert historical['owner']=='worker' and historical['latest']=='Saved mission report'
+     assert historical['docs']==live_mission['docs']
+    else: assert data['projects']==[],data
+   assert document_response(path='docs/plan.md',root='repo')[0]==200
+   assert document_response(report=report)[0]==200
   doc_data=saved_data
   doc_mission=doc_data['projects'][0]['missions'][0]
   stub.write_text('#!/usr/bin/env python3\nprint('+repr(json.dumps(doc_data))+')\n')
