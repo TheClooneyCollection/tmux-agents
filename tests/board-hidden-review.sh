@@ -119,6 +119,67 @@ if case in ('all','tags'):
  for p in (child,unrelated,mid,grand): t('kill-pane','-t',p)
  option('%0'); setup('%0','owner'); record.unlink(); other.unlink()
  print('PASS: surviving tagged cross-directory children retain mission membership')
+if case in ('all','usage'):
+ # The same live interface can have distinct projected lifetime usage in two
+ # projects. Current, All and Running must agree with each mission's crew.
+ setup('%0','owner',tag='M1'); option('%0','true')
+ child=pane('usage-interface',tmp/'beta','%0','M1')
+ option(child,'interface',key='@role')
+ records=[mission('alpha'),mission('beta',owner='elsewhere')]
+ logs=[]
+ for name,count in (('alpha',1),('beta',5)):
+  log=root/name/'M1.log'; logs.append(log)
+  log.write_text(''.join(f'{100+n}\twriter\tspawn\tspawned helper{n} (worker)\n' for n in range(count)))
+ for cwd in (tmp/'alpha',tmp/'beta'):
+  for view in ((),('--projects',),('--running',)):
+   for p in snapshots(*view,cwd=cwd):
+    expected={'alpha':1,'beta':5}[p['project']]
+    m=p['missions'][0]; a=next(a for a in flat(p['agents']) if a['pane']==child)
+    c=next(c for c in m['crew'] if c['name']=='usage-interface')
+    assert (m['helpers'],c['helpers'],a['helpers'])==(expected,expected,expected),(cwd,view,p)
+    assert a['helper_limit']==m['helper_limit']==5,(cwd,view,p)
+    section=board(*view,cwd=cwd).split('Mission board · '+p['project'],1)[1].split('Mission board · ',1)[0]
+    assert f'usage-interface ({expected}/5 agents)' in section,section
+ for f in records+logs: f.unlink()
+ t('kill-pane','-t',child); option('%0'); setup('%0','owner')
+ print('PASS: live helper usage remains local to each project projection')
+if case in ('all','legacy'):
+ # A saved owner can establish a mission root without any live tag. Hiding an
+ # untagged middle pane must preserve the tagged grandchild's prior mission.
+ setup('%0','owner'); option('%0','idle',key='@state')
+ middle=pane('legacy-middle',tmp/'alpha','%0'); option(middle,'idle',key='@state')
+ grand=pane('legacy-grand',tmp/'beta',middle,'M1')
+ record=mission('alpha')
+ for view in ((),('--projects',),('--running',)):
+  p=project('alpha',*view)
+  assert next(a for a in flat(p['agents']) if a['pane']==grand)['board_mission']=='M1',p
+ option(middle,'true')
+ for view in ((),('--projects',),('--running',)):
+  p=project('alpha',*view); m=p['missions'][0]; agents=flat(p['agents'])
+  a=next(a for a in agents if a['pane']==grand)
+  assert a['board_mission']=='M1' and a['parent']=='-',p
+  assert all(a['pane']!=middle and a['parent']!=middle for a in agents),p
+  assert m['tagged_live'] and m['owner_live'],m
+  assert any(c['name']=='legacy-grand' for c in m['crew']),m
+  if not view or view==('--projects',):
+   assert next(a for a in agents if a['pane']=='%0')['board_mission']=='M1',p
+ # A same-ID task and unrelated working pane elsewhere cannot keep A running.
+ other=mission('beta',owner='elsewhere'); unrelated=pane('unrelated-legacy',tmp/'beta',tag='M1')
+ p=project('alpha','--projects')
+ assert all(c['name']!='unrelated-legacy' for c in p['missions'][0]['crew']),p
+ option(grand,'true')
+ assert all(p['project']!='alpha' or not p['missions'] for p in snapshots('--running'))
+ option(grand)
+ # Resolve the actual original owner root, including first-owner priority;
+ # matching only the owner name and the grandchild tag would attach M1 wrongly.
+ competing=mission('alpha','M2')
+ p=project('alpha','--projects')
+ assert next(a for a in flat(p['agents']) if a['pane']==grand)['board_mission']=='',p
+ assert not next(m for m in p['missions'] if m['id']=='M1')['tagged_live'],p
+ for f in (record,other,competing): f.unlink()
+ for pane_id in (middle,grand,unrelated): t('kill-pane','-t',pane_id)
+ setup('%0','owner')
+ print('PASS: original legacy-owner roots survive filtered intermediate panes')
 if case in ('all','links'):
  # Preserve the baseline last-link project assignment and its stored empty peer.
  shared=t('new-session','-d','-s','agents-alpha','-c',str(tmp/'alpha'),'-P','-F','#{pane_id}',str(tmp/'bin/codex'))

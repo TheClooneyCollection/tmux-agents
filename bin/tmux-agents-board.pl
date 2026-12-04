@@ -87,39 +87,29 @@ my ($self)=grep { $_->[1] eq ($ENV{TMUX_PANE}//'') } @rows;
 my $width=$ENV{BOARD_COLUMNS} || ($self ? $self->[28] : ($ENV{COLUMNS}//80));
 # Preserve project placement supplied by the original ancestry. This structural
 # context never supplies live content or edges from an excluded location.
-my (%placement, %tag_projects, %project_paths, %had_project, %has_project, %excluded_names);
+my (%placement, %tag_projects, %original_projects, %project_paths, %had_project, %has_project, %excluded_names);
 # Linked windows retain the same last-row project association as the live map.
 for my $pane (sort keys %inventory) {
  my $r=$inventory{$pane};
  next if $r->[9] eq '' || $r->[2] eq '-' || $r->[3] eq '1' || $r->[23] eq '1';
  my $own_project=row_project($r);
+ $original_projects{$pane}=$own_project;
  $had_project{$own_project}=1;
  push @{$project_paths{$own_project}},$r->[9];
  $excluded_names{$r->[2]}=1 if $excluded{$r->[1]};
  next if $excluded{$r->[1]};
  $tag_projects{$r->[1]}{$own_project}=1;
- my $tag=$r->[30] // '';
- my ($tag_blocked,$crossed_hidden)=(0,0);
  my $p=$r->[1]; my %seen;
  while ($inventory{$p} && !$seen{$p}++) {
   my $ancestor=$inventory{$p};
   last if $ancestor->[9] eq '' || $ancestor->[2] eq '-' || $ancestor->[3] eq '1' || $ancestor->[23] eq '1';
-  $crossed_hidden=1 if $excluded{$p};
   my $group=row_project($ancestor);
   $placement{$r->[1]}{$group}=1; $has_project{$group}=1;
-  # A same-tag ancestor supplied this child's original mission association.
-  # Recover only severed ancestry, retaining ordinary surviving associations.
-  # Stop at another tag; unrelated projects with the same ID never attach it.
-  if ($p ne $r->[1] && !$tag_blocked && ($ancestor->[30] // '') ne '') {
-   if ($tag ne '' && $ancestor->[30] eq $tag) {
-    $tag_projects{$r->[1]}{$group}=1 if $crossed_hidden;
-   }
-   else { $tag_blocked=1; }
-  }
   $p=$ancestor->[6];
  }
 }
-@rows=grep { !$excluded{$_->[1]} } @rows;
+# Keep the original graph intact for mission association before severing edges.
+@rows=map { [@$_] } grep { !$excluded{$_->[1]} } @rows;
 for my $r (@rows) { $r->[6]='-' if $excluded{$r->[6]}; }
 my $state=($ENV{XDG_STATE_HOME}||"$ENV{HOME}/.local/state").'/tmux-agents';
 my $socket=(split /,/, $ENV{TMUX}//'')[0] // ''; $socket =~ s{.*/}{};
@@ -189,6 +179,22 @@ for my $pane (keys %agents) {
 }
 if ($view eq 'running') {
  @data=grep { my @v=split /\t/,$_,3; $running_panes{$v[1]} } @data;
+}
+sub ordered_missions {
+ # Keep continuation families together, preserving newest-first root ordering.
+ # Missing roots use the earliest surviving continuation as the family date.
+ my @missions=@_;
+ my %family_created;
+ for my $m (@missions) {
+  my ($root)=split /-/, $m->{id};
+  $family_created{$root}=$m->{created} if !exists($family_created{$root}) || $m->{created}<$family_created{$root};
+ }
+ for my $m (@missions) { $family_created{$m->{id}}=$m->{created} if $m->{id} !~ /-/; }
+ return sort {
+  my ($ar,$an)=split /-/,substr($a->{id},1);
+  my ($br,$bn)=split /-/,substr($b->{id},1);
+  $family_created{"M$br"} <=> $family_created{"M$ar"} || $br <=> $ar || ($an // 0) <=> ($bn // 0)
+ } @missions;
 }
 my @base=@data;
 for my $directory (@dirs) {
@@ -294,22 +300,42 @@ if (opendir my $dir, $mission_dir) {
   push @missions, { %record };
  }
 }
+# Resolve the original project tree using the same tag/legacy-owner precedence.
+# Only an explicitly tagged surviving pane may recover a matching association
+# across a filtered location; no original parent edge becomes a displayed edge.
+my %original_roots;
+for my $mission (ordered_missions(@missions)) {
+ next if $mission->{status} eq 'done';
+ my @tagged=sort grep { $original_projects{$_} eq $project && ($inventory{$_}[30] // '') eq $mission->{id} } keys %original_projects;
+ my ($owner)=sort grep { $inventory{$_}[2] eq $mission->{owner} } keys %original_projects;
+ my @candidates=@tagged;
+ if (!@tagged && defined($owner) && ($inventory{$owner}[29] // '') ne 'main' && !($inventory{$owner}[30] // '')) {
+  @candidates=($owner);
+ }
+ for my $pane (@candidates) { $original_roots{$pane} //= $mission->{id}; }
+}
+for my $pane (keys %agents) {
+ my $tag=$agents{$pane}{mission};
+ next unless $tag && !$tag_projects{$pane}{$project} && $placement{$pane}{$project};
+ my $p=$pane; my %seen; my $crossed_hidden=0;
+ while (exists($original_projects{$p}) && !$seen{$p}++) {
+  my $r=$inventory{$p};
+  last if $p ne $pane && ($r->[30] // '') ne '' && $r->[30] ne $tag;
+  $crossed_hidden=1 if $excluded{$p};
+  if ($original_roots{$p}) {
+   if ($crossed_hidden && $original_roots{$p} eq $tag) {
+    $tag_projects{$pane}{$project}=1;
+    $running_missions{$project}{$tag}=1 if $running_panes{$pane};
+   }
+   last;
+  }
+  $p=$r->[6];
+ }
+}
 next if !@missions && $had_project{$project} && !$has_project{$project};
 @missions=grep { $_->{status} ne 'done' && ($running_owners{$_->{owner}} || $running_missions{$project}{$_->{id}}) } @missions if $view eq 'running';
 next if $view eq 'running' && !@missions && !$running_projects{$project};
-# Keep continuation families together, preserving newest-first root ordering.
-# Missing roots use the earliest surviving continuation as the family date.
-my %family_created;
-for my $m (@missions) {
- my ($root)=split /-/, $m->{id};
- $family_created{$root}=$m->{created} if !exists($family_created{$root}) || $m->{created}<$family_created{$root};
-}
-for my $m (@missions) { $family_created{$m->{id}}=$m->{created} if $m->{id} !~ /-/; }
-@missions=sort {
- my ($ar,$an)=split /-/,substr($a->{id},1);
- my ($br,$bn)=split /-/,substr($b->{id},1);
- $family_created{"M$br"} <=> $family_created{"M$ar"} || $br <=> $ar || ($an // 0) <=> ($bn // 0)
-} @missions;
+@missions=ordered_missions(@missions);
 # Resolve mission roots once for terminal, JSON and web. Tags are project-local;
 # owner fallback supports older panes, but never pulls in main or another mission.
 my %roots;
@@ -320,8 +346,9 @@ for my $mission (@missions) {
  $mission->{tagged_live}=@tagged ? JSON::PP::true : JSON::PP::false;
  next if $mission->{status} eq 'done';
  my @candidates=@tagged;
- if (!@tagged && defined($owner) && $agents{$owner}{role} ne 'main' && !$agents{$owner}{mission}) {
-  @candidates=($owner);
+ if (defined($owner) && $agents{$owner}{role} ne 'main' && !$agents{$owner}{mission} &&
+     (!@tagged || ($original_roots{$owner} // '') eq $mission->{id})) {
+  push @candidates,$owner;
  }
  for my $pane (@candidates) {
   next if $view eq 'running' && !$running_panes{$pane};
@@ -367,6 +394,7 @@ for my $mission (keys %last_done) {
 }
 
 # Crew survives closed panes and includes every author, with live state taking precedence.
+my %agent_usage;
 for my $mission (@missions) {
  my %crew;
  my $member=sub {
@@ -412,8 +440,8 @@ for my $mission (@missions) {
   next unless $tag_projects{$pane}{$project};
   next unless ($a->{mission} eq $mission->{id} && $a->{role} eq 'interface') || ($a->{name} eq $mission->{owner} && ($a->{role} eq 'interface' || (!$a->{role} && $a->{name} =~ /(?:^|-)interface(?:-|$)/)));
   # An explicit pane tag wins; otherwise keep the first matching mission.
-  next if exists($a->{helpers}) && $a->{mission} ne $mission->{id};
-  @{$a}{qw(helpers helper_limit)}=@{$mission}{qw(helpers helper_limit)};
+  next if exists($agent_usage{$pane}) && $a->{mission} ne $mission->{id};
+  $agent_usage{$pane}={map { $_=>$mission->{$_} } qw(helpers helper_limit)};
   push @data,join("\t",'H',$pane,$mission->{helpers},$mission->{helper_limit});
  }
  $mission->{crew}=[map { $crew{$_} } sort keys %crew];
@@ -469,7 +497,7 @@ for my $record (@missions) {
 
 }
 push @data,join("\t",'B',$project,$width,$missing);
-push @boards,{project=>$project, repo=>$repo, missions=>\@missions, roots=>{%roots}, keep_done=>{%keep_done}, data=>[@data]};
+push @boards,{project=>$project, repo=>$repo, missions=>\@missions, roots=>{%roots}, keep_done=>{%keep_done}, usage=>{%agent_usage}, data=>[@data]};
 }
 my @keys;
 for my $board (@boards) {
@@ -525,13 +553,14 @@ if (($ENV{BOARD_JSON}//0) == 1) {
     if ($roots{$ancestor}) { $mission=$roots{$ancestor}; last; }
     $ancestor=$agents{$ancestor}{parent};
    }
-   return { %{$agents{$p}}, board_mission=>$mission, keep_done=>($board->{keep_done}{$p} ? JSON::PP::true : JSON::PP::false), children=>[map { $tree->($_) } sort grep { $included{$_} && !$roots{$_} && $agents{$_}{parent} eq $p } keys %agents] };
+   return { %{$agents{$p}}, %{$board->{usage}{$p} || {}}, board_mission=>$mission, keep_done=>($board->{keep_done}{$p} ? JSON::PP::true : JSON::PP::false), children=>[map { $tree->($_) } sort grep { $included{$_} && !$roots{$_} && $agents{$_}{parent} eq $p } keys %agents] };
   };
   my @roots=map { $tree->($_) } sort grep { $roots{$_} || !$included{$agents{$_}{parent}} } keys %included;
   push @roots,map { $tree->($_) } sort grep { !$seen{$_} } keys %included;
   $board->{agents}=\@roots;
   delete $board->{roots};
   delete $board->{keep_done};
+  delete $board->{usage};
  }
  # Snapshot strings originate as UTF-8 bytes; decode before JSON escaping.
  my $json=JSON::PP->new->canonical->encode({view=>$view,projects=>\@boards});
