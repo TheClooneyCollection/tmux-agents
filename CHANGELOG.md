@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Batch board Git commit lookups, preserve valid commits when a batch fails, and keep one replaceable cache per mission so shared branches and changing inputs do not evict each other or grow the cache.
+
 - Let ci-ok tolerate macOS suite shards cancelled before getting a runner, logging each exception while preserving failures for executed shards and all other jobs.
 
 ## v2.9.0 (2026-12-03)

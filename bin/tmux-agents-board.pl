@@ -181,7 +181,7 @@ if (opendir my $dir, $mission_dir) {
    my $worktree=$record{worktree}//'';
    $worktree=File::Spec->rel2abs($worktree,$repo || getcwd()) if $worktree;
    $repo=board_repo_root($worktree) if !$repo && $worktree;
-   my $git=board_git_data($worktree || $repo,$record{branch}//'',\@entries,$state);
+   my $git=board_git_data($worktree || $repo,$record{branch}//'',\@entries,$state,"$project/$record{id}");
    $record{commits}=$git->{commits};
    my @files=(@docs,@{$git->{docs}}); @docs=(); %doc=();
    for my $entry (@entries) {

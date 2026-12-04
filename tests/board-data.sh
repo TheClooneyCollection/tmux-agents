@@ -18,6 +18,19 @@ STUB
 cat > "$tmp/bin/git" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$*" >> "$BOARD_GIT_CALLS"
+if [ -n "${BOARD_GIT_FAIL_COMMAND:-}" ]; then
+ case "$*" in
+  *" $BOARD_GIT_FAIL_COMMAND "*)
+   # Individual fallback revisions retain ^{commit}; only fail the batch.
+   case "$*" in
+    *'^{commit}'*) ;;
+    *) case "$BOARD_GIT_FAIL_MODE" in
+        exit) exit 1 ;;
+        timeout) exec sleep 30 ;;
+       esac ;;
+   esac ;;
+ esac
+fi
 exec "$BOARD_REAL_GIT" "$@"
 STUB
 for agent in claude codex; do
@@ -246,3 +259,4 @@ print('PASS: tagged mission priority, first owner match, legacy role fallback an
 print('PASS: shared helper capacity, configured/default limits, full and historical helpers')
 print('PASS: board goal, docs, commits, crew, decisions, cache invalidation and bounds')
 PY
+python3 "$here/tests/helpers/board-git.py" "$here" "$tmp"
