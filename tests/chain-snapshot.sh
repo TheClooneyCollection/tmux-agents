@@ -263,6 +263,32 @@ pins = dict(a.decode().split("=", 1) for a in args if a.startswith(b"shell_envir
 assert json.loads(pins["shell_environment_policy.set.TMUX_AGENTS_CHAIN_RUNNER_ARGS"]) == "", pins
 assert json.loads(pins["shell_environment_policy.set.TMUX_AGENTS_CODEX_HOMES"]) == "extra=" + sys.argv[2], pins
 PYTEST
+# Explicitly selecting the current row can use its newly frozen account mapping.
+for position in leading after-role; do
+  explicit_command=("$B/tmux-spawn")
+  if [ "$position" = leading ]; then explicit_command+=(extra --role worker)
+  else explicit_command+=(--role worker extra); fi
+  TMUX_AGENTS_CODEX_HOMES="unrelated=$tmp/unrelated" "${explicit_command[@]}" --from "$interface_name" --name "explicit-$position" </dev/null >"$tmp/spawn"
+  explicit_pane="$(pane_of "codex-project-explicit-$position")"
+  check "$position same-row explicit account starts without caller mapping" wait_ready "$explicit_pane"
+  check "$position same-row explicit account keeps row args" suffix_is "$explicit_pane" --model B-worker
+  check "$position same-row explicit account uses frozen B home" test "$(cat "$SPAWN_ARGS_LOG/${explicit_pane#%}.home")" = "$tmp/account-b"
+done
+TMUX_AGENTS_CODEX_HOMES="unrelated=$tmp/unrelated" "$B/tmux-spawn" --role worker unrelated --from "$interface_name" --name unrelated-explicit </dev/null >"$tmp/spawn" 2>"$tmp/warning"
+unrelated="$(pane_of codex-project-unrelated-explicit)"
+check 'different explicit account starts from caller mapping' wait_ready "$unrelated"
+check 'different explicit account uses caller home' test "$(cat "$SPAWN_ARGS_LOG/${unrelated#%}.home")" = "$tmp/unrelated"
+check 'different explicit account drops row args' recorded_args_are "$(pane_agent_id "$unrelated")"
+for position in leading after-role; do
+  invalid_command=("$B/tmux-spawn")
+  if [ "$position" = leading ]; then invalid_command+=(missing-profile-xyz --role worker)
+  else invalid_command+=(--role worker missing-profile-xyz); fi
+  if "${invalid_command[@]}" --from "$interface_name" --name invalid-explicit </dev/null >"$tmp/spawn" 2>"$tmp/error"; then
+    check "$position invalid explicit account must fail" false
+  fi
+  check "$position invalid explicit account explains error" grep -Fq 'missing-profile-xyz' "$tmp/error"
+  check "$position invalid explicit account creates no pane" test -z "$(pane_of codex-project-invalid-explicit)"
+done
 # Catalog removal does not mutate the active, frozen revision.
 "$B/tmux-agents-chain-profile" delete B >/dev/null
 "$B/tmux-spawn" --from "$interface_name" --role runner --name frozen-empty </dev/null >"$tmp/spawn"

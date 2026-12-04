@@ -250,6 +250,7 @@ fi
 
 agent="" name="" task="" message_file="" FROM_PANE="" resume="" resume_id="" list_closed=0 parent_name="" for_name="" here_resume=0
 role="" plain=0 mission="" open_after=0 resolution_source=inherited
+role_agent_token=0
 agent_args=() agent_args_given=0 args_separator=0
 agent_args_encoded=""
 task_arg_given=0
@@ -260,8 +261,7 @@ case "${1:-}" in
   -*|'') ;;
   *) case "$1" in
        *[[:space:]]*) ;; # Preserve a quoted task supplied without a kind.
-       *) name_kind_for "$1" >/dev/null || die "unknown agent '$1': not a configured profile or executable on PATH"
-          agent="$1"; shift ;;
+       *) agent="$1"; shift ;;
      esac ;;
 esac
 while [ $# -gt 0 ]; do
@@ -309,13 +309,18 @@ while [ $# -gt 0 ]; do
       if [ -n "$role" ] && [ -z "$agent" ]; then
         case "$1" in
           *[[:space:]]*) task_arg_given=1; task="$*"; break ;;
-          *) full_agent_kind "$1" || die "unknown role agent '$1'; use claude, codex or a configured profile, or quote the task text"
+          *) role_agent_token=1
              agent="$1"; shift ;;
         esac
       else task_arg_given=1; task="$*"; break; fi ;;
   esac
 done
 explicit_agent="$agent"
+# Role overrides may name an account available only in the owner's snapshot.
+# Other explicit launches still validate against the caller's ordinary mapping.
+if [ -n "$explicit_agent" ] && [ -z "$role" ]; then
+  name_kind_for "$agent" >/dev/null || die "unknown agent '$agent': not a configured profile or executable on PATH"
+fi
 [ -z "$explicit_agent" ] || resolution_source=positional
 if [ -n "$role" ]; then
   [ -z "$resume$resume_id" ] && [ "$here_resume" -eq 0 ] && [ "$list_closed" -eq 0 ] || die "--role is only for new agents"
@@ -673,6 +678,16 @@ if [ -n "$role" ]; then
   role_agent_var="chain_$role"
   role_args_var="chain_${role}_args"
   role_source_var="chain_${role}_source"
+  if [ -n "$explicit_agent" ]; then
+    if [ -n "$chain_profile_blob" ] && [ "$agent" = "${!role_agent_var}" ]; then
+      codex_homes="$chain_profile_codex_homes"
+    fi
+    if [ "$role_agent_token" = 1 ]; then
+      full_agent_kind "$agent" || die "unknown role agent '$agent'; use claude, codex or a configured profile, or quote the task text"
+    else
+      name_kind_for "$agent" >/dev/null || die "unknown agent '$agent': not a configured profile or executable on PATH"
+    fi
+  fi
   resolution_source="${!role_source_var}"
   case "$resolution_source" in env) resolution_source=chain ;; explicit) resolution_source=positional ;; esac
   if [ -n "$explicit_agent" ]; then
