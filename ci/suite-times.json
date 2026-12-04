@@ -6,6 +6,8 @@
     "ask-queue.sh": 11.905,
     "ask-streamlined.sh": 18.163259,
     "board-data.sh": 6.278146,
+    "board-hidden-review.sh": 10.867482,
+    "board-hidden.sh": 20.418856,
     "board-serve.sh": 18.514307,
     "board-watch.sh": 36.053615,
     "board.sh": 42.088817,
