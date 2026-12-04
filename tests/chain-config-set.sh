@@ -262,3 +262,67 @@ done
 if profile use B --from catalog-helper > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
 [ "$(record_get "$root_id" chain_active)" = "$active_before" ]
 echo 'ok root switch, fresh revisions, malformed snapshot repair and caller authorization'
+
+# A root can exit after use checks identity but before its publisher commits.
+# Wrap only the shared publication boundary, leaving the real locked write intact.
+mkdir "$tmp/use-race"
+cp "$here/bin/tmux-agents-chain-profile" "$tmp/use-race/tmux-agents-chain-profile"
+ln -s "$here/bin/lib.sh" "$tmp/use-race/lib.sh"
+export CATALOG_PROFILE_HELPER="$here/bin/tmux-agents-chain-profile.sh"
+export CATALOG_BARRIER_READY="$tmp/use-ready" CATALOG_BARRIER_RELEASE="$tmp/use-release"
+cat > "$tmp/use-race/tmux-agents-chain-profile.sh" <<'RUNTIME'
+# shellcheck source=bin/tmux-agents-chain-profile.sh
+. "$CATALOG_PROFILE_HELPER"
+eval "$(declare -f chain_profile_publish | sed '1s/chain_profile_publish/chain_profile_publish_after_barrier/')"
+chain_profile_publish() {
+  printf 'ready\n' > "$CATALOG_BARRIER_READY"
+  IFS= read -r _release < "$CATALOG_BARRIER_RELEASE" || return 1
+  chain_profile_publish_after_barrier "$@"
+}
+RUNTIME
+python3 - "$tmp" "$root_id" "$(sessions_dir)" <<'PYRACE'
+import os
+import pathlib
+import selectors
+import subprocess
+import sys
+
+tmp, root_id, records = sys.argv[1:]
+tmp = pathlib.Path(tmp)
+record = pathlib.Path(records) / root_id
+
+def active():
+    # Closing the root may legitimately update other bookkeeping fields.
+    return next(line for line in record.read_bytes().splitlines() if line.startswith(b'chain_active='))
+
+before = active()
+ready = pathlib.Path(os.environ['CATALOG_BARRIER_READY'])
+release = pathlib.Path(os.environ['CATALOG_BARRIER_RELEASE'])
+os.mkfifo(ready)
+os.mkfifo(release)
+ready_fd = os.open(ready, os.O_RDONLY | os.O_NONBLOCK)
+release_fd = os.open(release, os.O_RDWR | os.O_NONBLOCK)
+process = subprocess.Popen([str(tmp / 'use-race/tmux-agents-chain-profile'),
+                            'use', 'B', '--from', 'catalog-main'],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+try:
+    with selectors.DefaultSelector() as events:
+        events.register(ready_fd, selectors.EVENT_READ)
+        assert events.select(timeout=15), 'use never reached the publication barrier'
+        assert os.read(ready_fd, 64) == b'ready\n', 'unexpected publication barrier signal'
+    subprocess.run(['tmux', 'kill-pane', '-t', '%0'], check=True)
+    live_ids = subprocess.check_output(['tmux', 'list-panes', '-a', '-F', '#{@agent_id}'])
+    assert root_id.encode() not in live_ids.splitlines(), 'root identity is still live'
+    os.write(release_fd, b'continue\n')
+    stdout, stderr = process.communicate(timeout=15)
+    assert process.returncode != 0, ('use reported success after root exit', stdout, stderr)
+    assert stdout == b'', ('use printed success after root exit', stdout)
+    assert active() == before, 'failed switch changed the historical root selection'
+finally:
+    if process.poll() is None:
+        process.kill()
+        process.communicate(timeout=5)
+    os.close(ready_fd)
+    os.close(release_fd)
+print('ok root exit at publication rejects use without success output or historical selection changes')
+PYRACE
