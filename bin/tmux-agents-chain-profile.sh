@@ -29,7 +29,7 @@ chain_profile_validate_rows() {
     local _TMUX_SETTINGS_LOADED=1
     local _TMUX_SETTING_KEYS=() _TMUX_SETTING_VALUES=()
   fi
-  resolve_codex_homes codex_homes
+  if [ "$#" -gt 0 ]; then codex_homes="$1"; else resolve_codex_homes codex_homes; fi
   while IFS= read -r line; do
     role="${line%%$'\t'*}"; rest="${line#*$'\t'}"; agent="${rest%%$'\t'*}"
     name_kind_for "$agent" >/dev/null || { _chain_profile_error "unknown $role agent '$agent'"; return 1; }
@@ -109,8 +109,8 @@ chain_profile_select() {
   selection="$(perl "${BASH_SOURCE[0]%/*}/tmux-agents-chain-profile-store.pl" select "$@")" || return 1
   [ -n "$selection" ] || return 0
   chain_profile_name="${selection%%$'\n'*}"; rows="${selection#*$'\n'}"
-  printf '%s\n' "$rows" | chain_profile_validate_rows || return 1
   resolve_codex_homes codex_homes
+  printf '%s\n' "$rows" | chain_profile_validate_rows "$codex_homes" || return 1
   chain_profile_codex_homes="$codex_homes"
   while IFS= read -r line; do
     role="${line%%$'\t'*}"; rest="${line#*$'\t'}"; agent="${rest%%$'\t'*}"; args="${rest#*$'\t'}"
@@ -132,25 +132,34 @@ chain_profile_snapshot() {
   chain_profile_read_records
 }
 chain_profile_read_records() {
-  local dir file files=()
+  local dir
   dir="$(sessions_dir)"
-  for file in "$dir"/a*; do [ ! -f "$file" ] || files+=("$file"); done
-  chain_profile_records=''
-  if [ "${#files[@]}" -gt 0 ]; then
-    chain_profile_records="$(awk -F= '{n=split(FILENAME,a,"/"); print a[n] "\t" $1 "\t" substr($0,length($1)+2)}' "${files[@]}")" || return 1
-  fi
+  # Only live identities can establish chain membership or appear in status.
+  # Stream pane IDs to one bulk reader; neither history nor filenames enter argv.
+  chain_profile_records="$(printf '%s\n' "$chain_profile_panes" | perl -e '
+    use strict; use warnings; my $dir=$ARGV[0]; my %seen;
+    while (<STDIN>) {
+      chomp; my @f=split /\t/,$_,-1; my $id=$f[13]//"";
+      next unless $id =~ /^a[0-9a-f]{12}$/ && !$seen{$id}++;
+      if (open(my $in,"<","$dir/$id")) {
+        while (<$in>) {chomp; my ($key,$value)=split /=/,$_,2; print "$id\t$key\t$value\n" if defined $value}
+        close($in) or die "$!";
+      } elsif (-e "$dir/$id") {die "cannot read chain record $id: $!\n"}
+    }
+  ' "$dir")" || return 1
 }
 
 # No catalog reads or per-ancestor processes. Missing historical facts never
 # establish membership: parent stable IDs must agree with live parent panes.
 _chain_profile_scope() {
-  CHAIN_PROFILE_PANES="$chain_profile_panes" CHAIN_PROFILE_RECORDS="$chain_profile_records" perl -e '
+  { printf '%s\n' "$chain_profile_panes"; printf '\036\n'; printf '%s\n' "$chain_profile_records"; } | perl -MMIME::Base64 -MJSON::PP -MEncode=decode,FB_CROAK,LEAVE_SRC -e '
     use strict; use warnings; my ($mode,$owner)=@ARGV; my (%p,%r,%ids); my @order;
-    for (split /\n/,$ENV{CHAIN_PROFILE_PANES}) {
+    while (<STDIN>) {
+      chomp; last if $_ eq "\036";
       my @f=split /\t/,$_,-1; next if exists $p{$f[0]};
       $p{$f[0]}=\@f; push @order,$f[0]; $ids{$f[13]}++ if length($f[13]//"");
     }
-    for (split /\n/,$ENV{CHAIN_PROFILE_RECORDS}) {my ($id,$k,$v)=split /\t/,$_,3; $r{$id}{$k}=$v if defined $v}
+    while (<STDIN>) {chomp; my ($id,$k,$v)=split /\t/,$_,3; $r{$id}{$k}=$v if defined $v}
     sub root {
       my ($pane)=@_; my (%seen,@visited);
       while (1) {
@@ -178,7 +187,15 @@ _chain_profile_scope() {
       if ($mode eq "actual") {next if $member ne $owner}
       else {my ($member_root)=root($member); next unless defined($member_root) && $member_root eq $root}
       my $f=$p{$member}; my $v=$r{$f->[13]}//{};
-      my $args=($v->{cli_args_known}//"") eq "1" ? (($v->{cli_args}//"") eq "" ? "-" : $v->{cli_args}) : (length($v->{cli_args}//"") ? $v->{cli_args} : "unknown");
+      my $encoded=$v->{cli_args}//""; my $args="unknown";
+      if (length $encoded) {
+        my $bytes=decode_base64($encoded);
+        if ($encoded =~ /\A[A-Za-z0-9+\/]+={0,2}\z/ && encode_base64($bytes,"") eq $encoded && $bytes =~ /\0\z/) {
+          my @argv=split /\0/,$bytes,-1; pop @argv;
+          @argv=map {my $value=$_; eval {decode("UTF-8",$value,FB_CROAK|LEAVE_SRC)} // $value} @argv;
+          $args=encode_json(\@argv);
+        }
+      } elsif (($v->{cli_args_known}//"") eq "1") {$args="-"}
       print join("\t",$member,$f->[1],($f->[2]||"unknown"),($v->{kind}||"unknown"),$args,($v->{chain_launch_profile}||"unknown"),($v->{chain_launch_revision}||"unknown")),"\n";
     }
   ' "$1" "$2"
@@ -207,5 +224,30 @@ chain_profile_publish() {
   valid_agent_id "$1" || { _chain_profile_error 'invalid root ID'; return 1; }
   # Validate without changing the caller selection or consulting current catalog.
   (chain_profile_decode "$2") || return 1
-  record_set "$1" chain_active "$2"
+  local dir
+  dir="$(sessions_dir)"
+  # The launcher has already created its stable-ID record; use must not revive
+  # a vanished root. The same lock serializes all ordinary record writers.
+  perl -MFcntl=:flock -MFile::Temp=tempfile -e '
+    use strict; use warnings; my ($dir,$id,$blob,$expected)=@ARGV;
+    open(my $lock,">>","$dir/.record-$id.lock") or die "chain profile: record lock: $!\n";
+    $SIG{ALRM}=sub {die "chain profile: publication lock timeout\n"}; alarm 5;
+    flock($lock,LOCK_EX) or die "$!"; alarm 0;
+    open(my $in,"<","$dir/$id") or die "chain profile: root record unavailable\n";
+    my %r; while (<$in>) {chomp; my ($k,$v)=split /=/,$_,2; $r{$k}=$v if defined $v} close($in) or die "$!";
+    die "chain profile: root record is stale or closed\n" unless ($r{agent_id}//"") eq $id && !length($r{closed}//"") && !length($r{parent}//"") && (!length($r{chain_root}//"") || $r{chain_root} eq $id);
+    $r{chain_active}=$blob;
+    my ($out,$tmp)=tempfile(".chain-XXXXXXXX",DIR=>$dir,UNLINK=>1);
+    print {$out} "$_=$r{$_}\n" for sort keys %r;
+    close($out) or die "$!";
+    # Check after waiting for the record lock, immediately before publication.
+    open(my $panes,"-|","tmux","list-panes","-a","-F","#{pane_id}\t#{\@agent_id}\t#{\@agent}\t#{\@role}\t#{\@parent}\t#{pane_dead}\t#{\@shell}") or die "$!";
+    my (%seen,@matches);
+    while (<$panes>) {chomp; my @f=split /\t/,$_,-1; next if $seen{$f[0]}++; push @matches,\@f if ($f[1]//"") eq $id}
+    close($panes) or die "chain profile: cannot verify live root\n";
+    die "chain profile: root identity is no longer live\n" unless @matches==1;
+    my $f=$matches[0];
+    die "chain profile: root identity changed before publication\n" unless length($f->[2]) && $f->[3] eq "main" && !length($f->[4]) && $f->[5] ne "1" && $f->[6] ne "1" && (!length($expected) || $f->[0] eq $expected) && (!length($r{pane}//"") || $r{pane} eq $f->[0]);
+    rename($tmp,"$dir/$id") or die "chain profile: publish: $!\n";
+  ' "$dir" "$1" "$2" "${3:-}"
 }

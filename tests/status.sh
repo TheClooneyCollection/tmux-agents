@@ -162,7 +162,7 @@ record_set a000000000002 pane %1
 record_set a000000000002 parent a000000000001
 record_set a000000000001 kind codex
 record_set a000000000002 kind codex-profile
-record_set a000000000001 cli_args '--model old-main'
+record_set a000000000001 cli_args "$(printf '%s\0' --model old-main | perl -MMIME::Base64 -0777 -ne 'print encode_base64($_,"")')"
 record_set a000000000001 cli_args_known 1
 record_set a000000000001 chain_launch_profile original
 record_set a000000000001 chain_launch_revision launchA
@@ -180,7 +180,7 @@ run --from "$caller" > "$tmp/named"
 grep -q '^chain: root=a000000000001 active=future revision=revisionB' "$tmp/named"
 grep -q '^future roles:' "$tmp/named"
 grep -q $'^worker\tclaude\t--model future\tprofile:future' "$tmp/named"
-grep -Fq "$(printf '%%0\t%s\tmain\tcodex\t--model old-main\toriginal\tlaunchA' "$caller")" "$tmp/named"
+grep -Fq "$(printf '%%0\t%s\tmain\tcodex\t["--model","old-main"]\toriginal\tlaunchA' "$caller")" "$tmp/named"
 grep -Fq "$(printf '%%1\t%s\treviewer\tcodex-profile\t-\toriginal\tlaunchA' "$peer")" "$tmp/named"
 run --from "$caller" "$peer" > "$tmp/named-peer"
 grep -q '^chain:' "$tmp/named-peer"
@@ -189,6 +189,24 @@ if grep -q $'^%0\t' "$tmp/named-peer"; then exit 1; fi
 record_set a000000000002 cli_args_known ''
 run --from "$caller" > "$tmp/named"
 grep -Fq "$(printf '%%1\t%s\treviewer\tcodex-profile\tunknown' "$peer")" "$tmp/named"
+# Actual argv comes from the launchers NUL/base64 format, including boundaries.
+record_set a000000000002 cli_args "$(printf '%s\0' --flag 'two words' '' $'tab\tvalue' '雪 café' | perl -MMIME::Base64 -0777 -ne 'print encode_base64($_,"")')"
+run --from "$caller" "$peer" > "$tmp/argv"
+grep -Fq '["--flag","two words","","tab\tvalue","雪 café"]' "$tmp/argv"
+record_set a000000000002 cli_args malformed
+run --from "$caller" "$peer" > "$tmp/argv"
+grep -Fq "$(printf '%%1\t%s\treviewer\tcodex-profile\tunknown' "$peer")" "$tmp/argv"
+# Closed histories exceeding ARG_MAX cannot prevent live queries or status.
+perl -e '
+  my $dir=$ARGV[0];
+  for (1..4000) {my $id=sprintf "ab%011x",$_; open(my $out,">","$dir/$id") or die $!;
+    print {$out} "agent_id=$id\nclosed=1\nkind=codex\ncli_args=",("x" x 1024),"\n"; close $out}
+' "$(sessions_dir)"
+# A large unrelated field on a live record is streamed too, never exported.
+perl -e 'open(my $out,">>",$ARGV[0]) or die $!; print {$out} "old_notes=",("x" x 1500000),"\n"' "$(sessions_dir)/a000000000001"
+run --from "$caller" > "$tmp/large-history"
+grep -q '^chain: root=a000000000001 active=future' "$tmp/large-history"
+[ "$("$here/bin/tmux-agents" chain-config worker --from "$caller")" = claude ]
 # A peer connection cannot make an unrelated pane a member.
 record_set a000000000002 parent a000000000099
 run --from "$caller" > "$tmp/named"

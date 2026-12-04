@@ -75,6 +75,53 @@ wait_for() {
 contains() { grep -q -- "$1" "$TMUX_MAIN_SEQUENCE_CONFIG"; }
 absent() { ! contains "$1"; }
 "$B/tmux-agents" chain-config set main claude -- --name '{name}' --remote-control '{name}' >/dev/null
+# A named future main does not change the adapter used by standalone start main.
+. "$B/lib.sh"
+. "$B/tmux-agents-chain-profile.sh"
+. "$B/tmux-agents-projects.sh"
+(
+  here="$B"
+  root_pane="$(tmux display -p -t test:0 '#{pane_id}')"
+  root_id=a111111111111
+  tmux set -p -t "$root_pane" @agent test-profile-main
+  tmux set -p -t "$root_pane" @agent_id "$root_id"
+  tmux set -p -t "$root_pane" @role main
+  record_set "$root_id" pane "$root_pane"
+  chain_profile_name=future-codex chain_profile_revision=fixture chain_profile_codex_homes=''
+  for role in "${CHAIN_ROLES[@]}"; do
+    printf -v "chain_$role" %s codex
+    printf -v "chain_${role}_args" %s ''
+    printf -v "chain_${role}_source" %s profile:future-codex
+  done
+  chain_profile_publish "$root_id" "$(_chain_profile_encode)"
+  export TMUX_PANE="$root_pane" TMUX_AGENTS_PINNED=1
+  [ "$("$B/tmux-agents" chain-config main)" = codex ]
+  # Capture the launcher command without launching its board or agent process.
+  # Child chain-config commands still use the real private tmux socket.
+  # shellcheck disable=SC2329
+  tmux() {
+    case "$1" in
+      new-window) printf '%s\0' "$@" > "$tmp/project-main-command"; printf '%%fixture\n' ;;
+      split-window) printf '%%board\n' ;;
+      show-option|show-options) command tmux "$@" ;;
+    esac
+  }
+  projects_start_main "$tmp/alpha" test: fixture "$id" test >/dev/null
+  python3 - "$tmp/project-main-command" "$id" <<'PYTEST'
+import pathlib, sys
+command = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[-2].decode()
+assert "'--' '--resume' '%s'" % sys.argv[2] in command, command
+assert "'--' 'resume'" not in command, command
+PYTEST
+  TMUX_AGENTS_CHAIN_MAIN=resume-account TMUX_AGENTS_CODEX_HOMES="resume-account=$tmp/account" projects_start_main "$tmp/alpha" test: fixture "$id" test >/dev/null
+  python3 - "$tmp/project-main-command" "$id" <<'PYTEST'
+import pathlib, sys
+command = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[-2].decode()
+assert "'--' 'resume' '%s'" % sys.argv[2] in command, command
+PYTEST
+  unset -f tmux
+  for option in agent agent_id role; do tmux set -pu -t "$root_pane" "@$option"; done
+)
 "$B/tmux-agents" main-sequence --no-attach
 main="$(tmux display -p -t main:0.0 '#{pane_id}')"
 other="$(tmux display -p -t main:1.0 '#{pane_id}')"
