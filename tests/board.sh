@@ -25,7 +25,17 @@ cat > "$tmp/bin/tmux" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$BOARD_CALLS"
 if [ "$1" = show-option ]; then printf 'agents\n'; exit 0; fi
-if [ "$1" = show-options ]; then exit 0; fi
+if [ "$1" = show-options ]; then
+  [ "${BOARD_OPTIONS_FAIL:-0}" != 1 ] || exit 1
+  [ "${BOARD_OPTIONS_PARTIAL:-0}" != 1 ] || exit 0
+  for arg in "$@"; do
+    case "$arg" in
+      board-hidden:p*) label="${arg%:*}"; printf '%s:%%%s\n' "$label" "${label#board-hidden:p}" ;;
+      board-hidden:w*) label="${arg%:*}"; printf '%s:@%s\n' "$label" "${label#board-hidden:w}" ;;
+    esac
+  done
+  exit 0
+fi
 [ "$1" = list-panes ] || exit 1
 if [ -f "$BOARD_FAIL_ONCE" ]; then rm "$BOARD_FAIL_ONCE"; exit 1; fi
 cat "$BOARD_FIXTURE"
@@ -88,6 +98,32 @@ missions=p/'state/tmux-agents/missions/project'
 (missions/'board.md').write_text('| M99 | Ignore legacy | claude-project-owner | active | today |\n')
 
 PY
+# Large linked inventories keep one enumeration and bounded option clients;
+# vanished targets or truncated collections must never publish a partial frame.
+python3 - "$here/bin/tmux-agents" "$tmp" <<'OPTIONS'
+import json, os, subprocess, sys
+from pathlib import Path
+cli,tmp=sys.argv[1],Path(sys.argv[2]); fixture=tmp/'panes'; calls=tmp/'calls'
+original=fixture.read_text()
+try:
+ rows=[]
+ for n in range(140):
+  r=original.splitlines()[0].split('\t'); r[1]=f'%{n}'; r[2]=f'codex-project-batch-{n}'; r[6]='-'
+  rows.extend([r,r])  # linked-window inventory repeats both IDs
+ fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
+ calls.write_text('')
+ subprocess.check_output([cli,'board','--json'],text=True)
+ commands=calls.read_text().splitlines()
+ assert sum(c.startswith('list-panes ') for c in commands)==1,commands
+ batches=[c for c in commands if c.startswith('show-options ')]
+ assert len(batches)==3 and all(c.count('board-hidden:')<=64 for c in batches),batches
+ assert sum(c.count('board-hidden:') for c in batches)==141,batches
+ for failure in ('BOARD_OPTIONS_FAIL','BOARD_OPTIONS_PARTIAL'):
+  result=subprocess.run([cli,'board','--json'],env=dict(os.environ,**{failure:'1'}),text=True,capture_output=True)
+  assert result.returncode!=0 and not result.stdout,(failure,result)
+finally:
+ fixture.write_text(original); calls.write_text('')
+OPTIONS
 "$here/bin/tmux-agents" board > "$tmp/out"
 grep -Eq '^M3  Mission=title  active · [0-9]+[smhd] ago$' "$tmp/out"
 grep -Fq '  ○ owner  claude · default  idle' "$tmp/out"

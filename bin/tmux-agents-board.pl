@@ -1,5 +1,5 @@
 #!/usr/bin/env perl
-# One pane snapshot, one read per needed record, no per-agent tmux queries.
+# One pane snapshot, bounded local-option batches, one read per needed record.
 use strict;
 use warnings;
 use Cwd qw(getcwd);
@@ -31,6 +31,38 @@ open my $tmux, '-|', 'tmux', 'list-panes', '-a', '-F', join("\t", @fields) or di
 my @rows;
 while (<$tmux>) { chomp; push @rows, [split /\t/, $_, -1]; }
 close $tmux or die "tmux-agents board: cannot read pane snapshot\n";
+# Effective formats inherit global/session values and can pick an active pane's
+# value. Read the two local option scopes explicitly, deduplicating linked IDs.
+# Each result ends with its ID, so unset options cannot shift the next result.
+my %locations=map { ($_->[1]=>1, $_->[13]=>1) } @rows;
+my @locations=sort keys %locations;
+my %hidden;
+while (@locations) {
+ my @batch=splice(@locations,0,64);
+ my @commands;
+ for my $id (@batch) {
+  die "tmux-agents board: invalid location ID\n" unless $id =~ /^(?:%|@)[0-9]+$/;
+  push @commands,';' if @commands;
+  push @commands,'show-options',($id =~ /^@/ ? '-wqv' : '-pqv'),'-t',$id,'@hidden',
+   ';','display-message','-p','-t',$id,"board-hidden:".($id =~ /^@/ ? 'w' : 'p').substr($id,1).
+    ($id =~ /^@/ ? ':#{window_id}' : ':#{pane_id}');
+ }
+ open my $options,'-|','tmux',@commands or die "tmux: $!\n";
+ local $/; my $output=<$options> // '';
+ close $options or die "tmux-agents board: cannot read local visibility options\n";
+ for my $id (@batch) {
+  my $marker='board-hidden:'.($id =~ /^@/ ? 'w' : 'p').substr($id,1).":$id";
+  # A vanished target or incomplete command queue invalidates this snapshot.
+  $output =~ s/\A(.*?)^\Q$marker\E\n//ms
+   or die "tmux-agents board: incomplete local visibility options\n";
+  my $value=$1; $value =~ s/\n\z//;
+  $hidden{$id}=1 if $value eq '1' || $value eq 'true';
+ }
+ die "tmux-agents board: unexpected local visibility options\n" if length $output;
+}
+my @inventory=@rows;
+my %inventory=map { $_->[1]=>$_ } @inventory;
+my %excluded=map { $_->[1]=>1 } grep { $hidden{$_->[1]} || $hidden{$_->[13]} } @inventory;
 my $prefix = $ENV{TMUX_AGENTS_PREFIX} || 'agents';
 my $cache=$ENV{BOARD_PROJECT_CACHE};
 my %projects=($cache && -s $cache) ? %{retrieve($cache)} : ();
@@ -52,6 +84,25 @@ sub row_project {
 }
 my ($self)=grep { $_->[1] eq ($ENV{TMUX_PANE}//'') } @rows;
 my $width=$ENV{BOARD_COLUMNS} || ($self ? $self->[28] : ($ENV{COLUMNS}//80));
+# Preserve project placement supplied by the original ancestry. This structural
+# context never supplies live content or edges from an excluded location.
+my (%placement, %had_project, %has_project, %excluded_names);
+for my $r (@inventory) {
+ next if $r->[9] eq '' || $r->[2] eq '-' || $r->[3] eq '1' || $r->[23] eq '1';
+ $had_project{row_project($r)}=1;
+ $excluded_names{$r->[2]}=1 if $excluded{$r->[1]};
+ next if $excluded{$r->[1]};
+ my $p=$r->[1]; my %seen;
+ while ($inventory{$p} && !$seen{$p}++) {
+  my $ancestor=$inventory{$p};
+  last if $ancestor->[9] eq '' || $ancestor->[2] eq '-' || $ancestor->[3] eq '1' || $ancestor->[23] eq '1';
+  my $group=row_project($ancestor);
+  $placement{$r->[1]}{$group}=1; $has_project{$group}=1;
+  $p=$ancestor->[6];
+ }
+}
+@rows=grep { !$excluded{$_->[1]} } @rows;
+for my $r (@rows) { $r->[6]='-' if $excluded{$r->[6]}; }
 my $state=($ENV{XDG_STATE_HOME}||"$ENV{HOME}/.local/state").'/tmux-agents';
 my $socket=(split /,/, $ENV{TMUX}//'')[0] // ''; $socket =~ s{.*/}{};
 # Read session records once, including closed mission crew.
@@ -80,6 +131,7 @@ for my $r (@rows) {
  }
  for ($kind,$model) { s/[\x00-\x1f\x7f]/ /g }
  push @data,join("\t",'A',$r->[1],$kind,$model,row_project($r),$r->[29] // '');
+ push @data,map { join("\t",'G',$r->[1],$_) } sort keys %{$placement{$r->[1]} || {}};
 }
 my $current_project=$project;
 my @boards;
@@ -110,7 +162,7 @@ for my $pane (keys %agents) {
  while ($agents{$p} && !$seen{$p}++) {
   $running_panes{$p}=1;
   $running_owners{$agents{$p}{name}}=1;
-  $running_projects{$agents{$p}{project}}=1;
+  $running_projects{$_}=1 for keys %{$placement{$p} || {}};
   $running_missions{$agents{$p}{project}}{$agents{$p}{mission}}=1 if $agents{$p}{mission};
   $p=$agents{$p}{parent};
  }
@@ -220,6 +272,7 @@ if (opendir my $dir, $mission_dir) {
   push @missions, { %record };
  }
 }
+next if !@missions && $had_project{$project} && !$has_project{$project};
 @missions=grep { $_->{status} ne 'done' && ($running_owners{$_->{owner}} || $running_missions{$project}{$_->{id}}) } @missions if $view eq 'running';
 next if $view eq 'running' && !@missions && !$running_projects{$project};
 # Keep continuation families together, preserving newest-first root ordering.
@@ -376,7 +429,7 @@ for my $mission (@missions) {
 }
 for my $record (@missions) {
  my $history_open=index($ENV{BOARD_EXPANDED}//'',"|$project/$record->{id}|")>=0 ? 1 : 0;
- push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)},scalar(@{$record->{log}}),$history_open,($record->{owner_live} || $record->{tagged_live} ? 1 : 0),$record->{goal});
+ push @data,join("\t",'M',@{$record}{qw(id title owner status updated created latest done done_time)},scalar(@{$record->{log}}),$history_open,($record->{owner_live} || $record->{tagged_live} ? 1 : 0),$record->{goal},($excluded_names{$record->{owner}} ? 1 : 0));
  my @lines=map {
   my @parts=split /\t/,$_,4;
   if (@parts==4 && $parts[2] =~ /^(?:report|request|note)$/) {
@@ -438,7 +491,7 @@ if (($ENV{BOARD_JSON}//0) == 1) {
    next if $view eq 'running' && !$running_panes{$pane};
    my $p=$pane; my %seen;
    while ($agents{$p} && !$seen{$p}++) {
-    if ($agents{$p}{project} eq $board->{project} || $roots{$p}) { $included{$pane}=1; last }
+    if ($placement{$p}{$board->{project}} || $roots{$p}) { $included{$pane}=1; last }
     $p=$agents{$p}{parent};
    }
   }

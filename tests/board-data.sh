@@ -11,6 +11,13 @@ case "$1" in
  show-option)
   if [ -n "${TEST_MISSING_SOCKET:-}" ] && [ "$3" = @tmux_agents_interface_limit ]; then exec "$BOARD_REAL_TMUX" -S "$TEST_MISSING_SOCKET" "$@"; fi
   case "$*" in *@tmux_agents_interface_limit*) printf '%s\n' "${TEST_HELPER_LIMIT:-}" ;; *) printf 'agents\n' ;; esac ;;
+ show-options)
+  for arg in "$@"; do
+   case "$arg" in
+      board-hidden:p*) label="${arg%:*}"; printf '%s:%%%s\n' "$label" "${label#board-hidden:p}" ;;
+      board-hidden:w*) label="${arg%:*}"; printf '%s:@%s\n' "$label" "${label#board-hidden:w}" ;;
+    esac
+  done ;;
  list-panes) cat "$BOARD_FIXTURE" ;;
  *) exit 1 ;;
 esac

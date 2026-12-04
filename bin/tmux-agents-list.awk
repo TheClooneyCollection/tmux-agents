@@ -354,7 +354,8 @@ END {
 
 # Board records are generated from the same snapshot and saved session args.
 $1=="B" { board_project=$2; board_width=$3+0; board_missing=$4; next }
-$1=="M" { missions[++nm]=$2; mission_title[nm]=$3; mission_owner[nm]=$4; mission_status[nm]=$5; mission_update[nm]=$6; mission_latest[nm]=$8; mission_done[nm]=$9; mission_done_time[nm]=$10+0; mission_history_count[nm]=$11+0; mission_history_open[nm]=$12+0; mission_live[nm]=$13+0; mission_goal[nm]=$14; next }
+$1=="M" { missions[++nm]=$2; mission_title[nm]=$3; mission_owner[nm]=$4; mission_status[nm]=$5; mission_update[nm]=$6; mission_latest[nm]=$8; mission_done[nm]=$9; mission_done_time[nm]=$10+0; mission_history_count[nm]=$11+0; mission_history_open[nm]=$12+0; mission_live[nm]=$13+0; mission_goal[nm]=$14; mission_filtered[nm]=$15+0; next }
+$1=="G" { board_placement[$2,$3]=1; next }
 $1=="H" { board_helpers[$2]=$3; board_limit[$2]=$4; next }
 $1=="F" { board_keep[$2]=1; next }
 $1=="T" { board_root[$2]=$3; next }
@@ -445,7 +446,7 @@ function board_live(p) { return name[p]!="-" && name[p]!="" && dead[p]!=1 && !is
 # Ownership keeps project descendants visible when their cwd changes.
 function board_in_project(p, seen) {
     while (board_live(p) && !index(seen,"|" p "|")) {
-        if (board_project_of[p]==board_project) return 1
+        if (board_project_of[p]==board_project || board_placement[p,board_project]) return 1
         seen=seen "|" p "|"; p=parent[p]
     }
     return 0
@@ -515,6 +516,8 @@ function board_render( m,j,p,root,k,status,style,n,donecount,folded,ids,t,prefix
         if (mission_goal[m]!="") board_line("  " mission_goal[m],"38;5;245")
         if (status=="done") {
             if (mission_done[m]!="") board_line("  ✓ " mission_done[m],"38;5;240")
+        } else if (!mission_live[m] && mission_filtered[m]) {
+            if (mission_latest[m]!="") board_line("  last: " mission_latest[m],"38;5;245")
         } else if (!mission_live[m]) {
             board_line("  ⚠ owner gone (" board_short[mission_owner[m]] ")" (mission_latest[m]!="" ? " · last: " mission_latest[m] : ""),"1;30;48;5;214")
         }
