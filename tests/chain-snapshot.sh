@@ -113,6 +113,16 @@ role_spawn() {
   "$B/tmux-spawn" --from main "$@" </dev/null >"$tmp/spawn"
 }
 
+# Execute with the environment captured by an actual launched stub process.
+run_from_process() {
+  local pane="$1"; shift
+  python3 - "$SPAWN_ARGS_LOG/${pane#%}.env" "$@" <<'PYENV'
+import pathlib, subprocess, sys
+actual_env = dict(line.split("=", 1) for line in pathlib.Path(sys.argv[1]).read_text().splitlines() if "=" in line)
+raise SystemExit(subprocess.run(sys.argv[2:], env=actual_env, stdin=subprocess.DEVNULL).returncode)
+PYENV
+}
+
 
 # A plain launch with only an agent override must retain option/default args.
 unset TMUX_AGENTS_CHAIN_WORKER_ARGS TMUX_AGENTS_CHAIN_RUNNER_ARGS
@@ -265,6 +275,12 @@ TMUX_AGENTS_CHAIN_WORKER=codex TMUX_AGENTS_CHAIN_WORKER_ARGS='--model same-chain
 legacy_same="$(pane_of codex-project-legacy-same-chain)"
 check 'ordinary legacy same-chain role starts' wait_ready "$legacy_same"
 check 'ordinary legacy same-chain resolution keeps existing env semantics' suffix_is "$legacy_same" --model same-chain-env
+# An ordinary legacy root still owns its explicit per-call account overrides.
+run_from_process "$legacy_root" env "TMUX_AGENTS_CODEX_HOMES=extra=$tmp/explicit-new-home" "$B/tmux-spawn" --from "$legacy_name" --role worker --name legacy-direct-remap >"$tmp/spawn"
+legacy_direct="$(pane_of codex-project-legacy-direct-remap)"
+check 'ordinary legacy root accepts an explicit same-account remap' wait_ready "$legacy_direct"
+check 'ordinary legacy same-account remap uses new home' test "$(cat "$SPAWN_ARGS_LOG/${legacy_direct#%}.home")" = "$tmp/explicit-new-home"
+check 'ordinary legacy spawn has no delegated role source' test -z "$(record_get "$(pane_agent_id "$legacy_direct")" chain_legacy_inherited)"
 # An explicit interface account must not replace its owner's future role map.
 # The stub itself invokes the next spawn, retaining its real pins and env.
 for mapping_case in missing collision; do
@@ -281,6 +297,42 @@ for mapping_case in missing collision; do
   check "$mapping_case next worker uses receiver account mapping" test "$(cat "$SPAWN_ARGS_LOG/${legacy_next#%}.home")" = "$tmp/legacy-account"
   check "$mapping_case next worker preserves receiver argv" suffix_is "$legacy_next" --model legacy-captured
   check "$mapping_case interface does not duplicate root snapshot" test -z "$(record_get "$(pane_agent_id "$legacy_probe")" chain_legacy)"
+  legacy_probe_id="$(pane_agent_id "$legacy_probe")"
+  legacy_next_id="$(pane_agent_id "$legacy_next")"
+  check "$mapping_case worker records actual legacy account map" test "$(record_get "$legacy_next_id" chain_launch_codex_homes)" = "extra=$tmp/legacy-account"
+  check "$mapping_case worker account map is known without named revision" test "$(record_get "$legacy_next_id" chain_launch_codex_homes_known)" = 1
+  check "$mapping_case worker has no invented named revision" test -z "$(record_get "$legacy_next_id" chain_launch_revision)"
+  record_set "$legacy_next_id" id 44444444-4444-4444-8444-444444444444
+  for resume_mode in reuse replace clear; do
+    "$B/tmux-dismiss" --from "$(pane_name "$legacy_probe")" "$(pane_name "$legacy_next")" >"$tmp/dismiss"
+    legacy_resume_args=() legacy_expected_args=(--model legacy-captured)
+    if [ "$resume_mode" = replace ]; then
+      legacy_resume_args=(-- --model legacy-resumed)
+      legacy_expected_args=(--model legacy-resumed)
+    elif [ "$resume_mode" = clear ]; then
+      legacy_resume_args=(--)
+      legacy_expected_args=()
+    fi
+    run_from_process "$legacy_probe" "$B/tmux-spawn" --from "$(pane_name "$legacy_probe")" --resume-id "$legacy_next_id" ${legacy_resume_args[@]+"${legacy_resume_args[@]}"} >"$tmp/resume"
+    legacy_next="$(find_pane_by_id "$legacy_next_id")"
+    check "$mapping_case legacy resume $resume_mode starts" wait_ready "$legacy_next"
+    check "$mapping_case legacy resume $resume_mode retains historical home" test "$(cat "$SPAWN_ARGS_LOG/${legacy_next#%}.home")" = "$tmp/legacy-account"
+    check "$mapping_case legacy resume $resume_mode keeps argv semantics" recorded_args_are "$legacy_next_id" ${legacy_expected_args[@]+"${legacy_expected_args[@]}"}
+  done
+  # Resume the delegated interface from a caller with unrelated roles/accounts.
+  # Its historical launch and its future role source remain separate.
+  record_set "$legacy_probe_id" id 55555555-5555-4555-8555-555555555555
+  "$B/tmux-dismiss" --from "$legacy_name" "$(pane_name "$legacy_probe")" >"$tmp/dismiss"
+  TMUX_AGENTS_CODEX_HOMES="other=$tmp/other-account" "$B/tmux-spawn" --from "$named_name" --resume-id "$legacy_probe_id" -- </dev/null >"$tmp/resume"
+  legacy_probe="$(find_pane_by_id "$legacy_probe_id")"
+  check "$mapping_case delegated interface resumes" wait_ready "$legacy_probe"
+  check "$mapping_case resumed interface retains historical override home" test "$(cat "$SPAWN_ARGS_LOG/${legacy_probe#%}.home")" = "$tmp/override-account"
+  check "$mapping_case resumed interface retains delegated source" test "$(record_get "$legacy_probe_id" chain_legacy_inherited)" = "$legacy_id"
+  run_from_process "$legacy_probe" "$B/tmux-spawn" --from "$(pane_name "$legacy_probe")" --role worker --name "legacy-after-resume-$mapping_case" >"$tmp/spawn"
+  legacy_next="$(pane_of "codex-project-legacy-after-resume-$mapping_case")"
+  check "$mapping_case resumed interface can launch future role" wait_ready "$legacy_next"
+  check "$mapping_case future role after interface resume uses receiver home" test "$(cat "$SPAWN_ARGS_LOG/${legacy_next#%}.home")" = "$tmp/legacy-account"
+  check "$mapping_case future role after interface resume uses receiver argv" suffix_is "$legacy_next" --model legacy-captured
 done
 export TMUX_AGENTS_CODEX_HOMES="extra=$tmp/account-b"
 profile B >"$tmp/B.tsv"

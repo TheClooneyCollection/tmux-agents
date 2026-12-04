@@ -141,8 +141,8 @@ resolve_legacy_owner_role() {
   if [ "$legacy_owner_resolution" = 1 ]; then
     # Empty means use the receiving server's normal option/default mapping.
     TMUX_AGENTS_CODEX_HOMES="$legacy_owner_accounts"
-  elif [ -n "$chain_profile_root" ]; then
-    snapshot="$(record_get "$chain_profile_root" chain_legacy)"
+  elif [ -n "$legacy_role_root" ]; then
+    snapshot="$(record_get "$legacy_role_root" chain_legacy)"
     if [ -n "$snapshot" ]; then
       decode_agent_args "$snapshot"
       [ "${#agent_args[@]}" = 16 ] && [ "${agent_args[0]}" = v1 ] || die 'invalid legacy chain launch snapshot'
@@ -567,7 +567,7 @@ if [ -n "$resume$resume_id" ]; then
   resume="$(record_get "$resume_id" name)"
   kind="$(record_get "$resume_id" kind)" sid="$(record_get "$resume_id" id)"
   kind="${agent:-$kind}"
-  if [ -z "$agent" ] && [ -n "$(record_get "$resume_id" chain_launch_revision)" ]; then
+  if [ -z "$agent" ] && { [ "$(record_get "$resume_id" chain_launch_codex_homes_known)" = 1 ] || [ -n "$(record_get "$resume_id" chain_launch_revision)" ]; }; then
     codex_homes="$(record_get "$resume_id" chain_launch_codex_homes)"
   fi
   if [ -n "$kind" ]; then
@@ -596,8 +596,17 @@ if [ -n "$resume$resume_id" ]; then
   [ -n "$kind" ] || kind="$(inherited_agent "$parent")"
   full_agent_kind "$kind" || die "cannot resume '$resume': no conversation adapter for '$kind'"
   record_set "$resume_id" kind "$kind"
-  if [ -n "$agent" ] && [ -n "$(record_get "$resume_id" chain_launch_revision)" ]; then
-    record_set "$resume_id" chain_launch_codex_homes "$codex_homes"
+  record_set "$resume_id" chain_launch_codex_homes "$codex_homes"
+  record_set "$resume_id" chain_launch_codex_homes_known 1
+  # A resumed cross-chain delegate keeps its future role source separately
+  # from its historical launch account. Verify scope without selecting a profile.
+  legacy_role_root="$(record_get "$resume_id" chain_legacy_inherited)"
+  if [ -n "$legacy_role_root" ] && [ -n "$parent" ]; then
+    chain_profile_find_root "$parent" || die 'could not resolve resumed owner chain root'
+    if [ "$chain_profile_root" = "$legacy_role_root" ] && [ -z "$chain_profile_blob" ]; then
+      legacy_snapshot="$(record_get "$legacy_role_root" chain_legacy)"
+      [ -z "$legacy_snapshot" ] || restore_legacy_chain_snapshot "$legacy_snapshot"
+    fi
   fi
   resume="$(unique_name "$resume")"
   if [ "$agent_args_given" -eq 1 ]; then
@@ -707,7 +716,11 @@ fi
 caller_codex_homes="$codex_homes"
 chain_profile_lookup "$owner" || die 'could not resolve owner chain profile'
 codex_homes="$caller_codex_homes"
-legacy_owner_resolution=0 legacy_owner_accounts=""
+legacy_owner_resolution=0 legacy_owner_accounts="" legacy_role_root=""
+if [ -z "$chain_profile_blob" ] && [ -n "$chain_profile_root" ]; then
+  legacy_role_root="$(record_get "$(pane_agent_id "$self")" chain_legacy_inherited)"
+  [ "$legacy_role_root" = "$chain_profile_root" ] || legacy_role_root=""
+fi
 if [ -n "$for_name" ] && [ -z "$chain_profile_blob" ]; then
   receiver_root="$chain_profile_root" receiver_root_pane="$chain_profile_root_pane"
   # Check scope without consulting a different caller chain's active rows.
@@ -719,7 +732,10 @@ if [ -n "$for_name" ] && [ -z "$chain_profile_blob" ]; then
     done
     legacy_snapshot=""
     [ -z "$receiver_root" ] || legacy_snapshot="$(record_get "$receiver_root" chain_legacy)"
-    [ -z "$legacy_snapshot" ] || restore_legacy_chain_snapshot "$legacy_snapshot"
+    if [ -n "$legacy_snapshot" ]; then
+      restore_legacy_chain_snapshot "$legacy_snapshot"
+      legacy_role_root="$receiver_root"
+    fi
   fi
   chain_profile_root="$receiver_root" chain_profile_root_pane="$receiver_root_pane"
   chain_profile_blob=""
@@ -841,11 +857,13 @@ record_set "$agent_id" depth "$spawn_depth"
 [ -z "$role" ] || record_set "$agent_id" role "$role"
 record_set "$agent_id" cli_args "$agent_args_encoded"
 record_set "$agent_id" cli_args_known 1
+record_set "$agent_id" chain_launch_codex_homes "$codex_homes"
+record_set "$agent_id" chain_launch_codex_homes_known 1
+[ -z "$legacy_role_root" ] || record_set "$agent_id" chain_legacy_inherited "$legacy_role_root"
 [ -z "$chain_profile_root" ] || record_set "$agent_id" chain_root "$chain_profile_root"
 if [ -n "$chain_profile_blob" ]; then
   record_set "$agent_id" chain_launch_profile "$chain_profile_name"
   record_set "$agent_id" chain_launch_revision "$chain_profile_revision"
-  record_set "$agent_id" chain_launch_codex_homes "$codex_homes"
 fi
 
 split_gate="tmux-agents-spawn-$$-$RANDOM-$RANDOM"
