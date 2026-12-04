@@ -9,7 +9,13 @@ cat > "$tmp/bin/tmux" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
   show-option) printf 'agents\n' ;;
-  show-options) exit 0 ;;
+  show-options)
+    for arg in "$@"; do
+      case "$arg" in
+        board-hidden:p*) label="${arg%:*}"; printf '%s:%%%s\n' "$label" "${label#board-hidden:p}" ;;
+        board-hidden:w*) label="${arg%:*}"; printf '%s:@%s\n' "$label" "${label#board-hidden:w}" ;;
+      esac
+    done ;;
   list-panes) [ ! -f "$SERVE_FAIL" ] && cat "$SERVE_PANES" ;;
   *) exit 1 ;;
 esac
