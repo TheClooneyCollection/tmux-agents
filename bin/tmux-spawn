@@ -3,6 +3,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
+. "$here/tmux-agents-chain-profile.sh"
 
 interface_preamble() {
   local mission="$1" tag=interface mission_arg=""
@@ -320,23 +321,6 @@ if [ -n "$role" ]; then
   [ -z "$resume$resume_id" ] && [ "$here_resume" -eq 0 ] && [ "$list_closed" -eq 0 ] || die "--role is only for new agents"
   chain_role_canon "$role" role
   [ "$role" != main ] || die "main is started by the user, not spawned"
-  chain_roles_resolve "$role"
-  role_agent_var="chain_$role"
-  role_args_var="chain_${role}_args"
-  role_source_var="chain_${role}_source"
-  resolution_source="${!role_source_var}"
-  case "$resolution_source" in env) resolution_source=chain ;; explicit) resolution_source=positional ;; esac
-  if [ -n "$explicit_agent" ]; then
-    resolution_source=positional
-    if [ "$agent_args_given" -eq 0 ] && [ "$agent" != "${!role_agent_var}" ] && [ -n "${!role_args_var}" ]; then
-      printf 'tmux-spawn: warning: %s overrides role %s; role args dropped (pass -- ARGS to supply them)\n' "$agent" "$role" >&2
-    fi
-  fi
-  [ -n "$agent" ] || agent="${!role_agent_var}"
-  if [ "$agent_args_given" -eq 0 ] && [ "$agent" = "${!role_agent_var}" ]; then
-    read -r -a agent_args <<< "${!role_args_var}"
-  fi
-  [ "$name_given" -eq 1 ] || name="$role"
 fi
 [ -z "$mission" ] && [ "$open_after" -eq 0 ] || { [ -z "$resume$resume_id" ] && [ "$list_closed" -eq 0 ]; } || die "--mission and --open are only for new agents"
 [ -z "$message_file" ] || [ "$task_arg_given" -eq 0 ] || die "--message-file conflicts with positional task text"
@@ -537,6 +521,9 @@ if [ -n "$resume$resume_id" ]; then
   resume="$(record_get "$resume_id" name)"
   kind="$(record_get "$resume_id" kind)" sid="$(record_get "$resume_id" id)"
   kind="${agent:-$kind}"
+  if [ -z "$agent" ] && [ -n "$(record_get "$resume_id" chain_launch_revision)" ]; then
+    codex_homes="$(record_get "$resume_id" chain_launch_codex_homes)"
+  fi
   if [ -n "$kind" ]; then
     full_agent_kind "$kind" || die "cannot resume '$resume': no conversation adapter for '$kind'"
   fi
@@ -563,9 +550,13 @@ if [ -n "$resume$resume_id" ]; then
   [ -n "$kind" ] || kind="$(inherited_agent "$parent")"
   full_agent_kind "$kind" || die "cannot resume '$resume': no conversation adapter for '$kind'"
   record_set "$resume_id" kind "$kind"
+  if [ -n "$agent" ] && [ -n "$(record_get "$resume_id" chain_launch_revision)" ]; then
+    record_set "$resume_id" chain_launch_codex_homes "$codex_homes"
+  fi
   resume="$(unique_name "$resume")"
   if [ "$agent_args_given" -eq 1 ]; then
     record_set "$resume_id" cli_args "$agent_args_encoded"
+    record_set "$resume_id" cli_args_known 1
   fi
   run_command="$(quote_command "$here/tmux-spawn" --run "$kind" '' "$sid" resume "$resume_id" '' '' '' '' '' '' "$agent_args_encoded")"
   if [ "$here_resume" -eq 1 ]; then
@@ -585,6 +576,8 @@ if [ -n "$resume$resume_id" ]; then
     adopt "$pane" "$parent" "$resume"
   fi
   [ "$kind" = claude ] || tmux set-option -p -t "$pane" @codex_thread "$sid"
+  saved_role="$(record_get "$resume_id" role)"
+  [ -z "$saved_role" ] || tmux set-option -p -t "$pane" @role "$saved_role"
   saved_mission="$(record_get "$resume_id" mission)"
   [ -z "$saved_mission" ] || tmux set-option -p -t "$pane" @mission "$saved_mission"
   agent_restore_work "$pane" "$resume_id"
@@ -630,20 +623,6 @@ fi
 
 depth="${TMUX_AGENTS_DEPTH:-0}"
 
-# Resolve the named caller, not the shared tool process's stale environment.
-[ -n "$agent" ] || agent="$(inherited_agent "$self")"
-if [ -z "$role$explicit_agent" ] && [ "$plain" -eq 0 ]; then
-  chain_context="$(tmux show-options -pqv -t "$self" @role)"
-  for env_role in "${CHAIN_ENV_ROLES[@]}"; do
-    for env_key in "TMUX_AGENTS_CHAIN_$env_role" "TMUX_AGENTS_CHAIN_${env_role}_ARGS"; do
-      [ -z "${!env_key:-}" ] || chain_context=1
-    done
-  done
-  if [ -n "$chain_context" ]; then
-    printf 'tmux-spawn: no --role; inheriting %s. Use --role ROLE to follow chain-config (or --plain to silence)\n' "$agent" >&2
-  fi
-fi
-
 # The caller needs a name so the sub agent can reply to it.
 me="$(pane_name "$self")"
 if [ -z "$me" ]; then
@@ -677,6 +656,54 @@ if [ -n "$for_name" ]; then
   owner_name="$(pane_name "$owner")"
   brief="$task" task=""
 fi
+
+# Resolve one current selection after ownership, before creating any record or pane.
+caller_codex_homes="$codex_homes"
+chain_profile_lookup "$owner" || die 'could not resolve owner chain profile'
+codex_homes="$caller_codex_homes"
+if [ -n "$chain_profile_blob" ]; then
+  for env_role in "${CHAIN_ROLES[@]}"; do
+    chain_role_env "$env_role" env_key
+    value="chain_$env_role"; args_key="chain_${env_role}_args"
+    export "$env_key=${!value}" "${env_key}_ARGS=${!args_key}"
+  done
+fi
+if [ -n "$role" ]; then
+  [ -n "$chain_profile_blob" ] || chain_roles_resolve "$role"
+  role_agent_var="chain_$role"
+  role_args_var="chain_${role}_args"
+  role_source_var="chain_${role}_source"
+  resolution_source="${!role_source_var}"
+  case "$resolution_source" in env) resolution_source=chain ;; explicit) resolution_source=positional ;; esac
+  if [ -n "$explicit_agent" ]; then
+    resolution_source=positional
+    if [ "$agent_args_given" -eq 0 ] && [ "$agent" != "${!role_agent_var}" ] && [ -n "${!role_args_var}" ]; then
+      printf 'tmux-spawn: warning: %s overrides role %s; role args dropped (pass -- ARGS to supply them)\n' "$agent" "$role" >&2
+    fi
+  fi
+  [ -n "$agent" ] || agent="${!role_agent_var}"
+  if [ "$agent_args_given" -eq 0 ] && [ "$agent" = "${!role_agent_var}" ]; then
+    read -r -a agent_args <<< "${!role_args_var}"
+  fi
+  [ "$name_given" -eq 1 ] || name="$role"
+  if [ -n "$chain_profile_blob" ] && [ "$agent" = "${!role_agent_var}" ]; then
+    codex_homes="$chain_profile_codex_homes"
+  else codex_homes="$caller_codex_homes"; fi
+fi
+# Resolve the named caller, not the shared tool process's stale environment.
+[ -n "$agent" ] || agent="$(inherited_agent "$self")"
+if [ -z "$role$explicit_agent" ] && [ "$plain" -eq 0 ]; then
+  chain_context="$(tmux show-options -pqv -t "$self" @role)"
+  for env_role in "${CHAIN_ENV_ROLES[@]}"; do
+    for env_key in "TMUX_AGENTS_CHAIN_$env_role" "TMUX_AGENTS_CHAIN_${env_role}_ARGS"; do
+      [ -z "${!env_key:-}" ] || chain_context=1
+    done
+  done
+  if [ -n "$chain_context" ]; then
+    printf 'tmux-spawn: no --role; inheriting %s. Use --role ROLE to follow chain-config (or --plain to silence)\n' "$agent" >&2
+  fi
+fi
+
 
 # All new agents count from the caller, including --for and --member.
 spawn_depth="$((depth + 1))"
@@ -732,7 +759,15 @@ record_set "$agent_id" parent_name "$owner_name"
 record_set "$agent_id" depth "$spawn_depth"
 [ "$member" -eq 0 ] || record_set "$agent_id" member 1
 [ -z "$mission" ] || record_set "$agent_id" mission "$mission"
-[ -z "$agent_args_encoded" ] || record_set "$agent_id" cli_args "$agent_args_encoded"
+[ -z "$role" ] || record_set "$agent_id" role "$role"
+record_set "$agent_id" cli_args "$agent_args_encoded"
+record_set "$agent_id" cli_args_known 1
+[ -z "$chain_profile_root" ] || record_set "$agent_id" chain_root "$chain_profile_root"
+if [ -n "$chain_profile_blob" ]; then
+  record_set "$agent_id" chain_launch_profile "$chain_profile_name"
+  record_set "$agent_id" chain_launch_revision "$chain_profile_revision"
+  record_set "$agent_id" chain_launch_codex_homes "$codex_homes"
+fi
 
 split_gate="tmux-agents-spawn-$$-$RANDOM-$RANDOM"
 if [ -n "$split_pane" ]; then

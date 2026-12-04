@@ -3,10 +3,11 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
+. "$here/tmux-agents-chain-profile.sh"
 usage() {
   echo 'usage: tmux-agents start AGENT [--name NAME [--exact]] [--role ROLE] [-- ARGS...]'
   echo '       tmux-agents start ROLE [--name NAME] [-- ARGS...]'
-  echo '       tmux-agents start chain [DIR] [--target session[:index]] [--name NAME] [--main AGENT] [--main-resume ID] [--interface AGENT (alias --secondary)] [--worker AGENT] [--designer AGENT] [--reviewer AGENT] [--runner AGENT] [--researcher AGENT]'
+  echo '       tmux-agents start chain [DIR] [--target session[:index]] [--name NAME] [--profile NAME] [--main AGENT] [--main-resume ID] [--interface AGENT (alias --secondary)] [--worker AGENT] [--designer AGENT] [--reviewer AGENT] [--runner AGENT] [--researcher AGENT]'
 }
 case "${1:-}" in -h|--help) usage; exit 0 ;; '') usage >&2; exit 1 ;; esac
 case "${1:-}:${2:-}" in chain:-h|chain:--help) usage; exit 0 ;; esac
@@ -35,11 +36,24 @@ name="" window="" target="" dir="$PWD"
 explicit_exact=0
 start_role=""
 role_template_count=0
+chain_profile_blob="${TMUX_START_CHAIN_PROFILE:-}"
+chain_bootstrap_status="${TMUX_START_CHAIN_STATUS:-}"
+unset TMUX_START_CHAIN_PROFILE TMUX_START_CHAIN_STATUS
+chain_brief=""
+if [ -n "$chain_profile_blob" ]; then
+  chain_profile_decode "$chain_profile_blob" || die 'invalid frozen chain profile'
+  codex_homes="$chain_profile_codex_homes"
+fi
 if [ "$kind" = chain ]; then
   have_dir=0
   role_args=()
+  profile_args=()
   while [ $# -gt 0 ]; do
     case "$1" in
+      --profile)
+        [ "${#profile_args[@]}" = 0 ] || die 'duplicate --profile'
+        [ $# -ge 2 ] && [ -n "$2" ] && [[ $2 != --* ]] || die '--profile needs a name'
+        profile_args=("$2"); shift 2 ;;
       --target|--name)
         [ $# -ge 2 ] && [ -n "$2" ] && [[ $2 != --* ]] || die "$1 needs a value"
         case "$1" in
@@ -56,7 +70,7 @@ if [ "$kind" = chain ]; then
         shift
         if [ $# -gt 0 ] && [[ $1 != --* ]]; then chain_resume="$1"; shift; fi ;;
       --main|--designer|--interface|--secondary|--worker|--reviewer|--runner|--researcher)
-        [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs an agent"
+        [ $# -ge 2 ] && [ -n "$2" ] && [[ $2 != --* ]] || die "$1 needs an agent"
         role_args+=("$1" "$2"); shift 2 ;;
       -*) die "unknown chain argument '$1'" ;;
       *)
@@ -66,7 +80,9 @@ if [ "$kind" = chain ]; then
   done
   # Window arguments belong only to start; chain-config stays role-only.
   chain_options_parse ${role_args[@]+"${role_args[@]}"}
-  chain_roles_resolve
+  chain_profile_select ${profile_args[@]+"${profile_args[@]}"} || die 'could not select chain profile'
+  if [ -z "$chain_profile_blob" ]; then chain_roles_resolve
+  else codex_homes="$chain_profile_codex_homes"; fi
   [ -d "$dir" ] || die "directory does not exist: $dir"
   dir="$(cd "$dir" && pwd)"
   [ -n "$window" ] || window="${dir##*/}"
@@ -77,6 +93,10 @@ Role snapshot (role, agent, args, source):
 $(chain_roles_print '' 1 1)
 Explicit choices are for this chain and override instruction-file preferences.
 For env/option/default choices, apply applicable CLAUDE.md/AGENTS.md member preferences before spawning. The current agent remains main."
+  if [ -n "$chain_profile_blob" ]; then
+    prompt="$prompt
+Named profile $chain_profile_name is an explicit choice for every role."
+  fi
   # Assigned dynamically by chain_roles_resolve.
   # shellcheck disable=SC2154
   kind="$chain_main"
@@ -166,6 +186,11 @@ if [ -n "$window" ] || [ "$outside" = 1 ]; then
     chain_env=("TMUX_START_CHAIN_RESUME=$chain_resume" "CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "CODEX_HOME=${CODEX_HOME:-$HOME/.codex}")
   fi
   if [ -n "$chain_window" ]; then
+    if [ -n "$chain_profile_blob" ]; then
+      chain_bootstrap_status="$(mktemp "${TMPDIR:-/tmp}/tmux-chain-start.XXXXXX")"
+      trap 'rm -f "$chain_bootstrap_status"' EXIT
+      chain_env+=("TMUX_START_CHAIN_PROFILE=$chain_profile_blob" "TMUX_START_CHAIN_STATUS=$chain_bootstrap_status")
+    fi
     for role in "${CHAIN_ROLES[@]}"; do
       chain_role_env "$role" env_key
       value="chain_$role"; role_args_key="chain_${role}_args"
@@ -200,7 +225,12 @@ if [ -n "$window" ] || [ "$outside" = 1 ]; then
   # wait-for remembers an early signal, so this has no startup timing race.
   # Hold the agent until terminal titles and automatic renaming are disabled.
   gate="tmux-agents-chain-$$-$RANDOM-$RANDOM"
-  command="tmux wait-for '$gate' && $command; exec $shell_command"
+  command="tmux wait-for '$gate' && $command"
+  if [ -n "$chain_bootstrap_status" ]; then
+    status_quoted="${chain_bootstrap_status//\'/$quote_escape}"
+    command="$command; test ! -e '$status_quoted' || test -s '$status_quoted' || printf 'failed\n' > '$status_quoted'"
+  fi
+  command="$command; exec $shell_command"
   if [ "$new_session" = 1 ]; then
     pane="$(tmux new-session -d -P -F '#{pane_id}' -s "$session" -n "$window" -c "$dir" "$command")"
   else
@@ -210,7 +240,22 @@ if [ -n "$window" ] || [ "$outside" = 1 ]; then
      ! tmux set-option -w -t "$pane" allow-rename off ||
      ! tmux wait-for -S "$gate"; then
     tmux kill-pane -t "$pane" 2>/dev/null || true
+    [ -z "$chain_bootstrap_status" ] || rm -f "$chain_bootstrap_status"
     die 'could not prepare the chain window'
+  fi
+  if [ -n "$chain_bootstrap_status" ]; then
+    for ((attempt=0; attempt<400; attempt++)); do
+      [ ! -s "$chain_bootstrap_status" ] || break
+      sleep .05
+    done
+    bootstrap_result="$(cat "$chain_bootstrap_status")"
+    rm -f "$chain_bootstrap_status"
+    if [ "$bootstrap_result" != ready ]; then
+      failed_id="$(pane_agent_id "$pane")"
+      tmux kill-pane -t "$pane" 2>/dev/null || true
+      [ -z "$failed_id" ] || rm -f "$(sessions_dir)/$failed_id"
+      die 'could not publish the chain profile during startup'
+    fi
   fi
   if [ "$outside" = 1 ]; then
     tmux select-window -t "$pane"
@@ -222,6 +267,16 @@ if [ -n "$window" ] || [ "$outside" = 1 ]; then
     printf '%s\n' "$pane"
   fi
   exit 0
+fi
+# Only the inner named launcher adds role argv; the brief remains separate.
+if [ -n "$chain_profile_blob" ]; then
+  chain_brief="${1:-}"
+  agent_args=()
+  # Assigned dynamically by the frozen profile decoder.
+  # shellcheck disable=SC2154
+  read -r -a agent_args <<< "$chain_main_args"
+  role_template_count=${#agent_args[@]}
+  set -- ${agent_args[@]+"${agent_args[@]}"}
 fi
 pane="$(self_pane)"
 existing_name="$(pane_name "$pane")"
@@ -263,6 +318,10 @@ finish() {
     tmux set-option -p -t "$pane" @resume_shell 1
     print_top_level_resume_hint "$resume_kind" "$resume_name" "$resume_sid" "$resume_role"
   fi
+  if [ -n "$chain_bootstrap_status" ]; then
+    rm -f "$(sessions_dir)/$agent_id"
+    printf 'failed\n' > "$chain_bootstrap_status"
+  fi
   launch_env_restore
 }
 [ -z "$existing_name" ] || clear_agent "$pane" 1
@@ -291,6 +350,16 @@ record_set "$agent_id" kind "$kind"
 record_set "$agent_id" dir "$dir"
 record_set "$agent_id" launcher 1
 record_set "$agent_id" depth 0
+if [ -n "$chain_profile_blob" ]; then
+  record_set "$agent_id" chain_root "$agent_id"
+  record_set "$agent_id" chain_launch_profile "$chain_profile_name"
+  record_set "$agent_id" chain_launch_revision "$chain_profile_revision"
+  record_set "$agent_id" chain_launch_codex_homes "$codex_homes"
+  record_set "$agent_id" cli_args "$(/usr/bin/perl -MMIME::Base64=encode_base64 -e \
+    'print encode_base64(join("\0", @ARGV) . "\0", "") if @ARGV' -- "$@")"
+  record_set "$agent_id" cli_args_known 1
+  chain_profile_publish "$agent_id" "$chain_profile_blob" || die 'could not publish chain profile'
+fi
 sid=""
 # Let explicit resume/session arguments retain the agent CLI's own semantics.
 if [ "$kind" = claude ]; then
@@ -321,9 +390,15 @@ launch_mode=new
 [ -z "$chain_resume" ] || launch_mode=resume
 build_agent_command "$kind" start "$sid" "$launch_mode"
 if [ -n "$chain_resume" ] && [ "$kind" = claude ]; then
-  chain_resume_deliver "$pane" "$agent_id" "$1" &
+  chain_resume_deliver "$pane" "$agent_id" "${chain_brief:-${1:-}}" &
   chain_delivery_pid=$!
-  set --
+  if [ -z "$chain_profile_blob" ]; then set --; fi
+elif [ -n "$chain_brief" ]; then
+  set -- "$@" "$chain_brief"
+fi
+if [ -n "$chain_bootstrap_status" ]; then
+  printf 'ready\n' > "$chain_bootstrap_status"
+  chain_bootstrap_status=""
 fi
 status=0
 "${agent_command[@]}" "$@" || status=$?
