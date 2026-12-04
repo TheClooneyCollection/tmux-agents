@@ -1,23 +1,19 @@
-# Explicit tmux visibility markers on the mission boards
+# Explicit window and pane markers on mission boards
 
 Date: 2026-12-04. Mission: M97.
 
 ## Context
 
-A user preparing a stream can already mark tmux objects as hidden. A board can still show the work in a marked window through a worker in another window, its mission summary or a previously opened web dossier.
+When sharing a board on stream, the user wants the live contents of a hidden tmux location to disappear from the board. Pane locations, agent ownership and project mission records have different lifetimes.
 
 ## Decision
 
-Both mission boards observe a locally set `@hidden` value of `1` or `true` on any containing session, window or pane. One matching scope is sufficient. A narrower `0` or `false` leaves a broader true marker effective. The originating board request separately calls for omitting descendants across windows and sessions. Follow the existing agent parent links for this display rule. Only tmux locations carry the marker. Ordinary `agents-*` sessions remain eligible by default.
+For each pane, the terminal and web boards omit its live data when the pane or its containing window has a local `@hidden` value of `1` or `true`. Either marker suffices. A window covers all its panes. Marking one pane leaves its siblings eligible. Other panes, including children of the same agent in other windows, are evaluated at their own locations. Ordinary `agents-*` sessions follow the same rule.
 
-Apply visibility in the shared snapshot used by terminal output, JSON and the web board. Counts, project selectors, summaries, folds, history and detail lookups reflect the same visible work. A project whose only content was filtered drops out. Removing a marker restores eligible work on refresh whenever another marker or hidden ancestor does not still cover it.
-
-This is a board display preference. Agent processes, tracking, messaging, mission records, picker/open commands and layout remain under their existing rules. The only integration contract is the tmux option.
+Apply the filter in the shared board snapshot before rendering or emitting JSON. Live trees, counts, agent details and refreshed views use the surviving panes. Mission records, their titles, recorded owners, history, reports and attachments remain available under the usual view rules, even when they describe work from a marked pane. Removing the last applicable marker makes that pane eligible at the next successful refresh.
 
 ## Why
 
-The user can select work to display while agents continue running. A window-name convention would hide ordinary workers, and filtering only the rendered page would still deliver hidden content to board clients.
+The user explicitly limited M97 to pane and window contents. Session/global markers, propagation along agent relationships and participant-based mission suppression were considered and excluded. Location markers are a display preference. Runtime state, task records, communication, picker/open commands and the user's layout follow their existing contracts.
 
-## Awaiting the user's decision
-
-Two display policies are open. One filters agents by the marked locations and the requested descendant rule while keeping the mission record. The title, recorded owner, logs and documents can still identify the work. The other temporarily withholds an entire associated mission, including work by visible participants. Neither policy adds a marker to a mission or an agent. The user has asked which objects can be marked and has selected neither policy. The [implementation plan](../design/m97-board-hidden-markers.md) gives a concrete example and the consequences for each view.
+The [implementation plan](../design/m97-board-hidden-markers.md) specifies data ownership and acceptance cases.
