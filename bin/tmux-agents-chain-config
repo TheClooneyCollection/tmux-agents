@@ -84,9 +84,9 @@ if [ -n "$FROM_PANE" ] || { [ -n "${TMUX:-}" ] && trusted_pane; }; then
   chain_profile_snapshot_ready=1
   caller="${FROM_PANE:-${TMUX_PANE:-}}"
   owner="$(printf '%s\n' "$chain_profile_panes" | CHAIN_CALLER="$caller" awk -F '\t' 'BEGIN {c=ENVIRON["CHAIN_CALLER"]} ($1==c || $2==c) && $10!=1 && $12!=1 && $2!="" {print $1;exit}')"
-  [ -n "$owner" ] || die 'caller is not a live named agent'
-  if trusted_pane && [ -n "${TMUX_PANE:-}" ] && [ "$owner" != "$TMUX_PANE" ]; then die 'trusted callers may only query their own chain'; fi
-  chain_profile_lookup "$owner"
+  if [ -z "$owner" ] && [ -n "$FROM_PANE" ]; then die 'caller is not a live named agent'; fi
+  if [ -n "$owner" ] && trusted_pane && [ -n "${TMUX_PANE:-}" ] && [ "$owner" != "$TMUX_PANE" ]; then die 'trusted callers may only query their own chain'; fi
+  [ -z "$owner" ] || chain_profile_lookup "$owner"
 fi
 if [ -n "$chain_profile_blob" ]; then
   chain_profile_apply_overrides

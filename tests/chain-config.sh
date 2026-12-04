@@ -46,6 +46,8 @@ tmux -L "$sock" has-session || { echo 'ABORT: test server unavailable'; exit 1; 
 S="$(tmux -L "$sock" display -p '#{socket_path}')"
 case "$S" in ''|*/default) echo 'ABORT: unsafe socket'; exit 1 ;; esac
 export TMUX="$S,1,0" TMUX_PANE=%0
+check 'unnamed pinned pane keeps standalone defaults' test "$(TMUX_AGENTS_PINNED=1 query worker)" = codex
+if TMUX_AGENTS_PINNED=1 query --from %0 worker >"$tmp/out" 2>"$tmp/err"; then check 'explicit unnamed caller is rejected' false; fi
 before="$(tmux list-panes -a -F '#{pane_id} #{@agent} #{@agent_id} #{@tracked}')"
 for role in main interface worker; do
   case "$role" in main) role_env=TMUX_AGENTS_CHAIN_MAIN; default=claude ;; interface) role_env=TMUX_AGENTS_CHAIN_SECONDARY; default=claude ;; worker) role_env=TMUX_AGENTS_CHAIN_WORKER; default=codex ;; esac
@@ -202,6 +204,22 @@ check 'NUL diagnostic available' test -s "$tmp/err"
   # Role variables are filled dynamically by the shared selector.
   # shellcheck disable=SC2154
   check 'offline named selection loads complete rows' test "$chain_profile_name|$chain_researcher" = 'saved|codex'
+  # Simulate an account configuration disappearing on the next resolution.
+  account_rows="$(for role in "${CHAIN_ROLES[@]}"; do printf '%s\twork\t\n' "$role"; done)"
+  printf '%s\n' "$account_rows" > "$XDG_CONFIG_HOME/tmux-agents/chain-profiles/account.tsv"
+  (
+    # The first read succeeds; a second read would freeze an unvalidated map.
+    # Dynamic printf assignment is local fixture state, not the shell job ID.
+    # shellcheck disable=SC2329,SC2030
+    resolve_codex_homes() {
+      if [ -e "$tmp/map-read" ]; then printf -v "$1" %s ''
+      else touch "$tmp/map-read"; printf -v "$1" %s "work=$tmp/account-home"; fi
+    }
+    chain_profile_select account
+    check 'validation and freeze share the same account mapping' test "$chain_profile_codex_homes" = "work=$tmp/account-home"
+    check 'resolved account remains selected' test "$chain_worker" = work
+    exit "$fail"
+  ) || fail=1
   first_revision="$chain_profile_revision"
   chain_profile_select saved
   check 'reapplying same name creates fresh revision' test "$chain_profile_revision" != "$first_revision"
@@ -217,6 +235,36 @@ check 'NUL diagnostic available' test -s "$tmp/err"
   check 'offline selection never contacts tmux' test ! -e "$CHAIN_TMUX_CALLS"
   exit "$fail"
 ) || fail=1
+# Publication cannot succeed after a root exits while waiting on its record lock.
+race_pane="$(tmux new-window -d -P -F '#{pane_id}' /bin/cat)"
+race_id=a000000000003
+tmux set -p -t "$race_pane" @agent race-main
+tmux set -p -t "$race_pane" @agent_id "$race_id"
+tmux set -p -t "$race_pane" @role main
+record_set "$race_id" pane "$race_pane"
+chain_profile_publish "$race_id" "$blob" "$race_pane"
+mkfifo "$tmp/release-lock"
+perl -MFcntl=:flock -e '
+  open(my $lock,">>",$ARGV[0]) or die $!; flock($lock,LOCK_EX) or die $!;
+  open(my $ready,">",$ARGV[1]) or die $!; close $ready;
+  open(my $release,"<",$ARGV[2]) or die $!; <$release>;
+' "$(sessions_dir)/.record-$race_id.lock" "$tmp/lock-ready" "$tmp/release-lock" &
+# shellcheck disable=SC2031
+lock_pid=$!
+for ((attempt=0;attempt<100;attempt++)); do [ ! -f "$tmp/lock-ready" ] || break; sleep .01; done
+[ -f "$tmp/lock-ready" ] || exit 1
+chain_profile_publish "$race_id" "$new_blob" "$race_pane" >"$tmp/publish-out" 2>"$tmp/publish-err" &
+# shellcheck disable=SC2031
+publish_pid=$!
+tmux kill-pane -t "$race_pane"
+printf 'release\n' > "$tmp/release-lock"
+wait "$lock_pid"
+if wait "$publish_pid"; then check 'exited root cannot publish after lock wait' false; fi
+check 'failed locked publication retains previous selection' test "$(record_get "$race_id" chain_active)" = "$blob"
+check 'failed locked publication has no success output' test ! -s "$tmp/publish-out"
+check 'failed locked publication explains stale identity' test -s "$tmp/publish-err"
+if chain_profile_publish a000000000004 "$blob" >"$tmp/out" 2>"$tmp/err"; then check 'missing root cannot be created by publication' false; fi
+check 'missing root leaves no new record' test ! -e "$(sessions_dir)/a000000000004"
 if TMUX="$tmp/missing-socket,1,0" query >"$tmp/out" 2>"$tmp/err"; then check 'inaccessible socket fails' false; fi
 check 'inaccessible socket has no stdout' test ! -s "$tmp/out"
 check 'inaccessible socket explains failure' test -s "$tmp/err"

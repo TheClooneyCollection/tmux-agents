@@ -84,8 +84,14 @@ projects_enable() {
 projects_start_main() {
   local dir="$1" target="$2" name="$3" resume="$4" owner="$5" pane board gate command shell main_kind
   local args=("$here/tmux-agents" start main)
+  # The resolver and adapter helpers assign/read these dynamically scoped locals.
+  # shellcheck disable=SC2034
+  local chain_main chain_main_args chain_main_source codex_homes chain_main_override=''
   if [ -n "$resume" ]; then
-    main_kind="$("$here/tmux-agents" chain-config main)"
+    # start main uses the legacy role resolver even inside a named chain.
+    # Keep the resolved account map for adapter detection, with role values local.
+    chain_roles_resolve main
+    main_kind="$chain_main"
     if [ "$main_kind" != claude ] && full_agent_kind "$main_kind"; then
       args+=(-- resume "$resume")
     else args+=(-- --resume "$resume"); fi
