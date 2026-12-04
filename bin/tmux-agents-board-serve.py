@@ -74,6 +74,7 @@ span.avatar{display:inline-grid;place-items:center;line-height:1}.avatar.emoji{f
 <script>
 let view='project', mode='list', refreshing=false, snapshot=null, selection=null, lastOpener=null, agentOpener=null, personFilter=null;
 let scopeProject='',startProject='',projectIndex=[],hiddenProjects=0,initialized=false,restoring=false,pickerOpen=false,pickerFilter='',desiredMission=null;
+let scopeRevision=0,dossierRevision=0;
 const loadState=document.querySelector('#load-state');
 const earlierProjects=new Set(), opened=new Set(), board=document.querySelector('#board'), status=document.querySelector('#status'), sheet=document.querySelector('#dossier');
 // Snapshot strings are always text, never parsed markup or filesystem URLs.
@@ -177,8 +178,23 @@ function dossierContent(p,m){
 }
 function rememberFolds(root){for(const e of root.querySelectorAll('details')){if(e.dataset.fold){if(e.open)opened.add(e.dataset.fold);else opened.delete(e.dataset.fold);}}}
 function paintDossier(p,m){rememberFolds(sheet);const scroll=sheet.scrollTop,active=document.activeElement,focusKey=active?.parentElement?.dataset?.fold,href=active?.getAttribute?.('href'),person=active?.dataset?.person,clearPerson=active?.dataset?.clearPerson;document.querySelector('#dossier-body').replaceChildren(dossierContent(p,m));document.querySelector('#dossier-label').textContent=`${p.project} / ${m.id}`;if(person||clearPerson){const target=(clearPerson?[...sheet.querySelectorAll('[data-clear-person]')].find(e=>e.dataset.clearPerson===clearPerson):null)||[...sheet.querySelectorAll('[data-person]')].find(e=>e.dataset.person===(person||clearPerson));target?.focus({preventScroll:true});}else if(focusKey){[...sheet.querySelectorAll('details')].find(e=>e.dataset.fold===focusKey)?.querySelector('summary')?.focus({preventScroll:true});}else if(href){[...sheet.querySelectorAll('a')].find(e=>e.getAttribute('href')===href)?.focus({preventScroll:true});}sheet.scrollTop=scroll;}
-function openDossier(p,m,button){if(selection?.key!==keyFor(p,m))personFilter=null;selection={key:keyFor(p,m),p,m};lastOpener=button;paintDossier(p,m);if(!sheet.open)sheet.showModal();sheet.scrollTop=0;desiredMission=[p.project,m.id];commit();}
-function redraw(){if(!snapshot)return;rememberFolds(board);const y=window.scrollY,focused=document.activeElement,mission=focused?.dataset?.mission,agent=focused?.dataset?.agent;render(snapshot);if(selection){for(const p of snapshot.projects){const m=p.missions.find(m=>keyFor(p,m)===selection.key);if(m){selection={...selection,p,m};break;}}paintDossier(selection.p,selection.m);}if(mission&&!sheet.open){const replacement=[...board.querySelectorAll('[data-mission]')].find(e=>e.dataset.mission===mission);replacement?.focus({preventScroll:true});}if(agent){[...(sheet.open?sheet:board).querySelectorAll('[data-agent]')].find(e=>e.dataset.agent===agent)?.focus({preventScroll:true});}window.scrollTo(0,y);}
+function openDossier(p,m,button){dossierRevision++;if(selection?.key!==keyFor(p,m))personFilter=null;selection={key:keyFor(p,m),p,m,snapshot};lastOpener=button;paintDossier(p,m);if(!sheet.open)sheet.showModal();sheet.scrollTop=0;desiredMission=[p.project,m.id];commit();}
+function clearAgentInfo(){document.querySelector('#agent-info').hidden=true;document.querySelector('#agent-identity').textContent='';}
+function pendingDossier(){selection=null;document.querySelector('#dossier-body').replaceChildren(node('p','Updating mission dossier...','loading'));}
+function redraw(){
+ if(!snapshot)return;
+ rememberFolds(board);const y=window.scrollY,focused=document.activeElement,mission=focused?.dataset?.mission,agent=focused?.dataset?.agent;
+ render(snapshot);clearAgentInfo();
+ if(selection){
+  for(const p of snapshot.projects){const m=p.missions.find(m=>keyFor(p,m)===selection.key);if(m){selection={...selection,p,m,snapshot};break;}}
+  // Out-of-scope history is reusable only after validation against this refresh.
+  if(selection.snapshot===snapshot)paintDossier(selection.p,selection.m);else pendingDossier();
+ }
+ if(mission&&!sheet.open){const replacement=[...board.querySelectorAll('[data-mission]')].find(e=>e.dataset.mission===mission);replacement?.focus({preventScroll:true});}
+ if(agent){[...(sheet.open?sheet:board).querySelectorAll('[data-agent]')].find(e=>e.dataset.agent===agent)?.focus({preventScroll:true});}
+ window.scrollTo(0,y);
+}
+
 function stateURL(){const u=new URL(location.href);u.search='';u.searchParams.set('scope',view);if(view==='project')u.searchParams.set('project',scopeProject);u.searchParams.set('mode',mode);if(desiredMission)u.searchParams.set('mission',desiredMission.join('/'));return u;}
 function commit(kind='push'){if(restoring||!initialized)return;const u=stateURL();if(u.href!==location.href)window.history[kind==='push'?'pushState':'replaceState'](null,'',u);}
 function readURL(){
@@ -187,25 +203,24 @@ function readURL(){
  const mid=q.get('mission'),slash=mid?.lastIndexOf('/');desiredMission=mid?(slash>=0?[mid.slice(0,slash),mid.slice(slash+1)]:[q.get('project')||scopeProject,mid]):null;
  setMode(q.get('mode')||q.get('view')||stored('board-view'),false);paintScope();
 }
-function closeDossier(){selection=null;desiredMission=null;personFilter=null;if(sheet.open)sheet.close();commit();}
+function closeDossier(){dossierRevision++;selection=null;desiredMission=null;personFilter=null;if(sheet.open)sheet.close();commit();}
 async function restoreDossier(){
  if(!desiredMission){if(sheet.open)sheet.close();selection=null;return;}
- const wanted=desiredMission.join('/'),[project,id]=desiredMission,scope=view,chosen=scopeProject;
+ const wanted=desiredMission.join('/'),[project,id]=desiredMission,scope=scopeRevision,revision=dossierRevision;
  let p=snapshot?.projects.find(p=>p.project===project),m=p?.missions.find(m=>m.id===id);
  // A shared dossier may belong to a different scope, or a mission no longer running.
- if(!m&&selection?.p.project===project&&selection?.m.id===id)return;
- if(!m){const response=await fetch('/board.json?'+new URLSearchParams({view:'project',project}),{cache:'no-store'});if(!response.ok)throw new Error('Dossier unavailable');const data=await response.json();p=data.projects.find(p=>p.project===project);m=p?.missions.find(m=>m.id===id);}
- if(wanted!==desiredMission?.join('/')||scope!==view||chosen!==scopeProject)return;
+ if(!m){pendingDossier();const response=await fetch('/board.json?'+new URLSearchParams({view:'project',project}),{cache:'no-store'});if(!response.ok)throw new Error('Dossier unavailable');const data=await response.json();p=data.projects.find(p=>p.project===project);m=p?.missions.find(m=>m.id===id);}
+ if(wanted!==desiredMission?.join('/')||scope!==scopeRevision||revision!==dossierRevision)return;
  restoring=true;
- if(m){if(selection?.key!==keyFor(p,m)||!sheet.open)openDossier(p,m,null);}
+ if(m){if(!sheet.open)openDossier(p,m,null);else{selection={key:keyFor(p,m),p,m,snapshot};paintDossier(p,m);}}
  else{selection=null;desiredMission=null;if(sheet.open)sheet.close();}
  restoring=false;
 }
-function applyURL(){restoring=true;closePicker(false);readURL();selection=null;if(sheet.open)sheet.close();restoring=false;refresh();}
-function changeScope(next,project=scopeProject){closePicker(false);view=next;scopeProject=project;snapshot=null;board.replaceChildren();loadState.hidden=false;loadState.className='loading';loadState.textContent='Loading missions...';status.className='';status.textContent='';paintScope();commit();refresh();}
+function applyURL(){scopeRevision++;dossierRevision++;clearAgentInfo();restoring=true;closePicker(false);readURL();selection=null;if(sheet.open)sheet.close();restoring=false;refresh();}
+function changeScope(next,project=scopeProject){scopeRevision++;clearAgentInfo();closePicker(false);view=next;scopeProject=project;snapshot=null;board.replaceChildren();loadState.hidden=false;loadState.className='loading';loadState.textContent='Loading missions...';status.className='';status.textContent='';paintScope();commit();refresh();}
 async function refresh(){
- if(refreshing)return;refreshing=true;const requestedView=view,requestedProject=scopeProject;
- const current=()=>requestedView===view&&requestedProject===scopeProject;
+ if(refreshing)return;refreshing=true;const requestedScope=scopeRevision;
+ const current=()=>requestedScope===scopeRevision;
  if(!snapshot){loadState.hidden=false;loadState.className='loading';status.textContent='';}
  const slow=setTimeout(()=>{if(current()&&snapshot){status.className='loading';status.textContent='Updating missions...';}},800);
  const params=new URLSearchParams({view:!initialized&&!scopeProject&&view==='project'?'current':view==='all'?'projects':view});if(params.get('view')==='project')params.set('project',scopeProject);
