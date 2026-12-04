@@ -136,8 +136,28 @@ restore_legacy_chain_snapshot() {
 }
 
 resolve_legacy_owner_role() {
-  # Empty means use the receiving server's normal option/default mapping.
-  local TMUX_AGENTS_CODEX_HOMES="$legacy_owner_accounts"
+  local TMUX_AGENTS_CODEX_HOMES="${TMUX_AGENTS_CODEX_HOMES:-}"
+  local snapshot env_role env_key index=2 agent_args=()
+  if [ "$legacy_owner_resolution" = 1 ]; then
+    # Empty means use the receiving server's normal option/default mapping.
+    TMUX_AGENTS_CODEX_HOMES="$legacy_owner_accounts"
+  elif [ -n "$chain_profile_root" ]; then
+    snapshot="$(record_get "$chain_profile_root" chain_legacy)"
+    if [ -n "$snapshot" ]; then
+      decode_agent_args "$snapshot"
+      [ "${#agent_args[@]}" = 16 ] && [ "${agent_args[0]}" = v1 ] || die 'invalid legacy chain launch snapshot'
+      chain_role_env "$1" env_key
+      for env_role in "${CHAIN_ENV_ROLES[@]}"; do
+        if [ "$env_key" = "TMUX_AGENTS_CHAIN_$env_role" ] && [ -n "${!env_key:-}" ] && [ "${!env_key}" = "${agent_args[$index]}" ]; then
+          # An explicit account used to launch this process does not replace
+          # the account mapping for role rows inherited from its owner.
+          TMUX_AGENTS_CODEX_HOMES="${agent_args[1]}"
+          break
+        fi
+        index=$((index + 2))
+      done
+    fi
+  fi
   chain_roles_resolve "$1"
 }
 
@@ -715,8 +735,7 @@ if [ -n "$role" ]; then
   if [ -n "$chain_profile_blob" ]; then
     role_codex_homes="$chain_profile_codex_homes"
   else
-    if [ "$legacy_owner_resolution" = 1 ]; then resolve_legacy_owner_role "$role"
-    else chain_roles_resolve "$role"; fi
+    resolve_legacy_owner_role "$role"
     role_codex_homes="$codex_homes"
   fi
   codex_homes="$caller_codex_homes"
