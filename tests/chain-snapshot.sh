@@ -24,7 +24,11 @@ STUB
   chmod +x "$tmp/bin/$kind"
 done
 unset TMUX TMUX_PANE CLAUDECODE CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
-unset TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER
+for env_role in MAIN DESIGNER SECONDARY WORKER REVIEWER RUNNER RESEARCHER; do
+  unset "TMUX_AGENTS_CHAIN_$env_role" "TMUX_AGENTS_CHAIN_${env_role}_ARGS"
+done
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
+export PATH="$B:$PATH"
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" SPAWN_ARGS_LOG="$tmp/args"
 export TMUX_AGENTS_SUB_EXIT=keep TMUX_ASK_ENTER_DELAY=0
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 180 -y 60 -c "$tmp/project" cat
@@ -177,5 +181,238 @@ export TMUX_AGENTS_CHAIN_DESIGNER_ARGS=changed TMUX_AGENTS_CHAIN_RESEARCHER_ARGS
 launch_env_restore
 check 'empty original args restored' test "${TMUX_AGENTS_CHAIN_DESIGNER_ARGS+x}:${TMUX_AGENTS_CHAIN_DESIGNER_ARGS}" = x:
 check 'absent original args restored' test -z "${TMUX_AGENTS_CHAIN_RESEARCHER_ARGS+x}"
+# Named starts apply actual argv and remain frozen when catalog/account defaults move.
+profile() {
+  local label="$1" main_agent="${2:-extra}" row args
+  for row in main designer interface worker reviewer runner researcher; do
+    args="--model $label-$row"
+    [ "$row" != runner ] || args=""
+    if [ "$row" = main ]; then printf '%s\t%s\t%s\n' "$row" "$main_agent" "$args"
+    else printf '%s\textra\t%s\n' "$row" "$args"; fi
+  done
+}
+export TMUX_AGENTS_CODEX_HOMES="extra=$tmp/account-a"
+profile A >"$tmp/A.tsv"
+"$B/tmux-agents-chain-profile" save A "$tmp/A.tsv" >/dev/null
+named="$("$B/tmux-agents" start chain "$tmp/project" --target work --profile A)"
+check 'named main starts through outer and inner launchers' wait_ready "$named"
+named_name="$(pane_name "$named")" root_id="$(pane_agent_id "$named")"
+check 'named main account is frozen' test "$(cat "$SPAWN_ARGS_LOG/${named#%}.home")" = "$tmp/account-a"
+check 'named main args exclude the brief in recorded actuals' recorded_args_are "$root_id" --model A-main
+check 'named main actual argv includes model and separate brief' python3 - "$(args_file "$named")" <<'PYTEST'
+import pathlib, sys
+args = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[:-1]
+assert args[-3:-1] == [b"--model", b"A-main"], args
+assert args[-1].startswith(b"start the chain."), args
+PYTEST
+check 'named root records its launch profile' test "$(record_get "$root_id" chain_launch_profile)" = A
+revision_a="$(record_get "$root_id" chain_launch_revision)"
+check 'named root records a revision' test -n "$revision_a"
+named_mission="$("$B/tmux-agents" mission add --from "$named_name" 'Named dispatch')"
+"$B/tmux-agents" mission send --from "$named_name" "$named_mission" 'Launch A work' >"$tmp/send" 2>"$tmp/send-err"
+interface_name="codex-project-m${named_mission#M}-interface"
+interface="$(pane_of "$interface_name")"
+check 'named interface starts' wait_ready "$interface"
+interface_id="$(pane_agent_id "$interface")"
+check 'mission interface starts on A' recorded_args_are "$interface_id" --model A-interface
+"$B/tmux-spawn" --from "$interface_name" --role worker --name first </dev/null >"$tmp/spawn"
+first="$(pane_of codex-project-first)"
+check 'first worker starts on A' wait_ready "$first"
+check 'first worker actual argv' suffix_is "$first" --model A-worker
+main_pid="$(tmux display -p -t "$named" '#{pane_pid}')"
+interface_pid="$(tmux display -p -t "$interface" '#{pane_pid}')"
+first_pid="$(tmux display -p -t "$first" '#{pane_pid}')"
+export TMUX_AGENTS_CODEX_HOMES="extra=$tmp/account-b"
+profile B >"$tmp/B.tsv"
+"$B/tmux-agents-chain-profile" save B "$tmp/B.tsv" >/dev/null
+"$B/tmux-agents-chain-profile" use B --from "$named_name" >"$tmp/use"
+"$B/tmux-agents" mission send --from "$named_name" "$named_mission" 'Launch B followup' >"$tmp/send" 2>"$tmp/send-err"
+check 'mission dispatch keeps the existing interface identity' test "$(pane_agent_id "$(pane_of "$interface_name")")" = "$interface_id"
+check 'mission dispatch reports delivery to the old interface' grep -Fq "sent to $interface_name" "$tmp/send"
+new_mission="$("$B/tmux-agents" mission add --from "$named_name" 'Fresh B dispatch')"
+"$B/tmux-agents" mission send --from "$named_name" "$new_mission" 'Launch fresh B interface' >"$tmp/send" 2>"$tmp/send-err"
+new_interface="$(pane_of "codex-project-m${new_mission#M}-interface")"
+check 'fresh mission interface starts on B' wait_ready "$new_interface"
+check 'fresh mission interface records B args' recorded_args_are "$(pane_agent_id "$new_interface")" --model B-interface
+# Simulate an old interface and a shared daemon with stale account/role exports.
+export TMUX_AGENTS_CODEX_HOMES="extra=$tmp/account-a"
+export TMUX_AGENTS_CHAIN_WORKER=claude TMUX_AGENTS_CHAIN_WORKER_ARGS='--model stale'
+"$B/tmux-spawn" --from "$interface_name" --role worker --name second --split "$interface_name" </dev/null >"$tmp/spawn"
+second="$(pane_of codex-project-second)"
+check 'same interface launches a new B worker in a split' wait_ready "$second"
+check 'new worker uses B argv' suffix_is "$second" --model B-worker
+check 'new worker uses B account despite stale caller mapping' test "$(cat "$SPAWN_ARGS_LOG/${second#%}.home")" = "$tmp/account-b"
+second_id="$(pane_agent_id "$second")"
+check 'new worker actual provenance is B' test "$(record_get "$second_id" chain_launch_profile)" = B
+check 'new worker retains owner chain root' test "$(record_get "$second_id" chain_root)" = "$root_id"
+check 'new worker revision differs' test "$(record_get "$second_id" chain_launch_revision)" != "$revision_a"
+check 'switch keeps main process' test "$(tmux display -p -t "$named" '#{pane_pid}')" = "$main_pid"
+check 'switch keeps interface process' test "$(tmux display -p -t "$interface" '#{pane_pid}')" = "$interface_pid"
+check 'switch keeps first worker process' test "$(tmux display -p -t "$first" '#{pane_pid}')" = "$first_pid"
+check 'switch keeps old worker argv' suffix_is "$first" --model A-worker
+for row in main designer interface worker reviewer runner researcher; do
+  chain_role_env "$row" env_key
+  expected="--model B-$row"; [ "$row" != runner ] || expected=""
+  check "B $row agent forwarded" grep -Fxq "$env_key=extra" "$SPAWN_ARGS_LOG/${second#%}.env"
+  check "B $row args forwarded including empty" grep -Fxq "${env_key}_ARGS=$expected" "$SPAWN_ARGS_LOG/${second#%}.env"
+done
+check 'B mapping and empty argv reach Codex pins' python3 - "$(args_file "$second")" "$tmp/account-b" <<'PYTEST'
+import json, pathlib, sys
+args = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[:-1]
+pins = dict(a.decode().split("=", 1) for a in args if a.startswith(b"shell_environment_policy.set."))
+assert json.loads(pins["shell_environment_policy.set.TMUX_AGENTS_CHAIN_RUNNER_ARGS"]) == "", pins
+assert json.loads(pins["shell_environment_policy.set.TMUX_AGENTS_CODEX_HOMES"]) == "extra=" + sys.argv[2], pins
+PYTEST
+# Catalog removal does not mutate the active, frozen revision.
+"$B/tmux-agents-chain-profile" delete B >/dev/null
+"$B/tmux-spawn" --from "$interface_name" --role runner --name frozen-empty </dev/null >"$tmp/spawn"
+empty="$(pane_of codex-project-frozen-empty)"
+check 'deleted active profile still launches' wait_ready "$empty"
+check 'empty named args remain empty' recorded_args_are "$(pane_agent_id "$empty")"
+check 'empty actual argv is known' test "$(record_get "$(pane_agent_id "$empty")" cli_args_known)" = 1
+# An explicit unrelated agent keeps the caller account map; future rows stay B.
+"$B/tmux-spawn" claude --from "$interface_name" --role worker --name override </dev/null >"$tmp/spawn" 2>"$tmp/warning"
+override="$(pane_of claude-project-override)"
+check 'different agent override launches' wait_ready "$override"
+check 'different agent drops incompatible row argv' no_model "$override"
+check 'override keeps unrelated caller mapping' grep -Fxq "TMUX_AGENTS_CODEX_HOMES=extra=$tmp/account-a" "$SPAWN_ARGS_LOG/${override#%}.env"
+printf 'explicit args task' | "$B/tmux-spawn" --from "$interface_name" --role worker --name explicit -- --model supplied >"$tmp/spawn"
+explicit="$(pane_of codex-project-explicit)"
+check 'stdin task with explicit argv launches' wait_ready "$explicit"
+check 'explicit args replace only this launch' recorded_args_are "$(pane_agent_id "$explicit")" --model supplied
+"$B/tmux-spawn" --from "$interface_name" --role worker --name clear -- </dev/null >"$tmp/spawn"
+check 'bare separator clears named row argv' wait_ready "$(pane_of codex-project-clear)"
+check 'cleared argv recorded distinctly' test "$(record_get "$(pane_agent_id "$(pane_of codex-project-clear)")" cli_args_known)" = 1
+check 'cleared argv is empty' recorded_args_are "$(pane_agent_id "$(pane_of codex-project-clear)")"
+# Receiving owner controls --for even when caller belongs to another chain.
+add_peer %0 "$interface"; add_peer "$interface" %0
+"$B/tmux-spawn" --from main --for "$interface_name" --role worker --name received </dev/null >"$tmp/spawn"
+received="$(pane_of codex-project-received)"
+check 'for-owner named launch starts' wait_ready "$received"
+check 'for-owner uses B rather than caller legacy rows' suffix_is "$received" --model B-worker
+# A switch after owner lookup cannot mix the child argv, forwarding or revision.
+mkdir "$tmp/barrier-bin"
+real_tmux="$(command -v tmux)"
+# tmux forwards the client PATH into the pane, but not arbitrary test env vars.
+printf '#!/usr/bin/env bash\nCHAIN_REAL_TMUX=%q\nCHAIN_BARRIER=%q\n' "$real_tmux" "$tmp/barrier-bin" >"$tmp/barrier-bin/tmux"
+cat >>"$tmp/barrier-bin/tmux" <<'BARRIER'
+for arg in "$@"; do
+  if [ "$arg" = codex-project-race-worker ]; then
+    case "$1" in new-window|new-session)
+      : >"$CHAIN_BARRIER/ready"
+      for ((i=0;i<400;i++)); do
+        [ ! -f "$CHAIN_BARRIER/release" ] || break
+        sleep .05
+      done
+      [ -f "$CHAIN_BARRIER/release" ] || exit 90 ;;
+    esac
+  fi
+done
+exec "$CHAIN_REAL_TMUX" "$@"
+BARRIER
+chmod +x "$tmp/barrier-bin/tmux"
+PATH="$tmp/barrier-bin:$PATH" \
+  "$B/tmux-spawn" --from "$interface_name" --role worker --name race-worker </dev/null >"$tmp/race-out" 2>"$tmp/race-err" &
+race_pid=$!
+for ((attempt=0; attempt<400; attempt++)); do
+  [ ! -f "$tmp/barrier-bin/ready" ] || break
+  sleep .05
+done
+check 'concurrent spawn reaches post-selection barrier' test -f "$tmp/barrier-bin/ready"
+# Preserve B solely to restore this test chain after the concurrent switch.
+active_b="$(record_get "$root_id" chain_active)"
+"$B/tmux-agents-chain-profile" use A --from "$named_name" >"$tmp/use"
+: >"$tmp/barrier-bin/release"
+wait "$race_pid" || { echo "concurrent spawn failed: $?" >&2; cat "$tmp/race-err" >&2; exit 1; }
+raced="$(pane_of codex-project-race-worker)"
+check 'concurrent spawn starts' wait_ready "$raced"
+check 'concurrent spawn retains captured B argv' suffix_is "$raced" --model B-worker
+check 'concurrent spawn retains captured B home' test "$(cat "$SPAWN_ARGS_LOG/${raced#%}.home")" = "$tmp/account-b"
+check 'concurrent spawn retains captured B revision' test "$(record_get "$(pane_agent_id "$raced")" chain_launch_revision)" = "$(record_get "$second_id" chain_launch_revision)"
+check 'concurrent spawn forwards captured B rows' grep -Fxq 'TMUX_AGENTS_CHAIN_MAIN_ARGS=--model B-main' "$SPAWN_ARGS_LOG/${raced#%}.env"
+record_set "$root_id" chain_active "$active_b"
+# Reopening keeps historical A account/argv, while future children consult B.
+record_set "$interface_id" id 44444444-4444-4444-8444-444444444444
+"$B/tmux-dismiss" --from "$named_name" "$interface_name" >"$tmp/dismiss"
+"$B/tmux-spawn" --from "$named_name" --resume-id "$interface_id" </dev/null >"$tmp/resume"
+interface="$(pane_of "$interface_name")"
+check 'historical interface reopens' wait_ready "$interface"
+check 'reopened interface keeps A argv' suffix_is "$interface" --model A-interface
+check 'reopened interface keeps A account' test "$(cat "$SPAWN_ARGS_LOG/${interface#%}.home")" = "$tmp/account-a"
+"$B/tmux-spawn" --from "$interface_name" --role worker --name after-resume </dev/null >"$tmp/spawn"
+check 'resumed interface launches using live B root' wait_ready "$(pane_of codex-project-after-resume)"
+check 'resumed interface child uses B argv' suffix_is "$(pane_of codex-project-after-resume)" --model B-worker
+check 'resumed interface restores its role' test "$(tmux show-option -pqv -t "$interface" @role)" = interface
+for resume_mode in replace clear; do
+  "$B/tmux-dismiss" --from "$named_name" "$interface_name" >"$tmp/dismiss"
+  resume_args=(--model resumed-override)
+  [ "$resume_mode" != clear ] || resume_args=()
+  "$B/tmux-spawn" --from "$named_name" --resume-id "$interface_id" -- ${resume_args[@]+"${resume_args[@]}"} </dev/null >"$tmp/resume"
+  interface="$(pane_of "$interface_name")"
+  check "resume $resume_mode starts historical account" wait_ready "$interface"
+  check "resume $resume_mode records exact argv" recorded_args_are "$interface_id" ${resume_args[@]+"${resume_args[@]}"}
+  check "resume $resume_mode argv is known" test "$(record_get "$interface_id" cli_args_known)" = 1
+  check "resume $resume_mode retains historical revision" test "$(record_get "$interface_id" chain_launch_revision)" = "$revision_a"
+done
+# An explicit account override on resume becomes the account saved for next time.
+"$B/tmux-dismiss" --from "$named_name" "$interface_name" >"$tmp/dismiss"
+TMUX_AGENTS_CODEX_HOMES="other=$tmp/account-other" "$B/tmux-spawn" other --from "$named_name" --resume-id "$interface_id" </dev/null >"$tmp/resume"
+interface="$(pane_of "$interface_name")"
+check 'explicit resume account starts' wait_ready "$interface"
+check 'explicit resume account reaches process' test "$(cat "$SPAWN_ARGS_LOG/${interface#%}.home")" = "$tmp/account-other"
+"$B/tmux-dismiss" --from "$named_name" "$interface_name" >"$tmp/dismiss"
+"$B/tmux-spawn" --from "$named_name" --resume-id "$interface_id" </dev/null >"$tmp/resume"
+interface="$(pane_of "$interface_name")"
+check 'next resume retains overridden account without caller mapping' wait_ready "$interface"
+check 'saved override account reaches process' test "$(cat "$SPAWN_ARGS_LOG/${interface#%}.home")" = "$tmp/account-other"
+# Selection defaults only affect start chain and preserve explicit launch flags.
+"$B/tmux-agents-chain-profile" default set A >/dev/null
+defaulted="$("$B/tmux-agents" start chain "$tmp/project" --target work)"
+check 'defaulted chain starts' wait_ready "$defaulted"
+check 'defaulted main gets actual args' recorded_args_are "$(pane_agent_id "$defaulted")" --model A-main
+"$B/tmux-agents-chain-profile" default clear >/dev/null
+same="$("$B/tmux-agents" start chain "$tmp/project" --target work --profile A --main extra)"
+check 'same-agent launch override keeps args' wait_ready "$same"
+check 'same-agent launch actual argv' recorded_args_are "$(pane_agent_id "$same")" --model A-main
+changed="$("$B/tmux-agents" start chain "$tmp/project" --target work --profile A --main claude 2>"$tmp/warning")"
+check 'different-agent launch override starts' wait_ready "$changed"
+check 'different-agent launch clears args' recorded_args_are "$(pane_agent_id "$changed")"
+profile Generic other-agent >"$tmp/generic.tsv"
+PATH="$tmp/bin:$PATH" "$B/tmux-agents-chain-profile" save generic "$tmp/generic.tsv" >/dev/null
+generic="$(PATH="$tmp/bin:$PATH" "$B/tmux-agents" start chain "$tmp/project" --target work --profile generic)"
+check 'generic named main starts' wait_ready "$generic"
+check 'generic main receives only role argv' suffix_is "$generic" --model Generic-main
+# The child bash expands its own positional argument.
+# shellcheck disable=SC2016
+check 'generic main does not receive chain brief' bash -c '! grep -Fq "start the chain" "$1"' _ "$(args_file "$generic")"
+# Failure before publication returns nonzero and leaves no bootstrap pane/record.
+mkdir "$tmp/failing-bin"
+for entry in "$B/"*; do [ ! -f "$entry" ] || cp "$entry" "$tmp/failing-bin/"; done
+printf '\nchain_profile_publish() { return 1; }\n' >>"$tmp/failing-bin/tmux-agents-chain-profile.sh"
+windows_before="$(tmux list-windows -a -F '#{window_id}' | sort)"
+records_before="$(find "$(sessions_dir)" -type f -name 'a*' | sort)"
+if "$tmp/failing-bin/tmux-agents-start" chain "$tmp/project" --target work --profile A >"$tmp/failed-out" 2>"$tmp/failed-err"; then
+  check 'bootstrap publication must fail' false
+fi
+check 'bootstrap failure returns no success pane' test ! -s "$tmp/failed-out"
+check 'bootstrap failure is visible' grep -Fq 'could not publish' "$tmp/failed-err"
+check 'bootstrap failure removes new pane' test "$(tmux list-windows -a -F '#{window_id}' | sort)" = "$windows_before"
+check 'bootstrap failure removes new record' test "$(find "$(sessions_dir)" -type f -name 'a*' | sort)" = "$records_before"
+active_before="$(record_get "$root_id" chain_active)"
+record_set "$root_id" chain_active invalid-blob
+if "$B/tmux-spawn" --from "$named_name" --role worker --name invalid-active </dev/null >"$tmp/failed-out" 2>"$tmp/failed-err"; then
+  check 'malformed active profile must fail new role launch' false
+fi
+check 'malformed active selection creates no pane' test -z "$(pane_of codex-project-invalid-active)"
+record_set "$root_id" chain_active "$active_before"
+for bad in duplicate missing; do
+  bad_args=(--profile A --profile A)
+  [ "$bad" != missing ] || bad_args=(--profile)
+  if "$B/tmux-agents" start chain "$tmp/project" --target work "${bad_args[@]}" >"$tmp/failed-out" 2>"$tmp/failed-err"; then
+    check "$bad profile must fail" false
+  fi
+  check "$bad profile returns no success pane" test ! -s "$tmp/failed-out"
+done
+
 [ "$fail" -eq 0 ] && echo "all $count passed" || echo 'some failed'
 exit "$fail"

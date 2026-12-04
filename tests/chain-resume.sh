@@ -41,7 +41,10 @@ STUB
   chmod +x "$tmp/bin/$kind"
 done
 unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
-unset TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER
+for env_role in MAIN DESIGNER SECONDARY WORKER REVIEWER RUNNER RESEARCHER; do
+  unset "TMUX_AGENTS_CHAIN_$env_role" "TMUX_AGENTS_CHAIN_${env_role}_ARGS"
+done
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
 export XDG_STATE_HOME="$tmp/state" TEST_LOG="$tmp" TMUX_SPAWN_BIN="$tmp/bin"
 export CLAUDE_CONFIG_DIR="$tmp/claude" CODEX_HOME="$tmp/codex" TMUX_AGENTS_CODEX_HOMES="extra=$tmp/profile"
 export PATH="$tmp/bin:$PATH"
@@ -65,7 +68,7 @@ trap cleanup EXIT
 tmux set -g default-shell /bin/sh
 wait_file() { local i; for ((i=0;i<200;i++)); do [ ! -s "$1" ] || return 0; sleep .05; done; return 1; }
 launch() {
-  "$B/tmux-agents" start chain --target work "$tmp/project" "$@" > "$tmp/out" 2> "$tmp/err"
+  "$B/tmux-agents" start chain --target work "$tmp/project" "$@" > "$tmp/out" 2> "$tmp/err" || { cat "$tmp/err" >&2; return 1; }
   launched_pane="$(cat "$tmp/out")"
   [[ $launched_pane =~ ^%[0-9]+$ ]]
   [ "$(wc -l < "$tmp/out" | tr -d ' ')" = 1 ]
@@ -220,3 +223,53 @@ done
 out=$("$B/tmux-agents" start --help)
 [[ $out == *'--main-resume ID'* ]]
 echo 'PASS help describes --main-resume'
+
+# Named main arguments are separate from fresh and resumed chain briefs.
+for agent in claude extra; do
+  for role in main designer interface worker reviewer runner researcher; do
+    if [ "$role" = main ]; then
+      args='--model named-main'; [ "$agent" != claude ] || args='--model named-main --name {name}'
+      printf '%s\t%s\t%s\n' "$role" "$agent" "$args"
+    else printf '%s\tcodex\t\n' "$role"; fi
+  done >"$tmp/named.tsv"
+  "$B/tmux-agents-chain-profile" save named "$tmp/named.tsv" >/dev/null
+  for mode in fresh resume; do
+    resume_args=()
+    if [ "$mode" = resume ]; then
+      id="$profile_id"; [ "$agent" != claude ] || id="$claude_id"
+      resume_args=(--main-resume "$id")
+    fi
+    launch --profile named ${resume_args[@]+"${resume_args[@]}"}
+    name="$(tmux show-option -pqv -t "$launched_pane" @agent)"
+    python3 - "$tmp/$launched_pane.args" "$agent" "$mode" "$name" <<'PYTEST'
+import pathlib, sys
+args = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[:-1]
+agent, mode, name = sys.argv[2:]
+model = args.index(b"--model")
+assert args[model + 1] == b"named-main", args
+if agent == "claude":
+    assert args[model + 2:model + 4] == [b"--name", name.encode()], args
+    if mode == "resume":
+        assert b"--resume" in args and not any(a.startswith(b"start the chain.") for a in args), args
+else:
+    assert args[-1].startswith(b"start the chain."), args
+    if mode == "resume": assert args[0] == b"resume", args
+PYTEST
+    if [ "$agent:$mode" = claude:resume ]; then
+      [ ! -e "$tmp/$launched_pane.input" ]
+      : >"$tmp/$launched_pane.release"
+      wait_file "$tmp/$launched_pane.input"
+      for ((i=0;i<200;i++)); do
+        grep -q 'Named profile named is an explicit choice' "$tmp/$launched_pane.input" && break
+        sleep .05
+      done
+      python3 - "$tmp/$launched_pane.input" <<'PYTEST'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text()
+assert text.startswith("/rc\nstart the chain."), text
+assert "Named profile named is an explicit choice" in text, text
+PYTEST
+    fi
+    echo "PASS named $agent $mode keeps actual argv, template and brief boundaries"
+  done
+done
