@@ -120,6 +120,27 @@ decode_agent_args() {
   )
 }
 
+# Restore only fixed role keys from a complete root launch snapshot. Decoding
+# uses a local argv array so explicit passthrough args remain untouched.
+restore_legacy_chain_snapshot() {
+  local agent_args=() env_role index=2
+  decode_agent_args "$1"
+  [ "${#agent_args[@]}" = 16 ] && [ "${agent_args[0]}" = v1 ] || die 'invalid legacy chain launch snapshot'
+  legacy_owner_accounts="${agent_args[1]}"
+  for env_role in "${CHAIN_ENV_ROLES[@]}"; do
+    export "TMUX_AGENTS_CHAIN_$env_role=${agent_args[$index]}"
+    index=$((index + 1))
+    export "TMUX_AGENTS_CHAIN_${env_role}_ARGS=${agent_args[$index]}"
+    index=$((index + 1))
+  done
+}
+
+resolve_legacy_owner_role() {
+  # Empty means use the receiving server's normal option/default mapping.
+  local TMUX_AGENTS_CODEX_HOMES="$legacy_owner_accounts"
+  chain_roles_resolve "$1"
+}
+
 # tmux runs this command string through a shell. Quote every positional word
 # once so spaces, empty values, quotes and shell metacharacters stay literal.
 quote_command() {
@@ -666,6 +687,23 @@ fi
 caller_codex_homes="$codex_homes"
 chain_profile_lookup "$owner" || die 'could not resolve owner chain profile'
 codex_homes="$caller_codex_homes"
+legacy_owner_resolution=0 legacy_owner_accounts=""
+if [ -n "$for_name" ] && [ -z "$chain_profile_blob" ]; then
+  receiver_root="$chain_profile_root" receiver_root_pane="$chain_profile_root_pane"
+  # Check scope without consulting a different caller chain's active rows.
+  chain_profile_find_root "$self" || die 'could not resolve caller chain root'
+  if [ "$chain_profile_root" != "$receiver_root" ]; then
+    legacy_owner_resolution=1
+    for env_role in "${CHAIN_ENV_ROLES[@]}"; do
+      unset "TMUX_AGENTS_CHAIN_$env_role" "TMUX_AGENTS_CHAIN_${env_role}_ARGS"
+    done
+    legacy_snapshot=""
+    [ -z "$receiver_root" ] || legacy_snapshot="$(record_get "$receiver_root" chain_legacy)"
+    [ -z "$legacy_snapshot" ] || restore_legacy_chain_snapshot "$legacy_snapshot"
+  fi
+  chain_profile_root="$receiver_root" chain_profile_root_pane="$receiver_root_pane"
+  chain_profile_blob=""
+fi
 if [ -n "$chain_profile_blob" ]; then
   for env_role in "${CHAIN_ROLES[@]}"; do
     chain_role_env "$env_role" env_key
@@ -674,13 +712,20 @@ if [ -n "$chain_profile_blob" ]; then
   done
 fi
 if [ -n "$role" ]; then
-  [ -n "$chain_profile_blob" ] || chain_roles_resolve "$role"
+  if [ -n "$chain_profile_blob" ]; then
+    role_codex_homes="$chain_profile_codex_homes"
+  else
+    if [ "$legacy_owner_resolution" = 1 ]; then resolve_legacy_owner_role "$role"
+    else chain_roles_resolve "$role"; fi
+    role_codex_homes="$codex_homes"
+  fi
+  codex_homes="$caller_codex_homes"
   role_agent_var="chain_$role"
   role_args_var="chain_${role}_args"
   role_source_var="chain_${role}_source"
   if [ -n "$explicit_agent" ]; then
-    if [ -n "$chain_profile_blob" ] && [ "$agent" = "${!role_agent_var}" ]; then
-      codex_homes="$chain_profile_codex_homes"
+    if [ "$agent" = "${!role_agent_var}" ]; then
+      codex_homes="$role_codex_homes"
     fi
     if [ "$role_agent_token" = 1 ]; then
       full_agent_kind "$agent" || die "unknown role agent '$agent'; use claude, codex or a configured profile, or quote the task text"
@@ -701,8 +746,8 @@ if [ -n "$role" ]; then
     read -r -a agent_args <<< "${!role_args_var}"
   fi
   [ "$name_given" -eq 1 ] || name="$role"
-  if [ -n "$chain_profile_blob" ] && [ "$agent" = "${!role_agent_var}" ]; then
-    codex_homes="$chain_profile_codex_homes"
+  if [ "$agent" = "${!role_agent_var}" ]; then
+    codex_homes="$role_codex_homes"
   else codex_homes="$caller_codex_homes"; fi
 fi
 # Resolve the named caller, not the shared tool process's stale environment.

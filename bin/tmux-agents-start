@@ -359,6 +359,21 @@ if [ -n "$chain_profile_blob" ]; then
     'print encode_base64(join("\0", @ARGV) . "\0", "") if @ARGV' -- "$@")"
   record_set "$agent_id" cli_args_known 1
   chain_profile_publish "$agent_id" "$chain_profile_blob" || die 'could not publish chain profile'
+elif [ "$start_role" = main ]; then
+  # A complete legacy launch snapshot can serve a later cross-chain --for.
+  # The version and account field distinguish a saved empty value from absence.
+  legacy_snapshot=(v1 "$codex_homes")
+  legacy_complete=1
+  for env_role in "${CHAIN_ENV_ROLES[@]}"; do
+    for env_key in "TMUX_AGENTS_CHAIN_$env_role" "TMUX_AGENTS_CHAIN_${env_role}_ARGS"; do
+      if [ "${!env_key+x}" != x ]; then legacy_complete=0; break 2; fi
+      legacy_snapshot+=("${!env_key}")
+    done
+  done
+  if [ "$legacy_complete" = 1 ]; then
+    record_set "$agent_id" chain_legacy "$(/usr/bin/perl -MMIME::Base64=encode_base64 -e \
+      'print encode_base64(join("\0", @ARGV) . "\0", "")' -- "${legacy_snapshot[@]}")"
+  fi
 fi
 sid=""
 # Let explicit resume/session arguments retain the agent CLI's own semantics.
