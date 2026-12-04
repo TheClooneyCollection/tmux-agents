@@ -18,6 +18,16 @@ set -eu
 printf '%s' "${CODEX_HOME:-}" >"$SPAWN_ARGS_LOG/${TMUX_PANE#%}.home"
 printf '%s\0' "$@" >"$SPAWN_ARGS_LOG/${TMUX_PANE#%}.args"
 env | sort >"$SPAWN_ARGS_LOG/${TMUX_PANE#%}.env"
+# Exercise the next role launch from the actual child process environment.
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --legacy-spawn ]; then
+    shift
+    probe_status=0
+    tmux-spawn --role worker --name "$1" </dev/null >"$SPAWN_ARGS_LOG/${TMUX_PANE#%}.spawn" 2>"$SPAWN_ARGS_LOG/${TMUX_PANE#%}.error" || probe_status=$?
+    printf '%s' "$probe_status" >"$SPAWN_ARGS_LOG/${TMUX_PANE#%}.probe-status"
+  fi
+  shift
+done
 printf 'SPAWN STUB READY %s\n' "${0##*/}"
 exec cat >>"$SPAWN_ARGS_LOG/${TMUX_PANE#%}.input"
 STUB
@@ -255,6 +265,23 @@ TMUX_AGENTS_CHAIN_WORKER=codex TMUX_AGENTS_CHAIN_WORKER_ARGS='--model same-chain
 legacy_same="$(pane_of codex-project-legacy-same-chain)"
 check 'ordinary legacy same-chain role starts' wait_ready "$legacy_same"
 check 'ordinary legacy same-chain resolution keeps existing env semantics' suffix_is "$legacy_same" --model same-chain-env
+# An explicit interface account must not replace its owner's future role map.
+# The stub itself invokes the next spawn, retaining its real pins and env.
+for mapping_case in missing collision; do
+  launch_accounts="unrelated=$tmp/override-account"
+  [ "$mapping_case" != collision ] || launch_accounts="$launch_accounts extra=$tmp/wrong-caller-account"
+  TMUX_AGENTS_CODEX_HOMES="$launch_accounts" "$B/tmux-spawn" unrelated --from "$named_name" --for "$legacy_name" --role interface --name "legacy-probe-$mapping_case" -- --legacy-spawn "legacy-next-$mapping_case" </dev/null >"$tmp/spawn"
+  legacy_probe="$(pane_of "codex-project-legacy-probe-$mapping_case")"
+  check "$mapping_case override interface completes actual child probe" wait_ready "$legacy_probe"
+  check "$mapping_case interface uses the explicit caller account" test "$(cat "$SPAWN_ARGS_LOG/${legacy_probe#%}.home")" = "$tmp/override-account"
+  check "$mapping_case interface retains caller account mapping" grep -Fxq "TMUX_AGENTS_CODEX_HOMES=$launch_accounts" "$SPAWN_ARGS_LOG/${legacy_probe#%}.env"
+  check "$mapping_case actual interface can launch its next worker" test "$(cat "$SPAWN_ARGS_LOG/${legacy_probe#%}.probe-status")" = 0
+  legacy_next="$(pane_of "codex-project-legacy-next-$mapping_case")"
+  check "$mapping_case next worker starts" wait_ready "$legacy_next"
+  check "$mapping_case next worker uses receiver account mapping" test "$(cat "$SPAWN_ARGS_LOG/${legacy_next#%}.home")" = "$tmp/legacy-account"
+  check "$mapping_case next worker preserves receiver argv" suffix_is "$legacy_next" --model legacy-captured
+  check "$mapping_case interface does not duplicate root snapshot" test -z "$(record_get "$(pane_agent_id "$legacy_probe")" chain_legacy)"
+done
 export TMUX_AGENTS_CODEX_HOMES="extra=$tmp/account-b"
 profile B >"$tmp/B.tsv"
 "$B/tmux-agents-chain-profile" save B "$tmp/B.tsv" >/dev/null
