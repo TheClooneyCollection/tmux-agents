@@ -397,6 +397,18 @@ responseData=indexed;await refresh();
 const beforePicker=location.href;scopes[0].events.click();assert.equal(location.href,beforePicker);assert.equal(scopes[0].attrs['aria-expanded'],'true');
 const picker=elements.get('picker'),rows=()=>all(picker).filter(e=>e.attrs.role==='option');
 assert.deepEqual(rows().map(e=>e.dataset.project),['aaa',project.project,'zzz']);assert(!all(picker).some(e=>e.type==='search'));assert(texts(picker).includes('2 projects without missions not listed'));assert(texts(picker).includes('Board started here'));
+// An open picker refreshes counts, order and footer while retaining its focused project.
+const focusedProject=document.activeElement.dataset.project;
+const pickerBody=all(picker).find(e=>e.className==='pbody');if(pickerBody)pickerBody.scrollTop=48;
+responseData={...indexed,project_index:indexed.project_index.map(p=>({...p,needs_you:0})),projects_without_missions:1};await poll();
+assert.equal(scopes[0].attrs['aria-expanded'],'true');assert.equal(document.activeElement.dataset.project,focusedProject);
+assert.deepEqual(rows().map(e=>e.dataset.project),['zzz','aaa',project.project]);
+assert(!texts(picker).includes('1 needs you'));assert(texts(picker).includes('1 project without missions not listed'));
+assert(!texts(picker).includes('2 projects without missions not listed'));
+assert.equal(all(picker).find(e=>e.className==='pbody').scrollTop,48);
+responseData={...indexed,project_index:[...indexed.project_index,...Array.from({length:6},(_,i)=>({project:'Extra '+i,active:0,needs_you:0}))]};await poll();
+assert(all(picker).some(e=>e.type==='search'));assert.equal(document.activeElement.dataset.project,focusedProject);
+responseData=indexed;await poll();
 let escaped=false;document.events.keydown({key:'Escape',preventDefault(){escaped=true;}});assert(escaped);assert.equal(scopes[0].attrs['aria-expanded'],'false');assert.equal(document.activeElement,scopes[0]);assert.equal(location.href,beforePicker);
 scopes[0].events.click();rows().find(e=>e.dataset.project===project.project).events.click();await tick();
 assert.equal(new URL(location.href).searchParams.get('scope'),'project');assert.equal(new URL(location.href).searchParams.get('project'),project.project);
@@ -407,7 +419,19 @@ const savedMode=memory.get('board-view');location.href='http://localhost/?scope=
 location.href='http://localhost/?scope=running&mode=lanes';window.events.popstate();await tick();assert(!elements.get('dossier').open);assert.equal(scopes[1].attrs['aria-pressed'],'true');assert.equal(modes[1].attrs['aria-pressed'],'true');assert.equal(navigation.length,openCount+1);
 location.href='http://localhost/?project='+encodeURIComponent(project.project)+'&mission='+active.id+'&view=lanes';window.events.popstate();await tick();assert(elements.get('dossier').open);assert.equal(modes[1].attrs['aria-pressed'],'true');assert.equal(scopes[0].attrs['aria-pressed'],'true');
 elements.get('dossier').events.click({target:elements.get('dossier'),clientX:500,clientY:100});assert(!elements.get('dossier').open);assert.equal(new URL(location.href).searchParams.get('mode'),'lanes');assert(!new URL(location.href).searchParams.has('view'));await tick();
-responseData={...indexed,project_index:Array.from({length:9},(_,i)=>({project:'Project '+i,active:i,needs_you:0}))};await refresh();scopes[0].events.click();const filter=all(picker).find(e=>e.type==='search');assert(filter);assert.equal(document.activeElement,filter);filter.value='PROJECT 2';filter.events.input();assert.deepEqual(rows().map(e=>e.dataset.project),['Project 2']);filter.value='absent';filter.events.input();assert(texts(picker).includes('No project matches “absent”'));
+responseData={...indexed,project_index:Array.from({length:9},(_,i)=>({project:'Project '+i,active:i,needs_you:0}))};await refresh();scopes[0].events.click();const filter=all(picker).find(e=>e.type==='search');assert(filter);assert.equal(document.activeElement,filter);filter.value='PROJECT 2';filter.events.input();assert.deepEqual(rows().map(e=>e.dataset.project),['Project 2']);// Keep the actual search input and typed filter as a projection removes projects.
+const inputBeforePoll=filter;filter.selectionStart=2;filter.selectionEnd=6;
+responseData={...indexed,project_index:[{project:'Project 2',active:1,needs_you:1}],projects_without_missions:0};await poll();
+assert.equal(all(picker).find(e=>e.type==='search'),inputBeforePoll);assert.equal(document.activeElement,filter);
+assert.equal(filter.value,'PROJECT 2');assert.equal(filter.selectionStart,2);assert.equal(filter.selectionEnd,6);
+assert.deepEqual(rows().map(e=>e.dataset.project),['Project 2']);assert(texts(picker).includes('1 active'));assert(texts(picker).includes('1 needs you'));
+assert(!texts(picker).some(t=>t.includes('without missions not listed')));
+responseData={...responseData,project_index:[{project:'Project 3',active:2,needs_you:0}]};await poll();
+assert.equal(document.activeElement,filter);assert(texts(picker).includes('No project matches “PROJECT 2”'));
+filter.value='Project 3';filter.events.input();assert.deepEqual(rows().map(e=>e.dataset.project),['Project 3']);
+rows()[0].focus();responseData={...responseData,project_index:[]};await poll();assert.equal(document.activeElement,filter);
+responseData={...indexed,project_index:Array.from({length:9},(_,i)=>({project:'Project '+i,active:i,needs_you:0}))};await poll();
+filter.value='absent';filter.events.input();assert(texts(picker).includes('No project matches “absent”'));
 filter.value='';filter.events.input();document.events.keydown({key:'ArrowDown',preventDefault(){}});assert.equal(document.activeElement,rows()[0]);document.events.keydown({key:'ArrowDown',preventDefault(){}});assert.equal(document.activeElement,rows()[1]);document.events.keydown({key:'ArrowUp',preventDefault(){}});assert.equal(document.activeElement,rows()[0]);document.events.click({target:new Element('outside')});assert.equal(scopes[0].attrs['aria-expanded'],'false');
 responseData={...indexed,projects:[],known:false};await refresh();assert(texts(target).includes(`No project named ${project.project}`));assert(texts(target).includes('It may have been renamed, or this link came from another machine.'));responseData={...responseData,known:true};await refresh();assert(texts(target).includes(`No missions in ${project.project} yet`));assert(texts(target).includes('Select project'));
 // A response for the previous scope cannot overwrite the newly selected scope.
