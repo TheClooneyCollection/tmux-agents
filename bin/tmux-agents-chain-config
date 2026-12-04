@@ -3,14 +3,15 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
+. "$here/tmux-agents-chain-profile.sh"
 usage() {
-  echo 'usage: tmux-agents chain-config [ROLE] [--main AGENT] [--interface AGENT] [--worker AGENT] [--args] [--sources]'
+  echo 'usage: tmux-agents chain-config [ROLE] [--from NAME] [--main AGENT] [--interface AGENT] [--worker AGENT] [--args] [--sources]'
   echo '       tmux-agents chain-config set ROLE AGENT [-- ARGS]'
   echo 'Set args are space-separated without quoting; whitespace inside an argument is rejected.'
   echo 'Roles: main designer interface worker reviewer runner researcher (secondary aliases interface).'
   echo 'TSV role/agent, optionally args then source; one role without flags prints its agent.'
   echo 'Outside tmux (TMUX unset), only environment/defaults apply; an inaccessible TMUX is an error.'
-  echo 'Shows the settings new chains start from, not a running chain'\''s members; use tmux-peers for those.'
+  echo 'In a named chain, shows future role settings; otherwise shows legacy defaults.'
 }
 # Settings are literal data. Quote persistence output for tmux.conf, not eval.
 config_quote() {
@@ -42,11 +43,13 @@ if [ "${1:-}" = set ]; then
   printf 'set -g @tmux_agents_chain_%s_args ' "$selected"; config_quote "${role_args:-none}"; printf '\n'
   exit 0
 fi
-role="" sources=0 show_args=0
+role="" sources=0 show_args=0 FROM_PANE=''
 args=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
+    --from) [ "$#" -ge 2 ] && [ -n "$2" ] || die '--from needs a name'
+      [ -z "$FROM_PANE" ] || die 'duplicate --from'; FROM_PANE="$2"; shift 2 ;;
     --args) [ "$show_args" = 0 ] || die 'duplicate --args'; show_args=1; shift ;;
     --sources) [ "$sources" = 0 ] || die 'duplicate --sources'; sources=1; shift ;;
     --main|--designer|--interface|--secondary|--worker|--reviewer|--runner|--researcher)
@@ -74,5 +77,20 @@ for ((i=0; i<${#args[@]}; i+=2)); do
   [ -z "${!variable}" ] || die "duplicate ${args[i]}"
   printf -v "$variable" '%s' "${args[i+1]}"
 done
-chain_roles_resolve "$role"
+chain_profile_blob=''
+if [ -n "$FROM_PANE" ] || { [ -n "${TMUX:-}" ] && trusted_pane; }; then
+  [ -n "${TMUX:-}" ] || die '--from requires a live tmux server'
+  chain_profile_snapshot
+  chain_profile_snapshot_ready=1
+  caller="${FROM_PANE:-${TMUX_PANE:-}}"
+  owner="$(printf '%s\n' "$chain_profile_panes" | CHAIN_CALLER="$caller" awk -F '\t' 'BEGIN {c=ENVIRON["CHAIN_CALLER"]} ($1==c || $2==c) && $10!=1 && $12!=1 && $2!="" {print $1;exit}')"
+  [ -n "$owner" ] || die 'caller is not a live named agent'
+  if trusted_pane && [ -n "${TMUX_PANE:-}" ] && [ "$owner" != "$TMUX_PANE" ]; then die 'trusted callers may only query their own chain'; fi
+  chain_profile_lookup "$owner"
+fi
+if [ -n "$chain_profile_blob" ]; then
+  chain_profile_apply_overrides
+else
+  chain_roles_resolve "$role"
+fi
 chain_roles_print "$role" "$sources" "$show_args"

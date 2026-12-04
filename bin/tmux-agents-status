@@ -3,6 +3,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
+. "$here/tmux-agents-chain-profile.sh"
 FROM_PANE='' peer='' notes=0 handoff=0 full=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -22,13 +23,10 @@ snapshot="$(tmux list-panes -a -F '#{pane_id}	#{@agent}	#{@role}	#{@parent}	#{pa
 # Grouped sessions list shared panes more than once; keep their first row.
 pane_field() { printf '%s\n' "$snapshot" | awk -F '\t' -v p="$1" -v field="$2" '$1==p {print $field; exit}'; }
 # Saved kinds preserve configured profile names and avoid displaying node/cat.
-records=()
-dir="$(sessions_dir)"
-for record in "$dir"/a*; do [ ! -f "$record" ] || records+=("$record"); done
-kinds=''
-if [ "${#records[@]}" -gt 0 ]; then
-  kinds="$(awk -F= '$1=="kind" {n=split(FILENAME,a,"/"); print a[n] "\t" substr($0,6)}' "${records[@]}")"
-fi
+chain_profile_panes="$snapshot"
+chain_profile_read_records
+chain_profile_snapshot_ready=1
+kinds="$(printf '%s\n' "$chain_profile_records" | awk -F '\t' '$2=="kind" {print $1 "\t" $3}')"
 caller="${FROM_PANE:-${TMUX_PANE:-}}"
 self="$(printf '%s\n' "$snapshot" | STATUS_CALLER="$caller" awk -F '\t' 'BEGIN {caller=ENVIRON["STATUS_CALLER"]} $1==caller || $2==caller {print $1; exit}')"
 [ -n "$self" ] || die 'caller is not a live named agent; pass --from ME'
@@ -91,9 +89,19 @@ END {
 }'
 warn_launch_hooks "$(pane_field "$self" 11)" "$(pane_field "$self" 18)" "$name" "$(pane_field "$self" 3)"
 warn_missing_role "$(pane_field "$self" 11)" "$(pane_field "$self" 3)" "$name" >&2
-if [ -n "$peer" ]; then tmux capture-pane -p -t "$target" | tail -n 5; exit 0; fi
-printf 'roles:\n'
-"$here/tmux-agents-chain-config" --args --sources
+chain_profile_lookup "$target"
+if [ -n "$chain_profile_blob" ]; then
+  printf 'chain: root=%s active=%s revision=%s\n' "$chain_profile_root" "$chain_profile_name" "$chain_profile_revision"
+  printf 'future roles:\n'
+  chain_roles_print '' 1 1
+  if [ -z "$peer" ]; then _chain_profile_scope members "$target"; fi
+fi
+if [ -n "$peer" ]; then _chain_profile_scope actual "$target"; tmux capture-pane -p -t "$target" | tail -n 5; exit 0; fi
+if [ -z "$chain_profile_blob" ]; then
+  printf 'roles:\n'
+  chain_roles_resolve
+  chain_roles_print '' 1 1
+fi
 root="$PWD"
 if common="$(git rev-parse --git-common-dir 2>/dev/null)"; then
   case "$common" in /*) ;; *) common="$PWD/$common" ;; esac

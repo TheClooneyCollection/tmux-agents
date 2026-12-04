@@ -5,7 +5,12 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 B="$here/bin"
 sock="tmux-chain-config-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-chain-config.XXXXXX")"
-unset TMUX TMUX_PANE TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER TMUX_AGENTS_CODEX_HOMES
+unset TMUX TMUX_PANE TMUX_AGENTS_PINNED CLAUDECODE TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER TMUX_AGENTS_CODEX_HOMES
+# Isolate every inherited chain row and account mapping from the calling agent.
+for key in $(env | sed -n 's/^\(TMUX_AGENTS_CHAIN_[A-Z_]*\)=.*/\1/p'); do unset "$key"; done
+unset TMUX_AGENTS_CODEX_HOMES
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
+mkdir -p "$HOME"
 export XDG_STATE_HOME="$tmp/state"
 . "$here/tests/helpers/cleanup.sh"
 # Invoked by EXIT trap.
@@ -113,6 +118,105 @@ check 'shell expression rejected as data' reject --main "$malicious"
 check 'shell expression was not evaluated' test ! -e "$tmp/EXECUTED"
 check 'query leaves pane identity and tracking untouched' test "$(tmux list-panes -a -F '#{pane_id} #{@agent} #{@agent_id} #{@tracked}')" = "$before"
 check 'query creates no state directory' test ! -e "$XDG_STATE_HOME/tmux-agents"
+# A running legacy main opts into a named selection; descendants query the root,
+# even when their inherited role environment still describes the old launch.
+. "$B/lib.sh"
+. "$B/tmux-agents-chain-profile.sh"
+# Initialize no overrides for the runtime fixture.
+# shellcheck disable=SC2119
+chain_options_parse
+chain_profile_name=teamA chain_profile_revision=revA chain_profile_codex_homes="extra=$tmp/account"
+for role in "${CHAIN_ROLES[@]}"; do
+  printf -v "chain_$role" %s codex
+  printf -v "chain_${role}_args" %s ''
+  printf -v "chain_${role}_source" %s profile:teamA
+done
+# Literal model words are intentionally not shell-expanded.
+# shellcheck disable=SC2016
+chain_worker=extra chain_worker_args='--model "literal" $HOME {name}'
+blob="$(_chain_profile_encode)"
+chain_profile_decode "$blob"
+check 'decode keeps literal args and frozen homes' test "$chain_worker_args|$chain_profile_codex_homes" = "--model \"literal\" \$HOME {name}|extra=$tmp/account"
+tmux set -p -t %0 @agent main-agent
+tmux set -p -t %0 @agent_id a000000000001
+tmux set -p -t %0 @role main
+record_set a000000000001 pane %0
+chain_profile_publish a000000000001 "$blob"
+check 'named rows ignore hostile inherited settings' test "$(TMUX_AGENTS_CHAIN_WORKER=missing query --from main-agent worker --args --sources)" = $'worker\textra\t--model "literal" $HOME {name}\tprofile:teamA'
+check 'same-agent override retains args' test "$(query --from main-agent worker --worker extra --args --sources)" = $'worker\textra\t--model "literal" $HOME {name}\texplicit'
+check 'different-agent override clears args' test "$(query --from main-agent worker --worker claude --args --sources)" = $'worker\tclaude\t-\texplicit'
+check 'named explicit empty args remain empty' test "$(query --from main-agent interface --args)" = $'interface\tcodex\t-'
+tmux split-window -d -t %0 /bin/cat
+tmux set -p -t %1 @agent old-interface
+tmux set -p -t %1 @agent_id a000000000002
+tmux set -p -t %1 @parent %0
+tmux set -p -t %1 @role interface
+record_set a000000000002 parent a000000000001
+record_set a000000000002 pane %1
+check 'pre-upgrade child discovers named root' test "$(query --from old-interface worker)" = extra
+tmux set -p -t %1 @agent renamed-interface
+check 'rename preserves membership' test "$(query --from renamed-interface worker)" = extra
+# Role variables are consumed indirectly by the encoder.
+# shellcheck disable=SC2034
+chain_profile_name=teamB chain_profile_revision=revB chain_worker=claude chain_worker_args='--model next'
+for role in "${CHAIN_ROLES[@]}"; do printf -v "chain_${role}_source" %s profile:teamB; done
+new_blob="$(_chain_profile_encode)"
+chain_profile_publish a000000000001 "$new_blob"
+check 'existing interface sees switched future rows' test "$(query --from renamed-interface worker --args)" = $'worker\tclaude\t--model next'
+if TMUX_AGENTS_PINNED=1 query --from renamed-interface worker >"$tmp/out" 2>"$tmp/err"; then check 'trusted query cannot impersonate another pane' false; fi
+check 'trusted impersonation rejected without output' test ! -s "$tmp/out"
+record_set a000000000002 chain_root a000000000099
+check 'mismatched saved root cannot join named chain' test "$(query --from renamed-interface worker --sources)" = $'worker\tcodex\tdefault'
+record_set a000000000002 chain_root ''
+record_set a000000000002 parent a000000000099
+check 'stale parent pane cannot join replacement root' test "$(query --from renamed-interface worker --sources)" = $'worker\tcodex\tdefault'
+record_set a000000000002 parent a000000000001
+record_set a000000000001 chain_active broken
+check 'malformed active fails query without output' reject --from renamed-interface worker
+chain_profile_find_root %0
+check 'find root permits repairing malformed active' test "$chain_profile_root" = a000000000001
+chain_profile_publish a000000000001 "$blob"
+# Expanded by the subprocess shell.
+# shellcheck disable=SC2016
+check 'invalid publication keeps previous selection' bash -c '. "$1/lib.sh"; . "$1/tmux-agents-chain-profile.sh"; ! chain_profile_publish a000000000001 broken' _ "$B"
+check 'failed publication preserved active' test "$(query --from renamed-interface worker)" = extra
+# Validation consumes canonical rows and emits no data, even for literal argv.
+# Literal shell syntax is profile data.
+# shellcheck disable=SC2016
+rows="$(for role in "${CHAIN_ROLES[@]}"; do printf '%s\tcodex\t%s\n' "$role" '--flag "quoted" $VALUE {name}'; done)"
+check 'canonical validation is silent' test "$(printf '%s\n' "$rows" | chain_profile_validate_rows)" = ''
+if printf '%s\n' "$rows" | sed 's/researcher\tcodex/researcher\tmissing-agent/' | chain_profile_validate_rows >"$tmp/out" 2>"$tmp/err"; then check 'unknown last row rejected' false; fi
+check 'validation error has no stdout' test ! -s "$tmp/out"
+if { printf '%s\n' "$rows"; printf '\000'; } | chain_profile_validate_rows >"$tmp/out" 2>"$tmp/err"; then check 'NUL rejected before bash' false; fi
+check 'NUL diagnostic available' test -s "$tmp/err"
+# Catalog selection is offline, freezes one complete definition, and never
+# falls back to inherited rows when an explicit default is broken.
+(
+  unset TMUX TMUX_PANE
+  export PATH="$tmp/no-server:$PATH"
+  mkdir -p "$XDG_CONFIG_HOME/tmux-agents/chain-profiles"
+  printf '%s\n' "$rows" > "$XDG_CONFIG_HOME/tmux-agents/chain-profiles/saved.tsv"
+  # shellcheck disable=SC2119
+  chain_options_parse
+  chain_profile_select saved
+  # Role variables are filled dynamically by the shared selector.
+  # shellcheck disable=SC2154
+  check 'offline named selection loads complete rows' test "$chain_profile_name|$chain_researcher" = 'saved|codex'
+  first_revision="$chain_profile_revision"
+  chain_profile_select saved
+  check 'reapplying same name creates fresh revision' test "$chain_profile_revision" != "$first_revision"
+  printf 'saved\n' > "$XDG_CONFIG_HOME/tmux-agents/chain-profiles/default"
+  chain_profile_select
+  check 'offline default selects saved name' test "$chain_profile_name" = saved
+  printf 'missing\n' > "$XDG_CONFIG_HOME/tmux-agents/chain-profiles/default"
+  if chain_profile_select >"$tmp/out" 2>"$tmp/err"; then check 'missing default refuses fallback' false; fi
+  check 'failed default emits no selection' test -z "$chain_profile_blob"
+  rm "$XDG_CONFIG_HOME/tmux-agents/chain-profiles/default"
+  chain_profile_select
+  check 'no default returns legacy empty selection' test -z "$chain_profile_blob"
+  check 'offline selection never contacts tmux' test ! -e "$CHAIN_TMUX_CALLS"
+  exit "$fail"
+) || fail=1
 if TMUX="$tmp/missing-socket,1,0" query >"$tmp/out" 2>"$tmp/err"; then check 'inaccessible socket fails' false; fi
 check 'inaccessible socket has no stdout' test ! -s "$tmp/out"
 check 'inaccessible socket explains failure' test -s "$tmp/err"
