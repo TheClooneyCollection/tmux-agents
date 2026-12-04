@@ -22,6 +22,8 @@ referenced SHAs. At most 100 branch document paths are returned. Missing repos
 produce no commits. Crew combines log authors with live and closed tagged agents;
 `first`/`last` are observed Unix times (0 if unknown), `entries` counts authored
 log entries, and live state/activity takes precedence. Closed agents are `gone`.
+Only panes eligible under the [board visibility rules](overview.md#mission-board)
+contribute live crew fields. Stored crew and log entries remain available.
 `needs_you` is true for `needs-decision` missions or waiting crew; `ask` is their
 latest decision-request/needs-decision text, otherwise empty.
 
@@ -33,7 +35,7 @@ status, owner, title, timestamps and full `log` lines) and live `agents` trees
 with `children`, pane, name, parent, kind, model, project, role, status and activity.
 Each agent also has `mission` (its pane tag) and `board_mission` (its displayed
 mission, including inherited membership). Mission records include `owner_live`
-and `tagged_live` booleans, plus numeric `helpers` and `helper_limit`, shared
+and `tagged_live` booleans for visible panes, plus numeric `helpers` and `helper_limit`, shared
 with `mission show`: cumulative helper spawns (excluding the interface), with
 `@tmux_agents_interface_limit` defaulting to 5. TUI and web interface names show
 `(N/LIMIT agents)` and a subtle bold `full` when N reaches or exceeds the limit.
