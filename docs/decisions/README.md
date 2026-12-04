@@ -7,6 +7,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 | Date | Decision |
 | --- | --- |
 | 2026-12-04 | [Explicit window and pane markers on mission boards](2026-12-04-board-hidden-markers.md) |
+| 2026-12-04 | [Named chain configuration profiles](2026-12-04-named-chain-profiles.md) |
 | 2026-12-03 | [Tolerate unstarted macOS suite cancellations](2026-12-03-ci-unqueued-macos.md) |
 | 2026-12-03 | [Auto-log mission reports](2026-12-03-auto-log-reports.md) |
 | 2026-12-03 | [Skip heavy CI for documentation-only changes](2026-12-03-ci-docs-gate.md) |
