@@ -8,19 +8,38 @@ use File::Spec;
 my %board_git_reads;
 sub board_git_read {
  my ($repo,@args)=@_;
- return '' unless -d $repo;
- my $key=join "\0",$repo,@args;
+ return board_git_read_input($repo,undef,@args) // '';
+}
+
+sub board_git_read_input {
+ my ($repo,$input,@args)=@_;
+ return undef unless -d $repo;
+ my $key=join "\0",$repo,defined($input) ? (1,$input) : (0),@args;
  return $board_git_reads{$key} if exists $board_git_reads{$key};
+ my ($reader,$writer);
+ if (defined $input) { pipe($reader,$writer) or return undef; }
  my $pid=open(my $pipe,'-|');
- return '' unless defined $pid;
+ return undef unless defined $pid;
  if (!$pid) {
   open STDERR,'>','/dev/null' or exit 1;
+  if (defined $input) {
+   close $writer;
+   open STDIN,'<&',$reader or exit 1;
+   close $reader;
+  }
   $ENV{GIT_TERMINAL_PROMPT}=0; $ENV{GIT_OPTIONAL_LOCKS}=0;
   exec 'git','--no-pager','-C',$repo,@args;
   exit 1;
  }
+ close $reader if defined $input;
  my $out=''; my $ok=eval {
   local $SIG{ALRM}=sub { die "git timeout\n" }; alarm 2;
+  if (defined $input) {
+   # At most 20 short revision expressions, well below the pipe capacity.
+   local $SIG{PIPE}='IGNORE';
+   print {$writer} $input or die "git input\n";
+   close $writer or die "git input\n";
+  }
   while (1) {
    my $n=sysread($pipe,my $chunk,8192);
    die "git read\n" unless defined $n;
@@ -32,13 +51,13 @@ sub board_git_read {
   alarm 0; 1;
  };
  alarm 0;
- unless ($ok) { kill 'KILL',$pid; close $pipe; waitpid($pid,0); return ''; }
+ unless ($ok) { kill 'KILL',$pid; close $pipe; waitpid($pid,0); return undef; }
  $out =~ s/\n$//;
  return $board_git_reads{$key}=$out;
 }
 
 sub board_git_data {
- my ($repo,$branch,$entries,$state)=@_;
+ my ($repo,$branch,$entries,$state,$slot)=@_;
  return {commits=>[],docs=>[]} unless $repo && -d $repo;
  # Refs are validated independently before use as revisions; names never become options.
  my $head=board_git_read($repo,'rev-parse','--verify','--end-of-options',($branch || 'HEAD'). '^{commit}');
@@ -60,9 +79,13 @@ sub board_git_data {
   }
   last if @mentioned>=20;
  }
- my $key=sha256_hex(join "\0",$repo,$head,$base,@mentioned);
+ # Include branch presence: an empty branch suppresses the branch history.
+ my $key=sha256_hex(join "\0",$repo,$branch,$head,$base,@mentioned);
  my $dir="$state/board-git";
- my $file="$dir/".sha256_hex(join "\0",$repo,$branch).'.json';
+ # One replaceable slot per mission, including when its repo/branch changes.
+ # Keep the legacy repo/branch fallback for callers without a mission identity.
+ $slot//=join "\0",$repo,$branch;
+ my $file="$dir/".sha256_hex("slot\0$slot").'.json';
  if (open my $fh,'<',$file) {
   local $/; my $cached=eval { JSON::PP->new->decode(<$fh>) }; close $fh;
   return $cached->{data} if $cached && ($cached->{key}//'') eq $key;
@@ -82,9 +105,27 @@ sub board_git_data {
  if ($branch && $base =~ /^[0-9a-f]{40,64}$/ && $base ne $head) {
   $parse->(board_git_read($repo,'-c','core.quotePath=false','log','-50','--format=COMMIT%x09%H%x09%ct%x09%s','--name-only',"$base..$head",'--'),1);
  }
- for my $ref (@mentioned) {
-  last if @commits>=50;
-  $parse->(board_git_read($repo,'show','-s','--format=COMMIT%x09%H%x09%ct%x09%s',"$ref\^{commit}",'--'),0);
+ if (@mentioned && @commits<50) {
+  # cat-file reports missing/ambiguous/non-commit refs individually, so one bad
+  # mention cannot discard the valid ones as it would in a multi-ref show.
+  my $resolved=board_git_read_input($repo,join('',map { "$_\^{commit}\n" } @mentioned),
+   'cat-file','--batch-check=%(objectname) %(objecttype)');
+  my $text;
+  if (defined $resolved) {
+   my @refs=map { /^([0-9a-f]{40,64}) commit$/ ? $1 : () } split /\n/,$resolved;
+   $text=@refs ? board_git_read_input($repo,undef,'show','-s',
+    '--format=COMMIT%x09%H%x09%ct%x09%s',@refs,'--') : '';
+  }
+  if (defined $text) {
+   $parse->($text,0);
+  } else {
+   # Batch timeout, output limit or process failure must not discard good
+   # neighbours. Restore the original per-ref limits only on this slow path.
+   for my $ref (@mentioned) {
+    last if @commits>=50;
+    $parse->(board_git_read($repo,'show','-s','--format=COMMIT%x09%H%x09%ct%x09%s',"$ref\^{commit}",'--'),0);
+   }
+  }
  }
  my $data={commits=>\@commits,docs=>\@docs};
  eval {
