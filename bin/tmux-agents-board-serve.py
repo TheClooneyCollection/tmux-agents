@@ -228,7 +228,7 @@ async function refresh(){
  try{const response=await fetch('/board.json?'+params,{cache:'no-store'});if(!response.ok)throw new Error('Board unavailable');const data=await response.json();if(!current())return;
  startProject=data.start_project||'';projectIndex=data.project_index||[];hiddenProjects=data.projects_without_missions||0;
  const first=!initialized;if(first){initialized=true;restoring=true;readURL();restoring=false;}
- snapshot=data;loadState.hidden=true;paintScope();redraw();await restoreDossier();if(!current()&&!first)return;if(first)commit('replace');
+ snapshot=data;loadState.hidden=true;paintScope();refreshPicker();redraw();await restoreDossier();if(!current()&&!first)return;if(first)commit('replace');
  status.textContent='Updated '+new Date().toLocaleTimeString()+' · refreshes every 3 seconds';}
  catch(error){if(current()){const message=snapshot?'Refresh failed; retrying in 3 seconds.':'Could not load missions; retrying in 3 seconds.';status.textContent=snapshot?message:'';if(!snapshot){loadState.className='';loadState.textContent=message;}}}
  finally{clearTimeout(slow);status.className='';refreshing=false;if(!current())refresh();}
@@ -250,11 +250,21 @@ function pickerRows(list){
  b.addEventListener('click',()=>{changeScope('project',p.project);document.querySelector('#pick').focus({preventScroll:true});});li.append(b);ul.append(li);}
  return shown.length?ul:node('p',`No project matches “${pickerFilter}”`,'pmatch');
 }
+function refreshPicker(){
+ if(!pickerOpen)return;
+ const pop=document.querySelector('#picker').querySelector('.popover');if(!pop)return;
+ const body=pop.querySelector('.pbody'),footer=pop.querySelector('.pfoot'),focused=document.activeElement?.dataset?.project,scroll=body.scrollTop;
+ let filter=pop.querySelector('.pfilter');
+ // Keep an existing input even if the list shrinks, preserving text and caret.
+ if(!filter&&projectIndex.length>8){filter=node('input',undefined,'pfilter');filter.type='search';filter.placeholder='Filter projects';filter.setAttribute('aria-label','Filter projects');filter.addEventListener('input',()=>{pickerFilter=filter.value;refreshPicker();});pop.querySelector('.psearch').append(filter);}
+ pop.querySelector('.psearch').hidden=!filter;
+ body.replaceChildren(pickerRows(pickable()));footer.textContent=hiddenProjects?`${hiddenProjects} project${hiddenProjects===1?'':'s'} without missions not listed`:'';footer.hidden=!hiddenProjects;
+ if(focused){([...pop.querySelectorAll('.prow')].find(e=>e.dataset.project===focused)||filter||pop.querySelector('.prow')||document.querySelector('#pick')).focus({preventScroll:true});}
+ body.scrollTop=scroll;positionPicker();
+}
 function openPicker(){
- pickerOpen=true;pickerFilter='';paintScope();const host=document.querySelector('#picker'),pop=node('div',undefined,'popover'),list=pickable(),body=node('div');body.style.cssText='overflow:auto;min-height:0';pop.setAttribute('role','dialog');pop.setAttribute('aria-label','Select project');pop.append(node('h2','Select project'));
- const fill=()=>body.replaceChildren(pickerRows(list));if(list.length>8){const f=node('input',undefined,'pfilter');f.type='search';f.placeholder='Filter projects';f.setAttribute('aria-label','Filter projects');f.addEventListener('input',()=>{pickerFilter=f.value;fill();});pop.append(f);}fill();pop.append(body);
- if(hiddenProjects)pop.append(node('p',`${hiddenProjects} project${hiddenProjects===1?'':'s'} without missions not listed`,'pfoot'));
- host.replaceChildren(pop);positionPicker();(pop.querySelector('.pfilter')||pop.querySelector('[aria-checked=true]')||pop.querySelector('.prow'))?.focus({preventScroll:true});
+ pickerOpen=true;pickerFilter='';paintScope();const host=document.querySelector('#picker'),pop=node('div',undefined,'popover'),body=node('div',undefined,'pbody');body.style.cssText='overflow:auto;min-height:0';pop.setAttribute('role','dialog');pop.setAttribute('aria-label','Select project');pop.append(node('h2','Select project'),node('div',undefined,'psearch'),body,node('p',undefined,'pfoot'));
+ host.replaceChildren(pop);refreshPicker();(pop.querySelector('.pfilter')||pop.querySelector('[aria-checked=true]')||pop.querySelector('.prow'))?.focus({preventScroll:true});
 }
 function closePicker(refocus=true){if(!pickerOpen)return;pickerOpen=false;document.querySelector('#picker').replaceChildren();paintScope();if(refocus)document.querySelector('#pick').focus({preventScroll:true});}
 function projectEmpty(known){const box=node('section',undefined,'empty-state');box.append(node('h2',known?`No missions in ${scopeProject} yet`:`No project named ${scopeProject}`),node('p',known?'Missions show up here once an agent in this project runs “tmux-agents mission add”.':'It may have been renamed, or this link came from another machine.'));const acts=node('div',undefined,'acts');for(const [label,action] of [['Select project',openPicker],['Running',()=>changeScope('running')],['All projects',()=>changeScope('all')]]){const b=node('button',label,label==='Select project'?'primary':'');b.addEventListener('click',e=>{e.stopPropagation();action();});acts.append(b);}box.append(acts);return box;}
