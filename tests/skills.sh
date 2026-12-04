@@ -86,5 +86,18 @@ assert 'prefix_rule(pattern=["tmux-shell", "--from"], decision="allow")' in rule
 assert 'prefix_rule(pattern=["tmux-shell"], decision="allow")' not in rules, "unrestricted Codex shell permission"
 assert 'prefix_rule(pattern=["tmux-agents", "chain-config"], decision="allow")' in rules, "missing chain-config query permission"
 assert 'prefix_rule(pattern=["tmux-agents", "chain-config", "set"], decision="prompt")' in rules, "chain-config writes must prompt"
-print("ok    shell permissions require --from; chain-config writes require approval")
+for verb in ['list', 'show', 'default']:
+    assert f'prefix_rule(pattern=["tmux-agents", "chain-profile", "{verb}"], decision="allow")' in rules
+assert 'prefix_rule(pattern=["tmux-agents", "chain-profile"], decision="allow")' not in rules
+ask = json.loads((root / "integrations/claude/settings.json").read_text())["permissions"]["ask"]
+for verb in ['save', 'delete', 'use']:
+    assert f'prefix_rule(pattern=["tmux-agents", "chain-profile", "{verb}"], decision="prompt")' in rules
+    assert f'Bash(tmux-agents chain-profile {verb}:*)' in ask
+for verb in ['set', 'clear']:
+    assert f'prefix_rule(pattern=["tmux-agents", "chain-profile", "default", "{verb}"], decision="prompt")' in rules
+    assert f'Bash(tmux-agents chain-profile default {verb}:*)' in ask
+assert "Bash(tmux-agents chain-profile:*)" not in allow
+assert "Bash(tmux-agents chain-profile default:*)" not in allow
+assert "Bash(tmux-agents chain-profile default)" in allow
+print("ok    shell permissions require --from; profile mutations require approval")
 PYRULES

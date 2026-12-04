@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Manage saved complete role definitions and switch a live root's future roles.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/lib.sh"
+usage() {
+  echo 'usage: tmux-agents chain-profile save NAME FILE|-'
+  echo '       tmux-agents chain-profile list|show NAME|delete NAME'
+  echo '       tmux-agents chain-profile default [set NAME|clear]'
+  echo '       tmux-agents chain-profile use NAME [--from MAIN]'
+}
+command="${1:-}"
+[ "$#" = 0 ] || shift
+case "$command" in
+  -h|--help|'') usage; exit 0 ;;
+  list|show|save|delete) exec perl "$here/tmux-agents-chain-profile-store.pl" "$command" "$@" ;;
+  default)
+    case "${1:-}" in
+      '') [ "$#" = 0 ] || die 'unexpected empty argument'; command=default ;;
+      set|clear) command="default-$1"; shift ;;
+      *) die 'usage: chain-profile default [set NAME|clear]' ;;
+    esac
+    exec perl "$here/tmux-agents-chain-profile-store.pl" "$command" "$@" ;;
+  --validate-rows)
+    [ "$#" = 0 ] || die 'validator takes rows only on stdin'
+    . "$here/tmux-agents-chain-profile.sh"
+    chain_profile_validate_rows
+    exit ;;
+  use) ;;
+  *) die "unknown chain-profile command '$command'" ;;
+esac
+[ "$#" -ge 1 ] && [ -n "$1" ] || die 'use requires NAME [--from MAIN]'
+name="$1"; shift
+FROM_PANE=''
+if [ "$#" -gt 0 ]; then
+  [ "$#" = 2 ] && [ "$1" = --from ] && [ -n "$2" ] || die 'use requires NAME [--from MAIN]'
+  FROM_PANE="$2"
+fi
+[ -n "$FROM_PANE" ] || trusted_pane || die 'untrusted pane: pass --from MAIN'
+require_tmux
+if [ -n "$FROM_PANE" ]; then
+  case "$FROM_PANE" in %*) ;; *) [ -n "$(find_pane "$FROM_PANE")" ] || die "no agent named '$FROM_PANE'" ;; esac
+fi
+pane="$(self_pane)"
+if trusted_pane; then
+  [ "$pane" = "${TMUX_PANE:-}" ] || die 'can only switch your own root main'
+fi
+check_main() {
+  pane_alive "$pane" && [ -n "$(pane_name "$pane")" ] || die 'requires a live named root main'
+  [ "$(tmux display-message -p -t "$pane" '#{pane_dead}')" != 1 ] || die 'requires a live root main'
+  require_agent_pane "$pane"
+  [ -z "$(tmux show-option -pqv -t "$pane" @parent)" ] || die 'only a root main can switch profiles'
+  [ "$(tmux show-option -pqv -t "$pane" @role)" = main ] || die 'requires explicit role main'
+}
+check_main
+. "$here/tmux-agents-chain-profile.sh"
+chain_profile_find_root "$pane" || die 'cannot verify chain root'
+root="$chain_profile_root"
+[ -n "$root" ] && [ "$(pane_agent_id "$pane")" = "$root" ] || die 'caller is not the chain root'
+# No inherited overrides: use always selects exactly the saved definition.
+# shellcheck disable=SC2119
+chain_options_parse
+chain_profile_select "$name" || exit 1
+[ -n "$chain_profile_blob" ] || die 'profile selection is empty'
+selected_blob="$chain_profile_blob" selected_name="$chain_profile_name" selected_revision="$chain_profile_revision"
+check_main
+chain_profile_find_root "$pane" || die 'chain identity changed during selection'
+[ "$chain_profile_root" = "$root" ] && [ "$(pane_agent_id "$pane")" = "$root" ] || die 'chain identity changed during selection'
+chain_profile_publish "$root" "$selected_blob" || die 'could not publish profile'
+printf '%s\t%s\t%s\n' "$root" "$selected_name" "$selected_revision"

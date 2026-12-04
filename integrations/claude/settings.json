@@ -14,7 +14,17 @@
       "Bash(tmux-rename --from:*)",
       "Bash(tmux-agents chain-config:*)",
       "Bash(tmux-agents main-sequence:*)",
-      "Bash(tmux-agents chain:*)"
+      "Bash(tmux-agents chain:*)",
+      "Bash(tmux-agents chain-profile list:*)",
+      "Bash(tmux-agents chain-profile show:*)",
+      "Bash(tmux-agents chain-profile default)"
+    ],
+    "ask": [
+      "Bash(tmux-agents chain-profile save:*)",
+      "Bash(tmux-agents chain-profile delete:*)",
+      "Bash(tmux-agents chain-profile use:*)",
+      "Bash(tmux-agents chain-profile default set:*)",
+      "Bash(tmux-agents chain-profile default clear:*)"
     ]
   }
 }
