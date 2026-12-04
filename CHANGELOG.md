@@ -4,6 +4,8 @@
 
 - Batch board Git commit lookups, preserve valid commits when a batch fails, and keep one replaceable cache per mission so shared branches and changing inputs do not evict each other or grow the cache.
 
+- Add named chain profiles with complete role and argument presets, a separate default for new chains, and live switching for future role launches; status separates active choices from each agent’s recorded launch settings.
+
 - Let ci-ok tolerate macOS suite shards cancelled before getting a runner, logging each exception while preserving failures for executed shards and all other jobs.
 
 - Mark reports with hoverable dots on board Timeline bars and distinguish mission history log kinds, keeping legacy progress entries styled as status.
