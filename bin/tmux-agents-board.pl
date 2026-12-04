@@ -316,7 +316,8 @@ for my $mission (ordered_missions(@missions)) {
 }
 for my $pane (keys %agents) {
  my $tag=$agents{$pane}{mission};
- next unless $tag && !$tag_projects{$pane}{$project} && $placement{$pane}{$project};
+ # Saved owner roots can place the entire tree outside the project directory.
+ next unless $tag && !$tag_projects{$pane}{$project};
  my $p=$pane; my %seen; my $crossed_hidden=0;
  while (exists($original_projects{$p}) && !$seen{$p}++) {
   my $r=$inventory{$p};

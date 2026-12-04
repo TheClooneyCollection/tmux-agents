@@ -180,6 +180,46 @@ if case in ('all','legacy'):
  for pane_id in (middle,grand,unrelated): t('kill-pane','-t',pane_id)
  setup('%0','owner')
  print('PASS: original legacy-owner roots survive filtered intermediate panes')
+if case in ('all','foreign_legacy'):
+ # Every pane can live outside A: the saved owner, not any cwd/session marker,
+ # establishes A's original mission root. Only a real ancestral link restores it.
+ option('%0','idle',key='@state')
+ owner=pane('foreign-owner',tmp/'beta'); option(owner,'idle',key='@state')
+ middle=pane('foreign-middle',tmp/'beta',owner); option(middle,'idle',key='@state')
+ grand=pane('foreign-grand',tmp/'beta',middle,'M1')
+ record=mission('alpha',owner='foreign-owner'); saved=record.read_bytes()
+ for view in ((),('--projects',),('--running',)):
+  p=project('alpha',*view)
+  assert next(a for a in flat(p['agents']) if a['pane']==grand)['board_mission']=='M1',p
+ option(middle,'true')
+ for view in ((),('--projects',),('--running',)):
+  p=project('alpha',*view); live={a['pane']:a for a in flat(p['agents'])}
+  assert grand in live and live[grand]['board_mission']=='M1' and live[grand]['parent']=='-',p
+  assert middle not in live and all(a['parent']!=middle for a in live.values()),p
+  assert p['missions'][0]['tagged_live'] and p['missions'][0]['owner_live'],p
+  assert any(c['name']=='foreign-grand' for c in p['missions'][0]['crew']),p
+  text=board(*view); assert 'Stored alpha M1' in text and 'LIVE-foreign-grand' in text,text
+ other=mission('beta',owner='elsewhere'); unrelated=pane('foreign-unrelated',tmp/'beta',tag='M1')
+ p=project('alpha','--projects')
+ assert all(a['pane']!=unrelated for a in flat(p['agents'])),p
+ assert all(c['name']!='foreign-unrelated' for c in p['missions'][0]['crew']),p
+ # A conflicting ancestor tag must still block recovery, even in the same cwd.
+ option(middle,'M2',key='@mission')
+ p=project('alpha','--projects'); assert all(a['pane']!=grand for a in flat(p['agents'])),p
+ assert all(p['project']!='alpha' or not p['missions'] for p in snapshots('--running'))
+ option(middle,'',key='@mission')
+ assert any(a['pane']==grand for a in flat(project('alpha','--running')['agents']))
+ assert record.read_bytes()==saved
+ for pane_id in (owner,middle,grand):
+  assert t('display-message','-p','-t',pane_id,'#{pane_current_path}')==str((tmp/'beta').resolve())
+  assert t('display-message','-p','-t',pane_id,'#{pane_dead}')=='0'
+ option(middle)
+ p=project('alpha','--running'); a=next(a for a in flat(p['agents']) if a['pane']==grand)
+ assert a['parent']==middle and a['board_mission']=='M1',p
+ for f in (record,other): f.unlink()
+ for pane_id in (owner,middle,grand,unrelated): t('kill-pane','-t',pane_id)
+ setup('%0','owner')
+ print('PASS: saved legacy roots recover descendants with no project cwd or session placement')
 if case in ('all','links'):
  # Preserve the baseline last-link project assignment and its stored empty peer.
  shared=t('new-session','-d','-s','agents-alpha','-c',str(tmp/'alpha'),'-P','-F','#{pane_id}',str(tmp/'bin/codex'))
