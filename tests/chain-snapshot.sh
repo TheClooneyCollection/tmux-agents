@@ -222,6 +222,39 @@ check 'first worker actual argv' suffix_is "$first" --model A-worker
 main_pid="$(tmux display -p -t "$named" '#{pane_pid}')"
 interface_pid="$(tmux display -p -t "$interface" '#{pane_pid}')"
 first_pid="$(tmux display -p -t "$first" '#{pane_pid}')"
+# A named caller cannot lend its role env to a different legacy receiving root.
+# Newly launched legacy roots retain complete startup rows in one root field.
+legacy_root="$(TMUX_AGENTS_CODEX_HOMES="extra=$tmp/legacy-account" TMUX_AGENTS_CHAIN_WORKER=extra TMUX_AGENTS_CHAIN_WORKER_ARGS='--model legacy-captured' "$B/tmux-agents" start chain "$tmp/project" --target work --main codex)"
+check 'legacy receiver with a complete snapshot starts' wait_ready "$legacy_root"
+legacy_name="$(pane_name "$legacy_root")" legacy_id="$(pane_agent_id "$legacy_root")"
+check 'complete legacy root stores one snapshot' test -n "$(record_get "$legacy_id" chain_legacy)"
+tmux set-option -p -t %0 @role main
+record_set "$(pane_agent_id %0)" kind codex
+tmux set-option -g @tmux_agents_chain_worker codex
+tmux set-option -g @tmux_agents_chain_worker_args '--model legacy-option'
+add_peer "$named" %0; add_peer %0 "$named"
+add_peer "$named" "$legacy_root"; add_peer "$legacy_root" "$named"
+while IFS= read -r entry; do
+  case "$entry" in TMUX_AGENTS_CHAIN_*=*) export "${entry?}" ;; esac
+done <"$SPAWN_ARGS_LOG/${named#%}.env"
+"$B/tmux-spawn" --from "$named_name" --for main --role worker --name legacy-option-owner </dev/null >"$tmp/spawn"
+legacy_child="$(pane_of codex-project-legacy-option-owner)"
+check 'named caller can spawn for pre-upgrade legacy root' wait_ready "$legacy_child"
+check 'pre-upgrade receiver uses legacy option argv' suffix_is "$legacy_child" --model legacy-option
+"$B/tmux-spawn" --from "$named_name" --for "$legacy_name" --role worker --name legacy-snapshot-owner </dev/null >"$tmp/spawn"
+legacy_child="$(pane_of codex-project-legacy-snapshot-owner)"
+check 'named caller can spawn for legacy snapshot root' wait_ready "$legacy_child"
+check 'legacy snapshot receiver retains its original argv' suffix_is "$legacy_child" --model legacy-captured
+check 'legacy snapshot receiver retains its account mapping' test "$(cat "$SPAWN_ARGS_LOG/${legacy_child#%}.home")" = "$tmp/legacy-account"
+check 'legacy child does not duplicate the root snapshot' test -z "$(record_get "$(pane_agent_id "$legacy_child")" chain_legacy)"
+TMUX_AGENTS_CODEX_HOMES="unrelated=$tmp/unrelated" "$B/tmux-spawn" unrelated --from "$named_name" --for "$legacy_name" --role worker --name legacy-unrelated </dev/null >"$tmp/spawn" 2>"$tmp/warning"
+legacy_unrelated="$(pane_of codex-project-legacy-unrelated)"
+check 'cross-owner unrelated explicit account starts' wait_ready "$legacy_unrelated"
+check 'cross-owner unrelated account keeps caller mapping' test "$(cat "$SPAWN_ARGS_LOG/${legacy_unrelated#%}.home")" = "$tmp/unrelated"
+TMUX_AGENTS_CHAIN_WORKER=codex TMUX_AGENTS_CHAIN_WORKER_ARGS='--model same-chain-env' "$B/tmux-spawn" --from "$legacy_name" --role worker --name legacy-same-chain </dev/null >"$tmp/spawn"
+legacy_same="$(pane_of codex-project-legacy-same-chain)"
+check 'ordinary legacy same-chain role starts' wait_ready "$legacy_same"
+check 'ordinary legacy same-chain resolution keeps existing env semantics' suffix_is "$legacy_same" --model same-chain-env
 export TMUX_AGENTS_CODEX_HOMES="extra=$tmp/account-b"
 profile B >"$tmp/B.tsv"
 "$B/tmux-agents-chain-profile" save B "$tmp/B.tsv" >/dev/null
