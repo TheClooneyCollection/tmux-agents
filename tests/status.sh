@@ -11,6 +11,11 @@ cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 unset TMUX TMUX_PANE CLAUDECODE
 export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_PINNED=1
+# Isolate every inherited chain row and account mapping from the calling agent.
+for key in $(env | sed -n 's/^\(TMUX_AGENTS_CHAIN_[A-Z_]*\)=.*/\1/p'); do unset "$key"; done
+unset TMUX_AGENTS_CODEX_HOMES
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
+mkdir -p "$HOME"
 mkdir -p "$tmp/bin" "$tmp/project"
 for agent in claude codex; do
   printf '#!/bin/sh\necho stub-agent\nexec cat\n' > "$tmp/bin/$agent"
@@ -148,4 +153,48 @@ grep -Fq "you: $caller" "$tmp/out"
 grep -q 'literal owner log' "$tmp/out"
 run --from "$caller" "$peer" > "$tmp/out"
 grep -Fq "peer: $peer" "$tmp/out"
+# A live chain reports frozen future rows separately from historical launches.
+. "$here/bin/lib.sh"
+. "$here/bin/tmux-agents-chain-profile.sh"
+tmux set -p -t %0 @role main
+record_set a000000000001 pane %0
+record_set a000000000002 pane %1
+record_set a000000000002 parent a000000000001
+record_set a000000000001 kind codex
+record_set a000000000002 kind codex-profile
+record_set a000000000001 cli_args '--model old-main'
+record_set a000000000001 cli_args_known 1
+record_set a000000000001 chain_launch_profile original
+record_set a000000000001 chain_launch_revision launchA
+record_set a000000000002 cli_args_known 1
+record_set a000000000002 chain_launch_profile original
+record_set a000000000002 chain_launch_revision launchA
+chain_profile_name=future chain_profile_revision=revisionB chain_profile_codex_homes=''
+for role in "${CHAIN_ROLES[@]}"; do
+  printf -v "chain_$role" %s claude
+  printf -v "chain_${role}_args" %s '--model future'
+  printf -v "chain_${role}_source" %s profile:future
+done
+chain_profile_publish a000000000001 "$(_chain_profile_encode)"
+run --from "$caller" > "$tmp/named"
+grep -q '^chain: root=a000000000001 active=future revision=revisionB' "$tmp/named"
+grep -q '^future roles:' "$tmp/named"
+grep -q $'^worker\tclaude\t--model future\tprofile:future' "$tmp/named"
+grep -Fq "$(printf '%%0\t%s\tmain\tcodex\t--model old-main\toriginal\tlaunchA' "$caller")" "$tmp/named"
+grep -Fq "$(printf '%%1\t%s\treviewer\tcodex-profile\t-\toriginal\tlaunchA' "$peer")" "$tmp/named"
+run --from "$caller" "$peer" > "$tmp/named-peer"
+grep -q '^chain:' "$tmp/named-peer"
+grep -Fq "$(printf '%%1\t%s\treviewer\tcodex-profile\t-\toriginal\tlaunchA' "$peer")" "$tmp/named-peer"
+if grep -q $'^%0\t' "$tmp/named-peer"; then exit 1; fi
+record_set a000000000002 cli_args_known ''
+run --from "$caller" > "$tmp/named"
+grep -Fq "$(printf '%%1\t%s\treviewer\tcodex-profile\tunknown' "$peer")" "$tmp/named"
+# A peer connection cannot make an unrelated pane a member.
+record_set a000000000002 parent a000000000099
+run --from "$caller" > "$tmp/named"
+if grep -q $'^%1\t' "$tmp/named"; then exit 1; fi
+# Query uses the same stable-ID checks after a pane identity is replaced.
+tmux set -p -t %0 @agent_id a000000000099
+run --from "$caller" > "$tmp/replaced"
+if grep -q '^chain:' "$tmp/replaced"; then exit 1; fi
 echo 'ok status read-only snapshot, roles, logs, notes, handoff and alias'
