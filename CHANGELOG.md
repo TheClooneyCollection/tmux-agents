@@ -14,6 +14,8 @@
 
 - Add `mission send --base BRANCH` to override the dispatch base and landing target; `--from-parent` keeps the parent starting commit when combined.
 
+- Honor explicit window and pane `@hidden` markers on mission boards while preserving stored mission records, history and document links.
+
 ## v2.9.0 (2026-12-03)
 
 - Show loading and retry states on the web board, keeping existing missions visible during slow refreshes and failures.

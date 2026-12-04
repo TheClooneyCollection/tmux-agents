@@ -12,4 +12,6 @@ Done agents fold by default. An unfinished mission with only done agents keeps i
 
 Press `r` in watch (or use `--running`) to show active work across projects: working, needs-you, permission and message-waiting agents with their ancestors. Missions need active work in a tagged agent or owner tree; idle-only projects disappear.
 
+The terminal, JSON and web boards omit live data from a pane when its window or the pane itself has a local `@hidden` value of `1` or `true`. A window marker covers every pane in that window. Other panes are evaluated at their own locations, including children in other windows. Remove the last applicable marker to show live data again on the next successful refresh. Mission records, history and document links remain available under the usual view rules.
+
 In **Timeline**, bars span first to latest activity in the last hour, hatched ends indicate working agents, diamonds mark decisions, dots mark reports, and rings indicate needs you. Hover over a report dot or decision diamond to read its text. Dossier history distinguishes spawn, status, report, request and note entries; legacy progress entries use the status style.
