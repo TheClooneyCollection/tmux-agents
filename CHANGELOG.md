@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Start chains in the current interactive pane by default, with `--new-window` for a separate window. Keep target, named window and project-picker launches compatible, and label named-profile mains with their main role.
+
 ## v2.10.1 (2026-12-09)
 
 - Keep open web board dossiers visible during refresh and validation, preserving scroll and focus while fresh data arrives and closing missions that disappear.

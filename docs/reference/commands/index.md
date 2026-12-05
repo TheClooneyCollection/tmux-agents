@@ -7,7 +7,7 @@ Agent commands below use actual names for `ME`/`PEER`. See each command's `--hel
 | Command | Purpose |
 | --- | --- |
 | `tmux-agents start AGENT [--role ROLE] [-- AGENT ARGS]` | Launch an independent agent; Claude/Codex have tracking. |
-| `tmux-agents start chain [DIR] [--target session[:index]] [--name NAME] [--main AGENT] [--main-resume ID] [--interface AGENT] [--worker AGENT] [--designer AGENT] [--reviewer AGENT] [--runner AGENT] [--researcher AGENT]` | Start a chain in a new window. |
+| `tmux-agents start chain [DIR] [--new-window] [--profile NAME] [--target session[:index]] [--name NAME] [--main AGENT] [--main-resume ID] [--interface AGENT] [--worker AGENT] [--designer AGENT] [--reviewer AGENT] [--runner AGENT] [--researcher AGENT]` | Start a chain in the current pane or a separate window. |
 | `tmux-agents chain [DIR]` | Pick or launch a project chain. |
 | `tmux-agents main-sequence` | Open or edit configured project windows. |
 | `tmux-connect [target] [--as NAME] [--all]` | User's connection picker or direct target. |

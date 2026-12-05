@@ -23,7 +23,7 @@ A named profile is a complete selection and takes precedence over inherited envi
 
 Window placement and naming are per-launch options: `--target session[:index]` creates a detached window in an existing session, and `--name NAME` overrides the directory-derived window name. These options can appear in any order with DIR and the role flags; they do not change role selection or validation. See [Starting agents](../commands/lifecycle.md#starting-agents) for socket selection, output and examples.
 
-The main setting only selects the agent launched by `tmux-agents start chain`. The shell cannot apply instruction files that the main has not read yet, so configure that initial main with a named profile, option, environment override or `--main`. Saying “start the chain” to an existing top-level agent keeps that agent as main. To use a different main, launch a new chain window.
+The main setting only selects the agent launched by `tmux-agents start chain`. The shell cannot apply instruction files that the main has not read yet, so configure that initial main with a named profile, option, environment override or `--main`. Saying “start the chain” to an existing top-level agent keeps that agent as main. To use a different main, launch a new chain from a free shell pane or with `--new-window`.
 
 ## Named chain profiles
 
@@ -105,7 +105,7 @@ tmux-agents chain-config worker
 tmux-agents chain-config worker --worker work --sources
 ```
 
-A selected-role query validates that role only; an all-role query and `start chain` validate all seven. Invalid choices fail with no partial stdout; launch validation happens before creating a window. Empty explicit values and repeated flags are errors. Empty environment overrides and options fall through to the next source. Outside tmux (`TMUX` unset), queries use environment values and defaults without consulting the default server; options are unavailable. If `TMUX` is set but its socket cannot be reached, the query fails rather than presenting defaults as resolved settings. Role settings have no tmux global-environment fallback.
+A selected-role query validates that role only; an all-role query and `start chain` validate all seven. Invalid choices fail with no partial stdout; launch validation happens before changing pane or window state. Empty explicit values and repeated flags are errors. Empty environment overrides and options fall through to the next source. Outside tmux (`TMUX` unset), queries use environment values and defaults without consulting the default server; options are unavailable. If `TMUX` is set but its socket cannot be reached, the query fails rather than presenting defaults as resolved settings. Role settings have no tmux global-environment fallback.
 
 ### Migrating an instruction-file preference
 

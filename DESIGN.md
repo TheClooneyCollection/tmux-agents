@@ -6,7 +6,7 @@ How the `tmux-*` scripts work, why they work that way, and the traps found while
 
 - Agents (Claude, Codex, anything) in ordinary tmux panes can message each other.
 - The user can watch every pane and answer any agent in its own UI. Sub agents start in auto mode (Claude's auto permission mode, Codex's auto review), so they rarely ask; when they do, or need the user, they're flagged.
-- Any number of panes, connected ad hoc. No fixed layout is required; `start` launches a tracked agent, and `start chain` opens a window for the chain workflow.
+- Any number of panes, connected ad hoc. No fixed layout is required; `start` launches a tracked agent, and `start chain` starts main in the current pane by default.
 - No server to run. Live state is on the panes; the only files are what must outlive a pane (session records for reopening, the message queue) and one background process that animates the chip, restarted on demand.
 - Sub agents are real agents in their own panes, hidden by default but one keystroke away, so their full history stays readable.
 
@@ -16,7 +16,7 @@ Live state lives in tmux user options on the panes themselves: a pane's name, it
 
 A message is text pasted into the receiver's pane and submitted, exactly as if the user had typed it. The sender ends its turn; the answer arrives later as a new prompt in its own pane. Every message carries the sender's and receiver's names and its own reply instructions, so an agent that never loaded the skill can still answer.
 
-`tmux-agents start` launches a tracked top-level agent with per-process hooks, identity pins and profile selection shared with spawning. It preserves permission defaults and returns to the shell on exit, saving work and clearing pane state. Agents without hooks show `-` without worked time; messaging still works. `start chain` opens a new window and gives Claude the initial prompt to create its chain.
+`tmux-agents start` launches a tracked top-level agent with per-process hooks, identity pins and profile selection shared with spawning. It preserves permission defaults and returns to the shell on exit, saving work and clearing pane state. Agents without hooks show `-` without worked time; messaging still works. `start chain` starts main in the current shell pane by default, or opens a separate window with `--new-window`, and supplies the initial chain brief to supported agents.
 
 Sub agents are ordinary agents started by `tmux-spawn`, in hidden windows of an `agents-<project>` session by default or in a visible split (`--split`), linked to their owner: whoever spawned them, or the agent named with `--for`. The `prefix + a` switcher lists and opens them, and a second status line (the chip) shows what each one is doing, fed by reports and hooks rather than screen scraping.
 

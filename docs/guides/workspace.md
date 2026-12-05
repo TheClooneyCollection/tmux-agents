@@ -22,7 +22,7 @@ tmux-agents chain
 tmux-agents chain-config --args --sources
 ```
 
-- `start` runs in the current pane; `start chain` creates a window.
+- `start` and `start chain` run in the current pane; `start chain --new-window` opens a separate window.
 - `chain` opens a project picker. Configure a scan root if you want it to find repositories beyond your saved projects.
 - Tell an existing agent “start the chain” to keep that agent as main.
 - Check `chain-config` before launching to see which agents and model arguments each role uses.
