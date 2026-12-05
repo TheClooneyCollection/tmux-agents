@@ -44,7 +44,7 @@ tmux -L "$sock" set -g default-shell /bin/sh
 . "$here/tests/helpers/cleanup.sh"
 # shellcheck disable=SC2329
 cleanup() { local status=$?; if [ "$status" != 0 ]; then
-  cat "$tmp/warn" "$tmp/command-warnings" 2>/dev/null || true
+  cat "$tmp/warn" "$tmp/command-warnings" "$tmp/picker-error" 2>/dev/null || true
   tmux -L "$sock" list-windows -a 2>/dev/null || true
 fi
 cleanup_test_server || return; rm -rf "$tmp"; }
@@ -120,6 +120,47 @@ if tmux has-session -t =option-session 2>/dev/null; then exit 1; fi
 echo 'PASS session/config env precedence and resume pass-through'
 tmux set -gu @tmux_agents_projects_config
 tmux set -gu @tmux_agents_main_sequence_session
+# An untargeted picker always opens and focuses a new project window, even
+# though plain start chain now defaults to the invoking terminal's pane.
+origin="$(tmux display -p -t test:0 '#{pane_id}')"
+tmux select-window -t "$origin"
+mkdir -p "$tmp/picker saved"
+(cd "$tmp/picker saved" && TMUX_MAIN_SEQUENCE_SOCKET='' TMUX_PANE="$origin" "$B/tmux-agents" chain --filter "$tmp/picker saved") > "$tmp/pane" 2> "$tmp/picker-error"
+pane="$(cat "$tmp/pane")"
+[[ "$pane" =~ ^%[0-9]+$ ]]
+[ "$(wc -l < "$tmp/pane" | tr -d ' ')" = 1 ]
+[ "$pane" != "$origin" ]
+[ "$(tmux display -p -t test '#{pane_id}')" = "$pane" ]
+[ "$(tmux display -p -t "$pane" '#{pane_current_path}')" = "$tmp/picker saved" ]
+wait_file "$tmp/$pane.args"
+tmux capture-pane -p -t "$pane" | grep -q 'FAKE claude'
+grep -Fq "'$tmp/picker saved'" "$new_config"
+echo 'PASS untargeted picker returns a distinct focused usable pane and saves its project'
+
+# Named socket routing and the saved named default also apply without a target.
+for role in main designer interface worker reviewer runner researcher; do
+  printf '%s\tcodex\t--model picker-%s\n' "$role" "$role"
+done > "$tmp/picker-profile.tsv"
+"$B/tmux-agents" chain-profile save picker-default "$tmp/picker-profile.tsv" >/dev/null
+"$B/tmux-agents" chain-profile default set picker-default >/dev/null
+origin="$(tmux display -p '#{pane_id}')"
+picker_session="$(tmux display -p '#{session_id}')"
+"$B/tmux-agents" chain --filter "$tmp/picker saved" --no-save > "$tmp/pane" 2> "$tmp/picker-error"
+pane="$(cat "$tmp/pane")"
+[[ "$pane" =~ ^%[0-9]+$ ]]
+[ "$pane" != "$origin" ]
+[ "$(tmux display -p -t "$picker_session" '#{pane_id}')" = "$pane" ]
+wait_file "$tmp/$pane.args"
+tmux capture-pane -p -t "$pane" | grep -q 'FAKE codex'
+python3 - "$tmp/$pane.args" <<'PYARGS'
+import sys
+args = open(sys.argv[1], 'rb').read().split(b'\0')[:-1]
+assert [b'--model', b'picker-main'] == args[-3:-1], args
+assert b'Named profile picker-default' in args[-1], args
+PYARGS
+"$B/tmux-agents" chain-profile default clear >/dev/null
+echo 'PASS untargeted named-socket picker launches the saved named default main'
+
 # Picker includes field-carrying paths and default current directory, no implicit scan.
 "$B/tmux-agents" chain --filter 'two words' --no-save --target test --name picked > "$tmp/pane" 2>/dev/null
 pane="$(cat "$tmp/pane")"

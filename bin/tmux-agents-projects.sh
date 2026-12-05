@@ -34,7 +34,7 @@ projects_canonical() {
 }
 projects_start_chain() {
   local dir="$1" target="$2" name="$3" resume="$4" socket_path socket_pane pane
-  local args=(start chain "$dir") window_args=(-P -F '#{pane_id}')
+  local args=(start chain "$dir" --new-window) window_args=(-P -F '#{pane_id}')
   [ -z "$target" ] || args+=(--target "$target")
   [ -z "$name" ] || args+=(--name "$name")
   [ -z "$resume" ] || args+=(--main-resume "$resume")

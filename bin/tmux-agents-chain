@@ -33,7 +33,7 @@ Options:
 
 Environment:
   TMUX_MAIN_SEQUENCE_AGENT   when set, custom shell command sent to a new window
-                             when unset, delegate to tmux-agents start chain
+                             when unset, delegate to tmux-agents start chain --new-window
   TMUX_MAIN_SEQUENCE_CONFIG  projects file (default: tmux-agents projects config; legacy fallback)
   TMUX_MAIN_SEQUENCE_SOCKET  named tmux socket, passed with -L
   TMUX_CHAIN_SCAN_ROOT       scan Git repos at depths 1 and 2 (unset: no scan)
