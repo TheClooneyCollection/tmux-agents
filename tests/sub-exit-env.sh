@@ -77,7 +77,7 @@ for state in unset set empty; do
       pane="$(tmux list-panes -a -F '#{pane_id} #{@agent}' | awk -v n="env-$state" '$2 == n {print $1}')"
       depth=1
     else
-      pane="$(TMUX_PANE=%0 "$B/tmux-agents" start chain "$tmp" --main profile --secondary claude --worker codex)"
+      pane="$(TMUX_PANE=%0 "$B/tmux-agents" start chain --new-window "$tmp" --main profile --secondary claude --worker codex)"
       depth=0
     fi
     check "$mode $state starts Codex stub" wait_for started "$pane" codex

@@ -10,7 +10,7 @@ unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_
 unset TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER
 unset TMUX_AGENTS_NAME_FORMAT TMUX_START_NAME_EXACT TMUX_START_CHAIN_WORK
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" TEST_LOG="$tmp"
-export TEST_TMUX="$real_tmux" TEST_SOCKET="$sock"
+export TEST_TMUX="$real_tmux" TEST_SOCKET="$sock" TEST_LAUNCHER="$here/bin/tmux-agents-start"
 # All commands, including children with TMUX unset, are confined to this socket.
 cat > "$tmp/bin/tmux" <<'WRAPPER'
 #!/bin/sh
@@ -27,13 +27,26 @@ tmux show-options -w -v -t "$TMUX_PANE" automatic-rename > "$TEST_LOG/$TMUX_PANE
 tmux show-options -w -v -t "$TMUX_PANE" allow-rename > "$TEST_LOG/$TMUX_PANE.allow"
 printf '%s\0' "$@" > "$TEST_LOG/$TMUX_PANE.args"
 printf '%s\n' "$PWD" > "$TEST_LOG/$TMUX_PANE.cwd"
+if [ ! -f "$TEST_LOG/$TMUX_PANE.current" ]; then
 printf '\033]2;chain-title-race\007\033kchain-rename-race\033\\'
 # Force the kind banner into history before declaring readiness.
 i=0
 while [ "$i" -lt 100 ]; do echo "scroll-output-$i"; i=$((i+1)); done
 printf 'FAKE READY\n'
+fi
 printf '%s\n' "${0##*/}" > "$TEST_LOG/$TMUX_PANE.ready"
-exec cat
+if [ -f "$TEST_LOG/$TMUX_PANE.current" ]; then
+  while IFS= read -r line; do
+    [ "$line" != finish ] || exit 23
+    if [ "$line" = nested ]; then
+      status=0
+      /bin/bash "$TEST_LAUNCHER" chain || status=$?
+      printf '%s\n' "$status" > "$TEST_LOG/$TMUX_PANE.nested"
+    fi
+  done
+else
+  exec cat
+fi
 STUB
   chmod +x "$tmp/bin/$agent"
 done
@@ -67,6 +80,7 @@ python3 - "$here" "$tmp" "$S" <<'PY'
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -148,7 +162,8 @@ for help_flag in ('--help', '-h'):
     print('ok    chain help', help_flag)
 
 # No role flags exercises empty role-options under Bash 3.2.
-launch([], name=project.name)
+first = launch(['--new-window'], name=project.name)
+assert field(first, '@agent') == 'claude-project-s-space-main', field(first, '@agent')
 launch(['--name', "window's label", '--target', 'destination'],
        name="window's label", target='destination')
 # The initial destination has 0 and 2 occupied; next free index is 1.
@@ -160,7 +175,7 @@ assert tmux('display', '-p', '-t', 'destination:7', '#{window_name}') == 'explic
 # DIR also works after all role flags; --name is allowed without a target.
 launch(['--worker', 'claude', '--main', 'claude', '--secondary', 'codex',
         '--name', 'focused custom', project], name='focused custom')
-launch(['/'], name='root', cwd=Path('/'))
+launch(['--new-window', '/'], name='root', cwd=Path('/'))
 outside = dict(env)
 outside.pop('TMUX', None)
 outside.pop('TMUX_PANE', None)
@@ -198,5 +213,102 @@ for args in bad:
     assert windows() == before, ('created window on failure', args)
     assert selected('source') == source_before and selected('destination') == dest_before
     print('ok    rejects', args)
-print('PASS: chain targets, names, stdout and rename ordering')
+# Current-pane launches run through a real shell and retain its terminal.
+def wait_for(predicate):
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(.025)
+    raise AssertionError('timed out waiting for shell/stub')
+
+def send(pane, command):
+    tmux('send-keys', '-t', pane, '-l', command)
+    tmux('send-keys', '-t', pane, 'Enter')
+
+current = tmux('new-window', '-P', '-F', '#{pane_id}', '-t', 'source:',
+               '-n', 'keep this window', '-c', str(root))
+sibling = tmux('split-window', '-d', '-P', '-F', '#{pane_id}', '-t', current, 'cat')
+(root / (current + '.current')).touch()
+# Stable configured options (the stub suppresses terminal title output here).
+tmux('set-option', '-w', '-t', current, 'automatic-rename', 'off')
+tmux('set-option', '-w', '-t', current, 'allow-rename', 'on')
+identity = (field(current, 'window_id'), field(current, 'window_name'), windows())
+status_file = root / 'current.status'
+returned = root / 'returned.cwd'
+for directory in (project, Path('/')):
+    for file in (root / (current + '.ready'), status_file):
+        file.unlink(missing_ok=True)
+    base = 'codex-' + (directory.name.replace("'", '-').replace(' ', '-') or '-') + '-main'
+    names = tmux('list-panes', '-a', '-F', '#{@agent}').splitlines()
+    expected, suffix = base, 1
+    while expected in names:
+        suffix += 1
+        expected = base + '-' + str(suffix)
+    command = shlex.join(['/bin/bash', launcher, 'chain', str(directory), '--main', 'codex'])
+    send(current, command + '; echo $? > ' + shlex.quote(str(status_file)) +
+         '; pwd > ' + shlex.quote(str(returned)))
+    wait_for(lambda: (root / (current + '.ready')).exists())
+    assert (field(current, 'window_id'), field(current, 'window_name'), windows()) == identity
+    assert field(current, '@role') == 'main'
+    assert field(current, '@tracked') == '1' and field(current, '@state') == 'working'
+    assert field(current, '@agent') == expected, (field(current, '@agent'), expected)
+    assert (root / (current + '.cwd')).read_text().strip() == str(directory)
+    assert (root / (current + '.auto')).read_text().strip() == 'off'
+    assert (root / (current + '.allow')).read_text().strip() == 'on'
+    # A nested same-tty command must refuse an occupied identity before mutation.
+    occupied = tmux('show-options', '-p', '-t', current)
+    nested = root / (current + '.nested')
+    nested.unlink(missing_ok=True)
+    send(current, 'nested')
+    wait_for(nested.exists)
+    assert nested.read_text().strip() != '0'
+    assert tmux('show-options', '-p', '-t', current) == occupied
+    assert selected('source') == identity[0] and field(current, 'pane_active') == '1'
+    assert not any(line.strip() == current for line in
+                   tmux('capture-pane', '-p', '-S', '-', '-t', current).splitlines())
+    # A separate process with this pane ID has no terminal and cannot impersonate it.
+    refused = subprocess.run(['/bin/bash', launcher, 'chain'], env=dict(env, TMUX_PANE=current),
+                             capture_output=True)
+    assert refused.returncode and b'--new-window' in refused.stderr
+    assert tmux('show-options', '-p', '-t', current) == occupied
+    send(current, 'finish')
+    wait_for(status_file.exists)
+    assert status_file.read_text().strip() == '23'
+    wait_for(returned.exists)
+    assert returned.read_text().strip() == str(root)
+    assert not field(current, '@agent_id') and field(current, '@resume_shell') == '1'
+    print('ok    current pane directory, identity, status and returned shell', directory)
+
+# Refusal on an actual own tty includes generic/named and partial identity.
+for key, value in (('@agent', 'generic-main'), ('@tracked', '0'), ('@agent_id', 'partial'),
+                   ('@state', 'idle'), ('@shell', '1'), ('@peers', sibling)):
+    tmux('set-option', '-p', '-t', current, key, value)
+    before = tmux('show-options', '-p', '-t', current)
+    status_file.unlink()
+    send(current, shlex.join(['/bin/bash', launcher, 'chain']) +
+         '; echo $? > ' + shlex.quote(str(status_file)))
+    wait_for(status_file.exists)
+    assert status_file.read_text().strip() != '0', key
+    assert tmux('show-options', '-p', '-t', current) == before, key
+    assert windows() == identity[2]
+    tmux('set-option', '-pu', '-t', current, key)
+    print('ok    own tty refuses occupied state', key)
+# A clean unlabelled pane still needs terminal stdin AND stdout.
+for redirection in (' </dev/null', ' >' + shlex.quote(str(root / 'redirected'))):
+    status_file.unlink()
+    before = tmux('show-options', '-p', '-t', current)
+    send(current, shlex.join(['/bin/bash', launcher, 'chain']) + redirection +
+         '; echo $? > ' + shlex.quote(str(status_file)))
+    wait_for(status_file.exists)
+    assert status_file.read_text().strip() != '0'
+    assert tmux('show-options', '-p', '-t', current) == before
+# Wrong TMUX_PANE and FROM_PANE cannot grant terminal ownership.
+status_file.unlink()
+send(current, shlex.join(['env', 'TMUX_PANE=' + sibling, 'FROM_PANE=' + current,
+                          '/bin/bash', launcher, 'chain']) +
+     '; echo $? > ' + shlex.quote(str(status_file)))
+wait_for(status_file.exists)
+assert status_file.read_text().strip() != '0'
+print('PASS: chain placement, terminal ownership, names, stdout and rename ordering')
 PY

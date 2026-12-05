@@ -7,7 +7,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 usage() {
   echo 'usage: tmux-agents start AGENT [--name NAME [--exact]] [--role ROLE] [-- ARGS...]'
   echo '       tmux-agents start ROLE [--name NAME] [-- ARGS...]'
-  echo '       tmux-agents start chain [DIR] [--target session[:index]] [--name NAME] [--profile NAME] [--main AGENT] [--main-resume ID] [--interface AGENT (alias --secondary)] [--worker AGENT] [--designer AGENT] [--reviewer AGENT] [--runner AGENT] [--researcher AGENT]'
+  echo '       tmux-agents start chain [DIR] [--new-window] [--target session[:index]] [--name NAME] [--profile NAME] [--main AGENT] [--main-resume ID] [--interface AGENT (alias --secondary)] [--worker AGENT] [--designer AGENT] [--reviewer AGENT] [--runner AGENT] [--researcher AGENT]'
 }
 case "${1:-}" in -h|--help) usage; exit 0 ;; '') usage >&2; exit 1 ;; esac
 case "${1:-}:${2:-}" in chain:-h|chain:--help) usage; exit 0 ;; esac
@@ -33,6 +33,7 @@ unset TMUX_START_CHAIN_RESUME
 . "$here/tmux-agents-chain-resume.sh"
 kind="$1"; shift
 name="" window="" target="" dir="$PWD"
+chain_launch=0 new_window=0
 explicit_exact=0
 start_role=""
 role_template_count=0
@@ -40,16 +41,20 @@ chain_profile_blob="${TMUX_START_CHAIN_PROFILE:-}"
 chain_bootstrap_status="${TMUX_START_CHAIN_STATUS:-}"
 unset TMUX_START_CHAIN_PROFILE TMUX_START_CHAIN_STATUS
 chain_brief=""
+chain_bootstrap_pending=0
+[ -z "$chain_profile_blob" ] || chain_bootstrap_pending=1
 if [ -n "$chain_profile_blob" ]; then
   chain_profile_decode "$chain_profile_blob" || die 'invalid frozen chain profile'
   codex_homes="$chain_profile_codex_homes"
 fi
 if [ "$kind" = chain ]; then
+  chain_launch=1
   have_dir=0
   role_args=()
   profile_args=()
   while [ $# -gt 0 ]; do
     case "$1" in
+      --new-window) new_window=1; shift ;;
       --profile)
         [ "${#profile_args[@]}" = 0 ] || die 'duplicate --profile'
         [ $# -ge 2 ] && [ -n "$2" ] && [[ $2 != --* ]] || die '--profile needs a name'
@@ -85,8 +90,6 @@ if [ "$kind" = chain ]; then
   else codex_homes="$chain_profile_codex_homes"; fi
   [ -d "$dir" ] || die "directory does not exist: $dir"
   dir="$(cd "$dir" && pwd)"
-  [ -n "$window" ] || window="${dir##*/}"
-  window="${window:-root}"
   start_chain_work=1
   prompt="start the chain. You are the main agent. Load the agent-chain skill.
 Role snapshot (role, agent, args, source):
@@ -152,8 +155,67 @@ fi
 name_kind_for "$kind" >/dev/null || die "unknown agent '$kind': not a configured profile or executable on PATH"
 outside=0
 if [ -z "${TMUX:-}" ] && [ -z "$target" ]; then outside=1; fi
-if [ -n "$window" ] || [ "$outside" = 1 ]; then
-  chain_window="$window"
+[ -z "$window$target" ] || new_window=1
+[ "$outside" != 1 ] || new_window=1
+if [ "$chain_launch" = 1 ] && [ "$new_window" = 0 ]; then
+  # Verify terminal ownership without the general resolver's naming side effects.
+  pane="${TMUX_PANE:-}"
+  stdin_tty="$(tty 2>/dev/null || true)"
+  pane_tty=""
+  case "$pane" in
+    %*) pane_tty="$(tmux display -p -t "$pane" '#{pane_tty}' 2>/dev/null || true)" ;;
+  esac
+  [ -t 0 ] && [ -t 1 ] && [ -n "$pane_tty" ] && [ "$stdin_tty" = "$pane_tty" ] ||
+    die 'start chain requires the pane own terminal; run from its shell or use --new-window (or --target for automation)'
+  # Even an untracked/nested agent with this tty must never take over its identity.
+  identity_format=""
+  for key in agent agent_id tracked launch_hooks parent orphan_of member role mission peers peer_names closed state state_since worked last_turn turns turn_start turn_work turn_active started perm_since codex_startup_wait msg_waiting_since work_closed work_restored activity attention_since explicit_needs_you asking codex_thread notes_idle_since notes_digest_at notes_digest_sent_at turn_began last_delivered last_requester shell shell_command_id; do
+    identity_format="$identity_format#{@$key}"
+  done
+  [ -z "$(tmux display -p -t "$pane" "$identity_format")" ] ||
+    die 'start chain requires a clean shell pane; quit the agent or use --new-window'
+  unset FROM_PANE
+fi
+chain_env=()
+if [ -n "$chain_resume" ]; then
+  chain_env=("TMUX_START_CHAIN_RESUME=$chain_resume" "CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "CODEX_HOME=${CODEX_HOME:-$HOME/.codex}")
+fi
+if [ "$chain_launch" = 1 ]; then
+  if [ -n "$chain_profile_blob" ]; then
+    if [ "$new_window" = 1 ]; then
+      chain_bootstrap_status="$(mktemp "${TMPDIR:-/tmp}/tmux-chain-start.XXXXXX")"
+      trap 'rm -f "$chain_bootstrap_status"' EXIT
+    fi
+    chain_env+=("TMUX_START_CHAIN_PROFILE=$chain_profile_blob" "TMUX_START_CHAIN_STATUS=$chain_bootstrap_status")
+  fi
+  for role in "${CHAIN_ROLES[@]}"; do
+    chain_role_env "$role" env_key
+    value="chain_$role"; role_args_key="chain_${role}_args"
+    chain_env+=("$env_key=${!value}" "${env_key}_ARGS=${!role_args_key}")
+  done
+  args=(env "${chain_env[@]}" TMUX_START_CHAIN_ROLE=main TMUX_START_NAME_EXACT=1 "TMUX_START_CHAIN_WORK=$start_chain_work" "TMUX_START_CODEX_HOMES=$codex_homes" "TMUX_SPAWN_BIN=${TMUX_SPAWN_BIN:-}" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "$here/tmux-agents-start" "$kind")
+  if ! full_agent_kind "$kind"; then args=(env "PATH=$PATH" "${args[@]}"); fi
+  # Default role labels do not use the explicit-name format setting or query
+  # the server: an outside launch may not have created that server yet.
+  name_dir="$(basename "$dir")"
+  [ "$dir" != "$HOME" ] || name_dir='~'
+  name="$(sanitize_name "$(name_kind_for "$kind")")-$(sanitize_name "$name_dir")-main"
+  args+=(--name "$name")
+  args+=(-- "$@")
+else
+  # Reparse the original role invocation in its pane, preserving templates.
+  args=(env "TMUX_START_CODEX_HOMES=$codex_homes" "$here/tmux-agents-start" "${original_args[@]}")
+fi
+
+if [ "$chain_launch" = 1 ] && [ "$new_window" = 0 ]; then
+  cd "$dir"
+  exec "${args[@]}"
+fi
+if [ "$new_window" = 1 ]; then
+  if [ "$chain_launch" = 1 ]; then
+    [ -n "$window" ] || window="${dir##*/}"
+    window="${window:-root}"
+  fi
   new_session=0
   if [ "$outside" = 1 ]; then
     session="${dir##*/}"
@@ -181,29 +243,6 @@ if [ -n "$window" ] || [ "$outside" = 1 ]; then
   # env applies forwarded overrides only to the child launcher. Its exports
   # (including PINNED and profile PATH) cannot reach this outer shell, which
   # retains the pane's original environment when it execs the default shell.
-  chain_env=()
-  if [ -n "$chain_resume" ]; then
-    chain_env=("TMUX_START_CHAIN_RESUME=$chain_resume" "CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "CODEX_HOME=${CODEX_HOME:-$HOME/.codex}")
-  fi
-  if [ -n "$chain_window" ]; then
-    if [ -n "$chain_profile_blob" ]; then
-      chain_bootstrap_status="$(mktemp "${TMPDIR:-/tmp}/tmux-chain-start.XXXXXX")"
-      trap 'rm -f "$chain_bootstrap_status"' EXIT
-      chain_env+=("TMUX_START_CHAIN_PROFILE=$chain_profile_blob" "TMUX_START_CHAIN_STATUS=$chain_bootstrap_status")
-    fi
-    for role in "${CHAIN_ROLES[@]}"; do
-      chain_role_env "$role" env_key
-      value="chain_$role"; role_args_key="chain_${role}_args"
-      chain_env+=("$env_key=${!value}" "${env_key}_ARGS=${!role_args_key}")
-    done
-    args=(env "${chain_env[@]}" TMUX_START_CHAIN_ROLE=main TMUX_START_NAME_EXACT=1 "TMUX_START_CHAIN_WORK=$start_chain_work" "TMUX_START_CODEX_HOMES=$codex_homes" "TMUX_SPAWN_BIN=${TMUX_SPAWN_BIN:-}" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "$here/tmux-agents-start" "$kind")
-    if ! full_agent_kind "$kind"; then args=(env "PATH=$PATH" "${args[@]}"); fi
-    [ -z "$name" ] || args+=(--name "$name")
-    args+=(-- "$@")
-  else
-    # Reparse the original role invocation in its pane, preserving templates.
-    args=(env "TMUX_START_CODEX_HOMES=$codex_homes" "$here/tmux-agents-start" "${original_args[@]}")
-  fi
   if [ "$outside" = 1 ]; then
     caller_env=("CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "HOME=$HOME" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}")
     for i in "${!launch_env_names[@]}"; do
@@ -316,10 +355,14 @@ finish() {
     resume_role="$(tmux show-option -pqv -t "$pane" @role)"
     clear_agent "$pane"
     tmux set-option -p -t "$pane" @resume_shell 1
-    print_top_level_resume_hint "$resume_kind" "$resume_name" "$resume_sid" "$resume_role"
+    if [ "$chain_bootstrap_pending" = 0 ]; then
+      print_top_level_resume_hint "$resume_kind" "$resume_name" "$resume_sid" "$resume_role"
+    fi
+  fi
+  if [ "$chain_bootstrap_pending" = 1 ]; then
+    rm -f "$(sessions_dir)/$agent_id"
   fi
   if [ -n "$chain_bootstrap_status" ]; then
-    rm -f "$(sessions_dir)/$agent_id"
     printf 'failed\n' > "$chain_bootstrap_status"
   fi
   launch_env_restore
@@ -415,6 +458,7 @@ if [ -n "$chain_bootstrap_status" ]; then
   printf 'ready\n' > "$chain_bootstrap_status"
   chain_bootstrap_status=""
 fi
+chain_bootstrap_pending=0
 status=0
 "${agent_command[@]}" "$@" || status=$?
 exit "$status"

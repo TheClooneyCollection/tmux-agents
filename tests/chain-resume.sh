@@ -68,6 +68,19 @@ trap cleanup EXIT
 tmux set -g default-shell /bin/sh
 wait_file() { local i; for ((i=0;i<200;i++)); do [ ! -s "$1" ] || return 0; sleep .05; done; return 1; }
 launch() {
+  if [ "${placement:-window}" = current ]; then
+    launched_pane="$(tmux new-window -d -P -F '#{pane_id}' -c "$tmp")"
+    command="$(python3 - "$B/tmux-agents" start chain "$tmp/project" "$@" <<'PYCOMMAND'
+import shlex, sys
+print(shlex.join(sys.argv[1:]))
+PYCOMMAND
+)"
+    tmux send-keys -t "$launched_pane" -l "$command"
+    tmux send-keys -t "$launched_pane" Enter
+    wait_file "$tmp/$launched_pane.args"
+    tmux capture-pane -p -t "$launched_pane" | grep -q FAKE
+    return
+  fi
   "$B/tmux-agents" start chain --target work "$tmp/project" "$@" > "$tmp/out" 2> "$tmp/err" || { cat "$tmp/err" >&2; return 1; }
   launched_pane="$(cat "$tmp/out")"
   [[ $launched_pane =~ ^%[0-9]+$ ]]
@@ -225,6 +238,7 @@ out=$("$B/tmux-agents" start --help)
 echo 'PASS help describes --main-resume'
 
 # Named main arguments are separate from fresh and resumed chain briefs.
+for placement in window current; do
 for agent in claude extra; do
   for role in main designer interface worker reviewer runner researcher; do
     if [ "$role" = main ]; then
@@ -270,6 +284,7 @@ assert text.startswith("/rc\nstart the chain."), text
 assert "Named profile named is an explicit choice" in text, text
 PYTEST
     fi
-    echo "PASS named $agent $mode keeps actual argv, template and brief boundaries"
+    echo "PASS $placement named $agent $mode keeps actual argv, template and brief boundaries"
   done
+done
 done

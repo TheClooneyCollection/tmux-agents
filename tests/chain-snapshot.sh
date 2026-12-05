@@ -217,6 +217,7 @@ profile A >"$tmp/A.tsv"
 named="$("$B/tmux-agents" start chain "$tmp/project" --target work --profile A)"
 check 'named main starts through outer and inner launchers' wait_ready "$named"
 named_name="$(pane_name "$named")" root_id="$(pane_agent_id "$named")"
+check 'named main retains role before collision suffix' test "$named_name" = codex-project-main-2
 check 'named main account is frozen' test "$(cat "$SPAWN_ARGS_LOG/${named#%}.home")" = "$tmp/account-a"
 check 'named main args exclude the brief in recorded actuals' recorded_args_are "$root_id" --model A-main
 check 'named main actual argv includes model and separate brief' python3 - "$(args_file "$named")" <<'PYTEST'
@@ -536,6 +537,90 @@ check 'bootstrap failure returns no success pane' test ! -s "$tmp/failed-out"
 check 'bootstrap failure is visible' grep -Fq 'could not publish' "$tmp/failed-err"
 check 'bootstrap failure removes new pane' test "$(tmux list-windows -a -F '#{window_id}' | sort)" = "$windows_before"
 check 'bootstrap failure removes new record' test "$(find "$(sessions_dir)" -type f -name 'a*' | sort)" = "$records_before"
+# Exercise named bootstrap synchronously from a real shell terminal, including
+# catalog defaults and publication rollback with no parent rendezvous file.
+python3 - "$B" "$tmp" <<'PYCURRENT'
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import time
+
+bin_dir, tmp = map(Path, sys.argv[1:])
+def tmux(*args):
+    return subprocess.check_output(['tmux', *args], text=True).strip()
+def field(pane, key):
+    return tmux('display', '-p', '-t', pane, '#{' + key + '}')
+def wait(predicate):
+    until = time.monotonic() + 15
+    while time.monotonic() < until:
+        if predicate():
+            return
+        time.sleep(.03)
+    raise AssertionError('current named launch did not complete')
+def send(pane, command):
+    tmux('send-keys', '-t', pane, '-l', command)
+    tmux('send-keys', '-t', pane, 'Enter')
+def record(identity):
+    records = list((Path(os.environ['XDG_STATE_HOME']) / 'tmux-agents').rglob(identity))
+    assert len(records) == 1, records
+    return dict(line.split('=', 1) for line in records[0].read_text().splitlines() if '=' in line)
+
+pane = tmux('new-window', '-d', '-P', '-F', '#{pane_id}', '-c', str(tmp))
+windows = tmux('list-windows', '-a', '-F', '#{window_id}')
+forward = ['env', 'PATH=' + str(tmp / 'bin') + ':' + os.environ['PATH']]
+for key in ('HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'TMUX_AGENTS_CODEX_HOMES',
+            'TMUX_SPAWN_BIN', 'SPAWN_ARGS_LOG'):
+    forward.append(key + '=' + os.environ[key])
+status = tmp / 'current-status'
+args_file = tmp / 'args' / (pane[1:] + '.args')
+for mode in ('explicit', 'default', 'generic', 'failed'):
+    status.unlink(missing_ok=True)
+    args_file.unlink(missing_ok=True)
+    if mode == 'default':
+        subprocess.run([str(bin_dir / 'tmux-agents-chain-profile'), 'default', 'set', 'A'], check=True)
+    launcher = (tmp / 'failing-bin' if mode == 'failed' else bin_dir) / 'tmux-agents-start'
+    args = [str(launcher), 'chain', str(tmp / 'project')]
+    if mode != 'default':
+        args += ['--profile', 'generic' if mode == 'generic' else 'A']
+    records_before = sorted(str(p) for p in Path(os.environ['XDG_STATE_HOME']).rglob('a*') if p.is_file())
+    send(pane, shlex.join(forward + args) + '; echo $? > ' + shlex.quote(str(status)))
+    if mode == 'failed':
+        wait(status.exists)
+        assert status.read_text().strip() != '0'
+        assert not args_file.exists(), 'agent launched despite failed publication'
+        assert not field(pane, '@agent_id') and not field(pane, '@agent')
+        assert records_before == sorted(str(p) for p in Path(os.environ['XDG_STATE_HOME']).rglob('a*') if p.is_file())
+        screen = tmux('capture-pane', '-p', '-S', '-', '-t', pane)
+        assert 'could not publish chain profile' in screen
+    else:
+        wait(lambda: args_file.exists() and field(pane, '@tracked') != '')
+        identity = field(pane, '@agent_id')
+        row = record(identity)
+        selected = 'generic' if mode == 'generic' else 'A'
+        assert row['chain_launch_profile'] == selected and row['chain_root'] == identity
+        assert row['chain_launch_revision'] and row['chain_active']
+        argv = args_file.read_bytes().split(b'\0')[:-1]
+        if mode == 'generic':
+            assert argv == [b'--model', b'Generic-main'], argv
+            assert field(pane, '@tracked') == '0'
+        else:
+            assert argv[-3:-1] == [b'--model', b'A-main'], argv
+            assert argv[-1].startswith(b'start the chain.')
+            actual_home = (tmp / 'args' / (pane[1:] + '.home')).read_text()
+            assert Path(actual_home).resolve() == (tmp / 'account-a').resolve(), actual_home
+        assert field(pane, '@agent').startswith(('other-agent-project-main', 'codex-project-main'))
+        tmux('send-keys', '-t', pane, 'C-d')
+        wait(status.exists)
+        assert status.read_text().strip() == '0'
+        assert record(identity)['closed']
+    assert tmux('list-windows', '-a', '-F', '#{window_id}') == windows
+    assert field(pane, '@resume_shell') == '1'
+    if mode == 'default':
+        subprocess.run([str(bin_dir / 'tmux-agents-chain-profile'), 'default', 'clear'], check=True)
+    print('ok    current-pane named profile', mode)
+PYCURRENT
 active_before="$(record_get "$root_id" chain_active)"
 record_set "$root_id" chain_active invalid-blob
 if "$B/tmux-spawn" --from "$named_name" --role worker --name invalid-active </dev/null >"$tmp/failed-out" 2>"$tmp/failed-err"; then

@@ -73,7 +73,7 @@ for role in main secondary worker; do
   check "query accepts $role without execution" test "$("$B/tmux-agents" chain-config "$role" "--$role" other-agent)" = other-agent
   for bad in missing-agent-xyz not-executable 'bad;command' /bin/cat; do
     check "reject $role $bad" reject "$B/tmux-agents" chain-config "$role" "--$role" "$bad"
-    check "chain rejects $role $bad before opening window" reject "$B/tmux-agents" start chain "$tmp" "--$role" "$bad"
+    check "chain rejects $role $bad before opening window" reject "$B/tmux-agents" start chain --new-window "$tmp" "--$role" "$bad"
   done
   tmux set -g "@tmux_agents_chain_$role" other-agent
   check "option $role" test "$("$B/tmux-agents" chain-config "$role")" = other-agent
@@ -95,7 +95,7 @@ aid="$(pane_agent_id "$pane")"
 "$B/tmux-dismiss" --from main "other-agent-${tmp##*/}-review"
 check 'unknown resume rejected without window' reject "$B/tmux-spawn" --resume-id "$aid" --from main
 check 'resume explains adapter limit' grep -q 'no conversation adapter' "$tmp/rejected"
-"$B/tmux-agents" start chain "$tmp" --main other-agent --secondary other-agent --worker other-agent
+"$B/tmux-agents" start chain --new-window "$tmp" --main other-agent --secondary other-agent --worker other-agent
 pane="$(tmux list-panes -t work: -F '#{pane_id}')"
 check 'chain has no injected prompt or tracking' bare "$pane"
 out="$("$B/tmux-spawn" other-agent --from main --split main --name split 'Manual brief')"
@@ -116,7 +116,7 @@ import json,sys
 d=json.load(open(sys.argv[1]))
 assert d['command']=='codex' and d['home']==sys.argv[2],d
 PYPROFILE
-"$B/tmux-agents" start chain "$tmp" --main collision --secondary other-agent --worker collision
+"$B/tmux-agents" start chain --new-window "$tmp" --main collision --secondary other-agent --worker collision
 pane="$(tmux list-panes -t work: -F '#{pane_id}')"
 wait_ready "$pane"
 check 'chain prefers profile and retains its prompt' python3 - "$tmp/$pane.json" <<'PYPROFILE'

@@ -92,6 +92,7 @@ assert tmux('display', '-p', '-t', first, '#{window_name}') == 'team window'
 assert tmux('display', '-p', '-t', first, '#{@role}') == 'main'
 assert b'start the chain' in args(first)[-1]
 assert first_result.stdout == first + '\n'
+assert first_result.stderr == '', first_result.stderr
 assert not (tmp / 'clients').exists()
 assert tmux('list-panes', '-s', '-t', '=' + session, '-F', '#{pane_id}') == first
 print('ok    no server: chain creates one project session, starts main and prints pane ID without attaching')

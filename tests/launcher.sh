@@ -233,7 +233,7 @@ for ((i=0;i<100;i++)); do
 done
 check 'top-level Codex prints a resume command' bash -c 'tmux capture-pane -pJ -S - -t "$1" | grep -Fq "$2"' _ "$pane" \
   "Resume this session with: tmux-agents start extra --name $resume_name --exact -- resume launcher-first-thread"
-TMUX_PANE=%0 "$B/tmux-agents-start" chain "$tmp" --worker extra
+TMUX_PANE=%0 "$B/tmux-agents-start" chain --new-window "$tmp" --worker extra
 chain="$(tmux display -p '#{pane_id}')"
 wait_file "$tmp/$chain.init"
 check 'chain does not force agent name-format environment' test "$(cat "$tmp/$chain.name-format")" = unset
@@ -255,7 +255,7 @@ check 'chain initial prompt includes worker' test "$?" = 0
 # Invalid roles are rejected before new-window, without changing the source pane.
 chain_before="$(tmux list-panes -a -F '#{pane_id} #{@agent_id} #{@tracked}')"
 for role in main secondary worker; do
-  if TMUX_PANE=%0 "$B/tmux-agents" start chain "$tmp" "--$role" missing >"$tmp/error" 2>&1; then
+  if TMUX_PANE=%0 "$B/tmux-agents" start chain --new-window "$tmp" "--$role" missing >"$tmp/error" 2>&1; then
     check "unknown $role rejected before launch" false
   fi
   check "invalid $role creates no window or identity" test "$(tmux list-panes -a -F '#{pane_id} #{@agent_id} #{@tracked}')" = "$chain_before"
@@ -270,10 +270,10 @@ home_a="$tmp/账户甲-home'a\"slash\\one"
 home_b="$tmp/账户乙-home'b\"slash\\two"
 map_a="extra=$home_a"
 map_b="extra=$home_b"
-TMUX_PANE=%0 TMUX_AGENTS_CHAIN_MAIN=extra TMUX_AGENTS_CHAIN_SECONDARY=codex TMUX_AGENTS_CHAIN_WORKER=extra TMUX_AGENTS_CODEX_HOMES="$map_a" "$B/tmux-agents" start chain "$tmp"
+TMUX_PANE=%0 TMUX_AGENTS_CHAIN_MAIN=extra TMUX_AGENTS_CHAIN_SECONDARY=codex TMUX_AGENTS_CHAIN_WORKER=extra TMUX_AGENTS_CODEX_HOMES="$map_a" "$B/tmux-agents" start chain --new-window "$tmp"
 chain_a="$(tmux display -p '#{pane_id}')"
 wait_file "$tmp/$chain_a.init"
-TMUX_PANE=%0 TMUX_AGENTS_CHAIN_MAIN=codex TMUX_AGENTS_CHAIN_SECONDARY=extra TMUX_AGENTS_CODEX_HOMES="$map_b" "$B/tmux-agents" start chain "$tmp"
+TMUX_PANE=%0 TMUX_AGENTS_CHAIN_MAIN=codex TMUX_AGENTS_CHAIN_SECONDARY=extra TMUX_AGENTS_CODEX_HOMES="$map_b" "$B/tmux-agents" start chain --new-window "$tmp"
 chain_b="$(tmux display -p '#{pane_id}')"
 wait_file "$tmp/$chain_b.init"
 for chain_codex in "$chain_a" "$chain_b"; do
