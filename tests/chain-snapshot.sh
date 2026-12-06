@@ -621,6 +621,84 @@ for mode in ('explicit', 'default', 'generic', 'failed'):
         subprocess.run([str(bin_dir / 'tmux-agents-chain-profile'), 'default', 'clear'], check=True)
     print('ok    current-pane named profile', mode)
 PYCURRENT
+# Deterministic identity replacements exercise both check/claim and the
+# parent bootstrap failure cleanup without touching a production server.
+python3 - "$B" "$tmp" <<'PYRACES'
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+
+bin_dir, tmp = map(Path, sys.argv[1:])
+def tmux(*args):
+    return subprocess.check_output(['tmux', *args], text=True).strip()
+def wait(predicate):
+    until = time.monotonic() + 15
+    while time.monotonic() < until:
+        if predicate():
+            return
+        time.sleep(.03)
+    raise AssertionError(('identity race did not finish', tmux('capture-pane', '-p', '-J', '-S', '-', '-t', pane)))
+def send(pane, command):
+    tmux('send-keys', '-t', pane, '-l', command)
+    tmux('send-keys', '-t', pane, 'Enter')
+
+replacement = 'a111111111111'
+for mode in ('claim', 'window'):
+    copied = tmp / ('race-' + mode)
+    shutil.copytree(bin_dir, copied)
+    observed = tmp / ('race-' + mode + '.options')
+    record_copy = tmp / ('race-' + mode + '.record')
+    hook = r'''tmux set-option -p -t "$pane" @agent_id a111111111111
+  tmux set-option -p -t "$pane" @agent replacement-agent
+  record_set a111111111111 name replacement-agent
+  record_set a111111111111 kind codex
+  record_set a111111111111 id replacement-session
+  tmux show-options -p -t "$pane" > "$M100_RACE_OPTIONS"
+  cp "$(sessions_dir)/a111111111111" "$M100_RACE_RECORD"
+'''
+    hook = hook.replace('"$M100_RACE_OPTIONS"', shlex.quote(str(observed)))
+    hook = hook.replace('"$M100_RACE_RECORD"', shlex.quote(str(record_copy)))
+    if mode == 'claim':
+        library = copied / 'lib.sh'
+        library.write_text(library.read_text().replace('format_given_name() {', 'original_format_given_name() {') +
+                           '\nformat_given_name() {\n  ' + hook + '  original_format_given_name "$@"\n}\n')
+    else:
+        library = copied / 'tmux-agents-chain-profile.sh'
+        library.write_text(library.read_text() + '\nchain_profile_publish() {\n  ' + hook + '  return 1\n}\n')
+    environment = dict(os.environ, M100_RACE_OPTIONS=str(observed), M100_RACE_RECORD=str(record_copy))
+    if mode == 'window':
+        result = subprocess.run([str(copied / 'tmux-agents-start'), 'chain', str(tmp / 'project'),
+                                 '--profile', 'A', '--target', 'work'], env=environment, capture_output=True)
+        assert result.returncode != 0 and not result.stdout, result
+        panes = tmux('list-panes', '-a', '-F', '#{pane_id} #{@agent_id}').splitlines()
+        matches = [line.split()[0] for line in panes if line.endswith(' ' + replacement)]
+        assert len(matches) == 1, ('replacement pane was removed', panes)
+        pane = matches[0]
+    else:
+        pane = tmux('new-window', '-d', '-P', '-F', '#{pane_id}', '-c', str(tmp))
+        status = tmp / 'claim-status'
+        forward = ['env']
+        for key in ('HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'TMUX_AGENTS_CODEX_HOMES',
+                    'TMUX_SPAWN_BIN', 'SPAWN_ARGS_LOG', 'M100_RACE_OPTIONS', 'M100_RACE_RECORD'):
+            forward.append(key + '=' + environment[key])
+        command_file = tmp / 'claim-command.sh'
+        command_file.write_text(shlex.join(forward + [str(copied / 'tmux-agents-start'), 'chain', str(tmp / 'project'),
+                                                     '--profile', 'A']) + '; echo $? > ' + shlex.quote(str(status)) + '\n')
+        send(pane, shlex.join(['/bin/bash', str(command_file)]))
+        wait(status.exists)
+        assert status.read_text().strip() != '0'
+    assert tmux('show-options', '-p', '-t', pane) == observed.read_text().strip(), mode
+    records = list(Path(os.environ['XDG_STATE_HOME']).rglob(replacement))
+    assert len(records) == 1 and records[0].read_bytes() == record_copy.read_bytes(), mode
+    assert not (tmp / 'args' / (pane[1:] + '.args')).exists(), mode
+    records[0].unlink()
+    tmux('kill-pane', '-t', pane)
+    print('ok    replacement identity and record survive', mode)
+PYRACES
 active_before="$(record_get "$root_id" chain_active)"
 record_set "$root_id" chain_active invalid-blob
 if "$B/tmux-spawn" --from "$named_name" --role worker --name invalid-active </dev/null >"$tmp/failed-out" 2>"$tmp/failed-err"; then

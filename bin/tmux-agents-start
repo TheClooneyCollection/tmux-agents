@@ -40,6 +40,10 @@ role_template_count=0
 chain_profile_blob="${TMUX_START_CHAIN_PROFILE:-}"
 chain_bootstrap_status="${TMUX_START_CHAIN_STATUS:-}"
 unset TMUX_START_CHAIN_PROFILE TMUX_START_CHAIN_STATUS
+chain_current="${TMUX_START_CHAIN_CURRENT:-0}"
+chain_caller_dir="${TMUX_START_CHAIN_CALLER_DIR:-}"
+chain_attempt_id="${TMUX_START_CHAIN_ID:-}"
+unset TMUX_START_CHAIN_CURRENT TMUX_START_CHAIN_CALLER_DIR TMUX_START_CHAIN_ID
 chain_brief=""
 chain_bootstrap_pending=0
 [ -z "$chain_profile_blob" ] || chain_bootstrap_pending=1
@@ -157,7 +161,8 @@ outside=0
 if [ -z "${TMUX:-}" ] && [ -z "$target" ]; then outside=1; fi
 [ -z "$window$target" ] || new_window=1
 [ "$outside" != 1 ] || new_window=1
-if [ "$chain_launch" = 1 ] && [ "$new_window" = 0 ]; then
+# Recheck in the child before identity allocation; an outer check is not a claim.
+verify_chain_terminal() {
   # Verify terminal ownership without the general resolver's naming side effects.
   pane="${TMUX_PANE:-}"
   stdin_tty="$(tty 2>/dev/null || true)"
@@ -167,6 +172,10 @@ if [ "$chain_launch" = 1 ] && [ "$new_window" = 0 ]; then
   esac
   [ -t 0 ] && [ -t 1 ] && [ -n "$pane_tty" ] && [ "$stdin_tty" = "$pane_tty" ] ||
     die 'start chain requires the pane own terminal; run from its shell or use --new-window (or --target for automation)'
+  /usr/bin/perl -MPOSIX -e '
+    my $foreground = POSIX::tcgetpgrp(0);
+    exit(!defined($foreground) || $foreground < 0 || $foreground != getpgrp());
+  ' || die 'start chain must run in the terminal foreground; use --new-window for background launches'
   # Even an untracked/nested agent with this tty must never take over its identity.
   identity_format=""
   for key in agent agent_id tracked launch_hooks parent orphan_of member role mission peers peer_names closed state state_since worked last_turn turns turn_start turn_work turn_active started perm_since codex_startup_wait msg_waiting_since work_closed work_restored activity attention_since explicit_needs_you asking codex_thread notes_idle_since notes_digest_at notes_digest_sent_at turn_began last_delivered last_requester shell shell_command_id; do
@@ -175,6 +184,9 @@ if [ "$chain_launch" = 1 ] && [ "$new_window" = 0 ]; then
   [ -z "$(tmux display -p -t "$pane" "$identity_format")" ] ||
     die 'start chain requires a clean shell pane; quit the agent or use --new-window'
   unset FROM_PANE
+}
+if [ "$chain_launch" = 1 ] && [ "$new_window" = 0 ]; then
+  verify_chain_terminal
 fi
 chain_env=()
 if [ -n "$chain_resume" ]; then
@@ -183,10 +195,14 @@ fi
 if [ "$chain_launch" = 1 ]; then
   if [ -n "$chain_profile_blob" ]; then
     if [ "$new_window" = 1 ]; then
+      chain_attempt_id="$(new_agent_id)"
       chain_bootstrap_status="$(mktemp "${TMPDIR:-/tmp}/tmux-chain-start.XXXXXX")"
       trap 'rm -f "$chain_bootstrap_status"' EXIT
     fi
-    chain_env+=("TMUX_START_CHAIN_PROFILE=$chain_profile_blob" "TMUX_START_CHAIN_STATUS=$chain_bootstrap_status")
+    chain_env+=("TMUX_START_CHAIN_PROFILE=$chain_profile_blob" "TMUX_START_CHAIN_STATUS=$chain_bootstrap_status" "TMUX_START_CHAIN_ID=$chain_attempt_id")
+  fi
+  if [ "$new_window" = 0 ]; then
+    chain_env+=(TMUX_START_CHAIN_CURRENT=1 "TMUX_START_CHAIN_CALLER_DIR=$PWD")
   fi
   for role in "${CHAIN_ROLES[@]}"; do
     chain_role_env "$role" env_key
@@ -211,6 +227,16 @@ if [ "$chain_launch" = 1 ] && [ "$new_window" = 0 ]; then
   cd "$dir"
   exec "${args[@]}"
 fi
+# Remove only the window allocated by this bootstrap attempt. The server
+# evaluates ownership and removal together, so a replacement is never killed.
+remove_start_window() {
+  if [ -n "$chain_attempt_id" ]; then
+    tmux if-shell -F -t "$pane" "#{&&:#{==:#{@chain_start_id},$chain_attempt_id},#{||:#{==:#{@agent_id},$chain_attempt_id},#{&&:#{==:#{@agent_id},},#{==:#{@agent},}}}}" \
+      "kill-pane -t $pane" 2>/dev/null || true
+  else
+    tmux kill-pane -t "$pane" 2>/dev/null || true
+  fi
+}
 if [ "$new_window" = 1 ]; then
   if [ "$chain_launch" = 1 ]; then
     [ -n "$window" ] || window="${dir##*/}"
@@ -275,10 +301,13 @@ if [ "$new_window" = 1 ]; then
   else
     pane="$(tmux new-window "${window_args[@]}" -t "$target" -n "$window" -c "$dir" "$command")"
   fi
+  if [ -n "$chain_attempt_id" ]; then
+    tmux set-option -p -t "$pane" @chain_start_id "$chain_attempt_id"
+  fi
   if ! tmux set-option -w -t "$pane" automatic-rename off ||
      ! tmux set-option -w -t "$pane" allow-rename off ||
      ! tmux wait-for -S "$gate"; then
-    tmux kill-pane -t "$pane" 2>/dev/null || true
+    remove_start_window
     [ -z "$chain_bootstrap_status" ] || rm -f "$chain_bootstrap_status"
     die 'could not prepare the chain window'
   fi
@@ -290,11 +319,11 @@ if [ "$new_window" = 1 ]; then
     bootstrap_result="$(cat "$chain_bootstrap_status")"
     rm -f "$chain_bootstrap_status"
     if [ "$bootstrap_result" != ready ]; then
-      failed_id="$(pane_agent_id "$pane")"
-      tmux kill-pane -t "$pane" 2>/dev/null || true
-      [ -z "$failed_id" ] || rm -f "$(sessions_dir)/$failed_id"
+      remove_start_window
+      rm -f "$(sessions_dir)/$chain_attempt_id"
       die 'could not publish the chain profile during startup'
     fi
+    tmux set-option -pu -t "$pane" @chain_start_id
   fi
   if [ "$outside" = 1 ]; then
     tmux select-window -t "$pane"
@@ -317,8 +346,13 @@ if [ -n "$chain_profile_blob" ]; then
   role_template_count=${#agent_args[@]}
   set -- ${agent_args[@]+"${agent_args[@]}"}
 fi
-pane="$(self_pane)"
-existing_name="$(pane_name "$pane")"
+if [ "$chain_current" = 1 ]; then
+  verify_chain_terminal
+  existing_name=""
+else
+  pane="$(self_pane)"
+  existing_name="$(pane_name "$pane")"
+fi
 if [ -n "$existing_name" ]; then
   # Gate before migration or cleanup: a daemon's pinned pane is not its tty.
   stdin_tty="$(tty 2>/dev/null || true)"
@@ -336,14 +370,16 @@ if [ -n "$name" ] && [ "$name" != "$existing_name" ]; then
     existing_name="$name"
   fi
 fi
-ensure_agent_ids
-migrate_turn_state
+if [ "$chain_current" != 1 ]; then
+  ensure_agent_ids
+  migrate_turn_state
+fi
 export TMUX_AGENTS_DEPTH=0 TMUX_AGENTS_KIND="$kind" TMUX_AGENTS_PINNED=1
-agent_id="$(new_agent_id)"
+agent_id="${chain_attempt_id:-$(new_agent_id)}"
 # Only clean our identity: a replacement must never be erased by an old exit.
 # shellcheck disable=SC2329
 finish() {
-  local resume_kind resume_name resume_sid resume_role
+  local resume_kind resume_name resume_sid resume_role hint quoted_dir quote_escape
   if [ -n "${chain_delivery_pid:-}" ]; then
     kill "$chain_delivery_pid" 2>/dev/null || true
     wait "$chain_delivery_pid" 2>/dev/null || true
@@ -356,7 +392,16 @@ finish() {
     clear_agent "$pane"
     tmux set-option -p -t "$pane" @resume_shell 1
     if [ "$chain_bootstrap_pending" = 0 ]; then
-      print_top_level_resume_hint "$resume_kind" "$resume_name" "$resume_sid" "$resume_role"
+      if [ -n "$chain_caller_dir" ] && [ "$chain_caller_dir" != "$dir" ]; then
+        hint="$(print_top_level_resume_hint "$resume_kind" "$resume_name" "$resume_sid" "$resume_role")"
+        if [ -n "$hint" ]; then
+          quote_escape="'\\''"
+          quoted_dir="${dir//\'/$quote_escape}"
+          printf "Resume this session with: (cd '%s' && %s)\n" "$quoted_dir" "${hint#Resume this session with: }"
+        fi
+      else
+        print_top_level_resume_hint "$resume_kind" "$resume_name" "$resume_sid" "$resume_role"
+      fi
     fi
   fi
   if [ "$chain_bootstrap_pending" = 1 ]; then
@@ -369,6 +414,14 @@ finish() {
 }
 [ -z "$existing_name" ] || clear_agent "$pane" 1
 trap finish EXIT
+if [ "$chain_current" = 1 ]; then
+  # The empty-state condition and assignment run together on the tmux server.
+  tmux if-shell -F -t "$pane" "#{==:$identity_format,}" \
+    "set-option -p -t $pane @agent_id $agent_id"
+  [ "$(pane_agent_id "$pane")" = "$agent_id" ] || die 'pane was claimed during chain startup; use --new-window'
+  ensure_agent_ids
+  migrate_turn_state
+fi
 ensure_agent_id "$pane" "$agent_id" >/dev/null
 if [ -n "$existing_name" ]; then
   name="$existing_name"

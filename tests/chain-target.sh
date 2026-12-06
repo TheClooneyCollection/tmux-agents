@@ -38,6 +38,9 @@ printf '%s\n' "${0##*/}" > "$TEST_LOG/$TMUX_PANE.ready"
 if [ -f "$TEST_LOG/$TMUX_PANE.current" ]; then
   while IFS= read -r line; do
     [ "$line" != finish ] || exit 23
+    if [ "$line" = rename ]; then
+      printf '\033kchanged-by-stub\033\\'
+    fi
     if [ "$line" = nested ]; then
       status=0
       /bin/bash "$TEST_LAUNCHER" chain || status=$?
@@ -81,6 +84,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -280,6 +284,65 @@ for directory in (project, Path('/')):
     assert not field(current, '@agent_id') and field(current, '@resume_shell') == '1'
     print('ok    current pane directory, identity, status and returned shell', directory)
 
+# Background processes can hold the correct tty without owning its foreground.
+background = tmux('new-window', '-d', '-P', '-F', '#{pane_id}', '-c', str(root),
+                  '/bin/bash --noprofile --norc -i')
+bg_status = root / 'background.status'
+before = tmux('show-options', '-p', '-t', background)
+records_before = {str(p): p.read_bytes() for p in Path(env['XDG_STATE_HOME']).rglob('*') if p.is_file()}
+send(background, 'set -m; (' + shlex.join(['/bin/bash', launcher, 'chain', '--main', 'codex']) +
+     '; echo $? > ' + shlex.quote(str(bg_status)) + ') <$(tty) &')
+wait_for(bg_status.exists)
+assert bg_status.read_text().strip() != '0'
+assert tmux('show-options', '-p', '-t', background) == before
+assert records_before == {str(p): p.read_bytes() for p in Path(env['XDG_STATE_HOME']).rglob('*') if p.is_file()}
+assert not (root / (background + '.ready')).exists()
+tmux('kill-pane', '-t', background)
+print('ok    background same-tty launch refuses without identity or record changes')
+
+# A generated resume hint must restore the selected project without moving
+# the calling shell. Existing same-directory hint syntax remains unchanged.
+status_file.unlink()
+(root / (current + '.ready')).unlink()
+send(current, shlex.join(['/bin/bash', launcher, 'chain', str(project), '--main', 'codex']) +
+     '; echo $? > ' + shlex.quote(str(status_file)))
+wait_for(lambda: (root / (current + '.ready')).exists())
+send(current, 'finish')
+wait_for(status_file.exists)
+screen = tmux('capture-pane', '-p', '-J', '-S', '-', '-t', current)
+hint = [line.split('Resume this session with: ', 1)[1] for line in screen.splitlines()
+        if line.startswith('Resume this session with: ')][-1]
+assert hint.startswith('(cd '), hint
+(root / (current + '.ready')).unlink()
+status_file.unlink()
+# The hint uses the public command, available through this fixture PATH.
+send(current, 'PATH=' + shlex.quote(str(Path(repo) / 'bin')) + ':$PATH ' +
+     '/bin/sh -c ' + shlex.quote(hint) + '; echo $? > ' + shlex.quote(str(status_file)))
+wait_for(lambda: (root / (current + '.ready')).exists())
+assert Path((root / (current + '.cwd')).read_text().strip()) == project
+send(current, 'finish')
+wait_for(status_file.exists)
+print('ok    copied resume hint restores a quoted project directory')
+
+# The launcher leaves rename policy alone. Agent terminal output may rename
+# the shared window when the retained allow-rename option permits it.
+status_file.unlink()
+(root / (current + '.ready')).unlink()
+send(current, shlex.join(['/bin/bash', launcher, 'chain', str(root), '--main', 'codex']) +
+     '; echo $? > ' + shlex.quote(str(status_file)))
+wait_for(lambda: (root / (current + '.ready')).exists())
+assert field(current, 'window_name') == identity[1]
+send(current, 'rename')
+wait_for(lambda: field(current, 'window_name') == 'changed-by-stub')
+assert tmux('show-options', '-w', '-v', '-t', current, 'allow-rename') == 'on'
+assert tmux('show-options', '-w', '-v', '-t', current, 'automatic-rename') == 'off'
+send(current, 'finish')
+wait_for(status_file.exists)
+screen = tmux('capture-pane', '-p', '-J', '-S', '-', '-t', current)
+last_hint = [line for line in screen.splitlines() if line.startswith('Resume this session with: ')][-1]
+assert last_hint.startswith('Resume this session with: tmux-agents start '), last_hint
+print('ok    agent rename follows unchanged window policy; same-directory hint unchanged')
+
 # Refusal on an actual own tty includes generic/named and partial identity.
 for key, value in (('@agent', 'generic-main'), ('@tracked', '0'), ('@agent_id', 'partial'),
                    ('@state', 'idle'), ('@shell', '1'), ('@peers', sibling)):
@@ -310,5 +373,33 @@ send(current, shlex.join(['env', 'TMUX_PANE=' + sibling, 'FROM_PANE=' + current,
      '; echo $? > ' + shlex.quote(str(status_file)))
 wait_for(status_file.exists)
 assert status_file.read_text().strip() != '0'
+# An identity arriving after the outer preflight must not enter the ordinary
+# inner-launcher takeover path, even though it has the correct terminal.
+copied = root / 'handoff-bin'
+shutil.copytree(Path(repo) / 'bin', copied)
+options_copy = root / 'handoff.options'
+record_copy = root / 'handoff.record'
+library = copied / 'lib.sh'
+library.write_text(library.read_text() + r'''
+if [ "${TMUX_START_CHAIN_ROLE:-}" = main ] && [ ! -e OPTIONS_PATH ]; then
+  pane="$TMUX_PANE"
+  tmux set-option -p -t "$pane" @agent_id a222222222222
+  tmux set-option -p -t "$pane" @agent arrived-agent
+  record_set a222222222222 name arrived-agent
+  record_set a222222222222 kind codex
+  record_set a222222222222 id retained-session
+  tmux show-options -p -t "$pane" > OPTIONS_PATH
+  cp "$(sessions_dir)/a222222222222" RECORD_PATH
+fi
+'''.replace('OPTIONS_PATH', shlex.quote(str(options_copy))).replace('RECORD_PATH', shlex.quote(str(record_copy))))
+status_file.unlink()
+send(current, shlex.join(['/bin/bash', str(copied / 'tmux-agents-start'), 'chain', '--main', 'codex']) +
+     '; echo $? > ' + shlex.quote(str(status_file)))
+wait_for(status_file.exists)
+assert status_file.read_text().strip() != '0'
+assert tmux('show-options', '-p', '-t', current) == options_copy.read_text().strip()
+records = list(Path(env['XDG_STATE_HOME']).rglob('a222222222222'))
+assert len(records) == 1 and records[0].read_bytes() == record_copy.read_bytes()
+print('ok    identity arriving between parent preflight and child startup is preserved')
 print('PASS: chain placement, terminal ownership, names, stdout and rename ordering')
 PY
