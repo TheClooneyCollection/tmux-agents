@@ -312,17 +312,31 @@ wait_for(status_file.exists)
 screen = tmux('capture-pane', '-p', '-J', '-S', '-', '-t', current)
 hint = [line.split('Resume this session with: ', 1)[1] for line in screen.splitlines()
         if line.startswith('Resume this session with: ')][-1]
-assert hint.startswith('(cd '), hint
-(root / (current + '.ready')).unlink()
-status_file.unlink()
-# The hint uses the public command, available through this fixture PATH.
-send(current, 'PATH=' + shlex.quote(str(Path(repo) / 'bin')) + ':$PATH ' +
-     '/bin/sh -c ' + shlex.quote(hint) + '; echo $? > ' + shlex.quote(str(status_file)))
-wait_for(lambda: (root / (current + '.ready')).exists())
-assert Path((root / (current + '.cwd')).read_text().strip()) == project
-send(current, 'finish')
-wait_for(status_file.exists)
-print('ok    copied resume hint restores a quoted project directory')
+# Execute the literal hint in each supported shell, including real fish,
+# rather than asking sh to interpret the hint on the users shell behalf.
+fish = shutil.which('fish')
+shells = [('/bin/sh', [])]
+if fish:
+    shells.append((fish, ['--no-config']))
+else:
+    print('SKIP fish resume regression: fish is unavailable')
+if shutil.which('zsh'):
+    shells.append((shutil.which('zsh'), ['-f']))
+for shell, flags in shells:
+    (root / (current + '.ready')).unlink()
+    status_file.unlink()
+    returned.unlink(missing_ok=True)
+    shell_command = hint + '; pwd > ' + shlex.quote(str(returned))
+    send(current, 'PATH=' + shlex.quote(str(Path(repo) / 'bin')) + ':$PATH ' +
+         shlex.join([shell, *flags, '-c', shell_command]) + '; echo $? > ' + shlex.quote(str(status_file)))
+    wait_for(lambda: (root / (current + '.ready')).exists())
+    assert Path((root / (current + '.cwd')).read_text().strip()) == project
+    send(current, 'finish')
+    wait_for(status_file.exists)
+    wait_for(returned.exists)
+    assert Path(returned.read_text().strip()) == root
+    print('ok    copied resume hint restores quoted project and preserves shell cwd', shell)
+
 
 # The launcher leaves rename policy alone. Agent terminal output may rename
 # the shared window when the retained allow-rename option permits it.

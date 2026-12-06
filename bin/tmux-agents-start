@@ -195,7 +195,11 @@ fi
 if [ "$chain_launch" = 1 ]; then
   if [ -n "$chain_profile_blob" ]; then
     if [ "$new_window" = 1 ]; then
-      chain_attempt_id="$(new_agent_id)"
+      # A cold outside launch has no server yet. The optional live-ID lookup
+      # may fail there; retain a useful diagnostic for allocation failure.
+      chain_socket="$(tmux display -p '#{socket_path}' 2>/dev/null || true)"
+      chain_attempt_id="$(TMUX="${chain_socket:-${TMUX:-}}" new_agent_id 2>/dev/null)" ||
+        die 'could not allocate chain startup identity'
       chain_bootstrap_status="$(mktemp "${TMPDIR:-/tmp}/tmux-chain-start.XXXXXX")"
       trap 'rm -f "$chain_bootstrap_status"' EXIT
     fi
@@ -302,6 +306,11 @@ if [ "$new_window" = 1 ]; then
     pane="$(tmux new-window "${window_args[@]}" -t "$target" -n "$window" -c "$dir" "$command")"
   fi
   if [ -n "$chain_attempt_id" ]; then
+    # A wrapper can route to a named socket with TMUX absent in this parent.
+    # Resolve the namespace from the pane we actually allocated before gating
+    # the child, so parent fallback cleanup addresses the same records.
+    chain_socket="$(tmux display -p -t "$pane" '#{socket_path}')"
+    chain_records_dir="$(TMUX="$chain_socket" sessions_dir)"
     tmux set-option -p -t "$pane" @chain_start_id "$chain_attempt_id"
   fi
   if ! tmux set-option -w -t "$pane" automatic-rename off ||
@@ -320,7 +329,7 @@ if [ "$new_window" = 1 ]; then
     rm -f "$chain_bootstrap_status"
     if [ "$bootstrap_result" != ready ]; then
       remove_start_window
-      rm -f "$(sessions_dir)/$chain_attempt_id"
+      rm -f "$chain_records_dir/$chain_attempt_id"
       die 'could not publish the chain profile during startup'
     fi
     tmux set-option -pu -t "$pane" @chain_start_id
@@ -397,7 +406,9 @@ finish() {
         if [ -n "$hint" ]; then
           quote_escape="'\\''"
           quoted_dir="${dir//\'/$quote_escape}"
-          printf "Resume this session with: (cd '%s' && %s)\n" "$quoted_dir" "${hint#Resume this session with: }"
+          # Keep the command portable to fish as well as POSIX-like shells.
+          # Only the child sh changes directory; the users shell stays put.
+          printf "Resume this session with: sh -c 'cd \"\$1\" && shift && exec \"\$@\"' sh '%s' %s\n" "$quoted_dir" "${hint#Resume this session with: }"
         fi
       else
         print_top_level_resume_hint "$resume_kind" "$resume_name" "$resume_sid" "$resume_role"

@@ -7,6 +7,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-start-outside.XXXXXX")"
 mkdir -p "$tmp/bin" "$tmp/project's space.v1:api"
 TEST_TMUX="$(command -v tmux)"
 export TEST_TMUX TEST_SOCKET="$sock" TEST_LOG="$tmp" SHELL=/bin/sh
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin"
 printf 'set -g default-shell /bin/sh\n' > "$tmp/tmux.conf"
 # Real tmux owns all panes. Only terminal attachment is replaced at the boundary.
@@ -41,6 +42,7 @@ trap cleanup EXIT
 python3 - "$here" "$tmp" <<'PY'
 import os
 import pty
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -86,7 +88,15 @@ assert subprocess.run(['tmux', 'has-session'], capture_output=True).returncode !
 missing = subprocess.run([launcher, 'start', 'chain', '--target', 'missing'],
                          cwd=project, env=env, capture_output=True, text=True)
 assert missing.returncode != 0 and 'no tmux server running' in missing.stderr, missing
-first_result = start('chain', '--main', 'codex', '--name', 'team window')
+# Save a complete profile without starting a server; its first launch must
+# return only a pane ID with no connection warning on stderr.
+profile = tmp / 'cold.tsv'
+profile.write_text(''.join(role + '\tcodex\t\n' for role in
+                          ('main', 'designer', 'interface', 'worker', 'reviewer', 'runner', 'researcher')))
+subprocess.run([launcher, 'chain-profile', 'save', 'cold', str(profile)], env=env,
+               check=True, capture_output=True)
+assert subprocess.run(['tmux', 'has-session'], capture_output=True).returncode != 0
+first_result = start('chain', '--profile', 'cold', '--name', 'team window')
 first = ready('=' + session, 'codex')
 assert tmux('display', '-p', '-t', first, '#{window_name}') == 'team window'
 assert tmux('display', '-p', '-t', first, '#{@role}') == 'main'
@@ -156,4 +166,29 @@ assert (tmp / 'clients').read_text().splitlines() == ['attach-session -t =root']
 terminal_start(True, True, expected=1)
 assert (tmp / 'clients').read_text().splitlines() == ['attach-session -t =root'] * 2
 print('ok    root session: attach only with both ttys; failure never switches another client')
+
+# Parent rollback must find the actual wrapper-routed socket namespace when
+# TMUX is absent, including a child that exits without running its EXIT trap.
+copied = tmp / 'failed-bin'
+shutil.copytree(repo / 'bin', copied)
+library = copied / 'tmux-agents-chain-profile.sh'
+library.write_text(library.read_text() + '\nchain_profile_publish() { trap - EXIT; exit 1; }\n')
+state = tmp / 'state'
+sentinel = state / 'tmux-agents/default/sessions/a000000000000'
+sentinel.parent.mkdir(parents=True, exist_ok=True)
+sentinel.write_text('unrelated namespace record\n')
+for placement in ('outside', 'target'):
+    windows_before = tmux('list-windows', '-a', '-F', '#{window_id}')
+    records_before = {str(p): p.read_bytes() for p in state.rglob('a*') if p.is_file()}
+    command = [str(copied / 'tmux-agents-start'), 'chain', str(project), '--profile', 'cold']
+    if placement == 'target':
+        command += ['--target', session]
+    result = subprocess.run(command, env=env, cwd=project, capture_output=True, text=True)
+    assert result.returncode != 0 and not result.stdout, result
+    assert 'could not publish' in result.stderr, result.stderr
+    assert tmux('list-windows', '-a', '-F', '#{window_id}') == windows_before
+    actual_records = {str(p): p.read_bytes() for p in state.rglob('a*') if p.is_file()}
+    assert actual_records == records_before, (placement, set(actual_records) - set(records_before))
+    print('ok    parent rollback uses actual named socket namespace', placement)
+
 PY
