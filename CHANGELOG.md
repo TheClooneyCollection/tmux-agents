@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v2.10.1 (2026-12-09)
+
 - Keep open web board dossiers visible during refresh and validation, preserving scroll and focus while fresh data arrives and closing missions that disappear.
 
 ## v2.10.0 (2026-12-09)
