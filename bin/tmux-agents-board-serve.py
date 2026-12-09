@@ -181,15 +181,15 @@ function rememberFolds(root){for(const e of root.querySelectorAll('details')){if
 function paintDossier(p,m){rememberFolds(sheet);const scroll=sheet.scrollTop,active=document.activeElement,focusKey=active?.parentElement?.dataset?.fold,href=active?.getAttribute?.('href'),person=active?.dataset?.person,clearPerson=active?.dataset?.clearPerson;document.querySelector('#dossier-body').replaceChildren(dossierContent(p,m));document.querySelector('#dossier-label').textContent=`${p.project} / ${m.id}`;if(person||clearPerson){const target=(clearPerson?[...sheet.querySelectorAll('[data-clear-person]')].find(e=>e.dataset.clearPerson===clearPerson):null)||[...sheet.querySelectorAll('[data-person]')].find(e=>e.dataset.person===(person||clearPerson));target?.focus({preventScroll:true});}else if(focusKey){[...sheet.querySelectorAll('details')].find(e=>e.dataset.fold===focusKey)?.querySelector('summary')?.focus({preventScroll:true});}else if(href){[...sheet.querySelectorAll('a')].find(e=>e.getAttribute('href')===href)?.focus({preventScroll:true});}sheet.scrollTop=scroll;}
 function openDossier(p,m,button){dossierRevision++;if(selection?.key!==keyFor(p,m))personFilter=null;selection={key:keyFor(p,m),p,m,snapshot};lastOpener=button;paintDossier(p,m);if(!sheet.open)sheet.showModal();sheet.scrollTop=0;desiredMission=[p.project,m.id];commit();}
 function clearAgentInfo(){document.querySelector('#agent-info').hidden=true;document.querySelector('#agent-identity').textContent='';}
-function pendingDossier(){selection=null;document.querySelector('#dossier-body').replaceChildren(node('p','Updating mission dossier...','loading'));}
+function pendingDossier(){if(selection)return;document.querySelector('#dossier-body').replaceChildren(node('p','Updating mission dossier...','loading'));}
 function redraw(){
  if(!snapshot)return;
  rememberFolds(board);const y=window.scrollY,focused=document.activeElement,mission=focused?.dataset?.mission,agent=focused?.dataset?.agent;
  render(snapshot);clearAgentInfo();
  if(selection){
   for(const p of snapshot.projects){const m=p.missions.find(m=>keyFor(p,m)===selection.key);if(m){selection={...selection,p,m,snapshot};break;}}
-  // Out-of-scope history is reusable only after validation against this refresh.
-  if(selection.snapshot===snapshot)paintDossier(selection.p,selection.m);else pendingDossier();
+  // Keep the visible DOM while out-of-scope history awaits fresh validation.
+  if(selection.snapshot===snapshot)paintDossier(selection.p,selection.m);
  }
  if(mission&&!sheet.open){const replacement=[...board.querySelectorAll('[data-mission]')].find(e=>e.dataset.mission===mission);replacement?.focus({preventScroll:true});}
  if(agent){[...(sheet.open?sheet:board).querySelectorAll('[data-agent]')].find(e=>e.dataset.agent===agent)?.focus({preventScroll:true});}
@@ -213,7 +213,7 @@ async function restoreDossier(){
  if(!m){pendingDossier();const response=await fetch('/board.json?'+new URLSearchParams({view:'project',project}),{cache:'no-store'});if(!response.ok)throw new Error('Dossier unavailable');const data=await response.json();p=data.projects.find(p=>p.project===project);m=p?.missions.find(m=>m.id===id);}
  if(wanted!==desiredMission?.join('/')||scope!==scopeRevision||revision!==dossierRevision)return;
  restoring=true;
- if(m){if(!sheet.open)openDossier(p,m,null);else{selection={key:keyFor(p,m),p,m,snapshot};paintDossier(p,m);}}
+ if(m){if(!sheet.open)openDossier(p,m,null);else if(selection?.snapshot!==snapshot||selection.p!==p||selection.m!==m){selection={key:keyFor(p,m),p,m,snapshot};paintDossier(p,m);}}
  else{selection=null;desiredMission=null;if(sheet.open)sheet.close();}
  restoring=false;
 }

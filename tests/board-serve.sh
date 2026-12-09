@@ -482,15 +482,48 @@ assert(texts(target).includes('Nothing running right now'));assert(elements.get(
 assert(texts(elements.get('dossier-body')).includes('Saved mission report'));
 assert(!all(elements.get('dossier-body')).some(e=>e.title?.includes(' · working')));
 modes[2].events.click();assert(texts(elements.get('dossier-body')).includes('Saved mission report'));
-// Do not reuse the prior dossier while its project is still being revalidated.
+// Keep the visible dossier while revalidating, including when validation fails.
 let finishDossier;
 fetch=async url=>url.includes('view=project')?new Promise(resolve=>{finishDossier=resolve;}):{ok:true,json:async()=>hiddenRunning};
 const pendingDossier=poll();await tick();assert(finishDossier);
-assert(!texts(elements.get('dossier-body')).includes('Saved mission report'));
+assert(texts(elements.get('dossier-body')).includes('Saved mission report'));
 finishDossier({ok:false});await pendingDossier;
-assert(!texts(elements.get('dossier-body')).includes('Saved mission report'));
+assert(texts(elements.get('dossier-body')).includes('Saved mission report'));
 fetch=async url=>({ok:true,json:async()=>url.includes('view=project')?projected:hiddenRunning});await poll();
 assert(texts(elements.get('dossier-body')).includes('Saved mission report'));
+// Refresh keeps dossiers readable in every scope, including a foreign shared link.
+for(const scope of ['project','running','all']){
+ for(const outside of [false,true]){
+  const scoped=outside?{...indexed,projects:[]}:projected;
+  fetch=async url=>({ok:true,json:async()=>outside&&new URL(url,'http://localhost').searchParams.get('project')!==project.project?scoped:projected});
+  location.href='http://localhost/?scope='+scope+'&project='+encodeURIComponent(outside?'another-project':project.project)+'&mission='+encodeURIComponent(project.project+'/'+active.id);
+  window.events.popstate();await tick();
+  const body=elements.get('dossier-body'),sheet=elements.get('dossier');
+  const person=all(body).find(e=>e.dataset.person==='worker');person.focus();sheet.scrollTop=210;
+  const retained=body.children.slice();let complete;
+  const fresh={...projected,projects:[{...projected.projects[0],missions:[{...projectedMission,goal:'Fresh validated goal'}]}]};
+  fetch=async url=>outside&&new URL(url,'http://localhost').searchParams.get('view')==='project'&&new URL(url,'http://localhost').searchParams.get('project')===project.project
+   ?new Promise(resolve=>{complete=resolve;})
+   :{ok:true,json:async()=>outside?structuredClone(scoped):fresh};
+  const refreshingDossier=poll();await tick();
+  if(outside){
+   assert(complete,'out-of-scope dossier must be revalidated');
+   assert.deepEqual(body.children,retained,'pending validation must retain the visible DOM');
+   modes[1].events.click();assert.deepEqual(body.children,retained,'redraw must not repaint unvalidated data');
+   assert.equal(document.activeElement,person);
+   complete({ok:true,json:async()=>fresh});
+  }
+  await refreshingDossier;
+  assert(texts(body).includes('Fresh validated goal'));
+  assert(!texts(body).includes('Updating mission dossier...'));
+  assert.equal(sheet.scrollTop,210);assert.equal(document.activeElement.dataset.person,'worker');
+  // Successful validation of deletion closes the sheet rather than trusting old data.
+  fetch=async()=>({ok:true,json:async()=>({...indexed,projects:[]})});await poll();
+  assert(!sheet.open);await tick();
+ }
+}
+fetch=async url=>({ok:true,json:async()=>url.includes('view=project')?projected:hiddenRunning});
+location.href='http://localhost/?scope=running&mission='+encodeURIComponent(project.project+'/'+active.id);window.events.popstate();await tick();
 // A delayed project response cannot restore a dossier closed and reopened in between.
 fetch=async url=>url.includes('view=project')?new Promise(resolve=>{finishDossier=resolve;}):{ok:true,json:async()=>hiddenRunning};
 const obsoleteDossier=poll();await tick();elements.get('close-dossier').events.click();
