@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v2.10.0 (2026-12-09)
+
+- Add a bilingual landing page with a sample mission board and automatic GitHub Pages deployment.
+
+- Preserve landing interfaces and route follow-up work into real sub-missions with independent branches and continuation boards.
+
 - Batch board Git commit lookups, preserve valid commits when a batch fails, and keep one replaceable cache per mission so shared branches and changing inputs do not evict each other or grow the cache.
 
 - Add named chain profiles with complete role and argument presets, a separate default for new chains, and live switching for future role launches; status separates active choices from each agent’s recorded launch settings.
