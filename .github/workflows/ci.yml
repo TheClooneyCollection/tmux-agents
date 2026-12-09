@@ -42,6 +42,7 @@ jobs:
           echo "$RUNNER_TEMP/shellcheck-v0.11.0" >> "$GITHUB_PATH"
       - run: /bin/bash ci/static.sh
       - run: python3 ci/docs.py
+      - run: python3 ci/site.py
   suites:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.heavy == 'true' }}
