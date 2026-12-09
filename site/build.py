@@ -3,6 +3,7 @@
 import json
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -295,7 +296,17 @@ def board_page():
     return page[:i] + EXTRA_CSS + stub + page[i:]
 
 
-VERSION = "v2.9.0"
+def release_version():
+    try:
+        return subprocess.check_output(
+            ["git", "describe", "--tags", "--abbrev=0"],
+            cwd=REPO, text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "v2.9.0"
+
+
+VERSION = release_version()
 GH = "https://github.com/TheClooneyCollection/tmux-agents"
 INSTALL_EN = INSTALL
 INSTALL_ZH = "请按照 https://github.com/TheClooneyCollection/tmux-agents/blob/main/skills/tmux-agents-setup/SKILL.md 帮我安装 tmux-agents"

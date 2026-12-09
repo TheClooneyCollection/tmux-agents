@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Build and check the public site offline, without running any agents."""
+import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -33,7 +36,43 @@ class Page(HTMLParser):
             self.urls.append(attrs["content"])
 
 
+def check_release_builds():
+    workflow = (ROOT / ".github/workflows/pages.yml").read_text()
+    assert ("if: github.ref == 'refs/heads/main' || "
+            "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')") in workflow
+    assert re.search(r"uses: actions/checkout@[^\n]+\n\s+with:\n\s+fetch-depth: 0", workflow)
+    with tempfile.TemporaryDirectory() as directory:
+        repo = Path(directory)
+        shutil.copytree(ROOT / "site", repo / "site",
+                        ignore=shutil.ignore_patterns("_out", "__pycache__"))
+        (repo / "bin").mkdir()
+        shutil.copyfile(ROOT / "bin/tmux-agents-board-serve.py",
+                        repo / "bin/tmux-agents-board-serve.py")
+
+        def git(*args):
+            subprocess.run(["git", "-C", str(repo), *args], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+        def build(expected, env=None):
+            # Invoke from outside the repository to exercise path resolution.
+            subprocess.run([sys.executable, str(repo / "site/build.py")],
+                           cwd=repo.parent, env=env, check=True,
+                           stdout=subprocess.DEVNULL)
+            for name in ("index.html", "zh.html"):
+                html = (repo / "site/_out" / name).read_text()
+                assert f'/releases/latest">{expected}</a>' in html, (name, expected)
+
+        git("init", "-q")
+        git("-c", "user.name=Site test", "-c", "user.email=site@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "fixture")
+        build("v2.9.0")  # A checkout without tags remains buildable.
+        git("tag", "v9.8.7")
+        build("v9.8.7")
+        build("v2.9.0", {**os.environ, "PATH": ""})  # Source archive without Git.
+
+
 def check():
+    check_release_builds()
     OUT.mkdir(exist_ok=True)
     stale = OUT / "stale-preview.txt"
     stale.write_text("Never publish leftovers from a preview")
