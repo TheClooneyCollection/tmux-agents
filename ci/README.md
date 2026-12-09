@@ -5,6 +5,7 @@ Run from the repository root with Bash 3.2 or newer:
 ```sh
 /bin/bash ci/static.sh
 python3 ci/docs.py
+python3 ci/site.py
 python3 ci/test_ci_ok.py
 /bin/bash ci/suites.sh /tmp/tmux-agents-suite-logs </dev/null
 /bin/bash ci/install.sh </dev/null
@@ -48,3 +49,5 @@ The session runs `codex exec`, whose originator is `codex_exec`. `tmux-spawn` la
 
 - Read [release-shots.md](release-shots.md) before making a release's screenshots.
 - Read [release-recording.md](release-recording.md) only when the replayed Claude Code chat looks outdated and needs re-recording.
+
+The offline `ci/site.py` check builds the [landing page](../docs/guides/site.md), checks both languages and their local assets, and verifies the demo uses the current board template with sample data.
