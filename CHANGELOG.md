@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep open web board dossiers visible during refresh and validation, preserving scroll and focus while fresh data arrives and closing missions that disappear.
+
 ## v2.10.0 (2026-12-09)
 
 - Add a bilingual landing page with a sample mission board and automatic GitHub Pages deployment.
