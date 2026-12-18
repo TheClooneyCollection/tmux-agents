@@ -241,6 +241,12 @@ check "tool hook needs a pane" paneless_hook
 # Startup trust is a permission overlay, not a model turn or explicit question.
 reset
 identity="$(pane_agent_id %1)"
+_agent_work %1 startup-perm on '' "$identity" claude
+check "Claude startup trust sets permission" test -n "$(st %1 @perm_since)"
+check "Claude startup reason" test "$(st %1 @activity)" = 'trust this folder?'
+_agent_work %1 startup-perm '' '' "$identity" claude
+check "Claude startup clears permission" test -z "$(st %1 @perm_since)"
+check "Claude startup clears reason" test -z "$(st %1 @activity)"
 _agent_work %1 startup-perm on '' "$identity"
 check "startup trust stops work clock" test -z "$(st %1 @turn_start)"
 check "startup trust sets permission" test -n "$(st %1 @perm_since)"

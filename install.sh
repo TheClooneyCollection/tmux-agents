@@ -182,6 +182,7 @@ remove_retired_link() {
   fi
 }
 
+remove_retired_link "$here/bin/tmux-agents-codex-startup.sh" "$bin_dir/tmux-agents-codex-startup.sh"
 remove_retired_link "$here/bin/tmux-clear-context" "$bin_dir/tmux-clear-context"
 remove_retired_link "$here/skills/chain-reset" "$HOME/.claude/skills/chain-reset"
 # Remove only our retired command link; do not delete a user's own executable.

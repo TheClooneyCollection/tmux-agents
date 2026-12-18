@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Spawned Codex folder trust: attention, parent notice, manual choice, profiles,
+# Spawned Claude and Codex folder trust: attention, parent notice, manual choice, profiles,
 # normal startup, and identity-safe cleanup. Only stub agents/private socket.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -33,10 +33,34 @@ for line in sys.stdin:
     print("\033[2J\033[H› ", end="", flush=True)
 STUB
 cat >"$tmp/bin/claude" <<'STUB'
-#!/bin/sh
-printf 'STUB CLAUDE
-'
-exec cat
+#!/usr/bin/env python3
+import os, sys
+print("STUB CLAUDE")
+if any("normal-start" in arg for arg in sys.argv):
+    # Only -J would join the wrapped phrase.
+    print("Accessing workspace:")
+    print(" " * (os.get_terminal_size().columns - 10) + "Yes, I trust this folder")
+    print("❯ ", end="", flush=True)
+else:
+    dialog = """ Accessing workspace:
+
+ /private/var/folders/.../T/tmp.XXXXXXXXXX
+
+ Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from
+ your team). If not, take a moment to review what's in this folder first.
+
+ Claude Code'll be able to read, edit, and execute files here.
+
+ Security guide
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ Enter to confirm · Esc to cancel"""
+    # Dim option one and park the cursor after ❯ so it also passes the prompt check.
+    print(dialog.replace("No, exit", "\033[2mNo, exit\033[0m") + "\033[3A\033[4G", end="", flush=True)
+for line in sys.stdin:
+    print("\033[2J\033[HREADY\n❯ ", end="", flush=True)
 STUB
 chmod +x "$tmp/bin/codex" "$tmp/bin/claude"
 unset TMUX TMUX_PANE CLAUDECODE CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_CODEX_HOMES
@@ -86,39 +110,56 @@ wait_permission() {
  done
   return 1
 }
-for kind in codex codex-test; do
+for kind in codex codex-test claude; do
+  marker='STUB CODEX' dialog='Trust this folder?' prompt='›'
+  reason='waiting for folder trust confirmation' notice="is $reason."
+  if [ "$kind" = claude ]; then
+    marker='STUB CLAUDE' dialog='Yes, I trust this folder' prompt=READY
+    reason='trust this folder?' notice="asks: $reason"
+  fi
   tmux set -g @tmux_agents_codex_homes "codex-test=$tmp/profile"
   "$B/tmux-spawn" "$kind" --from main --exact --name "$kind-trust" 'trust-start' >"$tmp/spawn"
   pane="$(pane_of "$kind-trust")"
-  check "$kind stub launched" wait_text "$pane" 'STUB CODEX'
+  check "$kind stub launched" wait_text "$pane" "$marker"
   check "$kind folder trust requests permission" wait_permission "$pane"
+  check "$kind permission timestamp set" test -n "$(option "$pane" @perm_since)"
+  if [ "$kind" = claude ]; then
+    check "Claude choice resembles prompt" chain_prompt_input "$pane" "$(pane_agent_id "$pane")" ❯
+  fi
   check "$kind work clock paused" test -z "$(option "$pane" @turn_start)"
-  check "$kind retains trust screen, no automatic choice" wait_text "$pane" 'Trust this folder?'
-  check "$kind reason visible" test "$(option "$pane" @activity)" = 'waiting for folder trust confirmation'
+  check "$kind retains trust screen, no automatic choice" wait_text "$pane" "$dialog"
+  check "$kind reason visible" test "$(option "$pane" @activity)" = "$reason"
   "$B/tmux-agents" --chip >"$tmp/chip"
   check "$kind chip shows permission" grep -qi 'PERMISSION' "$tmp/chip"
   FZF_PROMPT='agents · all windows> ' "$B/tmux-agents" --list | tr '\0' '\n' >"$tmp/list"
   check "$kind list shows permission" grep -q '⚠ permission' "$tmp/list"
-  check "$kind parent learns task did not start" wait_text %0 "$kind-trust is waiting for folder trust confirmation. The task has not started."
+  check "$kind parent learns task did not start" wait_text %0 "$kind-trust $notice The task has not started."
   # Only the test user makes this choice; the observer must never send keys.
   tmux send-keys -t "$pane" Enter
-  check "$kind manual choice reaches prompt" wait_text "$pane" '›'
+  check "$kind manual choice reaches prompt" wait_text "$pane" "$prompt"
   check "$kind permission cleared after choice" wait_option "$pane" @perm_since ''
   check "$kind startup marker cleared" test -z "$(option "$pane" @codex_startup_wait)"
   check "$kind work resumes" test -n "$(option "$pane" @turn_start)"
   tmux capture-pane -p -S -100 -t %0 >"$tmp/parent"
-  check "$kind parent notified once" test "$(grep -c "$kind-trust is waiting for folder trust confirmation" "$tmp/parent")" = 1
+  check "$kind parent notified once" test "$(grep -Fc "$kind-trust $notice" "$tmp/parent")" = 1
   "$B/tmux-dismiss" --from main "$kind-trust" >/dev/null
 done
 "$B/tmux-spawn" codex --from main --exact --name normal 'normal-start' >"$tmp/spawn"
 pane="$(pane_of normal)"
 check 'normal stub reaches prompt' wait_text "$pane" '›'
-/bin/bash "$B/tmux-agents-codex-startup.sh" "$pane" "$(pane_agent_id "$pane")" "$$"
+/bin/bash "$B/tmux-agents-startup.sh" "$pane" "$(pane_agent_id "$pane")" "$$"
 # The spawned observer owns cleanup; the foreground observer can finish first.
 check 'normal startup with quoted trust text has no permission' wait_option "$pane" @perm_since ''
 "$B/tmux-spawn" claude --from main --exact --name claude-normal 'normal-start' >"$tmp/spawn"
 check 'Claude stub runs normally' wait_text "$(pane_of claude-normal)" 'STUB CLAUDE'
-check 'Claude has no Codex permission marker' test -z "$(option "$(pane_of claude-normal)" @codex_startup_wait)"
+normal="$(pane_of claude-normal)"
+check 'Claude normal prompt visible' wait_text "$normal" '❯'
+# Bound a regression that would otherwise wait forever on a false positive.
+sleep 5 &
+guard=$!
+/bin/bash "$B/tmux-agents-startup.sh" "$normal" "$(pane_agent_id "$normal")" "$guard" claude
+check 'Claude exits observation at prompt despite wrapped text' kill -0 "$guard"
+check 'Claude normal startup has no permission' test -z "$(option "$normal" @perm_since)"
 # Guarded cleanup cannot modify a replacement or erase another permission.
 id="$(pane_agent_id "$pane")"
 _agent_work "$pane" startup-perm on '' "$id"

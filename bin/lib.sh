@@ -1041,7 +1041,7 @@ _agent_work() {
   mkdir -p "$d"
   perl -MFcntl=:flock -e '
     use strict; use warnings;
-    my ($dir, $pane, $op, $value, $now, $identity) = @ARGV;
+    my ($dir, $pane, $op, $value, $now, $identity, $kind) = @ARGV;
     die "invalid pane" unless $pane =~ /^%[0-9]+$/;
     die "invalid clock" if length($now) && $now !~ /^[0-9]+$/;
     open(my $lock, ">>", "$dir/.work-$pane.lock") or die "$!";
@@ -1100,7 +1100,7 @@ _agent_work() {
         $v{perm_since} = "" if $op eq "end";
       }
       elsif ($op eq "startup-perm") {
-        my $reason = "waiting for folder trust confirmation";
+        my $reason = $kind eq "claude" ? "trust this folder?" : "waiting for folder trust confirmation";
         if (length($value)) {
           unless ($v{perm_since}) {
             $v{perm_since} = $v{codex_startup_wait} = $now;
@@ -1195,7 +1195,7 @@ _agent_work() {
       print $out "$_=$r{$_}\n" for sort keys %r;
       close($out) or die "$!"; rename($tmp, "$dir/$id") or die "$!";
     }
-  ' "$d" "$1" "$2" "$3" "$4" "${5:-}"
+  ' "$d" "$1" "$2" "$3" "$4" "${5:-}" "${6:-}"
 }
 
 # Takeover and exit share state cleanup; only takeover retains connections.

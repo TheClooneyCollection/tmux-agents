@@ -28,13 +28,16 @@ all_skills() {
     [ "$(readlink "$1/$(basename "$skill")")" = "$skill" ] || return 1
   done
 }
+mkdir -p "$BIN_DIR"
+ln -s "$here/bin/tmux-agents-codex-startup.sh" "$BIN_DIR/tmux-agents-codex-startup.sh"
 install
 check 'install hint uses current chain role flags' contains "$tmp/output" 'tmux-agents start chain [DIR] [--new-window] [--main AGENT] [--interface AGENT] [--worker AGENT]'
+check 'retired observer link removed' test ! -L "$BIN_DIR/tmux-agents-codex-startup.sh"
 check 'install hint shows how to inspect all role arguments' contains "$tmp/output" 'tmux-agents chain-config --args --sources'
 check 'fresh Claude links every skill' all_skills "$HOME/.claude/skills"
 check 'fresh default Codex links every skill' all_skills "$HOME/.codex/skills"
 check 'selected home with spaces links every skill' all_skills "$CODEX_HOME/skills"
-check 'Codex startup observer linked' test -x "$BIN_DIR/tmux-agents-codex-startup.sh"
+check 'Shared startup observer linked' test -x "$BIN_DIR/tmux-agents-startup.sh"
 check 'tmux-read command linked' test -x "$BIN_DIR/tmux-read"
 check 'notes library linked' test -f "$BIN_DIR/notes-lib.sh"
 check 'tmux-notes command linked' test -x "$BIN_DIR/tmux-notes"
