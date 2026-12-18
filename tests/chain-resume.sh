@@ -15,8 +15,13 @@ printf '%s\0' "$@" > "$TEST_LOG/$TMUX_PANE.args"
 printf '%s\n' "${CODEX_HOME:-}" > "$TEST_LOG/$TMUX_PANE.home"
 # Explicit release gate proves no /rc is sent before the input is ready.
 if [ "${0##*/}" = claude ] && [[ " $* " = *' --resume '* ]]; then
-  printf 'startup dialog\n'
+  if [ -f "$TEST_LOG/$TMUX_PANE.trust" ]; then
+    printf 'Accessing workspace:\nYes, I trust this folder\n❯ '
+  else
+    printf 'startup dialog\n'
+  fi
   while [ ! -f "$TEST_LOG/$TMUX_PANE.release" ]; do sleep .05; done
+  printf '\033[2J\033[H'
 fi
 prompt() {
   if [ -f "$TEST_LOG/ghost-prompt" ]; then
@@ -137,6 +142,43 @@ PYCOMMAND
   fi
 )
 echo 'PASS prompt input guards dim spans, extended colors, identity, cursor and exact commands'
+# Drive the real delivery helper with a three-poll budget and a gated stub.
+(
+  . "$B/lib.sh"
+  sed 's/attempt<600/attempt<3/' "$B/tmux-agents-chain-resume.sh" > "$tmp/short-resume.sh"
+  # shellcheck source=bin/tmux-agents-chain-resume.sh
+  . "$tmp/short-resume.sh"
+  pane="$(tmux new-window -d -P -F '#{pane_id}' 'exec cat')"
+  tmux set -p -t "$pane" @agent_id a111111111111
+  : > "$tmp/$pane.trust"
+  tmux respawn-pane -k -t "$pane" "exec '$tmp/bin/claude' --resume $claude_id"
+  wait_file "$tmp/$pane.args"
+  for ((i=0;i<200;i++)); do
+    screen="$(tmux capture-pane -p -t "$pane")"
+    [[ "$screen" = *'Yes, I trust this folder'* ]] && break
+    sleep .05
+  done
+  [[ "$screen" = *'FAKE claude'* && "$screen" = *'Yes, I trust this folder'* ]]
+  ticks=0
+  sleep() {
+    if [ "$1" = .1 ] && [ "$ticks" -lt 4 ]; then
+      screen="$(tmux capture-pane -p -t "$pane")"
+      [[ "$screen" = *'Yes, I trust this folder'* && "$screen" != *'/rc'* ]] || exit 1
+      ticks=$((ticks + 1))
+      if [ "$ticks" = 4 ]; then : > "$tmp/$pane.release"; fi
+    fi
+    command sleep "$1"
+  }
+  chain_resume_deliver "$pane" a111111111111 'delayed chain brief'
+  [ "$ticks" = 4 ]
+  for ((i=0;i<200;i++)); do
+    if [ -s "$tmp/$pane.input" ] && grep -q 'delayed chain brief' "$tmp/$pane.input"; then break; fi
+    sleep .05
+  done
+  [ "$(cat "$tmp/$pane.input")" = $'/rc\ndelayed chain brief' ]
+  tmux kill-pane -t "$pane"
+)
+echo 'PASS Claude trust waits outlast the prompt budget without early /rc or lost brief'
 launch --main-resume "$claude_id" --main claude --worker extra
 if [ -s "$tmp/err" ]; then cat "$tmp/err" >&2; exit 1; fi
 python3 - "$tmp/$launched_pane.args" "$claude_id" <<'PY'

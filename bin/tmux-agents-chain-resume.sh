@@ -38,9 +38,16 @@ chain_rc_dialog() {
 }
 
 chain_wait_claude_prompt() {
-  local pane="$1" identity="$2" allow_rc_dialog="${3:-0}" attempt
-  for ((attempt=0; attempt<600; attempt++)); do
+  local pane="$1" identity="$2" allow_rc_dialog="${3:-0}" attempt screen
+  for ((attempt=0; attempt<600;)); do
     [ "$(pane_agent_id "$pane")" = "$identity" ] || return 1
+    # A manual trust decision has no deadline. Keep checking pane ownership.
+    screen="$(tmux capture-pane -p -t "$pane")" || return 1
+    if claude_trust_dialog "$screen"; then
+      sleep .1
+      continue
+    fi
+    attempt=$((attempt + 1))
     if chain_claude_prompt "$pane" "$identity"; then return 0; fi
     if [ "$allow_rc_dialog" = 1 ] && chain_rc_dialog "$pane"; then
       tmux send-keys -t "$pane" Escape || return 1
