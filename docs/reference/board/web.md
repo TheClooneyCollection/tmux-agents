@@ -12,6 +12,23 @@ count, active count, then name. It marks where the board started and offers a
 filter when more than eight projects have missions. Empty and unknown projects
 have distinct messages with shortcuts to select another scope.
 
+## Snapshot cache
+
+The server runs `tmux-agents-board --json` at most once at a time per snapshot
+kind (`--projects`, `--running`, and the current project), shared by all
+concurrent requests, and caches each for 3 seconds
+(`TMUX_AGENTS_BOARD_CACHE_SECS`). The current view is derived from the
+`--projects` snapshot, so a current or projects request costs one run (the
+`--running` view adds one). The start project's name comes from a separate
+current snapshot cached 20 times longer (60 seconds by default) that never
+delays a response or marks it stale; a start project with no mission directory
+keeps that snapshot's own board. Invalid cache settings fall back to defaults. If a
+refresh takes longer than 2 seconds (`TMUX_AGENTS_BOARD_WAIT_SECS`) or fails,
+the last good snapshot is served at once with `stale: true` and
+`snapshot_time` (epoch seconds) while the refresh continues in the background;
+the page shows "Stale since HH:MM:SS". HTTP 503 only happens before the first
+good snapshot.
+
 ## URL state
 
 Page URLs use `?scope=project&project=NAME&mode=lanes&mission=NAME/M1`, in that

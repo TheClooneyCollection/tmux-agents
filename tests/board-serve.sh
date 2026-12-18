@@ -21,7 +21,7 @@ case "$1" in
 esac
 STUB
 chmod +x "$tmp/bin/tmux"
-export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" SERVE_FAIL="$tmp/fail" SERVE_PANES="$tmp/panes"
+export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" SERVE_FAIL="$tmp/fail" SERVE_PANES="$tmp/panes" TMUX_AGENTS_BOARD_CACHE_SECS=0
 : >"$SERVE_PANES"
 cd "$tmp/tmux-agents"
 python3 - "$here/bin/tmux-agents" "$tmp" <<'PY'
@@ -660,6 +660,11 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
    with urlopen(doc_base+'/board.json?'+urlencode(dict(view=view,project='counts'))) as response: data=json.load(response)
    assert data['start_project']=='' and data['project_index']==[dict(project='counts',active=3,needs_you=4)],data
    assert data['projects_without_missions']==1,data
+  # A start project without a mission directory is absent from --projects; current keeps its own board.
+  solo=dict(projects=[dict(project='solo',missions=[],agents=[])])
+  stub.write_text('#!/usr/bin/env python3\nimport sys\nprint('+repr(json.dumps(dict(projects=[])))+' if "--projects" in sys.argv else '+repr(json.dumps(solo))+')\n')
+  with urlopen(doc_base+'/board.json?view=current') as response: data=json.load(response)
+  assert data['start_project']=='solo' and [p['project'] for p in data['projects']]==['solo'],data
   # Projected snapshots remove live attention, while registered history survives.
   live_mission=dict(saved_data['projects'][0]['missions'][0],status='active',owner='worker',latest='Saved mission report',crew=[dict(name='worker',status='needs you',activity='Unique live pane activity')])
   history_mission=dict(live_mission,crew=[dict(name='worker',status='gone',activity='Saved mission report')])
@@ -744,10 +749,11 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
   except HTTPError as error: assert error.code==code,(path,error)
   else: raise AssertionError((method,path,'was accepted'))
  Path(os.environ['SERVE_FAIL']).touch()
- try: fetch('/board.json')
- except HTTPError as error: assert error.code==503,error
- else: raise AssertionError('snapshot failure returned success')
+ # A failed refresh serves the last good snapshot, marked stale, not a 503.
+ failed=json.loads(fetch('/board.json')[0])
+ assert failed['stale'] is True and failed['snapshot_time']>0 and failed['projects'],failed
  Path(os.environ['SERVE_FAIL']).unlink()
+ assert json.loads(fetch('/board.json')[0])['stale'] is False
  assert json.loads(fetch('/board.json')[0])['view']=='current'
 finally:
  process.terminate()
@@ -971,4 +977,43 @@ with socket.socket() as occupied:
  occupied.bind(('127.0.0.1',0));occupied.listen()
  watch(['--serve',str(occupied.getsockname()[1]),'--watch'],conflict=True)
 print('PASS: board serve routes, views, readiness gate, startup signals, footer and q/INT/TERM/HUP/error server cleanup')
+PY
+# Snapshot cache: single flight, stale on slow refresh, 503 only without a good snapshot.
+python3 - "$here/bin/tmux-agents-board-serve.py" "$tmp" <<'PY'
+import sys
+sys.dont_write_bytecode=True
+import importlib.util,json,threading,time
+from pathlib import Path
+spec=importlib.util.spec_from_file_location('serve',sys.argv[1]);serve=importlib.util.module_from_spec(spec);spec.loader.exec_module(serve)
+tmp=Path(sys.argv[2]);count=tmp/'runs';gate=tmp/'gate';stub=tmp/'cache-stub'
+stub.write_text('#!/usr/bin/env python3\nimport json,os,time\nopen(%r,"a").write("x")\nwhile os.path.exists(%r): time.sleep(0.05)\nif os.path.exists(%r): raise SystemExit(1)\nprint(json.dumps(dict(projects=[],n=len(open(%r).read()))))\n'%(str(count),str(gate),str(tmp/'boom'),str(count)));stub.chmod(0o755)
+cache=serve.SnapshotCache(stub,ttl=60,wait=0.3,start_ttl=60,hard_wait=0.5)
+gate.touch()
+try: cache.get_many([(('--projects',),60)]); raise AssertionError('no good snapshot must be unavailable')
+except serve.SnapshotUnavailable: pass
+gate.unlink();time.sleep(0.5)
+out=[]
+def go(): out.append(cache.get_many([(('--projects',),60)]))
+threads=[threading.Thread(target=go) for _ in range(5)]
+[t.start() for t in threads];[t.join() for t in threads]
+assert len(out)==5 and len(count.read_text())<=2 and all(not o[2] for o in out),(count.read_text(),out)
+runs=len(count.read_text())
+cache.get_many([(('--projects',),60)]);assert len(count.read_text())==runs,'fresh cache reran'
+gate.touch()
+values,taken,stale=cache.get_many([(('--projects',),0)])
+assert stale is True and values[0]['projects']==[],'slow refresh must serve stale'
+gate.unlink()
+entry=cache.entries[('--projects',)]
+while entry['flight'] is not None: time.sleep(0.05)
+(tmp/'boom').touch()
+assert cache.get_many([(('--projects',),0)])[2] is True,'failed refresh must serve stale'
+# An optional (start) snapshot is not waited on once cached and never marks the result stale.
+(tmp/'boom').unlink()
+cache.get_many([((),0.001,True)])
+gate.touch()
+time.sleep(0.01)
+t0=time.monotonic();values,taken,stale=cache.get_many([((),0.001,True)])
+assert time.monotonic()-t0<0.25 and stale is False,(stale,)
+gate.unlink()
+print('PASS: board snapshot cache single flight and stale fallback')
 PY

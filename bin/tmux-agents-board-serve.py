@@ -9,6 +9,7 @@ import time
 import re
 import subprocess
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
@@ -229,7 +230,7 @@ async function refresh(){
  startProject=data.start_project||'';projectIndex=data.project_index||[];hiddenProjects=data.projects_without_missions||0;
  const first=!initialized;if(first){initialized=true;restoring=true;readURL();restoring=false;}
  snapshot=data;loadState.hidden=true;paintScope();refreshPicker();redraw();await restoreDossier();if(!current()&&!first)return;if(first)commit('replace');
- status.textContent='Updated '+new Date().toLocaleTimeString()+' · refreshes every 3 seconds';}
+ status.textContent=data.stale?'Stale since '+new Date(data.snapshot_time*1000).toLocaleTimeString()+' · retrying every 3 seconds':'Updated '+new Date().toLocaleTimeString()+' · refreshes every 3 seconds';}
  catch(error){if(current()){const message=snapshot?'Refresh failed; retrying in 3 seconds.':'Could not load missions; retrying in 3 seconds.';status.textContent=snapshot?message:'';if(!snapshot){loadState.className='';loadState.textContent=message;}}}
  finally{clearTimeout(slow);status.className='';refreshing=false;if(!current())refresh();}
 }
@@ -492,7 +493,92 @@ def mission_needs(mission, project):
             or any(a.get('status') == 'needs you' for a in crew))
 
 
+class SnapshotUnavailable(Exception):
+    pass
+
+
+class SnapshotCache:
+    """Single-flight snapshots: concurrent requests share one CLI run, and a
+    slow or failed refresh serves the last good snapshot marked stale."""
+
+    def __init__(self, command, ttl, wait, start_ttl=None, timeout=60, hard_wait=30):
+        self.command, self.ttl, self.wait, self.timeout, self.hard_wait = command, ttl, wait, timeout, hard_wait
+        self.start_ttl = ttl * 20 if start_ttl is None else start_ttl
+        self.lock = threading.Lock()
+        self.entries = {}
+
+    def _run(self, flags):
+        result = subprocess.run([str(self.command), '--json', *flags],
+                                capture_output=True, check=True, timeout=self.timeout)
+        return json.loads(result.stdout)
+
+    def _refresh(self, entry, flags, done):
+        try:
+            value = self._run(flags)
+            with self.lock:
+                entry['value'], entry['mono'], entry['wall'] = value, time.monotonic(), time.time()
+        except (subprocess.SubprocessError, OSError, ValueError):
+            pass
+        finally:
+            with self.lock:
+                entry['flight'] = None
+            done.set()
+
+    def _kick(self, flags, ttl):
+        with self.lock:
+            entry = self.entries.setdefault(flags, dict(value=None, mono=0, wall=0, flight=None))
+            now = time.monotonic()
+            if entry['value'] is not None and now - entry['mono'] < ttl:
+                return entry, None, now
+            if entry['flight'] is None:
+                flight = threading.Event()
+                entry['flight'] = flight
+                try:
+                    threading.Thread(target=self._refresh, args=(entry, flags, flight), daemon=True).start()
+                except RuntimeError:
+                    entry['flight'] = None
+                    return entry, None, now
+            return entry, entry['flight'], now
+
+    def get_many(self, wanted):
+        """wanted: [(flags, ttl, optional)] -> ([values], oldest snapshot time, stale).
+
+        An optional snapshot is never waited on once cached and never makes the
+        result stale or older."""
+        started = [(self._kick(flags, ttl), optional) for flags, ttl, *rest in wanted
+                   for optional in [bool(rest and rest[0])]]
+        quick = time.monotonic() + self.wait
+        deadline = time.monotonic() + self.hard_wait
+        values, times, stale = [], [], False
+        for (entry, flight, now), optional in started:
+            if flight is not None:
+                with self.lock:
+                    cached = entry['value'] is not None
+                if not (optional and cached and self.start_ttl > 0):
+                    flight.wait(max(0, (quick if cached else deadline) - time.monotonic()))
+            with self.lock:
+                value, mono, wall = entry['value'], entry['mono'], entry['wall']
+            if value is None:
+                raise SnapshotUnavailable()
+            values.append(value)
+            if not optional:
+                stale = stale or (flight is not None and mono < now)
+                times.append(wall)
+        return values, min(times, default=time.time()), stale
+
+
+def env_seconds(name, default):
+    try:
+        value = float(os.environ.get(name, default))
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
+
 def make_handler(board_command):
+    ttl = env_seconds('TMUX_AGENTS_BOARD_CACHE_SECS', 3.0)
+    wait = env_seconds('TMUX_AGENTS_BOARD_WAIT_SECS', 2.0)
+    cache = SnapshotCache(board_command, ttl, wait)
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
 
@@ -531,9 +617,7 @@ def make_handler(board_command):
                 project = {'project': query.get('project', [''])[0]}
                 mission = {'id': query.get('mission', [''])[0]}
                 try:
-                    result = subprocess.run([str(board_command), '--json', '--projects'],
-                                            capture_output=True, check=True, timeout=15)
-                    projects = json.loads(result.stdout)['projects']
+                    projects = cache.get_many([(('--projects',), cache.ttl, False)])[0][0]['projects']
                     matches = [(p, m) for p in projects for m in p['missions']
                                if m['id'] == query.get('mission', [''])[0]
                                and (not query.get('project') or p['project'] == query['project'][0])]
@@ -542,7 +626,7 @@ def make_handler(board_command):
                     project, mission = matches[0]
                     title, content, doc = registered_document(project, mission, query)
                     page = document_page(project, mission, doc, title, content, view)
-                except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as error:
+                except (SnapshotUnavailable, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as error:
                     reason = str(error) if isinstance(error, DocumentUnavailable) else 'This document is unavailable'
                     page = document_page(project, mission, {}, 'Document unavailable', '', view, reason=reason)
                     self.respond(404, page.encode(), 'text/html; charset=utf-8')
@@ -560,13 +644,20 @@ def make_handler(board_command):
                     self.respond(400, b'{"error":"invalid project"}', 'application/json')
                     return
                 try:
-                    def snapshot(*flags):
-                        result = subprocess.run([str(board_command), '--json', *flags],
-                                                capture_output=True, check=True, timeout=15)
-                        return json.loads(result.stdout)
-                    current = snapshot()
-                    projects = snapshot('--projects')
-                    data = current if view == 'current' else snapshot('--running') if view == 'running' else dict(projects)
+                    wanted = [(('--projects',), ttl), ((), cache.start_ttl, True)]
+                    if view == 'running':
+                        wanted.append((('--running',), ttl))
+                    values, taken, stale = cache.get_many(wanted)
+                    projects, current = values[0], values[1]
+                    data = dict(projects) if view != 'running' else dict(values[2])
+                    if view == 'current':
+                        names = [p['project'] for p in current['projects']][:1]
+                        boards = [p for p in projects['projects'] if p['project'] in names]
+                        # Only existing mission directories appear in --projects;
+                        # a start project without one keeps its own current board.
+                        data = dict(projects, view='current', projects=boards or current['projects'][:1])
+                    data['snapshot_time'] = int(taken)
+                    data['stale'] = stale
                     data['start_project'] = next((p['project'] for p in current['projects']), '')
                     data['project_index'] = [dict(project=p['project'],
                         active=sum(m.get('status') != 'done' for m in p['missions']),
@@ -577,7 +668,7 @@ def make_handler(board_command):
                         data['view'] = view
                         data['projects'] = [p for p in projects['projects'] if p['project'] == name]
                         data['known'] = bool(data['projects'])
-                except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
+                except (SnapshotUnavailable, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
                     self.respond(503, b'{"error":"board snapshot unavailable"}', 'application/json')
                     return
                 self.respond(200, json.dumps(data).encode(), 'application/json; charset=utf-8')
