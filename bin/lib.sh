@@ -1708,6 +1708,19 @@ warn_missing_role() {
   printf 'WARNING: no role assigned; set it with: tmux-agents role ROLE --from %q\n' "$3"
 }
 
+# Folder trust precedes hooks. Observe outside the list build and leave the
+# choice to the user on both new and resumed launches.
+launch_startup_observer() {
+  local kind="$1" pane="$2"
+  full_agent_kind "$kind" || return 0
+  nohup /bin/bash "${here:?caller must set bin directory}/tmux-agents-startup.sh" "$pane" "$(pane_agent_id "$pane")" "$$" "$kind" \
+    </dev/null >/dev/null 2>&1 &
+}
+
+claude_trust_dialog() {
+  [[ "$1" = *'Accessing workspace:'* && "$1" = *'Yes, I trust this folder'* ]]
+}
+
 # build_agent_command KIND spawn|start [SESSION_ID] [new|resume].
 # Publishes agent_command and the child PATH/CODEX_HOME environment.
 build_agent_command() {
@@ -2000,7 +2013,11 @@ chain_prompt_input() {
 }
 
 chain_claude_prompt() {
-  chain_prompt_input "$1" "$2" ❯
+  local screen
+  chain_prompt_input "$1" "$2" ❯ || return 1
+  # Never deliver /rc to the trust selector, even before the observer polls.
+  screen="$(tmux capture-pane -p -t "$1")" || return 1
+  ! claude_trust_dialog "$screen"
 }
 
 # Project policy travels with the checkout and is read from its worktree root.

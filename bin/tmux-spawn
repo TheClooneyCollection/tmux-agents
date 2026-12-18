@@ -274,12 +274,7 @@ if [ "${1:-}" = "--run" ]; then
   [ "$agent" != codex ] || unset CODEX_HOME
   build_agent_command "$agent" spawn "$sid" "$mode"
   agent_command+=( ${agent_args[@]+"${agent_args[@]}"} )
-  # Folder trust happens before the agent can report or notify. Observe startup
-  # outside the list builder; never answer the dialog for the user.
-  if full_agent_kind "$agent"; then
-    nohup /bin/bash "$here/tmux-agents-startup.sh" "$TMUX_PANE" "$(pane_agent_id "$TMUX_PANE")" "$$" "$agent" \
-      </dev/null >/dev/null 2>&1 &
-  fi
+  launch_startup_observer "$agent" "$TMUX_PANE"
   if [ "$split_exit" = shell ]; then
     status=0
     if [ -n "$prompt" ]; then "${agent_command[@]}" "$prompt" || status=$?

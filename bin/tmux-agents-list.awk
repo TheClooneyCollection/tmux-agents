@@ -20,7 +20,7 @@ ENVIRON["LIST_CHIP"]=="1" {
     order[++np]=p; chiprow[p]=$0
     name[p]=$2; dead[p]=$3; state[p]=$4; session[p]=$5; perm[p]=$6
     activity[p]=$7; parent[p]=$8; attention[p]=$9; waiting[p]=$10
-    ismember[p]=($11==1); tracked[p]=($12==1); isshell[p]=($13==1)
+    ismember[p]=($11==1); tracked[p]=($12==1); isshell[p]=($13==1); startup[p]=($14==1)
     next
 }
 $1 == "P" {
@@ -32,7 +32,7 @@ $1 == "P" {
     # P16..21 are timing; P22 is membership; P23 is explicit hook tracking.
     # P24..25 identify persistent shells and their independent origin window.
     isshell[p]=($24==1); shellwindow[p]=$25
-    command_id[p]=$26; command_text[p]=$27; command_status[p]=$28
+    command_id[p]=$26; command_text[p]=$27; command_status[p]=$28; startup[p]=($29==1)
     if ($26!="" && $26!="-") livecommand[$26]=p
     attention[p]=$12; waiting[p]=$13; window[p]=$14; ismember[p]=($22==1); tracked[p]=($23==1)
     if ($15 != "-") byid[$15]=p
@@ -211,6 +211,10 @@ function color(s) {
     if (s=="✓ done") return "\033[38;5;114m" s "\033[0m"
     return "\033[38;5;240m" s "\033[0m"
 }
+# Only startup permission waits bypass the ordinary top-level filter.
+function global_attention(p) {
+    return tracked[p] && (state[p]=="needs_you" || (startup[p] && perm[p]!="-"))
+}
 function live_status(p, status) {
     if (command_id[p]!="" && command_id[p]!="-") { rank=3; status=command_status[p] }
     else if (dead[p]==1) { rank=5; status="✗ exited" }
@@ -245,7 +249,7 @@ END {
     if (ENVIRON["LIST_CHIP"]=="1") {
         for (i=1;i<=np;i++) {
             p=order[i]
-            if (((parent[p]!="-" && name[p]!="-") || (name[p]!="-" && dead[p]!=1 && tracked[p] && state[p]=="needs_you") || waiting[p]!="-") &&
+            if (((parent[p]!="-" && name[p]!="-") || (name[p]!="-" && dead[p]!=1 && global_attention(p)) || waiting[p]!="-") &&
                 (!ismember[p] || (dead[p]!=1 && (perm[p]!="-" || (tracked[p] && state[p]=="needs_you") || waiting[p]!="-"))))
                 print chiprow[p], (livewaiting[p]!="" ? livewaiting[p] : "-")
         }
@@ -262,14 +266,14 @@ END {
     } while (changed)
     for (i=1;i<=np;i++) {
         p=order[i]
-        if (!((name[p]!="-" && (mode=="all" || parent[p]!="-" || isshell[p] || (dead[p]!=1 && tracked[p] && state[p]=="needs_you"))) || waiting[p]!="-")) continue
+        if (!((name[p]!="-" && (mode=="all" || parent[p]!="-" || isshell[p] || (dead[p]!=1 && global_attention(p)))) || waiting[p]!="-")) continue
         status=live_status(p)
         section=index(session[p],prefix)==1 ? substr(session[p],length(prefix)+1) : project[path[p]]
         rowproject=section
         report=(command_id[p]!="" && command_id[p]!="-" ? command_text[p] : activity[p])
         if (status=="✓ done" && report!="" && report!="-") report="done · " report
         report=waiting_report(p,report)
-        if (dead[p]!=1 && (waiting[p]!="-" || (parent[p]!="-" && perm[p]!="-") || (tracked[p] && state[p]=="needs_you"))) {
+        if (dead[p]!=1 && (waiting[p]!="-" || (parent[p]!="-" && perm[p]!="-") || global_attention(p))) {
             since=perm[p]!="-" ? perm[p] : (waiting[p]!="-" ? waiting[p] : attention[p])
             if (since !~ /^[0-9]+$/) since=now
             rank=since-20000000000

@@ -524,5 +524,6 @@ if [ -n "$chain_bootstrap_status" ]; then
 fi
 chain_bootstrap_pending=0
 status=0
+launch_startup_observer "$kind" "$pane"
 "${agent_command[@]}" "$@" || status=$?
 exit "$status"

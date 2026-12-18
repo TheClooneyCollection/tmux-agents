@@ -12,8 +12,9 @@ trust_dialog() {
   if [ "$kind" = claude ]; then
     # Keep physical rows separate. The first choice also uses the prompt glyph.
     screen="$(tmux capture-pane -p -t "$pane" 2>/dev/null)" || exit 0
-    [[ "$screen" = *'Accessing workspace:'* && "$screen" = *'Yes, I trust this folder'* ]] && return 0
-    if chain_prompt_input "$pane" "$identity" ❯; then exit 0; fi
+    claude_trust_dialog "$screen" && return 0
+    # The selector may have appeared between the capture and cursor check.
+    if chain_claude_prompt "$pane" "$identity"; then exit 0; fi
     return 1
   fi
   # Codex can quote the entire dialog above a ready prompt.

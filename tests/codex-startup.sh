@@ -14,7 +14,7 @@ mkdir -p "$tmp/bin" "$tmp/project" "$tmp/profile"
 cat >"$tmp/bin/codex" <<'STUB'
 #!/usr/bin/env python3
 import os, sys
-print("STUB CODEX", flush=True)
+print("STUB CODEX", "resume" if "resume" in sys.argv else "new", flush=True)
 normal = any("normal-start" in arg for arg in sys.argv)
 if normal:
     # Publish the quoted transcript and ready prompt together.
@@ -35,7 +35,7 @@ STUB
 cat >"$tmp/bin/claude" <<'STUB'
 #!/usr/bin/env python3
 import os, sys
-print("STUB CLAUDE")
+print("STUB CLAUDE", "resume" if "--resume" in sys.argv else "new")
 if any("normal-start" in arg for arg in sys.argv):
     # Only -J would join the wrapped phrase.
     print("Accessing workspace:")
@@ -170,5 +170,37 @@ check 'old observer cannot clear replacement permission' test "$(option "$pane" 
 tmux set -p -t "$pane" @agent_id "$id"
 _agent_work "$pane" startup-perm '' '' "$id"
 check 'observer preserves a newer permission' test "$(option "$pane" @perm_since)" = 123
+tmux set -pu -t "$pane" @perm_since
+# Exercise the same launcher used by top-level roles and chain mains.
+for kind in claude codex; do
+  for mode in new resume; do
+    resume=""
+    if [ "$mode" = resume ]; then resume=12345678-1234-1234-1234-123456789abc; fi
+    label="start-$kind-$mode"
+    pane="$(tmux new-window -d -P -F '#{pane_id}' -c "$tmp/project" \
+      "TMUX_START_CHAIN_RESUME=$resume '$B/tmux-agents' start $kind --name $label --exact")"
+    if [ "$kind" = claude ]; then marker=CLAUDE; else marker=CODEX; fi
+    check "$label stub receives launch mode" wait_text "$pane" "STUB $marker $mode"
+    check "$label trust detected" wait_permission "$pane"
+    if [ -z "$(option "$pane" @perm_since)" ]; then
+      tmux list-panes -a -F '#{pane_id} #{@agent} #{@perm_since} #{@tracked} #{@activity} #{pane_width}x#{pane_height}'
+      tmux capture-pane -p -t "$pane"
+    fi
+    check "$label permission set" test -n "$(option "$pane" @perm_since)"
+    "$B/tmux-agents" --chip >"$tmp/chip"
+    check "$label chip shows permission" grep -qi PERMISSION "$tmp/chip"
+    FZF_PROMPT='agents · all windows> ' "$B/tmux-agents" --list | tr '\0' '\n' >"$tmp/list"
+    # shellcheck disable=SC2016 # $0 is the awk record.
+    check "$label in global attention" awk -v label="$label" 'index($0,label) && /⚠ permission/ {found=1} END {exit !found}' "$tmp/list"
+    if [ "$kind" = claude ]; then
+      if chain_claude_prompt "$pane" "$(pane_agent_id "$pane")"; then
+        check "$label rejects trust selector as delivery target" false
+      fi
+    fi
+    tmux send-keys -t "$pane" Enter
+    check "$label permission cleared" wait_option "$pane" @perm_since ''
+    tmux kill-pane -t "$pane"
+  done
+done
 printf '%s checks, %s failures\n' "$count" "$fail"
 exit "$fail"
