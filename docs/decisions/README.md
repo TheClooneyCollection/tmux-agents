@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-12-20 | [Chain quality gates come from the project](2026-12-20-chain-gates-from-project.md) |
 | 2026-12-09 | [Public landing page](2026-12-09-landing-page.md) |
 | 2026-12-05 | [Start a chain in the current shell pane](2026-12-05-chain-current-pane.md) |
 | 2026-12-04 | [Explicit window and pane markers on mission boards](2026-12-04-board-hidden-markers.md) |

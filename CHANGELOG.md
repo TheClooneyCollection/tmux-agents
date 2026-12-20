@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+<<<<<<< HEAD
 - Offer an fzf profile picker with a role-table preview when starting a chain interactively with several saved profiles and no default, profile or role flag. Add `--pick` to force it (preselecting the default) and `--no-pick` to skip it; cancelling creates nothing.
 
+||||||| parent of ca96c26 (docs(chain): take review, test and CI gates from the project)
+=======
+- Leave chain review, tests and CI watching to each project: the agent-chain skill treats reviewer and runner as available roles, with workers running existing tests by default. tmux-agents keeps its own gates in AGENTS.md.
+
+>>>>>>> ca96c26 (docs(chain): take review, test and CI gates from the project)
 - Start chains in the current interactive pane by default, with `--new-window` for a separate window. Keep target, named window and project-picker launches compatible, and label all chain mains with their main role, adding a suffix only for collisions.
 
 ## v2.10.1 (2026-12-09)

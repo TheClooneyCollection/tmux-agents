@@ -16,6 +16,7 @@ Notes for AI agents working on tmux-agents.
 - In shared checkouts, agree file ownership first and commit only your own paths; never reset, stash or rebase over others' uncommitted changes.
 - Every fix gets a test that fails without it; every new workflow gets a case in its suite.
 - Keep list builds within their budget and read the state rules before changing `@state` or its markers; see [testing](docs/agents/testing.md#rules-that-keep-it-fast-and-correct).
+- Chain gates here: workers run the required suites per [testing](docs/agents/testing.md); a reviewer reviews each mission branch before landing; after a landing batch one fresh runner checks CI on the final heads, and red becomes a fix mission. Other projects set their own gates; see [decision](docs/decisions/2026-12-20-chain-gates-from-project.md).
 - No em dashes; keep the README short and move details to the guide.
 
 ## Read before
