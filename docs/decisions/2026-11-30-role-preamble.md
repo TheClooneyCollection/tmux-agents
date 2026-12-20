@@ -10,8 +10,8 @@ Only the interface gets a preamble. It is the only role that builds a tree; ever
 
 `tmux-spawn --role interface` (including `secondary`, which canonicalizes to `interface`) prepends one line to the brief:
 
-- With `--mission M17`: `[M17 interface] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE --mission M17: a worker per part, each in its own worktree; a reviewer before landing; runners for commands and CI. Never commit directly on main.`
-- Without `--mission`: `[interface] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE: a worker per part, each in its own worktree; a reviewer before landing; runners for commands and CI. Never commit directly on main.`
+- With `--mission M17`: `[M17 interface] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE --mission M17: a worker per part, each in its own worktree; reviewer and runners as the project's gates require. Never commit directly on main.`
+- Without `--mission`: `[interface] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE: a worker per part, each in its own worktree; reviewer and runners as the project's gates require. Never commit directly on main.`
 
 - Always on with `--role interface`. No flag disables it; `--name`/`--exact` do not either.
 - Prepended even when the brief already starts with `[M<N>`; no dedupe.

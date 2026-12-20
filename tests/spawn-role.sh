@@ -138,7 +138,7 @@ else:
     raise AssertionError((actual, sys.argv[2]))
 PYOWNER
 }
-interface_line="[interface] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE: a worker per part, each in its own worktree; a reviewer before landing; runners for commands and CI. Never commit directly on main. No pane prose; report only via tmux-agent-report or tmux-ask. End your turn immediately after dispatch."
+interface_line="[interface] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE: a worker per part, each in its own worktree; reviewer and runners as the project's gates require. Never commit directly on main. No pane prose; report only via tmux-agent-report or tmux-ask. End your turn immediately after dispatch."
 role_spawn --role interface --name empty-interface
 empty_interface="$(pane_of claude-project-empty-interface)"
 check 'empty interface starts' wait_ready "$empty_interface"
@@ -276,7 +276,7 @@ unset TMUX_AGENTS_CHAIN_RUNNER TMUX_AGENTS_CHAIN_RUNNER_ARGS
 
 mission_id="$("$B/tmux-agents" mission add --from main 'Spawn mission')"
 mission_name="m${mission_id#M}"
-mission_line="[$mission_id interface] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE --mission $mission_id: a worker per part, each in its own worktree; a reviewer before landing; runners for commands and CI. Never commit directly on main. No pane prose; report only via tmux-agent-report or tmux-ask. End your turn immediately after dispatch."
+mission_line="[$mission_id interface] Load agent-chain. Dispatch, don't implement: spawn helpers with tmux-spawn --role ROLE --mission $mission_id: a worker per part, each in its own worktree; reviewer and runners as the project's gates require. Never commit directly on main. No pane prose; report only via tmux-agent-report or tmux-ask. End your turn immediately after dispatch."
 role_spawn --role interface --mission "$mission_id" --name mission-preamble "[$mission_id task] Dispatch mission plan"
 mission_interface="$(pane_of claude-project-mission-preamble)"
 check 'mission interface starts' wait_ready "$mission_interface"
