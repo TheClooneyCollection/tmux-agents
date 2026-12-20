@@ -19,6 +19,8 @@ cat > "$TEST_LOG/fzf.stdin"
 : > "$TEST_LOG/fzf.called"
 case "${FZF_STUB:-pick-second}" in
   cancel) exit 130 ;;
+  error) exit 2 ;;
+  bogus) printf 'nosuchprofile\tx\n' ;;
   pick-second) sed -n 2p "$TEST_LOG/fzf.stdin" ;;
 esac
 STUB
@@ -67,9 +69,15 @@ check 'fzf missing skips' sh -c "[ ! -e '$tmp/fzf.called' ] && printf '%s' '$out
 out="$(pty "set -- '$here'; $fn" 2>&1)"
 check 'single profile skips' sh -c "[ ! -e '$tmp/fzf.called' ] && printf '%s' '$out' | grep -q 'PICK=\[\]'"
 mk beta claude codex
+export FZF_STUB=error PICK_FORCE=force
+out="$(pty "set -- '$here'; $fn" 2>&1)" && rc=0 || rc=$?
+unset FZF_STUB PICK_FORCE
+check 'fzf exit 2 is an error, not a cancel' sh -c "[ $rc != 0 ] && printf '%s' '$out' | grep -q 'fzf failed (exit 2)' && ! printf '%s' '$out' | grep -q cancelled"
 # start wiring: nothing here may reach a real launch (all paths fail early).
 out="$(FZF_STUB=cancel pty "'$here/bin/tmux-agents' start chain '$tmp' --new-window --pick; echo rc=\$?" 2>&1)" || true
 check 'start --pick cancel aborts' sh -c "printf '%s' '$out' | grep -q 'cancelled, nothing created' && ! printf '%s' '$out' | grep -q 'rc=0'"
+out="$(FZF_STUB=bogus pty "'$here/bin/tmux-agents' start chain '$tmp/missing' --new-window" 2>&1)" && rc=0 || rc=$?
+check 'picked profile reaches profile selection' sh -c "[ $rc != 0 ] && [ -e '$tmp/fzf.called' ] && printf '%s' '$out' | grep -q 'could not select chain profile'"
 for flags in '--pick --no-pick' '--pick --profile beta' '--pick --worker codex'; do
   out="$(pty "'$here/bin/tmux-agents' start chain '$tmp' --new-window $flags" 2>&1)" && rc=0 || rc=$?
   check "usage error: $flags" sh -c "[ $rc != 0 ] && printf '%s' '$out' | grep -q 'conflicts'"

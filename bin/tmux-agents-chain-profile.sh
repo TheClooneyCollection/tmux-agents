@@ -130,7 +130,7 @@ chain_profile_select() {
 # $1=force: also pick when a saved default exists (--pick).
 chain_profile_pick() {
   chain_pick_name=''
-  local script="${BASH_SOURCE[0]%/*}/tmux-agents-chain-profile" names default rows name summary index=0 start=1 choice
+  local script="${BASH_SOURCE[0]%/*}/tmux-agents-chain-profile" names default rows name summary index=0 start=1 choice rc
   [ -t 0 ] && [ -t 1 ] || return 0
   command -v fzf >/dev/null 2>&1 || return 0
   names="$("$script" list 2>/dev/null)" || return 0
@@ -147,13 +147,16 @@ chain_profile_pick() {
     [ "$name" != "$default" ] || { start="$index"; summary="(default) $summary"; }
     rows="$rows$name"$'\t'"$summary"$'\n'
   done <<< "$names"
+  rc=0
   choice="$(printf '%s' "$rows" | fzf --delimiter=$'\t' --with-nth=1,2 --no-multi \
     --prompt='chain profile> ' --header='Enter: start chain with this profile, Esc: cancel' \
     --bind "load:pos($start)" \
-    --preview "\"$script\" show {1} | column -t -s \"\$(printf '\\t')\"" --preview-window=right,60%,wrap)" || {
-    printf 'start chain: cancelled, nothing created\n' >&2
-    return 1
-  }
+    --preview "\"$script\" show {1} | column -t -s \"\$(printf '\\t')\"" --preview-window=right,60%,wrap)" || rc=$?
+  case "$rc" in
+    0) ;;
+    1|130) printf 'start chain: cancelled, nothing created\n' >&2; return 1 ;;
+    *) printf 'start chain: fzf failed (exit %s), nothing created\n' "$rc" >&2; return 1 ;;
+  esac
   chain_pick_name="${choice%%$'\t'*}"
   [ -n "$chain_pick_name" ] || { printf 'start chain: no profile chosen\n' >&2; return 1; }
 }
