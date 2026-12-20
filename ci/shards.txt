@@ -70,6 +70,7 @@
 2 spawn-role.sh
 2 spawn-split.sh
 2 start-takeover.sh
+2 start-pick.sh
 2 sub-auto.sh
 3 ask-queue.sh
 3 board-hidden-review.sh

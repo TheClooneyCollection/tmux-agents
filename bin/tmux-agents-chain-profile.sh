@@ -125,6 +125,39 @@ chain_profile_select() {
   chain_profile_decode "$chain_profile_blob"
 }
 
+# Interactive fzf choice among saved profiles. Sets chain_pick_name; empty when
+# the picker does not apply. The UI uses /dev/tty; stdout stays untouched.
+# $1=force: also pick when a saved default exists (--pick).
+chain_profile_pick() {
+  chain_pick_name=''
+  local script="${BASH_SOURCE[0]%/*}/tmux-agents-chain-profile" names default rows name summary index=0 start=1 choice
+  [ -t 0 ] && [ -t 1 ] || return 0
+  command -v fzf >/dev/null 2>&1 || return 0
+  names="$("$script" list 2>/dev/null)" || return 0
+  [ "$(printf '%s\n' "$names" | grep -c .)" -gt 1 ] || return 0
+  default="$("$script" default 2>/dev/null || true)"
+  [ "${1:-}" = force ] || [ -z "$default" ] || return 0
+  rows=''
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    index=$((index+1))
+    summary="$("$script" show "$name" 2>/dev/null | perl -F'\t' -lane '
+      my ($r,$a,$g)=@F; my $m=($g//"")=~/--model\s+(\S+)/ ? " $1" : "";
+      push @o,"$r $a$m"; END { print join " · ",@o }')" || summary=''
+    [ "$name" != "$default" ] || { start="$index"; summary="(default) $summary"; }
+    rows="$rows$name"$'\t'"$summary"$'\n'
+  done <<< "$names"
+  choice="$(printf '%s' "$rows" | fzf --delimiter=$'\t' --with-nth=1,2 --no-multi \
+    --prompt='chain profile> ' --header='Enter: start chain with this profile, Esc: cancel' \
+    --bind "load:pos($start)" \
+    --preview "\"$script\" show {1} | column -t -s \"\$(printf '\\t')\"" --preview-window=right,60%,wrap)" || {
+    printf 'start chain: cancelled, nothing created\n' >&2
+    return 1
+  }
+  chain_pick_name="${choice%%$'\t'*}"
+  [ -n "$chain_pick_name" ] || { printf 'start chain: no profile chosen\n' >&2; return 1; }
+}
+
 # One pane snapshot and one bulk record read, also reused by status. The first
 # fourteen pane fields deliberately match status orientation fields.
 chain_profile_snapshot() {

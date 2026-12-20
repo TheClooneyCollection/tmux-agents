@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# start chain profile picker: stub fzf only; no tmux server, no real agents.
+set -eu
+here="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-start-pick.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin" "$tmp/config" "$tmp/state"
+export XDG_CONFIG_HOME="$tmp/config" XDG_STATE_HOME="$tmp/state" HOME="$tmp/home" TEST_LOG="$tmp"
+unset TMUX TMUX_PANE
+cat > "$tmp/bin/claude" <<'STUB'
+#!/bin/sh
+exit 0
+STUB
+cp "$tmp/bin/claude" "$tmp/bin/codex"; chmod +x "$tmp/bin/claude" "$tmp/bin/codex"
+cat > "$tmp/bin/fzf" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" > "$TEST_LOG/fzf.args"
+cat > "$TEST_LOG/fzf.stdin"
+: > "$TEST_LOG/fzf.called"
+case "${FZF_STUB:-pick-second}" in
+  cancel) exit 130 ;;
+  pick-second) sed -n 2p "$TEST_LOG/fzf.stdin" ;;
+esac
+STUB
+chmod +x "$tmp/bin/fzf"
+export PATH="$tmp/bin:$here/bin:$PATH"
+mk() { # name main-agent worker-agent
+  printf 'main\t%s\t-\ndesigner\tclaude\t-\ninterface\tclaude\t-\nworker\t%s\t--model gpt-6.3-astra\nreviewer\tclaude\t-\nrunner\tclaude\t-\nresearcher\tclaude\t-\n' "$2" "$3" |
+    "$here/bin/tmux-agents-chain-profile" save "$1" - >/dev/null
+}
+mk alpha claude claude; mk beta claude codex
+fail=0
+check() { local label="$1"; shift; if "$@"; then echo "ok    $label"; else echo "FAIL  $label"; fail=1; fi; }
+# Run the picker under a pty so stdin and stdout are terminals.
+PY="$(command -v python3)"
+pty() { "$PY" - "$@" <<'PY'
+import os, pty, sys
+out = []
+def read(fd):
+    d = os.read(fd, 4096); out.append(d); return d
+status = pty.spawn(['bash', '-c', sys.argv[1]], read)
+sys.stdout.write(b''.join(out).decode(errors='replace'))
+sys.exit(os.waitstatus_to_exitcode(status))
+PY
+}
+fn='. "$1/bin/lib.sh"; . "$1/bin/tmux-agents-chain-profile.sh"; chain_profile_pick ${PICK_FORCE:-} || exit 7; printf "PICK=[%s]\n" "$chain_pick_name"'
+"$here/bin/tmux-agents-chain-profile" default set beta >/dev/null
+out="$(pty "set -- '$here'; $fn" 2>&1)"
+check 'saved default skips picker' sh -c "[ ! -e '$tmp/fzf.called' ] && printf '%s' '$out' | grep -q 'PICK=\[\]'"
+out="$(PICK_FORCE=force pty "set -- '$here'; $fn" 2>&1)" || true
+check 'picks selected row' sh -c "printf '%s' '$out' | grep -q 'PICK=\[beta\]'"
+check 'rows are name, default mark and summary' sh -c "grep -q '^alpha	main claude' '$tmp/fzf.stdin' && grep -q '^beta	(default) main claude' '$tmp/fzf.stdin' && grep -q 'worker codex gpt-6.3-astra' '$tmp/fzf.stdin'"
+check 'default preselected' grep -q 'load:pos(2)' "$tmp/fzf.args"
+check 'preview shows role table' grep -q 'show {1}' "$tmp/fzf.args"
+rm -f "$tmp/fzf.called"
+export FZF_STUB=cancel PICK_FORCE=force
+out="$(pty "set -- '$here'; $fn" 2>&1)" && rc=0 || rc=$?
+unset FZF_STUB PICK_FORCE
+check 'cancel returns non-zero with message' sh -c "[ $rc != 0 ] && printf '%s' '$out' | grep -q 'cancelled, nothing created'"
+# Skips: no tty, no fzf, one profile.
+rm -f "$tmp/fzf.called"
+out="$(bash -c "set -- '$here'; $fn" </dev/null)"
+check 'no tty skips' sh -c "[ ! -e '$tmp/fzf.called' ] && printf '%s' '$out' | grep -q 'PICK=\[\]'"
+out="$(PATH="$here/bin:/usr/bin:/bin" pty "set -- '$here'; $fn" 2>&1)"
+check 'fzf missing skips' sh -c "[ ! -e '$tmp/fzf.called' ] && printf '%s' '$out' | grep -q 'PICK=\[\]'"
+"$here/bin/tmux-agents-chain-profile" default clear >/dev/null; "$here/bin/tmux-agents-chain-profile" delete beta >/dev/null
+out="$(pty "set -- '$here'; $fn" 2>&1)"
+check 'single profile skips' sh -c "[ ! -e '$tmp/fzf.called' ] && printf '%s' '$out' | grep -q 'PICK=\[\]'"
+mk beta claude codex
+# start wiring: nothing here may reach a real launch (all paths fail early).
+out="$(FZF_STUB=cancel pty "'$here/bin/tmux-agents' start chain '$tmp' --new-window --pick; echo rc=\$?" 2>&1)" || true
+check 'start --pick cancel aborts' sh -c "printf '%s' '$out' | grep -q 'cancelled, nothing created' && ! printf '%s' '$out' | grep -q 'rc=0'"
+for flags in '--pick --no-pick' '--pick --profile beta' '--pick --worker codex'; do
+  out="$(pty "'$here/bin/tmux-agents' start chain '$tmp' --new-window $flags" 2>&1)" && rc=0 || rc=$?
+  check "usage error: $flags" sh -c "[ $rc != 0 ] && printf '%s' '$out' | grep -q 'conflicts'"
+done
+for flags in '--no-pick' '--profile nope' '--worker codex' '--target nosuch'; do
+  rm -f "$tmp/fzf.called"
+  pty "'$here/bin/tmux-agents' start chain '$tmp/missing' --new-window $flags" >/dev/null 2>&1 || true
+  check "no picker with $flags" sh -c "[ ! -e '$tmp/fzf.called' ]"
+done
+exit "$fail"

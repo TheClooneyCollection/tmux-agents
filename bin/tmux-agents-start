@@ -7,7 +7,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 usage() {
   echo 'usage: tmux-agents start AGENT [--name NAME [--exact]] [--role ROLE] [-- ARGS...]'
   echo '       tmux-agents start ROLE [--name NAME] [-- ARGS...]'
-  echo '       tmux-agents start chain [DIR] [--new-window] [--target session[:index]] [--name NAME] [--profile NAME] [--main AGENT] [--main-resume ID] [--interface AGENT (alias --secondary)] [--worker AGENT] [--designer AGENT] [--reviewer AGENT] [--runner AGENT] [--researcher AGENT]'
+  echo '       tmux-agents start chain [DIR] [--new-window] [--target session[:index]] [--name NAME] [--profile NAME] [--pick|--no-pick] [--main AGENT] [--main-resume ID] [--interface AGENT (alias --secondary)] [--worker AGENT] [--designer AGENT] [--reviewer AGENT] [--runner AGENT] [--researcher AGENT]'
 }
 case "${1:-}" in -h|--help) usage; exit 0 ;; '') usage >&2; exit 1 ;; esac
 case "${1:-}:${2:-}" in chain:-h|chain:--help) usage; exit 0 ;; esac
@@ -56,9 +56,12 @@ if [ "$kind" = chain ]; then
   have_dir=0
   role_args=()
   profile_args=()
+  no_pick=0 force_pick=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --new-window) new_window=1; shift ;;
+      --no-pick) no_pick=1; shift ;;
+      --pick) force_pick=1; shift ;;
       --profile)
         [ "${#profile_args[@]}" = 0 ] || die 'duplicate --profile'
         [ $# -ge 2 ] && [ -n "$2" ] && [[ $2 != --* ]] || die '--profile needs a name'
@@ -88,6 +91,17 @@ if [ "$kind" = chain ]; then
     esac
   done
   # Window arguments belong only to start; chain-config stays role-only.
+  # Interactive picker only when nothing already chose the profile or roles;
+  # a saved default also counts, unless --pick forces the picker.
+  [ "$force_pick$no_pick" != 11 ] || die '--pick conflicts with --no-pick'
+  if [ "$force_pick" = 1 ] && { [ "${#profile_args[@]}" != 0 ] || [ "${#role_args[@]}" != 0 ]; }; then
+    die '--pick conflicts with --profile and role flags'
+  fi
+  if [ "$no_pick" = 0 ] && [ -z "$chain_profile_blob" ] && [ "${#profile_args[@]}" = 0 ] &&
+     [ "${#role_args[@]}" = 0 ] && [ -z "$target" ]; then
+    if [ "$force_pick" = 1 ]; then chain_profile_pick force || exit 1; else chain_profile_pick || exit 1; fi
+    [ -z "$chain_pick_name" ] || profile_args=("$chain_pick_name")
+  fi
   chain_options_parse ${role_args[@]+"${role_args[@]}"}
   chain_profile_select ${profile_args[@]+"${profile_args[@]}"} || die 'could not select chain profile'
   if [ -z "$chain_profile_blob" ]; then chain_roles_resolve
