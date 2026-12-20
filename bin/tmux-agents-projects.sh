@@ -63,11 +63,24 @@ projects_quote() {
   local value escape="'\\''"
   for value in "$@"; do printf "'%s' " "${value//\'/$escape}"; done
 }
+# Hooks live in the global array, never a session array: a session-level value
+# makes tmux stop consulting the user's own global hooks for that session.
+# The sync command filters by session itself (see tmux-agents-project-sync --hook).
+projects_hook_names='window-linked window-unlinked window-renamed session-window-changed client-session-changed after-new-window'
+# An emptied session array still hides the global one, so drop the whole hook
+# when nothing of the user's is left in it.
+projects_unhook() {
+  local target="$1" hook="$2"
+  tmux set-hook -u -t "$target" "${hook}[46]" 2>/dev/null || return 0
+  if ! tmux show-hooks -t "$target" 2>/dev/null | grep -q "^$hook\\["; then tmux set-hook -u -t "$target" "$hook" 2>/dev/null || true; fi
+}
 projects_hooks() {
-  local target="$1" owner="$2" hook command
-  command="$(projects_quote env "HOME=$HOME" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "TMUX=$(tmux display -p '#{socket_path}')" "$here/tmux-agents-project-sync" "$owner")"
-  for hook in window-linked window-unlinked window-renamed session-window-changed client-session-changed after-new-window; do
-    tmux set-hook -t "$target" "${hook}[46]" "run-shell -b $(projects_quote "$command >/dev/null 2>&1")"
+  local target="${1:-}" hook command
+  command="$(projects_quote env "HOME=$HOME" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "TMUX=$(tmux display -p '#{socket_path}')" "$here/tmux-agents-project-sync" --hook)"
+  for hook in $projects_hook_names; do
+    # Drop the legacy session-level entry so the session sees global hooks again.
+    [ -z "$target" ] || projects_unhook "$target" "$hook"
+    tmux set-hook -g "${hook}[46]" "run-shell -b $(projects_quote "$command '#{session_id}' >/dev/null 2>&1")"
   done
 }
 projects_enable() {

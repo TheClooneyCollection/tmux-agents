@@ -215,10 +215,8 @@ echo 'PASS malformed config preserves bytes for both autosave and edits'
 
 # Restart from the persisted file: terminate only the test sequence sessions.
 # Disable hooks so this simulates a sudden loss without orderly closing saves.
-for session in main main-1; do
-  for hook in window-linked window-unlinked window-renamed session-window-changed client-session-changed after-new-window; do
-    tmux set-hook -u -t "$session" "${hook}[46]"
-  done
+for hook in window-linked window-unlinked window-renamed session-window-changed client-session-changed after-new-window; do
+  tmux set-hook -gu "${hook}[46]"
 done
 tmux kill-session -t =main-1
 tmux kill-session -t =main

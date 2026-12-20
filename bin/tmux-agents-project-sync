@@ -11,6 +11,21 @@ if [ "${1:-}" = --pane ]; then
   tmux set-option -w -t "$pane" @main_sequence_pane "$pane"
   tmux set-option -w -t "$pane" @main_sequence_shell 0
   [ -z "$sid" ] || tmux set-option -w -t "$pane" @main_sequence_resume "$sid"
+elif [ "$1" = --hook ]; then
+  # Global hook: act only for a session that belongs to a main-sequence owner.
+  sid="${2:-}"
+  [ -n "$sid" ] || exit 0
+  owner=""
+  if [ -n "$(tmux show-option -qv -t "$sid" @main_sequence_read 2>/dev/null)" ]; then owner="$sid"
+  else
+    group="$(tmux display -p -t "$sid" '#{session_group}' 2>/dev/null || true)"
+    [ -n "$group" ] || exit 0
+    while IFS='|' read -r id g; do
+      [ "$g" = "$group" ] || continue
+      if [ -n "$(tmux show-option -qv -t "$id" @main_sequence_read)" ]; then owner="$id"; break; fi
+    done < <(tmux list-sessions -F '#{session_id}|#{session_group}')
+  fi
+  [ -n "$owner" ] || exit 0
 else
   owner="$1"
 fi
