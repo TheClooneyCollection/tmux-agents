@@ -205,6 +205,16 @@ check 'bare separator starts agent' wait_ready "$cleared"
 check 'bare separator clears role args' no_model "$cleared"
 check 'empty effective args are saved' recorded_args_are "$(pane_agent_id "$cleared")"
 
+# Exercise a real override before the option tests change runner to Codex.
+# Keep unrelated stderr visible without treating it as a dropped-args warning.
+role_spawn --role runner codex --name after-role -- --model supplied 2>"$tmp/after-role.err" \
+  || { cat "$tmp/after-role.err" >&2; exit 1; }
+cat "$tmp/after-role.err" >&2
+check 'explicit args suppress dropped-args warning' awk '/role args dropped/ {exit 1}' "$tmp/after-role.err"
+after_role="$(pane_of codex-project-after-role)"
+check 'agent after role starts' wait_ready "$after_role"
+check 'replacement args survive override' suffix_is "$after_role" --model supplied
+
 tmux set-option -g @tmux_agents_chain_runner codex
 role_spawn --role runner --name option-agent
 option_agent="$(pane_of codex-project-option-agent)"
@@ -227,13 +237,6 @@ role_spawn --role reviewer --name owned --for claude-project-member
 owned="$(pane_of claude-project-owned)"
 check 'role with --for starts' wait_ready "$owned"
 check 'role with --for keeps owner' test "$(tmux show-options -pqv -t "$owned" @parent)" = "$member_pane"
-
-# The alternative ordering accepts an agent after --role, before a task.
-role_spawn --role runner codex --name after-role -- --model supplied 2>"$tmp/warning"
-check 'explicit args suppress dropped-args warning' test ! -s "$tmp/warning"
-after_role="$(pane_of codex-project-after-role)"
-check 'agent after role starts' wait_ready "$after_role"
-check 'replacement args survive override' suffix_is "$after_role" --model supplied
 
 check 'PATH command after role requires quoted task' rejects_with 'quote the task text' --role worker git rebase onto main
 check 'unknown word after role requires quoted task' rejects_with 'quote the task text' --role worker please inspect code
