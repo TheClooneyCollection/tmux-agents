@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v2.11.0 (2026-12-21)
+
+- Install project hooks globally so your existing global tmux hooks keep firing in project sessions.
+- Use `name=NAME` in a main-sequence row to give main that exact name in tmux-agents and in Claude's `--name` and `--remote-control` arguments.
+- Show Claude's folder trust prompt as a permission request and pause the resume timeout while you decide.
+- Share cached snapshots across web board requests to reduce repeated work under load.
+- Document the [decision on agents beyond tmux](docs/decisions/2026-12-21-agents-beyond-tmux.md).
+- Wait for project hooks in each session, check the dropped-arguments warning during a role override and rebalance CI shards using measured suite times.
+
 - Offer an fzf profile picker with a role-table preview when starting a chain interactively with several saved profiles and no default, profile or role flag. Add `--pick` to force it (preselecting the default) and `--no-pick` to skip it; cancelling creates nothing.
 - Leave chain review, tests and CI watching to each project: the agent-chain skill treats reviewer and runner as available roles, with workers running existing tests by default. tmux-agents keeps its own gates in AGENTS.md, and the interface preamble no longer mandates a reviewer or CI runners.
 - Start chains in the current interactive pane by default, with `--new-window` for a separate window. Keep target, named window and project-picker launches compatible, and label all chain mains with their main role, adding a suffix only for collisions.
