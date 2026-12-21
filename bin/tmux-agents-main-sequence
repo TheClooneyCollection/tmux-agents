@@ -87,7 +87,7 @@ projects_records > "$records"
 if [ -z "$session_id" ]; then fresh=1; fi
 index=0 first_pane="" bootstrap=""
 [ -z "$session_id" ] || tmux set-option -t "$session_id" @main_sequence_busy 1
-while IFS= read -r -d '' dir && IFS= read -r -d '' name && IFS= read -r -d '' shell && IFS= read -r -d '' resume && IFS= read -r -d '' command; do
+while IFS= read -r -d '' dir && IFS= read -r -d '' name && IFS= read -r -d '' shell && IFS= read -r -d '' resume && IFS= read -r -d '' command && IFS= read -r -d '' named; do
   if [ ! -d "$dir" ]; then printf 'main-sequence: skipping missing directory: %s\n' "$dir" >&2; continue; fi
   if [ -z "$session_id" ]; then
     # Temporary bootstrap occupies no final configured index or window name.
@@ -137,7 +137,7 @@ while IFS= read -r -d '' dir && IFS= read -r -d '' name && IFS= read -r -d '' sh
         pane="$(projects_start_chain "$dir" "$session_id:$destination" "$name" "$resume")"
         shell=1 command="$projects_agent"
       else
-        pane="$(projects_start_main "$dir" "$session_id:$destination" "$name" "$resume" "$session_id")"
+        pane="$(projects_start_main "$dir" "$session_id:$destination" "$name" "$resume" "$session_id" "$named")"
       fi
     fi
     tmux set-option -w -t "$pane" @main_sequence_owner "$session_id"

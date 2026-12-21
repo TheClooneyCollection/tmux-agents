@@ -311,10 +311,10 @@ CFG
 python3 - "$tmp/bare-records" "$id" <<'PYTEST'
 import sys
 fields=open(sys.argv[1],'rb').read().split(b'\0')[:-1]
-rows=[fields[i:i+5] for i in range(0,len(fields),5)]
+rows=[fields[i:i+6] for i in range(0,len(fields),6)]
 assert [(r[2],r[3],r[4]) for r in rows[:3]]==[
     (b'0',b'',b''),(b'0',b'',b''),(b'0',sys.argv[2].encode(),b'')],rows
-assert rows[3][2:]==[b'1',b'',b'claude --model custom'],rows
+assert rows[3][2:5]==[b'1',b'',b'claude --model custom'],rows
 PYTEST
 # The two bare forms both use the configured main agent, rather than preserving
 # a hardcoded executable from old command lines.

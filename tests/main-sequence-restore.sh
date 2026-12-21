@@ -119,6 +119,19 @@ import pathlib, sys
 command = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[-2].decode()
 assert "'--' 'resume' '%s'" % sys.argv[2] in command, command
 PYTEST
+  # An explicit name= row passes --name NAME; a default row leaves it to start main.
+  projects_start_main "$tmp/alpha" test: random "$id" test 1 >/dev/null
+  python3 - "$tmp/project-main-command" <<'PYTEST'
+import pathlib, sys
+command = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[-2].decode()
+assert "'start' 'main' '--name' 'random'" in command, command
+PYTEST
+  projects_start_main "$tmp/alpha" test: alpha "$id" test 0 >/dev/null
+  python3 - "$tmp/project-main-command" <<'PYTEST'
+import pathlib, sys
+command = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[-2].decode()
+assert "'--name'" not in command, command
+PYTEST
   unset -f tmux
   for option in agent agent_id role; do tmux set -pu -t "$root_pane" "@$option"; done
 )
@@ -137,6 +150,7 @@ args=open(sys.argv[1],'rb').read().split(b'\0')[:-1]
 assert args[-2:]==[b'--resume',sys.argv[2].encode()],args
 assert args[args.index(b'--name')+1]==args[args.index(b'--remote-control')+1]
 assert b'{name}' not in args
+assert args[args.index(b'--name')+1]==b'home',args
 CHECK
 [ "$(tmux list-panes -t main:0 -F '#{pane_id}' | wc -l | tr -d ' ')" = 3 ]
 tmux list-panes -t main:0 -F '#{pane_left} #{pane_top} #{pane_width} #{pane_height}' > "$tmp/layout"

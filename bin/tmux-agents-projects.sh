@@ -95,8 +95,10 @@ projects_enable() {
   done < <(tmux list-windows -t "$owner" -F '#{pane_id}')
 }
 projects_start_main() {
-  local dir="$1" target="$2" name="$3" resume="$4" owner="$5" pane board gate command shell main_kind
+  local dir="$1" target="$2" name="$3" resume="$4" owner="$5" named="${6:-0}" pane board gate command shell main_kind
   local args=("$here/tmux-agents" start main)
+  # Only an explicit name= row names the agent; otherwise start main derives <project>-main.
+  if [ "$named" = 1 ]; then args+=(--name "$name"); fi
   # The resolver and adapter helpers assign/read these dynamically scoped locals.
   # shellcheck disable=SC2034
   local chain_main chain_main_args chain_main_source codex_homes chain_main_override=''
