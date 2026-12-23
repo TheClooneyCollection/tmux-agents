@@ -14,7 +14,7 @@ projects_settings() {
       case "$socket" in ''|*/default) die 'unsafe named project socket' ;; esac
       export TMUX="$socket"
     fi
-    unset _TMUX_SETTINGS_LOADED
+    settings_invalidate
   fi
   settings_get projects_session TMUX_MAIN_SEQUENCE_SESSION @tmux_agents_main_sequence_session main
   settings_get projects_override TMUX_MAIN_SEQUENCE_CONFIG @tmux_agents_projects_config ''

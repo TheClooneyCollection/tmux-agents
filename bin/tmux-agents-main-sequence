@@ -92,6 +92,8 @@ while IFS= read -r -d '' dir && IFS= read -r -d '' name && IFS= read -r -d '' sh
   if [ -z "$session_id" ]; then
     # Temporary bootstrap occupies no final configured index or window name.
     session_id="$(tmux new-session -d -s "$projects_session" -c "$dir" -P -F '#{session_id}' 'exec cat')"
+    # A newly started server has now loaded its service options.
+    settings_invalidate
     # A named server may have been absent when settings were resolved. Pin
     # child helpers only after new-session has successfully created it.
     tmux has-session -t "$session_id"

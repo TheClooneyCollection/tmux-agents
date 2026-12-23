@@ -1415,6 +1415,10 @@ format_given_name() {
   esac
 }
 
+settings_invalidate() {
+  _TMUX_SETTINGS_LOADED=0
+}
+
 # Cache one option snapshot per shell. Decode tmux's quoted output as data,
 # never eval it; NUL-delimited fields retain spaces, quotes and newlines.
 settings_load() {

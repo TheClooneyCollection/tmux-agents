@@ -54,6 +54,43 @@ trap cleanup EXIT
 trap 'printf "FAIL main-sequence-restore line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 wait_file() { local i; for ((i=0;i<200;i++)); do [ ! -s "$1" ] || return 0; sleep .05; done; return 1; }
 
+# The first settings lookup runs before this server can load its config.
+(
+  sock="$sock-cold"
+  unset TMUX TMUX_AGENTS_BOARD_PORT TMUX_MAIN_SEQUENCE_STARTUP
+  trap 'tmux -L "$sock" kill-server 2>/dev/null || true' EXIT
+  printf '%s shell\n' "$tmp/alpha" > "$tmp/cold-projects"
+  cold_port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  mkdir "$tmp/cold-bin"
+  export REAL_PYTHON REAL_TMUX
+  REAL_PYTHON="$(command -v python3)"
+  REAL_TMUX="$(command -v tmux)"
+  cat > "$tmp/cold-bin/python3" <<'STUB'
+#!/bin/sh
+case "$1" in
+  */tmux-agents-board-serve.py) printf '%s\n' "$2" > "$TEST_LOG/cold-port" ;;
+  *) exec "$REAL_PYTHON" "$@" ;;
+esac
+STUB
+  cat > "$tmp/cold-bin/tmux" <<'STUB'
+#!/bin/sh
+exec "$REAL_TMUX" -f "$TEST_LOG/cold.conf" "$@"
+STUB
+  chmod +x "$tmp/cold-bin/"*
+  cat > "$tmp/cold.conf" <<CONF
+set -g default-shell /bin/sh
+set -g @tmux_agents_board_port $cold_port
+set -g @tmux_agents_main_sequence_startup 'echo started > "$tmp/cold-startup"'
+CONF
+  PATH="$tmp/cold-bin:$PATH" TMUX_MAIN_SEQUENCE_SOCKET="$sock" TMUX_MAIN_SEQUENCE_CONFIG="$tmp/cold-projects" \
+    "$B/tmux-agents" main-sequence --no-attach
+  wait_file "$tmp/cold-port"
+  actual="$(cat "$tmp/cold-port")"
+  [ "$actual" = "$cold_port" ] || { echo "FAIL cold board port: expected $cold_port, got $actual" >&2; exit 1; }
+  wait_file "$tmp/cold-startup"
+  echo 'PASS cold server loads board port and startup command'
+)
+
 export TMUX_MAIN_SEQUENCE_CONFIG="$tmp/projects"
 # Expansion belongs to the configured startup command.
 # shellcheck disable=SC2016
