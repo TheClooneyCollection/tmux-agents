@@ -91,8 +91,8 @@ Items marked decided record the user’s choices. Provisional defaults apply whe
 - **Retention.** How long should delivered mail stay in `cur/`? It currently has no automatic expiry. Retained originals for `tmux-read` have a separate lifetime.
 - **Commands.** Which commands support direct agents first?
 - **Lifetime.** Should the wrapper stay in the foreground or run as a daemon?
-- **Peek parity.** (defaulted 2026-12-24, pending user review) How much history to retain? The reviewer suggests a bounded scrollback ring with a wrap flag per row.
-- **Duplicate delivery.** (defaulted 2026-12-24, pending user review) The reviewer recommends one wake path per agent, terminal when present and channel only for MCP-only agents. The inbox would hide messages marked as pasted.
+- **Peek parity.** (defaulted 2026-12-24, pending user review) Keep a bounded scrollback ring with a wrap flag per row.
+- **Duplicate delivery.** (defaulted 2026-12-24, pending user review) Use one wake path per agent. Prefer terminal delivery when available and use channels only for MCP-only agents. Hide pasted messages in the inbox.
 - **Channel payload.** Send a nudge followed by an inbox read, or put the body in channel content?
-- **Unattended spawn.** (defaulted 2026-12-24, pending user review) How should the development flag's confirmation dialogs be handled? The reviewer proposes gating the MCP step on a user-approved live probe at its start.
+- **Unattended spawn.** (defaulted 2026-12-24, pending user review) Require a user-approved live probe of confirmation dialogs before enabling unattended spawn at the start of the MCP step.
 - **Order.** Decided 2026-12-24. Steps 1 and 2, file registry, MCP and channels, wrapper, emulator, then attach.

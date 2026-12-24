@@ -1647,10 +1647,7 @@ resolve_codex_homes() {
 agent_sweep_closed() {
   local d lib="${BASH_SOURCE[0]}"
   d="$(sessions_dir)"
-  if [ ! -d "$d" ]; then
-    [ ! -d "${d%/sessions}/registry" ] || registry sync
-    return 0
-  fi
+  [ -d "$d" ] || return 0
   perl -MFcntl=:flock -e '
     use strict; use warnings;
     my ($dir, $core, $registry) = @ARGV;
@@ -1674,7 +1671,7 @@ agent_sweep_closed() {
       $candidate{$id}=$r{pane};
     }
     closedir $dh;
-    exit 0 unless %candidate || -d $registry;
+    exit 0 unless %candidate;
     open(my $panes, "-|", "python3", "-S", $core, "sweep", $registry) or die "$!";
     my %live; while (<$panes>) { chomp; $live{$_}=1 }
     close($panes) or exit 0; # A failed query is not evidence of disappearance.

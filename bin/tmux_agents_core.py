@@ -4,7 +4,7 @@ import os
 import re
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 ID = re.compile(r'a[0-9a-f]{12}')
@@ -71,7 +71,7 @@ def publish(root, fields, body):
             time.sleep(1)
 
 
-def transition(source, action):
+def transition(source, action, peer=None):
     """Caller owns the pane delivery lock throughout paste and ack."""
     sending = source.with_suffix('.sending')
     if action == 'ack':
@@ -81,7 +81,9 @@ def transition(source, action):
         if meta.exists():
             meta.replace(cur.with_suffix('.meta'))
     elif action == 'recover':
-        pane = source.stem.split('-')[-1]
+        pane = peer.removeprefix('%') if peer else source.stem.split('-')[-1]
+        if not pane.isdecimal():
+            raise ValueError('invalid recovery pane')
         for suffix in ('.sending', '.msg.sending'):
             for path in source.parent.glob(f'*-{pane}{suffix}'):
                 target = path.with_name(path.name.removesuffix(suffix) + '.msg')
@@ -101,7 +103,6 @@ def transition(source, action):
 
 
 def migrate_one(path, root, held):
-    from contextlib import nullcontext
     match = re.fullmatch(r'([\w.-]+?)\.(msg|(?:msg\.)?sending|undelivered)', path.name, re.ASCII)
     if not match or not path.is_file():
         return
@@ -183,8 +184,8 @@ def read_record(path):
     return {}
 
 
-def reconcile(root, pane, live, ids, changed):
-    """Caller holds .lock. Convert option references before persisting."""
+def reconcile(root, pane, live, ids, changed, persist=True):
+    """Writers hold .lock. Convert option references before persisting."""
     import json
     path = root / (ids[pane] + '.json')
     old = read_record(path)
@@ -203,7 +204,7 @@ def reconcile(root, pane, live, ids, changed):
             record[key] = value
     record.update({k: live[k] for k in PROCESS})
     record.update(address=address, alive=True, _mirror=mirror)
-    if record != old:
+    if persist and record != old:
         replace(path, json.dumps(record).encode())
     return record
 
@@ -227,47 +228,88 @@ def set_options(target, changes, unset):
     return updated
 
 
-def snapshot(root, projection='', target='', changes=(), unset=False):
-    """Take one server snapshot under the same lock as writes and pruning."""
+def clean(value):
+    return value.translate({9: 32, 10: 32, 13: 32})
+
+
+def clean_projection(fmt, view, unsafe):
+    """Clean rendered fields in place without treating a literal tab in one
+    field as a column separator or replacing separators in unrelated columns.
+    """
+    columns = []
+    for expr in fmt.split('\t'):
+        raw = unsafe.get(expr)
+        if raw is not None and view.startswith(raw):
+            columns.append(clean(raw))
+            view = view[len(raw) + 1:]
+        else:
+            value, _, view = view.partition('\t')
+            columns.append(clean(value))
+    return '\t'.join(columns)
+
+
+def pane_rows(projection='', pane=''):
+    """Frame fields before cleaning them. A path or option can contain tabs
+    and newlines. The caller's format is an opaque final field.
+    """
     import subprocess
-    fmt = '\t'.join('#{' + v + '}' for v in ('pane_id', *FIELDS.values()))
+    sep = os.urandom(12).hex()
+    end = 'end-' + sep
+    fmt = sep.join('#{' + v + '}' for v in ('pane_id', *FIELDS.values()))
     if projection:
-        fmt += '\t' + projection
-    # Activity is also written by earlier hooks, including multiline values.
-    fmt = fmt.replace('#{@activity}', '#{s/[\t\r\n]/ /:@activity}')
-    with locked(root / '.lock'):
-        raw = subprocess.check_output(['tmux', 'list-panes', '-a', '-F', fmt])
-        rows, ids, panes = [], {}, {}
-        for line in os.fsdecode(raw).split('\n'):
-            if not line:
-                continue
-            # A pre-rendered board row contains no registration information.
-            if projection and line.startswith('P\t'):
-                rows.append(('', {}, line))
-                continue
-            pane, *values = line.split('\t', len(FIELDS) + 1)
-            if not re.fullmatch(r'%[0-9]+', pane) or len(values) != len(FIELDS) + bool(projection):
-                raise ValueError('invalid pane snapshot')
-            live = dict(zip(FIELDS, values))
-            rows.append((pane, live, values[-1] if projection else ''))
+        fmt += sep + projection
+    command = ['display-message', '-p', '-t', pane] if pane else ['list-panes', '-a']
+    raw = os.fsdecode(subprocess.check_output(['tmux', *command, '-F', fmt + end]))
+    if projection and raw.startswith('P\t'):
+        # Already projected board input has no registration metadata.
+        return [('', {}, line) for line in raw.splitlines()]
+    rows = []
+    for line in raw.split(end + '\n'):
+        if not line.strip():
+            continue
+        ident, *values = line.split(sep)
+        if not re.fullmatch(r'%[0-9]+', ident) or len(values) != len(FIELDS) + bool(projection):
+            raise ValueError('invalid pane snapshot')
+        view = values.pop() if projection else ''
+        live, unsafe = {}, {}
+        for key, value in zip(FIELDS, values):
+            live[key] = clean(value)
+            if view and live[key] != value:
+                field = FIELDS[key]
+                token = '#{' + field + '}'
+                unsafe[token] = value
+                unsafe['#{?' + field + ',' + token + ',-}'] = value
+        if unsafe:
+            view = clean_projection(projection, view, unsafe)
+        rows.append((ident, live, view))
+    return rows
+
+
+def snapshot(root, projection='', target='', changes=(), unset=False, read='', links=False):
+    """Readers use atomic files. Only writers reconcile and prune under flock."""
+    with nullcontext() if read else locked(root / '.lock'):
+        rows = pane_rows(projection, '' if links else read)
+        ids, panes = {}, {}
+        for pane, live, _ in rows:
+            if not pane:
+                return rows, {}
             aid = live['agent_id']
             if ID.fullmatch(aid) and live['dead'] != '1' and live['shell'] != '1':
                 ids[pane] = aid
                 panes[aid] = pane
-        if rows and not rows[0][0]:
-            return rows, {}
-        for path in root.glob('a????????????.json'):
-            if ID.fullmatch(path.stem) and path.stem not in panes:
-                path.unlink()
+        if not read and not target:
+            for path in root.glob('a????????????.json'):
+                if ID.fullmatch(path.stem) and path.stem not in panes:
+                    path.unlink()
         updates = set_options(target, changes, unset) if target else {}
         records = {}
         for pane, live, _ in rows:
-            if pane not in ids:
+            if pane not in ids or ((read or target) and pane != (read or target)):
                 continue
             if pane not in records:
                 changed = updates if pane == target else {}
                 live.update(changed)
-                records[pane] = reconcile(root, pane, live, ids, changed)
+                records[pane] = reconcile(root, pane, live, ids, changed, persist=not read)
             record = records[pane]
             # Keep display-only edges to retained dead panes in tmux.
             parent = live['parent']
@@ -283,7 +325,11 @@ def registry_cli(root, action, *args):
         snapshot(root, target=args[0], changes=args[1:], unset=action == 'unset')
         return
     projection = args[0] if action in ('list', 'board') else ''
-    rows, records = snapshot(root, projection)
+    if action == 'get':
+        links = any(k in ('@parent', '@peers', 'parent', 'peers') for k in args[1:])
+        rows, records = snapshot(root, read=args[0], links=links)
+    else:
+        rows, records = snapshot(root, projection)
     if action == 'json':
         print(json.dumps(list(records.values())))
     for pane, live, row in rows:
@@ -316,10 +362,13 @@ def main(action, *args):
         for row in migrate(Path(args[0]), Path(args[1]), args[2]):
             print(*row, sep='\t')
     elif action == 'mail':
-        transition(Path(args[1]), args[0])
+        transition(Path(args[1]), args[0], *args[2:])
     else:
         registry_cli(Path(args[0]), action, *args[1:])
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:])
+    try:
+        main(*sys.argv[1:])
+    except TimeoutError as error:
+        sys.exit(f'tmux-agents: {error}')

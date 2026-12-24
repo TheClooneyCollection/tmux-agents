@@ -13,6 +13,48 @@ parent, child = 'a000000000001', 'a000000000002'
 
 
 class RegistryTests(unittest.TestCase):
+    def test_lock_free_read_and_timeout(self):
+        path = registry / (child + '.json')
+        before = path.stat().st_mtime_ns
+        cmd = [sys.executable, core.__file__]
+        with core.locked(registry / '.lock'):
+            output = subprocess.check_output(cmd + ['get', registry, '%1', '@state'], timeout=3)
+            self.assertEqual(output.strip(), b'working')
+            result = subprocess.run(cmd + ['set', registry, '%1', '@state', 'idle'],
+                                    capture_output=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b'lock timeout', result.stderr)
+        self.assertNotIn(b'Traceback', result.stderr)
+        self.assertEqual(path.stat().st_mtime_ns, before)
+
+    def test_multiline_fields(self):
+        cli = Path(core.__file__).with_name('tmux-agents')
+        tmux = ['tmux', 'set', '-p', '-t', '%1']
+        subprocess.check_call(tmux + ['@role', 'A\tB\nC'])
+        subprocess.check_call(tmux + ['@mission', 'M1\tM2'])
+        subprocess.check_call(tmux + ['@activity', 'alpha\nbeta\tgamma'])
+        core.snapshot(registry, target='%0', changes=['@tracked', '1'])
+        row = core.read_record(registry / (child + '.json'))
+        self.assertEqual(row['agent_id'], child)
+        data = subprocess.check_output([cli, 'board', '--json'])
+        self.assertIn(b'alpha beta gamma', data)
+        self.assertIn(b'A B C', data)
+        self.assertIn(b'M1 M2', data)
+        output = subprocess.check_output([sys.executable, core.__file__, 'sweep', registry])
+        self.assertEqual(set(output.splitlines()), {b'%0', b'%1'})
+
+    def test_format_is_opaque(self):
+        from unittest.mock import patch
+        fmt = '#{?@activity,#{@activity},-}'
+        with patch('subprocess.check_output', return_value=b'') as call:
+            core.pane_rows(fmt)
+        arg = call.call_args.args[0][-1]
+        self.assertIn(fmt, arg)
+        self.assertEqual(core.clean_projection('P\t#{@role}\t#{@mission}', 'P\t\t\tM1',
+                                               {'#{@role}': '\t'}), 'P\t \tM1')
+        self.assertNotRegex(arg, r'[\r\n]')
+
+
     def test_concurrent_updates(self):
         path = registry / (child + '.json')
         inode = (registry / '.lock').stat().st_ino
@@ -71,6 +113,15 @@ class MailTests(unittest.TestCase):
         self.assertEqual(cur.read_bytes(), b'hello\n')
         self.assertTrue(cur.with_suffix('.meta').exists())
         self.assertFalse(source.exists())
+
+    def test_recover_for_locked_peer(self):
+        box = core.mailbox(root / 'mail-test', child)
+        source = box / 'new' / 'old-9.msg'
+        for name in ('one-1.sending', 'two-1.msg.sending', 'other-9.sending'):
+            (source.parent / name).write_bytes(b'original')
+        core.transition(source, 'recover', '%1')
+        for name in ('one-1.msg', 'two-1.msg', 'other-9.sending'):
+            self.assertEqual((source.parent / name).read_bytes(), b'original')
 
     def test_locked_migration(self):
         q = root / 'legacy'

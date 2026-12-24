@@ -178,7 +178,7 @@ try_delivery_locked() {
   # Holding the kernel lock proves no active paste owns these .sending files.
   for sending in "${source%/*}"/*-"${peer#%}".sending "${source%/*}"/*-"${peer#%}".msg.sending; do
     [ -f "$sending" ] || continue
-    agents_core mail recover "$source" || return 1
+    agents_core mail recover "$source" "$peer" || return 1
     break
   done
   [ -f "$source" ] || return 0
