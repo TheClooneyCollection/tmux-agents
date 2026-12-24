@@ -26,6 +26,7 @@ tmux -L "$sock" has-session || { echo 'ABORT: test server not up'; exit 1; }
 S="$(tmux -L "$sock" display -p '#{socket_path}')"
 case "$S" in ''|*/default) echo 'ABORT: unsafe socket'; tmux -L "$sock" kill-server; exit 1 ;; esac
 export TMUX="$S,1,0"
+mailbox="$XDG_STATE_HOME/tmux-agents/$sock/mailbox"
 Q="/tmp/tmux-agents-$(id -u)/queue/$sock"
 . "$here/tests/helpers/cleanup.sh"
 # shellcheck disable=SC2329
@@ -131,6 +132,7 @@ peer_peers="$(info %0 peers)"
 tmux copy-mode -t %0
 peer_id="$(pane_agent_id %0)"
 tmux set -p -t %0 @closed "retained-id $old_id"
+Q="$mailbox/$peer_id/new"
 mkdir -p "$Q"
 printf 'from_id=%s\nto_id=%s\nfrom_name=stale-label\nto_name=peer-label\nkind=reply\n' "$old_id" "$peer_id" > "$Q/retained.meta"
 printf 'retained identity body\n' > "$Q/retained.undelivered"
@@ -141,7 +143,7 @@ refused_start 'identified invalid exact name' "invalid name 'bad name'" --name '
 # shellcheck disable=SC2329
 notice_matches() {
   local f
-  for f in "$Q"/*.msg "$Q"/*.undelivered; do
+  for f in "$mailbox"/*/new/*.msg "$mailbox"/*/new/*.undelivered; do
     [ -f "$f" ] || continue
     if grep -qF "$2" "$f" && grep -qx 'from_name=tmux-rename' "${f%.*}.meta" &&
         grep -qx "to_id=$1" "${f%.*}.meta"; then return 0; fi
@@ -188,7 +190,7 @@ check 'normal exit closes new record' test -n "$(record_get "$new_id" closed)"
 # shellcheck disable=SC2329
 no_rename_notice() {
   local f
-  for f in "$Q"/*.meta; do
+  for f in "$mailbox"/*/new/*.meta; do
     [ -f "$f" ] || continue
     if grep -qx 'from_name=tmux-rename' "$f" && grep -qx "to_id=$1" "$f"; then return 1; fi
   done

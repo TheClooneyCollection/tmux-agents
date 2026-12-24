@@ -21,19 +21,19 @@ tmux set -p -t %0 @agent sender
 tmux set -p -t %1 @agent receiver
 tmux set -p -t %0 @peers %1
 tmux set -p -t %1 @peers %0
-Q="/tmp/tmux-agents-$(id -u)/queue/$sock"
+Q="$XDG_STATE_HOME/tmux-agents/$sock/mailbox"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # PID ordering can wrap within one second. Identify this send's queue entry,
 # then assert on its body and metadata, never on filename ordering.
 send() {
   local before=" " candidate
-  for candidate in "$Q"/*.msg; do
+  for candidate in "$Q"/*/new/*.msg; do
     [ -f "$candidate" ] || continue
     before="$before$candidate "
   done
   "$@"
   last_file=""
-  for candidate in "$Q"/*.msg; do
+  for candidate in "$Q"/*/new/*.msg; do
     [ -f "$candidate" ] || continue
     case "$before" in *" $candidate "*) continue ;; esac
     [ -z "$last_file" ] || fail 'multiple messages published by one send'

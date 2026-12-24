@@ -7,7 +7,7 @@ sock="tmux-agents-ask-test-$$"
 state_dir="$(mktemp -d "${TMPDIR:-/tmp}/tmux-ask-test.XXXXXX")"
 unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$state_dir" TMUX_ASK_ENTER_DELAY=0 TMUX_ASK_QUEUE_SECS=1 TMUX_ASK_COPY_IDLE_SECS=0
-Q="/tmp/tmux-agents-$(id -u)/queue/$sock"
+locks="/tmp/tmux-agents-$(id -u)/queue/$sock"
 legacy="/tmp/tmux-agents-$(id -u)/queue/100-$$-99.undelivered"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() {
@@ -34,6 +34,8 @@ receiver_id="$(pane_agent_id %1)"
 [ ! -s "$state_dir/identity-error" ] || exit 1
 agent_set %1 @state idle @tracked 1
 [ "$(agent_get %1 @state @tracked pane_in_mode)" = $'idle\t1\t0' ] || exit 1
+box="$(mailbox_root)/$receiver_id"
+Q="$box/new"
 count=0
 check() { if "$@"; then count=$((count + 1)); echo "ok $count: $*"; else echo "FAIL: $*"; exit 1; fi; }
 wait_for() { local n; for n in $(seq 1 60); do "$@" && return 0; sleep .1; done; return 1; }
@@ -58,7 +60,7 @@ pane_lock_free() {
   perl -MFcntl=:flock -e '
     open(my $lock, ">>", $ARGV[0]) or die "$ARGV[0]: $!";
     exit(flock($lock, LOCK_EX | LOCK_NB) ? 0 : 1);
-  ' "$Q/.pane-1.lock"
+  ' "$locks/.pane-1.lock"
 }
 queued_message() {
   local source="$1" body="$2" message_id="$3"
@@ -83,8 +85,54 @@ exec '$real_tmux' "\$@"
 WRAP
 chmod +x "$state_dir/manual-bin/tmux"
 ask() { PATH="$state_dir/manual-bin:$PATH" "$B/tmux-ask" --from sender receiver "$1" </dev/null; }
+mkdir -p "$locks" "$(mailbox_root)"
+# Block one recipient's mailbox directory. Other imports and fresh sends
+# must still work even when the alphabetically first import fails.
+bad_id=a000000000099
+: > "$(mailbox_root)/$bad_id"
+printf 'blocked-import\n' > "$locks/001-123456-9.msg"
+printf 'to_id=%s\nto_pane=%%9\nkind=notice\n' "$bad_id" > "$locks/001-123456-9.meta"
+check test "$(ask despite-bad-import 2>"$state_dir/import-error")" = 'sent request to receiver (%1)'
+check captured %1 despite-bad-import
+check grep -q 'cannot import' "$state_dir/import-error"
+check grep -qx blocked-import "$locks/001-123456-9.msg"
+printf 'migrated-body\n' > "$locks/100-123456-1.sending"
+printf 'to_id=%s\nto_pane=%%1\nkind=notice\n' "$receiver_id" > "$locks/100-123456-1.meta"
+PATH="$state_dir/manual-bin:$PATH" "$B/tmux-ask" --pending > "$state_dir/migration"
+check test ! -e "$locks/100-123456-1.sending"
+rm "$locks/001-123456-9.msg" "$locks/001-123456-9.meta" "$(mailbox_root)/$bad_id"
+check grep -qx migrated-body "$Q/100-123456-1.msg"
+"$B/tmux-ask" --kick %1
+check captured %1 migrated-body
+check grep -qx migrated-body "$box/cur/100-123456-1.msg"
+check test ! -e "$Q/100-123456-1.msg"
+printf 'old-worker-body\n' > "$locks/101-123456-1.msg"
+printf 'to_id=%s\nto_pane=%%1\nkind=notice\n' "$receiver_id" > "$locks/101-123456-1.meta"
+PATH="$state_dir/manual-bin:$PATH" "$B/tmux-ask" --deliver %1 "$locks/101-123456-1.msg"
+check captured %1 old-worker-body
+check grep -qx old-worker-body "$box/cur/101-123456-1.msg"
+printf 'old-attempt-body\n' > "$locks/102-123456-1.msg"
+printf 'to_id=%s\nto_pane=%%1\nkind=notice\n' "$receiver_id" > "$locks/102-123456-1.meta"
+PATH="$state_dir/manual-bin:$PATH" with_lock "$locks/.pane-1.lock" "$B/tmux-ask" --attempt %1 "$locks/102-123456-1.msg"
+check grep -qx old-attempt-body "$Q/102-123456-1.msg"
+"$B/tmux-ask" --kick %1
+check captured %1 old-attempt-body
+printf '[reply from old to receiver via tmux-ask]\nunknown\n' > "$locks/103-123456-1.undelivered"
+"$B/tmux-ask" --retry > "$state_dir/unknown-retry"
+check grep -Fq "unplaced: $locks/103-123456-1.undelivered" "$state_dir/unknown-retry"
+check test -f "$locks/103-123456-1.undelivered"
+rm "$locks/103-123456-1.undelivered"
+# The mode-change hook runs in the server environment. Suppress polling
+# and invoke the hook command through run-shell with a different state home.
 tmux copy-mode -t %1
-ask durable-one
+ask server-env-kick
+tmux send-keys -t %1 -X cancel
+tmux run-shell -t %1 "XDG_STATE_HOME='$state_dir/server' '$B/tmux-ask' --kick %1"
+check captured %1 server-env-kick
+check grep -qx server-env-kick "$box"/cur/*.msg
+check test ! -d "$state_dir/server/tmux-agents"
+tmux copy-mode -t %1
+check test "$(ask durable-one)" = 'queued request to receiver (%1): the user is typing or scrolling there; it will be delivered once they stop'
 ask durable-two
 # Simulate two senders straddling PID rollover within one epoch second.
 # The partial-delivery fault must target the second queue entry, not the
@@ -120,6 +168,7 @@ real_tmux="$(command -v tmux)"
 cat > "$state_dir/fail-bin/tmux" <<WRAP
 #!/usr/bin/env bash
 if [ "\$1" = paste-buffer ]; then
+  grep -qx durable-two '$Q'/*.sending && touch '$state_dir/published'
   body="\$('$real_tmux' show-buffer -b "\$5")"
   case "\$body" in *'$blocked_id'*) exit 1 ;; esac
 fi
@@ -128,6 +177,7 @@ WRAP
 chmod +x "$state_dir/fail-bin/tmux"
 PATH="$state_dir/fail-bin:$PATH" "$B/tmux-ask" --kick %1 </dev/null
 check marked
+check test -f "$state_dir/published"
 check test ! -e "$first"
 check test ! -e "${first%.msg}.meta"
 check queued_message "$second" "$blocked_body" "$blocked_id"
@@ -139,6 +189,8 @@ check wait_for no_queued
 check cleared
 check captured %1 durable-one
 check captured %1 durable-two
+check test "$(ask immediate-body)" = 'sent request to receiver (%1)'
+check grep -qx immediate-body "$box"/cur/*.msg
 # A dead receiver bounces, and a session id promises automatic reopen delivery.
 tmux copy-mode -t %1
 ask lost-but-kept
@@ -189,7 +241,7 @@ has_sending() { [ -n "$(find "$Q" -name '*-2.sending')" ]; }
 check wait_for has_sending
 "$B/tmux-ask" --kick %2 </dev/null
 check has_sending
-owner="$(cat "$Q/.pane-2.lock")"
+owner="$(cat "$locks/.pane-2.lock")"
 case "$owner" in ''|*[!0-9]*) echo 'FAIL: no lock owner PID'; exit 1 ;; esac
 kill -KILL "$owner"
 wait "$kicker" || true
@@ -197,7 +249,7 @@ check has_sending
 # The owner's short-lived sleep child also inherited the descriptor.
 sleep 2.1
 # A stale retry PID file is harmless: the kernel lock is authoritative.
-check test -f "$Q/.retry.lock"
+check test -f "$locks/.retry.lock"
 "$B/tmux-ask" --retry --to receiver </dev/null
 check no_queued
 check captured %2 interrupted-body

@@ -149,10 +149,12 @@ check "live child's saved parent retains identity" ok grep -qx "parent=$me_id" "
 check "closed child's saved parent retains identity" ok grep -qx "parent=$me_id" "$records/$closed_id"
 check "other panes' closed references retain identity" ok test "$(tmux show -pqv -t "$observer" @closed)" = "before $me_id after"
 check "reconnected live peer is removed from closed references" ok test "$(tmux show -pqv -t %1 @closed)" = 'before after'
-check "queued destination retains identity" ok grep -qx "to_id=$me_id" "$queue/connect-fixture.meta"
-check "undelivered sender retains identity" ok grep -qx "from_id=$me_id" "$queue/connect-saved.meta"
-check "queued message body is retained" ok grep -qx connect-queued-fixture "$queue/connect-fixture.msg"
-check "undelivered body is retained" ok grep -qx connect-undelivered-fixture "$queue/connect-saved.undelivered"
+mailbox="$state_dir/tmux-agents/$sock/mailbox"
+check "old queue source migrated" ok test ! -e "$queue/connect-fixture.msg"
+check "queued destination retains identity" ok grep -qx "to_id=$me_id" "$mailbox/$me_id/new/connect-fixture.meta"
+check "undelivered sender retains identity" ok grep -qx "from_id=$me_id" "$mailbox/$peer_id/new/connect-saved.meta"
+check "queued message body is retained" ok grep -qx connect-queued-fixture "$mailbox/$me_id/new/connect-fixture.msg"
+check "undelivered body is retained" ok grep -qx connect-undelivered-fixture "$mailbox/$peer_id/new/connect-saved.undelivered"
 check "self peer link survives" ok test "$(tmux show -pqv -t %0 @peers)" = %1
 check "other peer link survives" ok test "$(tmux show -pqv -t %1 @peers)" = %0
 check "live parent link survives" ok test "$(tmux show -pqv -t %1 @parent)" = %0

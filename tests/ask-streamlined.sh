@@ -123,10 +123,10 @@ ask receiver 'first request'
 "$B/tmux-ask" --from other receiver 'second request'
 tmux copy-mode -t %2
 reply -- 'nameless positional reply'
-Q="$(message_queue_dir)"
+Q="$XDG_STATE_HOME/tmux-agents/$sock/mailbox"
 find_message() {
   local f
-  for f in "$Q"/*.msg; do
+  for f in "$Q"/*/new/*.msg; do
     [ -f "$f" ] || continue
     if grep -Fq -- "$1" "$f"; then
       [ -f "${f%.msg}.meta" ] || fail 'missing metadata'

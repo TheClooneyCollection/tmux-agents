@@ -2065,3 +2065,77 @@ project_base_branch() {
   git check-ref-format "refs/heads/$base" >/dev/null 2>&1 || die 'invalid chain.baseBranch'
   printf '%s\n' "$base"
 }
+
+mailbox_root() {
+  local sessions
+  sessions="$(sessions_dir)"
+  printf '%s/mailbox\n' "${sessions%/sessions}"
+}
+
+# Import each legacy body once. Hold the old delivery lock so an existing
+# worker cannot paste while we copy across filesystems. Never infer identity
+# from a reused label, pane number or a different server's queue.
+mailbox_import() {
+  local queue="$1" root="$2" restart="$3" f pane relative
+  for f in "$queue"/*.msg "$queue"/*.sending "$queue"/*.undelivered; do
+    [ -f "$f" ] || continue
+    # Perl interpolates the fields below.
+    # shellcheck disable=SC2016
+    with_lock "$queue/.import.lock" --blocking perl -MFcntl=:flock -MFile::Path=make_path -MFile::Copy=copy -e '
+      use strict;
+      use warnings;
+      umask 0077;
+      my ($q, $root, $held) = @ARGV;
+      opendir(my $dir, $q) or die $!;
+      my $import = sub {
+        my ($name) = @_;
+        return unless $name =~ /^([\w.-]+?)\.(msg|(?:msg\.)?sending|undelivered)$/;
+        my ($stem, $state) = ($1, $2);
+        my $body = "$q/$name";
+        my $meta = "$q/$stem.meta";
+        return unless -f $body && -f $meta;
+        open(my $fh, "<", $meta) or return;
+        my %fields = map { chomp; split /=/, $_, 2 } grep { /^(to_id|to_pane)=/ } <$fh>;
+        my $id = $fields{to_id} // "";
+        return unless $id =~ /^a[0-9a-f]{12}$/;
+        my ($pane) = ($fields{to_pane} // "") =~ /^%(\d+)$/;
+        ($pane) = $stem =~ /-(\d+)$/ unless defined $pane;
+        return unless defined($pane) || $state eq "undelivered";
+        my $lock;
+        if (defined($pane) && $held ne "%$pane") {
+          open($lock, ">>", "$q/.pane-$pane.lock") or die $!;
+          flock($lock, LOCK_EX | LOCK_NB) or return;
+        }
+        return unless -f $body;
+        my $box = "$root/$id";
+        make_path(map { "$box/$_" } qw(tmp new cur));
+        $state = "msg" if $state =~ /sending$/;
+        my $dst = "$box/new/$stem";
+        # Never discard a different message on a filename collision.
+        return if -e "$box/cur/$stem.msg" || -e "$dst.sending";
+        if (-e "$dst.$state") {
+          require File::Compare;
+          return if File::Compare::compare($body, "$dst.$state")
+               || File::Compare::compare($meta, "$dst.meta");
+        }
+        unless (-e "$dst.$state") {
+          copy($meta, "$box/tmp/$stem.meta") or die $!;
+          copy($body, "$box/tmp/$stem.msg") or die $!;
+          rename("$box/tmp/$stem.meta", "$dst.meta") or die $!;
+          rename("$box/tmp/$stem.msg", "$dst.$state") or die $!;
+        }
+        unlink($body) or die $!;
+        unlink($meta) or die $!;
+        print "%$pane\t$id/new/$stem.msg\n" if $state eq "msg";
+      };
+      for my $name (sort readdir($dir)) {
+        eval { $import->($name) };
+        warn "tmux-ask: cannot import $q/$name: $@" if $@;
+      }
+    ' "$queue" "$root" "${4:-}" | while IFS=$'\t' read -r pane relative; do
+      # The old worker will exit when its /tmp body disappears.
+      "$restart" "$pane" "$root/$relative" || printf 'notice retained at %s\n' "$root/$relative" >&2
+    done || printf 'tmux-ask: could not finish importing %s\n' "$queue" >&2
+    return 0
+  done
+}

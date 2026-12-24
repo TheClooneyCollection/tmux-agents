@@ -54,7 +54,7 @@ grep -q 'noted to receiver (%1)' "$tmp/result" || fail 'send result'
 [ "$(notes --count)" = 1 ] || fail 'unread count'
 [ "$(tmux show-option -pqv -t %1 @state)" = idle ] || fail 'note started turn'
 if tmux capture-pane -p -t %1 | grep -q 'quiet first'; then fail 'note pasted'; fi
-[ -z "$(find "$(message_queue_dir)" -name '*.msg' -print 2>/dev/null || true)" ] || fail 'note queued'
+[ -z "$(find "$(mailbox_root)" -path "*/new/*" -name '*.msg' -print 2>/dev/null || true)" ] || fail 'note queued'
 note_dir="$(notes_dir)/$receiver"
 cp "$note_dir"/*.json "$tmp/immutable.json"
 [ "$(cat "$note_dir/.cursor")" = 0 ] || fail 'initial cursor'

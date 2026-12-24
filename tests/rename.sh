@@ -8,6 +8,7 @@ sock="tmux-agents-rename-test-$$"
 state_dir="$(mktemp -d "${TMPDIR:-/tmp}/tmux-rename-test.XXXXXX")"
 unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED TMUX_AGENTS_NAME_FORMAT
 export XDG_STATE_HOME="$state_dir" TMUX_ASK_ENTER_DELAY=0 TMUX_ASK_COPY_IDLE_SECS=0
+mailbox="$XDG_STATE_HOME/tmux-agents/$sock/mailbox"
 Q="/tmp/tmux-agents-$(id -u)/queue/$sock"
 legacy="${Q%/*}/rename-test-$$"
 other="${Q%/*}/other-rename-test-$$"
@@ -106,7 +107,7 @@ cp "$legacy.meta" "$other/foreign.meta"
 printf 'from_pane=%%0\nfrom_name=parent\nto_pane=%%1\nto_name=kid\nkind=reply\nqueued_at=1\n' > "$Q/1-retained-1.meta"
 printf 'retained-body\n' > "$Q/1-retained-1.undelivered"
 "$B/tmux-ask" --from kid parent queued-identity-body >/dev/null
-body="$(find "$Q" -name '*.msg' | head -n 1)"
+body="$(find "$mailbox" -path "*/new/*" -name '*.msg' | head -n 1)"
 cp "$body" "$state_dir/body-before"
 check "$B/tmux-rename" --from parent parent renamed --exact
 check test "$(pane_name %0)" = renamed
@@ -129,7 +130,7 @@ check reject "$B/tmux-ask" --from kid parent old-name
 # Both self and peer notices persist while busy, with correct metadata.
 notice_matches() {
   local f
-  for f in "$Q"/*.msg; do
+  for f in "$mailbox"/*/new/*.msg; do
     [ -f "$f" ] || continue
     if grep -qF "$2" "$f" && grep -qx 'from_name=tmux-rename' "${f%.msg}.meta" && grep -qx "to_name=$1" "${f%.msg}.meta"; then return 0; fi
   done
@@ -155,12 +156,12 @@ check wait_for captured %0 child-reply-after-rename
 # for it, then leaves neither resurrected metadata nor a lost message.
 TMUX_ASK_ENTER_DELAY=1 "$B/tmux-ask" --from kid renamed concurrent-body > "$state_dir/send-result" &
 sender=$!
-sending_exists() { local f; for f in "$Q"/*.sending; do [ -f "$f" ] || continue; grep -q concurrent-body "$f" && return 0; done; return 1; }
+sending_exists() { local f; for f in "$mailbox"/*/new/*.sending; do [ -f "$f" ] || continue; grep -q concurrent-body "$f" && return 0; done; return 1; }
 check wait_for sending_exists
 check "$B/tmux-rename" renamed final --exact
 wait "$sender"
 check wait_for captured %0 concurrent-body
-no_orphan_meta() { local f stem; for f in "$Q"/*.meta; do [ -f "$f" ] || continue; stem="${f%.meta}"; [ -f "$stem.msg" ] || [ -f "$stem.sending" ] || [ -f "$stem.undelivered" ] || return 1; done; return 0; }
+no_orphan_meta() { local f stem; for f in "$mailbox"/*/new/*.meta; do [ -f "$f" ] || continue; stem="${f%.meta}"; [ -f "$stem.msg" ] || [ -f "$stem.sending" ] || [ -f "$stem.undelivered" ] || return 1; done; return 0; }
 check no_orphan_meta
 check test "$(pane_name %0)" = final
 echo 'all rename tests passed'

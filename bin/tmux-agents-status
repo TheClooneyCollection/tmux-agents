@@ -144,8 +144,8 @@ if valid_agent_id "$id"; then
     ' "$dir"
   fi
 fi
-queue="$(message_queue_dir)"; pending=0
-for file in "$queue"/*/*.msg "$queue"/*/*.sending "$queue"/*/*.undelivered "$queue"/*.msg "$queue"/*.sending "$queue"/*.undelivered; do
+queue="$(message_queue_dir)"; mailbox="$(mailbox_root)"; pending=0
+for file in "$mailbox"/*/new/*.msg "$mailbox"/*/new/*.sending "$mailbox"/*/new/*.undelivered "$queue"/*.msg "$queue"/*.sending "$queue"/*.undelivered; do
   [ ! -f "$file" ] || pending=$((pending+1))
 done
 [ "$pending" = 0 ] || printf 'messages: %s queued or undelivered (this server)\n' "$pending"

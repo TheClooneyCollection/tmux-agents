@@ -17,7 +17,7 @@ Share a Perl backend between the Bash helpers in `lib.sh` and direct Perl caller
 Under `$XDG_STATE_HOME/tmux-agents/<server>/` (tmux socket name or `direct`), key both stores by stable ID so renaming an agent preserves mail and relationships.
 
 - `registry/<agent_id>.json` holds agent_id, name, peers, role, mission, parent, member, state, address and process metadata. Store peers and the equivalent of `@parent` as agent IDs. Use the existing Perl `flock` helper on a stable lock file across read, modify and atomic replacement.
-- `mailbox/<agent_id>/{tmp,new,cur}/<ts>-<id>` holds one file per message.
+- `mailbox/<agent_id>/{tmp,new,cur}/` holds each tmux body as `<epoch>-<pid>-<pane>.msg` and a same-stem `.meta` file. The adapter claims a body as `.sending` and keeps bounced mail as `.undelivered`.
 - Addresses are `tmux:%12` (live pane), `unix:/path` (live wrapper PID and socket) or `mailbox:<agent_id>` (MCP-only, live server PID). Discard stale registrations on lookup.
 
 Registry files and mail survive reboot. The existing `/tmp/tmux-agents-$UID/queue/<socket>` and short `/tmp/tmux-agents-$UID/run/<id>.sock` paths are transient. macOS can prune `/tmp`. Use a 0700 socket directory, verify peer UID on every socket connection and call Perl `IO::Socket::UNIX` from Bash (`nc -U` is not guaranteed).
@@ -84,10 +84,11 @@ MCP tools and optional Claude Code channels depend on 3a. Land them before 3b.
 
 ## Open decisions
 
-Review recommendations where supplied, pending user choice:
+Items marked decided record the user’s choices. The remaining questions are open.
 
 - **Queue.** Decided 2026-12-24. Replace the temporary queue with the mailbox. Migrate in-flight files once.
 - **Step 1.** Decided 2026-12-24. Convert only the keys tmux-ask needs for steps 2 and 3. Measure before and after using tmux-agents-perf without load loops.
+- **Retention.** How long should delivered mail stay in `cur/`? It currently has no automatic expiry. Retained originals for `tmux-read` have a separate lifetime.
 - **Commands.** Which commands support direct agents first?
 - **Lifetime.** Should the wrapper stay in the foreground or run as a daemon?
 - **Peek parity.** How much history to retain? The reviewer suggests a bounded scrollback ring with a wrap flag per row.

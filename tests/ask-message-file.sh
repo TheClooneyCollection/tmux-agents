@@ -18,7 +18,7 @@ tmux new-window -d cat
 tmux set -p -t %0 @agent sender; tmux set -p -t %1 @agent receiver
 tmux set -p -t %0 @peers %1; tmux set -p -t %1 @peers %0
 . "$B/lib.sh"; ensure_agent_ids "$tmp/empty"
-Q="/tmp/tmux-agents-$(id -u)/queue/$(basename "${TMUX%%,*}")"
+Q="$XDG_STATE_HOME/tmux-agents/$sock/mailbox"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 file="$tmp/body"
 # shellcheck disable=SC2016
@@ -26,13 +26,13 @@ printf 'literal $HOME\nline two\n' > "$file"
 last_file=""
 send() {
   local before=" " candidate rc
-  for candidate in "$Q"/*.msg; do
+  for candidate in "$Q"/*/new/*.msg; do
     [ -f "$candidate" ] || continue
     before="$before$candidate "
   done
   "$@" || { rc=$?; return "$rc"; }
   last_file=""
-  for candidate in "$Q"/*.msg; do
+  for candidate in "$Q"/*/new/*.msg; do
     [ -f "$candidate" ] || continue
     case "$before" in *" $candidate "*) continue ;; esac
     [ -z "$last_file" ] || fail 'multiple messages published by one send'

@@ -9,7 +9,7 @@ trace_dir="${RESUME_MESSAGES_TRACE_DIR:-}"
 trace_pid=""
 sock="tmux-agents-resume-test-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-resume.XXXXXX")"
-queue="/tmp/tmux-agents-$(id -u)/queue/$sock"
+queue="$tmp/state/tmux-agents/$sock/mailbox"
 . "$here/tests/helpers/cleanup.sh"
 # Invoked by the EXIT trap.
 # shellcheck disable=SC2329
@@ -118,7 +118,7 @@ spawn() { "$B/tmux-spawn" "$@" --from main </dev/null; }
 # Invoked indirectly by test helpers or by commands under test.
 # shellcheck disable=SC2329
 ready() { tmux capture-pane -p -S -100 -t "$1" | grep -q 'STUB READY'; }
-file_count() { find "$queue" -name "$1" -type f | wc -l | tr -d ' '; }
+file_count() { find "$queue" -path "*/new/*" -name "$1" -type f | wc -l | tr -d ' '; }
 # Invoked indirectly by test helpers or by commands under test.
 # shellcheck disable=SC2329
 bounced() { [ "$(file_count '*.undelivered')" -eq 3 ]; }
@@ -127,13 +127,13 @@ bounced() { [ "$(file_count '*.undelivered')" -eq 3 ]; }
 original_metadata_intact() {
   local f
   for f in "$tmp"/original/*.meta; do
-    cmp -s "$f" "$queue/${f##*/}" || return 1
+    cmp -s "$f" "$queue"/*/new/"${f##*/}" || return 1
   done
 }
 receiver_file_count() {
   local extension="$1" f n=0 current="${new:-none}"
   current="${current#%}"
-  for f in "$queue"/*."$extension"; do
+  for f in "$queue"/*/new/*."$extension"; do
     [ -f "$f" ] || continue
     case "$f" in
       *-"${old#%}"."$extension"|*-"$current"."$extension") n=$((n+1)) ;;
@@ -143,7 +143,7 @@ receiver_file_count() {
 }
 # Invoked indirectly by test helpers or by commands under test.
 # shellcheck disable=SC2329
-notices_queued() { [ "$(find "$queue" -name '*-0.msg' -type f | wc -l | tr -d ' ')" = 3 ]; }
+notices_queued() { [ "$(find "$queue" -path "*/new/*" -name '*-0.msg' -type f | wc -l | tr -d ' ')" = 3 ]; }
 # Invoked indirectly by test helpers or by commands under test.
 # shellcheck disable=SC2329
 received() { cmp -s "$tmp/expected" "$RESUME_MESSAGES_LOG"; }
@@ -164,7 +164,7 @@ sleep 1
 "$B/tmux-ask" --from main --reply receiver 'resume-second-reply' >"$tmp/queued-2"
 sleep 1
 "$B/tmux-ask" --from main receiver 'resume-third-request' >"$tmp/queued-3"
-request_file="$(grep -l 'resume-third-request' "$queue"/*.msg)"
+request_file="$(grep -l 'resume-third-request' "$queue"/*/new/*.msg)"
 request_id="$(sed -n 's/^message_id=//p' "${request_file%.msg}.meta")"
 check 'queued request has its own token' test -n "$request_id"
 check 'all three sends really queued' test "$(grep -l '^queued ' "$tmp"/queued-* | wc -l | tr -d ' ')" = 3
@@ -173,7 +173,7 @@ check 'every queued message has metadata' test "$(file_count '*.meta')" = 3
 mkdir "$tmp/original"
 : >"$tmp/expected"
 # Keep byte-exact originals, including headers, reply instructions and kinds.
-for f in $(find "$queue" -name '*.msg' | sort); do
+for f in $(find "$queue" -path "*/new/*" -name '*.msg' | sort); do
   cp "${f%.msg}.meta" "$tmp/original/"
   cat "$f" >>"$tmp/expected"
   printf '\n' >>"$tmp/expected"

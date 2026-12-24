@@ -20,8 +20,8 @@ cleanup_test_server() {
   # contains the exact private queue path; never match names or global queues.
   # Stop them before rm: delivery/bounce cleanup can otherwise recreate it.
   for attempt in {1..100}; do
-    pids="$(ps -axo pid=,command= | awk -v q="$queue_path/" '
-      /[t]mux-ask.*--deliver/ && index($0, q) {print $1}')" || return
+    pids="$(ps -axo pid=,command= | awk -v q="$queue_path/" -v m="/tmux-agents/$sock/mailbox/" '
+      /[t]mux-ask.*--deliver/ && (index($0, q) || index($0, m)) {print $1}')" || return
     [ -n "$pids" ] || break
     for pid in $pids; do
       if [ "$attempt" -lt 80 ]; then

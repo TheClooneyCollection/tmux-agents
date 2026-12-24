@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Store tmux-ask messages in persistent per-agent mailboxes and import queued messages from the old temporary directory. Delivered messages stay in `cur/`.
+
 ## v2.11.0 (2026-12-21)
 
 - Install project hooks globally so your existing global tmux hooks keep firing in project sessions.

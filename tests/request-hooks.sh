@@ -230,9 +230,9 @@ reset_case
 tmux copy-mode -t %1
 send
 check 'queued request does not start work' test "$(st @state)" = idle
-queue="/tmp/tmux-agents-$(id -u)/queue/$sock"
+queue="$XDG_STATE_HOME/tmux-agents/$sock/mailbox"
 queued_file=""
-for f in "$queue"/*.msg; do
+for f in "$queue"/*/new/*.msg; do
   [ -f "$f" ] || continue
   if grep -q 'test delivery' "$f"; then queued_file="$f"; break; fi
 done

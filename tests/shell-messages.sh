@@ -7,7 +7,6 @@ sock="tmux-agents-shell-messages-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/shell-messages.XXXXXX")"
 unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$tmp/state" TMUX_ASK_ENTER_DELAY=0
-Q="/tmp/tmux-agents-$(id -u)/queue/$sock"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
@@ -23,6 +22,7 @@ tmux set -p -t %1 @agent terminal
 . "$B/lib.sh"
 ensure_agent_ids "$tmp/empty-queue"
 receiver_id="$(pane_agent_id %1)"
+Q="$(mailbox_root)/$receiver_id/new"
 # Preserve a stale/forged identity to exercise the final delivery boundary.
 tmux set -p -t %1 @shell 1
 tmux set -p -t %1 @tracked 0
