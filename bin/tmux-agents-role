@@ -3,17 +3,12 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
-FROM_PANE='' role=''
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --from) [ "$#" -ge 2 ] && [ -n "$2" ] || die '--from needs a name'; FROM_PANE="$2"; shift 2 ;;
-    -h|--help) echo 'usage: tmux-agents role ROLE [--from ME]'; exit 0 ;;
-    -*) die "unknown option: $1" ;;
-    *) [ -z "$role" ] || die 'expected one ROLE'; role="$1"; shift ;;
-  esac
-done
-[ -n "$role" ] || die 'usage: tmux-agents role ROLE [--from ME]'
-chain_role_canon "$role" role
+parsed=()
+while IFS= read -r -d '' field; do parsed+=("$field"); done < <(python3 -S "$here/tmux_agents_config.py" role "$@")
+count=${#parsed[@]}
+[ "$count" -gt 0 ] && [ "${parsed[count-1]}" = ok ] || exit 1
+if [ "${parsed[0]}" = help ]; then echo 'usage: tmux-agents role ROLE [--from ME]'; exit 0; fi
+role="${parsed[1]}" FROM_PANE="${parsed[2]}"
 [ -n "$FROM_PANE" ] || trusted_pane || die 'untrusted pane: pass --from ME'
 require_tmux
 # Reject unknown names before self_pane can auto-name an unnamed caller.
@@ -48,18 +43,13 @@ if [ -z "$(record_get "$agent_id" kind)" ]; then
     [ -n "$(record_get "$agent_id" dir)" ] || record_set "$agent_id" dir "$(tmux display-message -p -t "$pane" '#{pane_current_path}')"
     [ -n "$(record_get "$agent_id" depth)" ] || record_set "$agent_id" depth 0
     process_args="$(ps -p "$pid" -o args= 2>/dev/null || true)"
-    if [ -z "$(record_get "$agent_id" cli_args)" ]; then
-      model_args="$(printf '%s\n' "$process_args" | perl -MMIME::Base64=encode_base64 -ne '
-        if (/(?:^|\s)(?:--model|-m)(?:=|\s+)([a-zA-Z0-9._:+-]+)(?:\s|$)/) { print encode_base64("--model\0$1\0", ""); exit }
-      ')"
-      [ -z "$model_args" ] || record_set "$agent_id" cli_args "$model_args"
+    fields="$(printf '%s\n' "$process_args" | python3 -S "$here/tmux_agents_config.py" process)"
+    model_args="${fields%%|*}" sid="${fields#*|}"
+    if [ -n "$model_args" ] && [ -z "$(record_get "$agent_id" cli_args)" ]; then
+      record_set "$agent_id" cli_args "$model_args"
     fi
-    if [ "$kind" = claude ] && [ -z "$(record_get "$agent_id" id)" ]; then
-      # ps flattens argv; accept only an unambiguous UUID, never a resume label.
-      sid="$(printf '%s\n' "$process_args" | perl -ne '
-        if (/(?:^|\s)(?:--resume|--session-id|-r)(?:=|\s+)([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?:\s|$)/) { print lc($1); exit }
-      ' || true)"
-      [ -z "$sid" ] || record_set "$agent_id" id "$sid"
+    if [ "$kind" = claude ] && [ -n "$sid" ] && [ -z "$(record_get "$agent_id" id)" ]; then
+      record_set "$agent_id" id "$sid"
     fi
     record_set "$agent_id" kind "$kind"
   else

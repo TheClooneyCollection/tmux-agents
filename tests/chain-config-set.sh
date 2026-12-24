@@ -63,7 +63,7 @@ import sys
 
 root, tmp = map(pathlib.Path, sys.argv[1:])
 cli = [str(root / 'bin/tmux-agents'), 'chain-profile']
-store = ['perl', str(root / 'bin/tmux-agents-chain-profile-store.pl')]
+store = [sys.executable, '-S', str(root / 'bin/tmux_agents_config.py'), 'profile']
 env = dict(os.environ, TMUX='')
 roles = ['main', 'designer', 'interface', 'worker', 'reviewer', 'runner', 'researcher']
 catalog = pathlib.Path(env['XDG_CONFIG_HOME']) / 'tmux-agents/chain-profiles'
@@ -153,7 +153,8 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
 # Hold validation at an explicit pipe barrier: readers and writers share one lock.
 harness = tmp / 'store-harness'
 harness.mkdir()
-shutil.copy(root / 'bin/tmux-agents-chain-profile-store.pl', harness)
+for module in ('tmux_agents_config.py', 'tmux_agents_core.py'):
+    shutil.copy(root / 'bin' / module, harness)
 ready, release = tmp / 'validation-ready', tmp / 'validation-release'
 os.mkfifo(ready)
 os.mkfifo(release)
@@ -163,7 +164,7 @@ validator.write_text('#!/usr/bin/env python3\nimport os, sys\nsys.stdin.buffer.r
                      'with open(os.environ["RELEASE"]) as f: f.read()\n')
 validator.chmod(0o755)
 barrier_env = dict(env, READY=str(ready), RELEASE=str(release))
-held = subprocess.Popen(['perl', str(harness / 'tmux-agents-chain-profile-store.pl'),
+held = subprocess.Popen([sys.executable, '-S', str(harness / 'tmux_agents_config.py'), 'profile',
                          'save', 'barrier', '-'], stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=barrier_env)
 held.stdin.write(a)

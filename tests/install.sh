@@ -34,6 +34,7 @@ ln -s "$here/bin/tmux-agents-codex-startup.sh" "$BIN_DIR/tmux-agents-codex-start
 install
 check 'install hint uses current chain role flags' contains "$tmp/output" 'tmux-agents start chain [DIR] [--new-window] [--main AGENT] [--interface AGENT] [--worker AGENT]'
 check 'retired mission helper link removed' test ! -L "$BIN_DIR/tmux-agents-helper-usage.pl"
+check 'config module linked' test "$BIN_DIR/tmux_agents_config.py" -ef "$here/bin/tmux_agents_config.py"
 check 'mission module linked' test "$BIN_DIR/tmux_agents_mission.py" -ef "$here/bin/tmux_agents_mission.py"
 check 'installed mission command runs' test "$("$BIN_DIR/tmux-agents" mission add Example --from test)" = M1
 check 'retired observer link removed' test ! -L "$BIN_DIR/tmux-agents-codex-startup.sh"

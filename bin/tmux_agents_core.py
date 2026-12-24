@@ -56,7 +56,7 @@ class TemporaryRecordError(OSError):
     """Could not create the staging file for an atomic replacement."""
 
 
-def replace(path: Path, data: bytes, tmp: Optional[Path] = None) -> None:
+def replace(path: Path, data: bytes, tmp: Optional[Path] = None, *, mode: Optional[int] = None) -> None:
     stage = (tmp or path.parent) / f'.{path.name}.{os.urandom(8).hex()}'
     try:
         fd = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -65,6 +65,8 @@ def replace(path: Path, data: bytes, tmp: Optional[Path] = None) -> None:
     try:
         with os.fdopen(fd, 'wb') as out:
             out.write(data)
+            if mode is not None:
+                os.fchmod(out.fileno(), mode)
         stage.replace(path)
     finally:
         stage.unlink(missing_ok=True)

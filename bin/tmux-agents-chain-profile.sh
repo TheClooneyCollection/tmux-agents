@@ -106,7 +106,7 @@ chain_profile_select() {
     local _TMUX_SETTINGS_LOADED=1
     local _TMUX_SETTING_KEYS=() _TMUX_SETTING_VALUES=()
   fi
-  selection="$(perl "${BASH_SOURCE[0]%/*}/tmux-agents-chain-profile-store.pl" select "$@")" || return 1
+  selection="$(python3 -S "${BASH_SOURCE[0]%/*}/tmux_agents_config.py" profile select "$@")" || return 1
   [ -n "$selection" ] || return 0
   chain_profile_name="${selection%%$'\n'*}"; rows="${selection#*$'\n'}"
   resolve_codex_homes codex_homes

@@ -13,14 +13,14 @@ command="${1:-}"
 [ "$#" = 0 ] || shift
 case "$command" in
   -h|--help|'') usage; exit 0 ;;
-  list|show|save|delete) exec perl "$here/tmux-agents-chain-profile-store.pl" "$command" "$@" ;;
+  list|show|save|delete) exec python3 -S "$here/tmux_agents_config.py" profile "$command" "$@" ;;
   default)
     case "${1:-}" in
       '') [ "$#" = 0 ] || die 'unexpected empty argument'; command=default ;;
       set|clear) command="default-$1"; shift ;;
       *) die 'usage: chain-profile default [set NAME|clear]' ;;
     esac
-    exec perl "$here/tmux-agents-chain-profile-store.pl" "$command" "$@" ;;
+    exec python3 -S "$here/tmux_agents_config.py" profile "$command" "$@" ;;
   --validate-rows)
     [ "$#" = 0 ] || die 'validator takes rows only on stdin'
     . "$here/tmux-agents-chain-profile.sh"

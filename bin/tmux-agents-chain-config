@@ -18,22 +18,13 @@ config_quote() {
   local value="$1" quote="'" escaped="'\\''"
   printf "'%s'" "${value//$quote/$escaped}"
 }
-if [ "${1:-}" = set ]; then
-  shift
-  [ "$#" -ge 2 ] || die 'set requires ROLE AGENT [-- ARGS]'
-  chain_role_canon "$1" selected
-  agent="$2"; shift 2
-  [ -n "$agent" ] || die 'agent must not be empty'
-  role_args=''
-  if [ "$#" -gt 0 ]; then
-    [ "$1" = -- ] || die 'agent arguments must follow --'
-    shift
-    for arg in "$@"; do
-      case "$arg" in *[[:space:]]*|'') die 'role args are space-separated without quoting; each argument must be nonempty and contain no whitespace' ;; esac
-    done
-    role_args="$*"
-  fi
-  case "$agent$role_args" in *$'\t'*|*$'\n'*|*$'\r'*) die 'role values must not contain tab, LF or CR' ;; esac
+parsed=()
+while IFS= read -r -d '' field; do parsed+=("$field"); done < <(python3 -S "$here/tmux_agents_config.py" chain-config "$@")
+count=${#parsed[@]}
+[ "$count" -gt 0 ] && [ "${parsed[count-1]}" = ok ] || exit 1
+if [ "${parsed[0]}" = help ]; then usage; exit 0; fi
+if [ "${parsed[0]}" = set ]; then
+  selected="${parsed[1]}" agent="${parsed[2]}" role_args="${parsed[3]}"
   require_tmux
   resolve_codex_homes codex_homes
   name_kind_for "$agent" >/dev/null || die "unknown $selected '$agent'"
@@ -43,24 +34,7 @@ if [ "${1:-}" = set ]; then
   printf 'set -g @tmux_agents_chain_%s_args ' "$selected"; config_quote "${role_args:-none}"; printf '\n'
   exit 0
 fi
-role="" sources=0 show_args=0 FROM_PANE=''
-args=()
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    -h|--help) usage; exit 0 ;;
-    --from) [ "$#" -ge 2 ] && [ -n "$2" ] || die '--from needs a name'
-      [ -z "$FROM_PANE" ] || die 'duplicate --from'; FROM_PANE="$2"; shift 2 ;;
-    --args) [ "$show_args" = 0 ] || die 'duplicate --args'; show_args=1; shift ;;
-    --sources) [ "$sources" = 0 ] || die 'duplicate --sources'; sources=1; shift ;;
-    --main|--designer|--interface|--secondary|--worker|--reviewer|--runner|--researcher)
-      [ "$#" -ge 2 ] && [ -n "$2" ] || die "$1 needs an agent"
-      args+=("$1" "$2"); shift 2 ;;
-    main|designer|interface|secondary|worker|reviewer|runner|researcher)
-      [ -z "$role" ] || die 'select only one chain role'
-      role="$1"; shift ;;
-    *) die "unknown chain role or argument '$1'" ;;
-  esac
-done
+role="${parsed[1]}" FROM_PANE="${parsed[2]}" sources="${parsed[3]}" show_args="${parsed[4]}"
 if [ -n "${TMUX:-}" ]; then
   require_tmux
 else
@@ -71,11 +45,11 @@ fi
 # Initialize role overrides without consuming query flags.
 # shellcheck disable=SC2119
 chain_options_parse
-for ((i=0; i<${#args[@]}; i+=2)); do
-  chain_role_canon "${args[i]#--}" selected
+for ((i=5; i<count-1; i+=2)); do
+  chain_role_canon "${parsed[i]#--}" selected
   variable="chain_${selected}_override"
-  [ -z "${!variable}" ] || die "duplicate ${args[i]}"
-  printf -v "$variable" '%s' "${args[i+1]}"
+  [ -z "${!variable}" ] || die "duplicate ${parsed[i]}"
+  printf -v "$variable" '%s' "${parsed[i+1]}"
 done
 chain_profile_blob=''
 if [ -n "$FROM_PANE" ] || { [ -n "${TMUX:-}" ] && trusted_pane; }; then

@@ -47,3 +47,20 @@ Leave in bash: tmux-peek/read/rename/disconnect/open/shell*, start/spawn tmux co
 
 ## Rust
 Only worth it if the project needs a single static binary with no bash/Python/perl/awk dependencies, a persistent daemon owning state (replacing file locks and tmux options), or a latency target below process startup that Python cannot meet. Nothing in the bug history points that way: the project is glue around tmux and agent CLIs, so tmux/agent behaviour dominates, and a rewrite of ~12k lines plus 17k lines of bash tests would cost far more than the ~16% of bugs it could prevent. Revisit if a daemon replaces the file-based state.
+
+## M129 config parser startup sample
+
+On macOS, time each command once with Bash `time` on a fresh private tmux
+server, in this order. Use the isolated HOME and XDG paths from
+`tests/helpers/chain-environment.sh`, the stub agents and private socket from
+`tests/project-launchers.sh`, a single `$tmp/alpha shell` project row and no
+saved profiles. Timings end when the command returns. They exclude server
+setup and do not measure agent readiness.
+
+| Command | 2c888f1 wall | Python wall | 2c888f1 user + sys | Python user + sys |
+| --- | ---: | ---: | ---: | ---: |
+| `bin/tmux-agents main-sequence --no-attach` | 1121 ms | 510 ms | 309 ms | 405 ms |
+| `bin/tmux-agents start chain "$tmp/alpha" --new-window` | 358 ms | 163 ms | 129 ms | 145 ms |
+
+Wall time fell in these samples while CPU time rose. A single pair cannot
+separate cache and scheduling effects from the parser change.
