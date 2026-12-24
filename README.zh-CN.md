@@ -79,6 +79,7 @@ cd tmux-agents
 ## 更多资料
 
 - [用 `tmux-agents run AGENT [ARGS...]` 在 tmux 外接收推送、查看屏幕和状态](docs/guides/mcp.md#run)。
+- [用 `tmux-agents attach [--input] NAME` 旁观或接管运行中的代理](docs/guides/mcp.md#attach)。
 - [MCP 配置](docs/guides/mcp.md)：适用于 Claude Code 和 Codex。
 - [使用指南](docs/guide.md)：任务、消息、导航和命令。
 - [配置](docs/reference/configuration/README.md)：快捷键、角色和 Codex 账号。

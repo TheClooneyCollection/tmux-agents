@@ -1,0 +1,96 @@
+"""Watch a direct wrapper, optionally taking keyboard and window control."""
+import argparse
+import os
+import select
+import signal
+import socket
+import struct
+import sys
+import termios
+import tty
+
+import tmux_agents_core as core
+
+
+def address(name):
+    registry = core.state_root() / 'registry'
+    with core.locked(registry / '.lock'):
+        paths = [r['address'][5:] for r in core.registrations(registry, {})
+                 if r['name'] == name and r['address'].startswith('unix:')]
+    if len(paths) != 1:
+        raise ValueError('expected one live wrapper named ' + name)
+    return paths[0]
+
+
+def relay(conn, control, events):
+    pending = bytearray(b'I' if control else b'A')
+
+    def resize():
+        if control and os.isatty(0):
+            cols, rows = os.get_terminal_size(0)
+            if rows and cols:
+                pending.extend(struct.pack('!HH', rows, cols))
+
+    resize()
+    conn.setblocking(False)
+    while True:
+        inputs = [events, conn]
+        if os.isatty(0) and len(pending) < 65536:
+            inputs.append(0)
+        ready, writable, _ = select.select(inputs, [conn] if pending else [], [])
+        if events in ready:
+            if any(sig != signal.SIGWINCH for sig in os.read(events, 4096)):
+                return
+            resize()
+        if conn in ready:
+            data = conn.recv(65536)
+            if not data:
+                return
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+        if 0 in ready:
+            data = os.read(0, 4096)
+            if not data or b'\035' in data:  # Ctrl-]
+                return
+            if control:
+                pending.extend(struct.pack('!HH', 0, len(data)))
+                pending.extend(data)
+        if writable:
+            del pending[:conn.send(pending)]
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='tmux-agents attach')
+    parser.add_argument('--input', action='store_true', help='take keyboard and resize control')
+    parser.add_argument('name', metavar='NAME')
+    args = parser.parse_args()
+    with socket.socket(socket.AF_UNIX) as conn:
+        conn.connect(address(args.name))
+        if not core.same_user(conn):
+            raise PermissionError('wrong socket owner')
+        events, writer = os.pipe()
+        os.set_blocking(writer, False)
+        signal.set_wakeup_fd(writer)
+        for sig in (signal.SIGWINCH, signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGQUIT):
+            signal.signal(sig, lambda *_: None)
+        saved = termios.tcgetattr(0) if os.isatty(0) else None
+        try:
+            if saved:
+                tty.setraw(0)
+            if os.isatty(1):
+                os.write(1, b'\033[?1049h')
+            relay(conn, args.input, events)
+        except (ConnectionResetError, BrokenPipeError):
+            pass
+        finally:
+            if saved:
+                termios.tcsetattr(0, termios.TCSANOW, saved)
+            if os.isatty(1):
+                os.write(1, b'\030\033[?2026l\033[?2004l\033[?25h\033[?7h\033[?6l\033[r\033[0m\033[?1049l')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, OSError) as error:
+        sys.exit(f'tmux-agents attach: {error}')

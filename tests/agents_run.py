@@ -291,4 +291,5 @@ os.write(1, data)
         self.assertEqual(terminal.observe(b'\033]10;?\007\033]11;?\007', False).count(b'rgb:'), 2)
 
 
-unittest.main()
+if __name__ == '__main__':
+    unittest.main()

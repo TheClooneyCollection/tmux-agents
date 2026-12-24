@@ -58,9 +58,9 @@ TMUX_AGENTS_NAME=desk tmux-agents run claude
 TMUX_AGENTS_NAME=helper TMUX_AGENTS_MCP_PEERS=desk tmux-agents run codex
 ```
 
-The default name is the executable basename. Set `TMUX_AGENTS_NAME` to a different name for a second instance of the same agent. The child inherits the registered name and socket. From helper, use `tmux-ask --from helper desk "Check the build"`. From desk, use `tmux-ask --reply helper "Passed"`. Wrapped recipients receive requests, replies and `--note` as terminal input. MCP send uses the same mailbox. Keep the agent at a trusted prompt. Attach is not available yet.
+The default name is the executable basename. Set `TMUX_AGENTS_NAME` to a different name for a second instance of the same agent. The child inherits the registered name and socket. From helper, use `tmux-ask --from helper desk "Check the build"`. From desk, use `tmux-ask --reply helper "Passed"`. Wrapped recipients receive requests, replies and `--note` as terminal input. MCP send uses the same mailbox. Keep the agent at a trusted prompt.
 
-默认名称取自可执行文件名。启动同一代理的第二个实例时，用 `TMUX_AGENTS_NAME` 指定不同的名字。子进程继承注册名和套接字路径。helper 可执行 `tmux-ask --from helper desk "Check the build"`，desk 可用 `tmux-ask --reply helper "Passed"` 回复。包装器会将请求、回复和 `--note` 送入终端。MCP send 共用同一邮箱。请确保当前是可信的输入提示。暂不支持附加到运行中的会话。
+默认名称取自可执行文件名。启动同一代理的第二个实例时，用 `TMUX_AGENTS_NAME` 指定不同的名字。子进程继承注册名和套接字路径。helper 可执行 `tmux-ask --from helper desk "Check the build"`，desk 可用 `tmux-ask --reply helper "Passed"` 回复。包装器会将请求、回复和 `--note` 送入终端。MCP send 共用同一邮箱。请确保当前是可信的输入提示。
 
 Use `tmux-agents list` or `tmux-agents board` in the same namespace. Delivery waits for keyboard inactivity (`TMUX_ASK_IDLE_SECS`, default 8), then pastes and submits after `TMUX_ASK_ENTER_DELAY` seconds (default 0.5). Restart with the same name to recover pending mail. An interruption before acknowledgment can repeat a paste.
 
@@ -73,3 +73,18 @@ From helper, run `tmux-peek desk 40` for the last 40 logical lines or `tmux-agen
 On each launch of an executable named `claude` or `codex`, the first paste waits for an empty prompt, including after restart. Dim suggestions are allowed. Resolve folder trust yourself. Later messages and custom executables use the idle check alone.
 
 可执行文件名为 `claude` 或 `codex` 时，每次启动或重启后的首次粘贴都会等到提示符处没有输入。暗显的建议不算输入。请自行处理目录信任确认。后续消息和自定义可执行文件只检查键盘是否闲置。
+
+## Attach
+
+In another terminal under the same user and namespace, watch a trusted `run` session by name. You see the current screen (text, dim styling and cursor), then live terminal output. Press Ctrl-] to disconnect and leave the wrapper running.
+
+用相同的用户和命名空间打开另一个终端，按名称旁观可信的 `run` 会话。先显示当前屏幕的文字、暗显样式和光标，再实时显示终端输出。按 Ctrl-] 断开连接，包装器会继续运行。
+
+```sh
+tmux-agents attach desk
+tmux-agents attach --input desk
+```
+
+The first command is read-only. Only the newest `--input` connection can send keys and resize the session among attached clients. Earlier clients stay read-only even after it exits. Reconnect with `--input` to take control again. The original terminal can still type. Both keyboards delay mail delivery and wait for a paste and its Enter to finish.
+
+第一条命令只读。连接的客户端中，只有最新的 `--input` 客户端能输入和调整窗口大小。它退出后，旧客户端仍然只读。要重新接管，请用 `--input` 再次连接。原终端仍可输入。两端按键都会推迟邮件投递，投递期间的按键会等到粘贴并回车后才转发。

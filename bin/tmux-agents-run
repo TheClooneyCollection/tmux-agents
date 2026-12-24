@@ -1,4 +1,4 @@
-"""Foreground pseudo-terminal relay. Socket clients wake delivery or read a snapshot."""
+"""Foreground pseudo-terminal relay. Socket clients wake delivery, read a snapshot or attach."""
 import errno
 import fcntl
 import os
@@ -18,10 +18,101 @@ import tmux_agents_core as core
 from tmux_terminal import Terminal
 
 
+class Streams:
+    """A watches, I takes control. Client frames are !HH rows/cols or 0/key length."""
+    def __init__(self):
+        self.pending = {}
+        self.owner = None
+        self.frame = bytearray()
+
+    def add(self, conn, writable):
+        self.pending[conn] = None
+        if writable:
+            self.owner = conn
+            self.frame.clear()
+
+    def drop(self, conn):
+        del self.pending[conn]
+        conn.close()
+        if conn is self.owner:
+            self.owner = None
+            self.frame.clear()
+
+    def prepare(self, inputs, outputs, terminal, now, accept_keys):
+        deadline = None
+        for conn, buf in self.pending.items():
+            if buf is None:
+                if now < terminal.sync_until:
+                    deadline = terminal.sync_until
+                    continue
+                buf = self.pending[conn] = bytearray(terminal.repaint())
+            if buf:
+                outputs.append(conn)
+            if conn is not self.owner or accept_keys:
+                inputs.append(conn)
+        return deadline
+
+    def flush(self, conn):
+        buf = self.pending[conn]
+        try:
+            del buf[:conn.send(buf)]
+        except BlockingIOError:
+            pass
+        except OSError:
+            self.drop(conn)
+            return
+        # A slow observer must never stall the child or grow without bound.
+        if len(buf) > 2**20:
+            self.drop(conn)
+
+    def broadcast(self, data):
+        for conn, buf in list(self.pending.items()):
+            if buf is not None:
+                buf.extend(data)
+                self.flush(conn)
+
+    def service(self, ready, writable, master, terminal):
+        keys = bytearray()
+        for conn in list(self.pending):
+            # A handshake consumed this readiness event. Wait for prepare()
+            # to admit the new stream after any in-flight mailbox paste.
+            if self.pending[conn] is None:
+                continue
+            if conn in ready:
+                try:
+                    data = conn.recv(4096)
+                except BlockingIOError:
+                    continue
+                except OSError:
+                    data = b''
+                if not data:
+                    self.drop(conn)
+                    continue
+                if conn is self.owner:
+                    self.frame.extend(data)
+                    while len(self.frame) >= 4:
+                        rows, n = struct.unpack_from('!HH', self.frame)
+                        if rows:
+                            if n and rows*n <= 1000000:
+                                size = struct.pack('HHHH', rows, n, 0, 0)
+                                fcntl.ioctl(master, termios.TIOCSWINSZ, size)
+                                terminal.resize(n, rows)
+                            del self.frame[:4]
+                        elif len(self.frame) >= 4+n:
+                            keys.extend(self.frame[4:4+n])
+                            del self.frame[:4+n]
+                        else:
+                            break
+            if conn in writable:
+                self.flush(conn)
+        return keys
+
+
 class Snapshots:
     """EOF wakes the mailbox. P requests joined history, S physical rows."""
     def __init__(self):
         self.clients = {}
+        self.streams = Streams()
 
     def prepare(self, inputs, outputs, terminal, now, kind, waiting_prompt=False):
         deadline = None
@@ -55,7 +146,7 @@ class Snapshots:
             conn, _ = listener.accept()
             if not core.same_user(conn):
                 conn.close()
-            elif len(self.clients) < 64:
+            elif len(self.clients) + len(self.streams.pending) < 64:
                 conn.setblocking(False)
                 self.clients[conn] = time.monotonic()+3, None
             else:
@@ -65,6 +156,10 @@ class Snapshots:
             try:
                 if conn in ready:
                     request = conn.recv(1)
+                    if request in (b'A', b'I'):
+                        del self.clients[conn]
+                        self.streams.add(conn, request == b'I')
+                        continue
                     if request in (b'P', b'S'):
                         self.clients[conn] = expires, request
                         continue
@@ -100,6 +195,7 @@ def relay(pid, master, listener, root, agent, events):
     delay = float(os.getenv('TMUX_ASK_ENTER_DELAY') or .5)
     terminal = Terminal()
     snapshots = Snapshots()
+    streams = snapshots.streams
     replies = bytearray()
     startup = agent['kind'] in ('claude', 'codex')
     waiting_prompt = False
@@ -146,12 +242,16 @@ def relay(pid, master, listener, root, agent, events):
                 deadline = max(now, busy_until)
         inputs = [master, listener, events]
         # Leave human bytes queued in the outer tty until Enter has drained.
-        if keyboard and not current and len(outgoing) < 65536:
+        accept_keys = not current and len(outgoing) < 65536
+        if keyboard and accept_keys:
             inputs.append(0)
         outputs = [master] if outgoing else []
         expiry = snapshots.prepare(inputs, outputs, terminal, now, agent['kind'], waiting_prompt)
         if expiry is not None:
             deadline = expiry if deadline is None else min(deadline, expiry)
+        sync = streams.prepare(inputs, outputs, terminal, now, accept_keys)
+        if sync is not None:
+            deadline = sync if deadline is None else min(deadline, sync)
         # SIGCHLD wakes select. Also check before sleeping in case the child
         # exited before the wakeup fd was installed. Drain buffered output.
         if status is None:
@@ -165,7 +265,8 @@ def relay(pid, master, listener, root, agent, events):
         if events in ready:
             for sig in os.read(events, 4096):
                 if sig == signal.SIGWINCH:
-                    resize(master, terminal)
+                    if streams.owner is None:
+                        resize(master, terminal)
                 elif sig != signal.SIGCHLD:
                     try:
                         os.killpg(pid, sig)
@@ -173,8 +274,10 @@ def relay(pid, master, listener, root, agent, events):
                         pass
         if status is not None and (master not in ready or remaining <= 0):
             return status
+        owner = streams.owner
         if snapshots.service(listener, ready, writable):
             check = True
+        keys = streams.service(ready, writable, master, terminal)
         if master in ready:
             try:
                 data = os.read(master, 65536)
@@ -189,15 +292,20 @@ def relay(pid, master, listener, root, agent, events):
                 remaining -= len(data)
             sys.stdout.buffer.write(data)
             sys.stdout.buffer.flush()
-            (replies if current else outgoing).extend(terminal.observe(data, interactive))
+            streams.broadcast(data)
+            answered = interactive or streams.pending.get(streams.owner) is not None
+            (replies if current else outgoing).extend(terminal.observe(data, answered))
             if waiting_prompt:
                 check = True
+        if owner is not None and streams.owner is None:
+            resize(master, terminal)
         if 0 in ready:
             data = os.read(0, 4096)
             keyboard = bool(data)
-            if data:
-                outgoing.extend(data)
-                busy_until = time.monotonic() + idle
+            keys.extend(data)
+        if keys:
+            outgoing.extend(keys)
+            busy_until = time.monotonic() + idle
         if master in writable:
             try:
                 del outgoing[:os.write(master, outgoing)]

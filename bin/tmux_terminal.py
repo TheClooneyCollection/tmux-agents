@@ -341,3 +341,41 @@ class Terminal:
     def frame(self, text):
         body = re.sub(rb'[\x00-\x08\x0b-\x1f]', b'', text.encode())
         return b'\033[200~' + body + b'\033[201~' if self.paste else body
+
+    def repaint(self):
+        """Paint visible cells and resume the live stream at this byte boundary."""
+        parts = ['\033[0m\033[?6l\033[r\033[?7h\033[2J']
+        dim = False
+        for y, row in enumerate(self.grid):
+            parts.append(f'\033[{y+1};1H')
+            end = len(row)
+            while end and row[end-1] == SPACE:
+                end -= 1
+            for c, faint in row[:end]:
+                if not c:
+                    continue
+                if faint != dim:
+                    parts.append('\033[2m' if faint else '\033[22m')
+                    dim = faint
+                parts.append(c)
+        parts.append(f'\033[{self.top+1};{self.bottom+1}r')
+        if self.origin:
+            parts.append('\033[?6h')
+        if not self.wrap:
+            parts.append('\033[?7l')
+        parts.append('\033[?2004h' if self.paste else '\033[?2004l')
+        y = self.y - (self.top if self.origin else 0)
+        x = min(self.x, self.cols-1)
+        if self.x == self.cols and self.grid[self.y][x] == PAD and x:
+            x -= 1
+        parts.append(f'\033[{y+1};{x+1}H')
+        if self.x == self.cols:
+            c, faint = self.grid[self.y][x]
+            parts.extend(('\033[2m' if faint else '\033[22m', c))
+        parts.append('\033[2m' if self.dim else '\033[22m')
+        # Resume split characters and control sequences. Ignore the remainder
+        # of a partial control string without replaying its payload.
+        parts.append({'esc': '\033', 'csi': '\033[' + self.buf,
+                      'intermediate': '\033(', 'string': '\033]0;',
+                      'end': '\033]0;\033'}.get(self.state, ''))
+        return ''.join(parts).encode() + self.decoder.getstate()[0]

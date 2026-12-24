@@ -2,6 +2,7 @@
   "macos": {
     "agent-command.sh": 3.98812,
     "agent-ids.sh": 2.329837,
+    "agents-attach.sh": 4.39,
     "agents-core.sh": 6.747,
     "agents-mcp.sh": 3.375,
     "agents-run.sh": 2.347,
