@@ -3,9 +3,11 @@ from pathlib import Path
 import re
 import sys
 
-BASH4 = re.compile(r"\bdeclare\s+-\w*A|\b(?:mapfile|readarray)\b|\$\{[^}]*?(?:\^\^|,,)|&>>")
+BASH4 = re.compile(
+    r"\b(?:declare|local|typeset)\s+-\w*[An]|\b(?:mapfile|readarray|coproc|globstar)\b"
+    r"|\$\{[!#]?[\w@*]+(?:\[[^]]+\])?(?:\^|,|@Q\})|&>>|\|&|\[\[\s+!?\s*-v\b|\bwait\s+-n\b")
 COMMAND = re.compile(
-    r"(?:^|[;|&(\x60]|\b(?:if|then|else|do|while|until|command|exec|env)\s+|!\s+)"
+    r"(?:^|[;|&{(\x60]|\b(?:if|then|else|do|while|until|command|exec|env|time|xargs|timeout\s+\S+)\s+|!\s+)"
     r"\s*(?P<override>TMUX=\S*\s+)?(?:/\S*/)?tmux(?=\s|$|[;)&|])")
 LABEL = re.compile(r"""^-L\s*["']?([^"'\s;]+)""")
 

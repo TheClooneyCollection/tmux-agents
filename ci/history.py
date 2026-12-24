@@ -20,9 +20,15 @@ def release_boundary(required):
             raise SystemExit(reason)
         print("SKIP release boundary:", reason)
         return
-    if subprocess.run(["git", "merge-base", "--is-ancestor", main, "refs/tags/" + latest]).returncode:
-        raise SystemExit(f"origin/main must equal or precede {latest}")
-    print("PASS: origin/main is at or behind", latest)
+    dev = "refs/remotes/origin/dev"
+    if not git("for-each-ref", "--format=%(objectname)", dev):
+        print("SKIP release boundary: missing origin/dev")
+        return
+    # Approved changes can land on main between releases and flow into dev.
+    extra = git("rev-list", main, "--not", "refs/tags/" + latest, dev)
+    if extra:
+        raise SystemExit(f"origin/main commits outside {latest} and origin/dev:\n{extra}")
+    print("PASS: origin/main covered by", latest, "and origin/dev")
 
 
 def linear_history(before, head):

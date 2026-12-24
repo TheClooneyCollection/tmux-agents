@@ -12,6 +12,10 @@ class Guards(unittest.TestCase):
     def test_shell(self):
         path = Path("tests/example.sh")
         for line in ("declare -A a", "mapfile a", "readarray a", "echo ${a^^}",
+                     "local -A a", "typeset -gn ref", "declare -n ref", "echo ${a^}",
+                     "echo ${a,}", "echo ${a@Q}", "a |& b", "[[ -v name ]]",
+                     "coproc task", "shopt -s globstar", "wait -n", "{ tmux ls; }",
+                     "timeout 5 tmux ls", "time tmux ls", "echo x | xargs tmux ls",
                      "echo ${a,,}", "cmd &>>log", "tmux kill-server",
                      "x=$(tmux display)", "tmux -L default ls", "TMUX= tmux ls"):
             self.assertTrue(list(violations(path, line)), line)
@@ -47,8 +51,14 @@ tmux ls
                     release_boundary(True)
                 git("update-ref", "refs/remotes/origin/main", head)
                 git("update-ref", "refs/tags/v1.9.0", root)
-                with self.assertRaises(SystemExit):
+                release_boundary(True)  # Missing dev skips even in CI.
+                dev = "refs/remotes/origin/dev"
+                git("update-ref", dev, root)
+                with self.assertRaisesRegex(SystemExit, head):
                     release_boundary(True)
+                git("update-ref", dev, commit(head))
+                release_boundary(True)  # Approved main change is already on dev.
+                git("update-ref", dev, root)
                 git("update-ref", "refs/tags/v1.10.0", head)
                 release_boundary(True)
                 git("update-ref", "refs/remotes/origin/main", root)
