@@ -135,7 +135,8 @@ def edit(mode: str, lines: list[str], rows: list[Project], args: list[str]) -> N
     if mode in ('add', 'save'):
         position = len(lines)
         if mode == 'save':
-            directory = canonical(args[0])
+            # With no DIR the old abs_path call resolved the working directory.
+            directory = canonical(args[0] if args else '.')
             if any(row.directory == directory for row in rows):
                 raise SystemExit(0)
             tokens = [short(directory, canonical(os.environ['HOME']))]
@@ -182,7 +183,8 @@ def edit(mode: str, lines: list[str], rows: list[Project], args: list[str]) -> N
     if len(matches) > 1:
         print(f"ambiguous project '{selector}'; choose a unique name:", file=sys.stderr)
         for row in matches:
-            print(f'  line {row.line+1}: {lines[row.line]}', end='', file=sys.stderr)
+            line = lines[row.line].removesuffix('\n')
+            print(f'  line {row.line+1}: {line}', file=sys.stderr)
         raise SystemExit(1)
     row = matches[0]
     prefix = field.partition('=')[0] + '='
@@ -700,7 +702,7 @@ def process_fields(args: bytes) -> tuple[str, str]:
     import base64
     model = re.search(rb'(?:^|\s)(?:--model|-m)(?:=|[ \t]+)([a-zA-Z0-9._:+-]+)(?:\s|$)', args)
     sid = re.search(rb'(?:^|\s)(?:--resume|--session-id|-r)(?:=|[ \t]+)'
-                    rb'([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\s|$)', args, re.I)
+                    rb'([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?:\s|$)', args)
     encoded = base64.b64encode(b'--model\0' + model[1] + b'\0').decode() if model else ''
     return encoded, sid[1].lower().decode() if sid else ''
 
@@ -722,6 +724,12 @@ def main(action: str, args: list[str]) -> None:
 
 
 if __name__ == '__main__':
+    # Match os.fsdecode and argv even when the locale selects strict stdout.
+    # All stdin consumers already use the binary buffer.
+    from io import TextIOWrapper
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, TextIOWrapper):
+            stream.reconfigure(encoding=sys.getfilesystemencoding(), errors='surrogateescape')
     try:
         main(sys.argv[1], sys.argv[2:])
     except OSError as exc:
