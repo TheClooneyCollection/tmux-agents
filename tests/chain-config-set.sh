@@ -10,6 +10,8 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-chain-set.XXXXXX")"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 . "$here/tests/helpers/environment.sh"
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 export XDG_STATE_HOME="$tmp/state"
 tmux -L "$sock" -f /dev/null new-session -d -s work /bin/cat
 tmux -L "$sock" set -g default-shell /bin/sh
@@ -45,8 +47,7 @@ done
 echo 'ok live role set, aliases, literal output, cleared args and validation'
 
 # Named catalogs are private user data; all checks use temporary homes and stubs.
-export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
-mkdir -p "$HOME" "$tmp/agents"
+mkdir -p "$tmp/agents"
 printf '#!/bin/sh\nprintf "stub-ready\\n"\nexec cat\n' > "$tmp/agents/catalog-agent"
 chmod +x "$tmp/agents/catalog-agent"
 export TMUX_SPAWN_BIN="$tmp/agents"

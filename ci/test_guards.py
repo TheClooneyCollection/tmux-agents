@@ -29,6 +29,20 @@ tmux ls
         self.assertTrue(list(violations(path, setup + "unset TMUX\ntmux ls")))
         self.assertTrue(list(violations(path, setup.replace("*/default", "foo"))))
 
+    def test_config_isolation(self):
+        path = Path("tests/example.sh")
+        server = 'tmux -L test new-session -d\n'
+        home = 'export HOME="$tmp/home"\n'
+        config = 'export XDG_CONFIG_HOME="$tmp/config"\n'
+        helper = '. "$here/tests/helpers/chain-environment.sh"\n'
+        for call in ('"$B/tmux-agents" start chain', 'tmux-agents chain-config main',
+                     'tmux-agents-chain-profile list', 'tmux-agents main-sequence list',
+                     'settings_get result VAR @option default'):
+            for setup in ('export XDG_STATE_HOME="$tmp/state"\n', home, config, server + home + config):
+                self.assertTrue(list(violations(path, setup + call)), call)
+            for setup in (home + config, helper):
+                self.assertFalse(list(violations(path, setup + server + call)), call)
+
     def test_history(self):
         with tempfile.TemporaryDirectory() as directory:
             previous = Path.cwd()

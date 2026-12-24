@@ -29,6 +29,8 @@ done
 unset TMUX TMUX_PANE
 for key in $keys; do unset "$key"; done
 export TMUX_AGENTS_SUB_AUTO=on
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" EXIT_ENV_TMP="$tmp"
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 180 -y 70 cat
 tmux -L "$sock" has-session || { echo 'ABORT: test server not up'; exit 1; }

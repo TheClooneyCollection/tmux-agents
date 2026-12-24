@@ -11,6 +11,8 @@ unset TMUX TMUX_PANE
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 mkdir -p "$tmp/bin" "$tmp/state"
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 export XDG_STATE_HOME="$tmp/state"
 # Record completion even when the real sync filters out a non-owner.
 cp -R "$root/bin/." "$tmp/bin/"

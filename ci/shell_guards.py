@@ -12,8 +12,17 @@ COMMAND = re.compile(
 LABEL = re.compile(r"""^-L\s*["']?([^"'\s;]+)""")
 
 
+CONFIG_CALL = re.compile(
+    r"""(?:/|^|\s)tmux-agents(?:["']?\s+|-)(?:chain(?:-config|-profile)?|main-sequence|project-config|status|"""
+    r"""start["']?\s+(?:chain|main|interface|secondary|worker|designer|reviewer|runner|researcher))(?![\w-])"""
+    r"""|\b(?:settings_get|chain_profile_select|projects_settings)\b""")
+
+
 def violations(path, source):
     suite = path.parent == Path("tests") and path.suffix == ".sh"
+    config_exports = set()
+    check_config = suite and any(CONFIG_CALL.search(line) for line in source.splitlines()
+                                 if not line.lstrip().startswith("#"))
     scopes = []
     sockets = set()
     validated = set()
@@ -26,6 +35,17 @@ def violations(path, source):
             yield number, "requires Bash newer than 3.2"
         if not suite:
             continue
+        # The first server inherits the driver's config, including HOME fallbacks.
+        if check_config:
+            if line == '. "$here/tests/helpers/chain-environment.sh"':
+                check_config = False
+            elif line.startswith("export "):
+                config_exports.update(re.findall(r'\s(HOME|XDG_CONFIG_HOME)="?\$tmp/', line))
+            if len(config_exports) == 2:
+                check_config = False
+            elif CONFIG_CALL.search(line) or re.search(r'\btmux -L .*\bnew-session\b', line):
+                yield number, "export private HOME and XDG_CONFIG_HOME before config use or server startup"
+                check_config = False
         # Suites may switch to bare commands after exporting the -L server path.
         assignment = re.match(r'(\w+)="\$\(.*? -L (.*?) display(?:-message)? .*#\{socket_path\}', line)
         if assignment and assignment[2].strip("\"'") != "default":

@@ -10,6 +10,8 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-role.XXXXXX")"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 unset TMUX TMUX_PANE CLAUDECODE
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_PINNED=1
 mkdir -p "$tmp/bin" "$tmp/project"
 for agent in claude codex; do

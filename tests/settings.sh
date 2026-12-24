@@ -6,6 +6,8 @@ B="$here/bin"
 sock="tmux-settings-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-settings.XXXXXX")"
 unset TMUX TMUX_PANE TMUX_AGENTS_LIST_CLIENT
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 export XDG_STATE_HOME="$tmp/state"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
