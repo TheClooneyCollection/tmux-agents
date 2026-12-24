@@ -19,6 +19,12 @@ class MissionState(unittest.TestCase):
         self.log = self.path.with_suffix('.log')
         self.path.write_bytes(b'id=M1\nstatus=needs-decision\nfuture=a=\\b\xff\nupdated=1\n')
 
+    def test_unclassified_document_is_rejected(self) -> None:
+        with patch('tmux_agents_board_git.document', return_value=None), \
+                patch('tmux_agents_board_git.repo_root', return_value=str(self.root)):
+            with self.assertRaisesRegex(SystemExit, 'cannot classify document'):
+                mission.classify(str(self.path), '')
+
     def test_decision_resumes_once(self) -> None:
         with patch.object(mission, 'output', return_value='2'):
             change = mission.update(self.path, 'me', kind='decision', body='resume')

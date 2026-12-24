@@ -84,7 +84,8 @@ def classify(path: str, worktree: str) -> tuple[str, str]:
         sys.exit(f'document file not found: {absolute}')
     repo = repo_root(os.getcwd()) or os.getcwd()
     result = document(str(absolute.resolve()), repo, os.path.join(repo, worktree) if worktree else '')
-    assert result is not None
+    if result is None:
+        fail(f'cannot classify document: {absolute}')
     return result[0], valid(result[1], '--doc')
 
 

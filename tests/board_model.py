@@ -26,6 +26,25 @@ class BoardModel(unittest.TestCase):
             self.assertEqual((m['helpers'], m['helper_limit']), (1, 7))
             self.assertEqual([e['time'] for e in m['entries']], [1, 2])
 
+    def test_updated_type_follows_legacy_done_sort(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch('tmux_agents_board_git.history',
+                                                         return_value=dict(commits=[], docs=[])):
+            directory = Path(tmp)
+            snapshot = board.Snapshot([], False, {}, directory)
+
+            def updated() -> dict[str, object]:
+                result = snapshot.board(directory, 'other', True)
+                assert result is not None
+                return {m['id']: m['updated'] for m in result['missions']}
+
+            for mid, status in [('M1', 'active'), ('M2', 'done'), ('M3', 'done')]:
+                (directory / (mid + '.mission')).write_text(
+                    f'id={mid}\ntitle=test\nowner=test\nstatus={status}\ncreated=1\nupdated=23\n')
+                if mid == 'M2':
+                    self.assertEqual(updated(), {'M1': '23', 'M2': '23'})
+            (directory / 'M3.log').write_text('42\tworker\tdone\tfinished\n')
+            self.assertEqual(updated(), {'M1': '23', 'M2': 23, 'M3': '23'})
+
     def test_cycle_and_hidden_parent(self) -> None:
         def row(pane: str, parent: str, project: str) -> list[str]:
             return ['P', pane, 'worker-' + pane, '0', '-', 'working', parent, 'agents-' + project,

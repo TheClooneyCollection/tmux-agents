@@ -455,6 +455,13 @@ class Snapshot:
             self.crew(m, project, local, usage)
         board: Record = dict(project=project, repo=repo, missions=missions)
         if detailed:
+            # Perl's numeric done sort coerced only fallback timestamps,
+            # and skipped comparisons entirely for a single done mission.
+            done = [m for m in missions if m['status'] == 'done']
+            if len(done) > 1:
+                for m in done:
+                    if not m['done_time']:
+                        m['updated'] = int(m['updated'])
             shorten(project, missions, {self.agents[p]['name'] for p in self.visible})
             included = {p for p in attached if attached[p] or project in self.placement[p]}
             board['agents'] = self.forest(included, roots, attached, keep, usage)
