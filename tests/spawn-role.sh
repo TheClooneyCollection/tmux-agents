@@ -23,9 +23,8 @@ exec cat >>"$SPAWN_ARGS_LOG/${TMUX_PANE#%}.input"
 STUB
   chmod +x "$tmp/bin/$kind"
 done
-unset TMUX TMUX_PANE CLAUDECODE CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
-unset TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER
-export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" SPAWN_ARGS_LOG="$tmp/args"
+. "$here/tests/helpers/chain-environment.sh"
+export TMUX_SPAWN_BIN="$tmp/bin" SPAWN_ARGS_LOG="$tmp/args"
 export TMUX_AGENTS_SUB_EXIT=keep TMUX_ASK_ENTER_DELAY=0
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 180 -y 60 -c "$tmp/project" cat
 tmux -L "$sock" has-session 2>/dev/null || { echo 'ABORT: private test server did not start'; exit 1; }
@@ -454,5 +453,6 @@ for incompatible in --here --list-closed; do
   check "$incompatible rejects role" rejects_with '--role is only for new agents' --role runner "$incompatible"
 done
 
+check "no interactive picker" test ! -e "$tmp/no-picker/called"
 [ "$fail" -eq 0 ] && echo "all $count passed" || echo 'some failed'
 exit "$fail"

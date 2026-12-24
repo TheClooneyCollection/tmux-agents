@@ -6,10 +6,8 @@ sock="tmux-agents-chain-target-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-chain-target.XXXXXX")"
 real_tmux="$(command -v tmux)"
 mkdir -p "$tmp/bin" "$tmp/project's space"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
-unset TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER
-unset TMUX_AGENTS_NAME_FORMAT TMUX_START_NAME_EXACT TMUX_START_CHAIN_WORK
-export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" TEST_LOG="$tmp"
+. "$here/tests/helpers/chain-environment.sh"
+export TMUX_SPAWN_BIN="$tmp/bin" TEST_LOG="$tmp"
 export TEST_TMUX="$real_tmux" TEST_SOCKET="$sock" TEST_LAUNCHER="$here/bin/tmux-agents-start"
 # All commands, including children with TMUX unset, are confined to this socket.
 cat > "$tmp/bin/tmux" <<'WRAPPER'
@@ -97,6 +95,10 @@ env = dict(os.environ, TMUX_PANE='%0')
 
 def tmux(*args):
     return subprocess.check_output(['tmux', *args], text=True).strip()
+
+# The driver may have no tty, but the current-pane and nested launches do.
+for key, directory in [('HOME', 'home'), ('XDG_CONFIG_HOME', 'config')]:
+    assert tmux('show-environment', '-g', key) == f'{key}={tmp}/{directory}'
 
 def field(pane, name):
     return tmux('display', '-p', '-t', pane, '#{' + name + '}')
@@ -221,6 +223,7 @@ for args in bad:
 def wait_for(predicate):
     deadline = time.monotonic() + 12
     while time.monotonic() < deadline:
+        assert not (root / 'no-picker/called').exists(), 'unexpected fzf invocation'
         if predicate():
             return
         time.sleep(.025)
@@ -415,5 +418,6 @@ assert tmux('show-options', '-p', '-t', current) == options_copy.read_text().str
 records = list(Path(env['XDG_STATE_HOME']).rglob('a222222222222'))
 assert len(records) == 1 and records[0].read_bytes() == record_copy.read_bytes()
 print('ok    identity arriving between parent preflight and child startup is preserved')
+assert not (root / 'no-picker/called').exists(), 'unexpected fzf invocation'
 print('PASS: chain placement, terminal ownership, names, stdout and rename ordering')
 PY
