@@ -78,6 +78,8 @@ When I leave my desk, the read-only web board lets me check progress on my phone
 
 ## More
 
+- [MCP setup](docs/guides/mcp.md) for Claude Code and Codex.
+
 - [Guide](docs/guide.md): missions, messages, navigation and commands.
 - [Configuration](docs/reference/configuration/README.md): shortcuts, roles and Codex accounts.
 - Agent support: Claude and Codex have full support; your coding agent can easily [configure support for other agents](docs/guides/agents.md) with the tmux-agents-roles skill.

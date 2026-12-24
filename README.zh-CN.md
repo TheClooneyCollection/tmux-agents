@@ -78,6 +78,8 @@ cd tmux-agents
 
 ## 更多资料
 
+- [MCP 配置](docs/guides/mcp.md)，适用于 Claude Code 和 Codex。
+
 - [使用指南](docs/guide.md)：任务、消息、导航和命令。
 - [配置](docs/reference/configuration/README.md)：快捷键、角色和 Codex 账号。
 - Agent 支持：Claude 和 Codex 支持完整功能；你的编程 agent 可以通过 tmux-agents-roles 技能，轻松[配置对其他 agent 的支持](docs/guides/agents.md)。

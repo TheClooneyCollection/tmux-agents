@@ -15,7 +15,7 @@ fi
 # Internal workers have no caller input. Public sends read and validate their
 # body below before acquiring any identity or queue lock.
 case "${1:-}" in
-  --deliver|--retry|--kick|--pending|--attempt|--retry-locked|--system-notice|--notes-digest|--notes-digest-turn|--notes-digest-locked)
+  --mcp-deliver|--deliver|--retry|--kick|--pending|--attempt|--retry-locked|--system-notice|--notes-digest|--notes-digest-turn|--notes-digest-locked)
     if [ "${TMUX_ASK_IDENTITY_LOCKED:-}" != 1 ]; then
       ensure_agent_ids
       migrate_turn_state
@@ -271,6 +271,16 @@ if [ "${1:-}" = --notes-digest-locked ]; then
   exit 0
 fi
 
+# MCP has already published under the recipient ID. Reuse normal paste,
+# queue ordering, marker refresh and background retries.
+if [ "${1:-}" = --mcp-deliver ]; then
+  require_tmux
+  if ! try_delivery "$2" "$3"; then
+    start_deliverer "$2" "$3" || printf 'message retained at %s\n' "$3" >&2
+  fi
+  exit 0
+fi
+
 # Internal durable notice entry point for rename and startup reports.
 # The optional sender names the tool.
 if [ "${1:-}" = --system-notice ]; then
@@ -335,6 +345,8 @@ if [ "${1:-}" = --retry-locked ]; then
     [ -f "$source" ] || continue
     queue_info "$source"
     [ -z "$filter" ] || { [ -n "$filter_id" ] && [ "$to_id" = "$filter_id" ]; } || continue
+    # MCP-only mail has an ID stem and no pane. Legacy stems may also start with m.
+    if [ -z "$to_pane" ] && [[ "${source##*/}" =~ ^m[0-9a-f]{12}\.msg$ ]]; then continue; fi
     receiver="$to_pane"
     if [ -z "$receiver" ]; then receiver="${source%.sending}"; receiver="${receiver%.msg}"; receiver="%${receiver##*-}"; fi
     source="${source%.sending}"; source="${source%.msg}.msg"

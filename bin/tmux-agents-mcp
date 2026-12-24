@@ -1,0 +1,182 @@
+"""Pull-only MCP stdio transport. Only JSON-RPC frames go to stdout."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+import tmux_agents_core as core
+
+HERE = Path(__file__).resolve().parent
+KINDS = ['request', 'reply', 'notice', 'note']
+
+
+def tool(name, description, required=(), optional=()):
+    props = {key: {'type': 'string', 'minLength': 1} for key in (*required, *optional)}
+    if 'kind' in props:
+        props['kind']['enum'] = KINDS
+    return dict(name=name, description=description, inputSchema=dict(
+        type='object', properties=props, required=list(required), additionalProperties=False))
+
+
+TOOLS = {t['name']: t for t in [
+    tool('whoami', 'Identify the live agent bound to this server.'),
+    tool('register', 'Claim a free name outside an existing agent.', ['name']),
+    tool('send', 'Send text from your exact name to a connected peer.', ['from', 'to', 'kind', 'text']),
+    tool('inbox', 'List pending mail. Pass ack with a message ID to acknowledge it.', optional=['ack']),
+]}
+
+
+def unique(records):
+    matches = list(records)
+    if len(matches) != 1:
+        raise ValueError('missing or ambiguous live agent')
+    return matches[0]
+
+
+def identity(record):
+    return {k: record[k] for k in ('agent_id', 'name', 'address', 'peers')}
+
+
+class Server:
+    def __init__(self):
+        self.tmux = os.getenv('TMUX', '').split(',')[0]
+        state = Path(os.getenv('XDG_STATE_HOME') or Path.home() / '.local/state')
+        self.root = state / 'tmux-agents' / (Path(self.tmux).name if self.tmux else 'direct')
+        self.registry = self.root / 'registry'
+        self.pane = os.getenv('TMUX_PANE')
+        self.name = os.getenv('TMUX_AGENTS_NAME')
+        self.bound = None
+
+    def call(self, method, args):
+        schema = TOOLS[method]['inputSchema']
+        if (args.keys() - schema['properties'].keys() or not set(schema['required']) <= args.keys()
+                or any(not isinstance(v, str) or not v or '\0' in v for v in args.values())
+                or args.get('kind', 'note') not in KINDS):
+            raise ValueError('invalid tool arguments')
+        with core.locked(self.registry / '.lock'):
+            panes = core.snapshot(self.registry, held=True)[1] if self.tmux else {}
+            if method == 'register':
+                if self.pane is not None or self.name is not None or self.bound:
+                    raise ValueError('identity already supplied')
+                if not re.fullmatch(r'[A-Za-z0-9._~-]+', args['name']):
+                    raise ValueError('invalid agent name')
+                me = core.registrations(self.registry, panes, args['name'],
+                                        os.getenv('TMUX_AGENTS_MCP_PEERS', '').split())
+                self.bound = me['agent_id']
+                return identity(me)
+            live = core.registrations(self.registry, panes)
+            if not (self.bound or self.pane or self.name):
+                raise ValueError('register first')
+            me = unique(r for r in live if r['name']
+                        and (self.pane is None or r['address'] == 'tmux:' + self.pane)
+                        and (self.name is None or r['name'] == self.name)
+                        and (not self.bound or self.bound == r['agent_id']))
+            self.bound = me['agent_id']
+            if method == 'whoami':
+                return identity(me)
+            terminal = me['address'].startswith('tmux:')
+            if method == 'inbox':
+                if terminal and 'ack' in args:
+                    raise ValueError('terminal delivery owns acknowledgment')
+                return [] if terminal else core.pending(self.root, me, args.get('ack'))
+            command = self.send(me, live, args, terminal)
+        # The paste adapter itself takes registry locks. Never inherit stdin.
+        if command:
+            subprocess.run(command, input=args['text'].encode(), stdout=subprocess.DEVNULL, check=True)
+        return {'sent': True}
+
+    def send(self, me, live, args, terminal):
+        dest = unique(r for r in live if r['name'] == args['to'])
+        if args['from'] != me['name'] or me == dest:
+            raise ValueError('invalid sender or self-send')
+        target = dest['address'].startswith('tmux:')
+        if dest['agent_id'] not in me['peers'] and (
+                target or me['agent_id'] not in dest['peers']):
+            raise ValueError('not connected')
+        kind, text = args['kind'], args['text']
+        mid = 'm' + os.urandom(6).hex()
+        if target and terminal:
+            if dest['name'].startswith('-'):
+                raise ValueError('ambiguous CLI target')
+            command = [HERE / 'tmux-ask', '--from', me['name']]
+            if kind != 'request':
+                command.append('--' + kind)
+            command.append(dest['name'])
+        elif target and kind == 'note':
+            command = ['bash', '-ec', 'here=$1; . "$1/lib.sh"; . "$1/notes-lib.sh"; '
+                       'notes_write "$2" "$3" "$4" "$5" "$(cat)"; notes_start_digest "$2"',
+                       'mcp', HERE, dest['agent_id'], me['agent_id'], me['name'], mid]
+        else:
+            pane = dest['address'][5:] if target else ''
+            stamp = str(int(time.time()))
+            fields = dict(from_id=me['agent_id'], from_name=me['name'], to_id=dest['agent_id'],
+                          to_name=dest['name'], to_pane=pane, queued_at=stamp, kind=kind, message_id=mid)
+            if target:
+                label = f"{kind} from {me['name']} to {dest['name']}"
+                hint = '\nReply via MCP send with kind reply.' if kind == 'request' else ''
+                text = f'[{label} via tmux-ask · {mid}]\n{text}{hint}\n[end of {label}]'
+            path = core.publish(self.root / 'mailbox', fields, text.encode())
+            if target:
+                command = [HERE / 'tmux-ask', '--mcp-deliver', pane, path]
+            else:
+                core.pending(self.root, dest, read=False)
+                command = None
+        if kind == 'reply' and not terminal:
+            core.pending(self.root, me, reply_to=dest['agent_id'], read=False)
+        return command
+
+
+def response(server, msg):
+    base = dict(jsonrpc='2.0', id=None)
+    def error(code, message):
+        return dict(base, error=dict(code=code, message=message))
+    if (not isinstance(msg, dict) or msg.get('jsonrpc') != '2.0'
+            or not isinstance(msg.get('method'), str)
+            or ('id' in msg and type(msg['id']) not in (str, int))):
+        return error(-32600, 'Invalid Request')
+    if 'id' not in msg:
+        return None
+    base['id'] = msg['id']
+    method, params = msg['method'], msg.get('params', {})
+    if not isinstance(params, dict):
+        return error(-32602, 'Invalid params')
+    if method == 'initialize':
+        versions = ('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
+        version = params.get('protocolVersion')
+        result = dict(protocolVersion=version if version in versions else versions[0],
+                      capabilities={'tools': {}}, serverInfo=dict(name='tmux-agents', version='1'))
+    elif method == 'ping':
+        result = {}
+    elif method == 'tools/list':
+        result = {'tools': list(TOOLS.values())}
+    elif method == 'tools/call':
+        name, args = params.get('name'), params.get('arguments', {})
+        if not isinstance(name, str) or name not in TOOLS or not isinstance(args, dict):
+            return error(-32602, 'Invalid tool or arguments')
+        try:
+            text = json.dumps(server.call(name, args))
+            failed = False
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            text, failed = str(exc), True
+        result = dict(content=[dict(type='text', text=text)], isError=failed)
+    else:
+        return error(-32601, 'Method not found')
+    return dict(base, result=result)
+
+
+if __name__ == '__main__':
+    if len(sys.argv) > 1:
+        print('usage: tmux-agents mcp (JSON-RPC over stdio)', file=sys.stderr)
+        sys.exit(0 if sys.argv[1:] == ['--help'] else 2)
+    os.umask(0o077)
+    server = Server()
+    for line in sys.stdin.buffer:
+        try:
+            reply = response(server, json.loads(line))
+        except (ValueError, RecursionError):
+            reply = dict(jsonrpc='2.0', id=None, error=dict(code=-32700, message='Parse error'))
+        if reply is not None:
+            print(json.dumps(reply), flush=True)

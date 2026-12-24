@@ -60,10 +60,17 @@ def store(box, stem, state, body, metadata):
 def publish(root, fields, body):
     box = mailbox(root, fields['to_id'])
     pane = fields['to_pane'].removeprefix('%')
-    if not re.fullmatch('[0-9]+', pane):
+    if pane and not re.fullmatch('[0-9]+', pane):
         raise ValueError('invalid pane')
     meta = ''.join(f'{k}={fields.get(k, "")}\n' for k in META).encode()
     with locked(box / '.publish.lock'):
+        if not pane:
+            stem = fields['message_id']
+            if not re.fullmatch('m[0-9a-f]{12}', stem):
+                raise ValueError('invalid mailbox message id')
+            if any((box / sub / (stem + '.msg')).exists() for sub in ('new', 'cur')):
+                raise ValueError('duplicate mailbox message id')
+            return store(box, stem, 'msg', body, meta)
         while True:
             stem = f'{int(time.time())}-{os.getpid():06d}-{pane}'
             if not (box / 'new' / (stem + '.meta')).exists() and not (box / 'cur' / (stem + '.msg')).exists():
@@ -74,9 +81,9 @@ def publish(root, fields, body):
 def transition(source, action, peer=None):
     """Caller owns the pane delivery lock throughout paste and ack."""
     sending = source.with_suffix('.sending')
-    if action == 'ack':
+    if action in ('ack', 'ack-unclaimed'):
         cur = source.parent.parent / 'cur' / source.name
-        sending.replace(cur)
+        (sending if action == 'ack' else source).replace(cur)
         meta = source.with_suffix('.meta')
         if meta.exists():
             meta.replace(cur.with_suffix('.meta'))
@@ -285,9 +292,9 @@ def pane_rows(projection='', pane=''):
     return rows
 
 
-def snapshot(root, projection='', target='', changes=(), unset=False, read='', links=False):
+def snapshot(root, projection='', target='', changes=(), unset=False, read='', links=False, held=False):
     """Readers use atomic files. Only writers reconcile and prune under flock."""
-    with nullcontext() if read else locked(root / '.lock'):
+    with nullcontext() if read or held else locked(root / '.lock'):
         rows = pane_rows(projection, '' if links else read)
         ids, panes = {}, {}
         for pane, live, _ in rows:
@@ -300,7 +307,8 @@ def snapshot(root, projection='', target='', changes=(), unset=False, read='', l
         if not read and not target:
             for path in root.glob('a????????????.json'):
                 if ID.fullmatch(path.stem) and path.stem not in panes:
-                    path.unlink()
+                    if not read_record(path).get('address', '').startswith('mailbox:'):
+                        path.unlink()
         updates = set_options(target, changes, unset) if target else {}
         records = {}
         for pane, live, _ in rows:
@@ -365,6 +373,73 @@ def main(action, *args):
         transition(Path(args[1]), args[0], *args[2:])
     else:
         registry_cli(Path(args[0]), action, *args[1:])
+
+
+def registrations(root, panes, name=None, peers=()):
+    """Caller holds registry .lock. Keep offline IDs for unread mail only."""
+    import json
+    live = list(panes.values())
+    previous = None
+    for path in root.glob('a????????????.json'):
+        record = read_record(path)
+        if not ID.fullmatch(path.stem) or record.get('address') != 'mailbox:' + path.stem:
+            continue
+        if record['alive']:
+            try:
+                os.kill(int(record['pid']), 0)
+            except ProcessLookupError:
+                record.update(alive=False, peers=[], pid=None)
+                replace(path, json.dumps(record).encode())
+        if record['alive']:
+            live.append(record)
+        elif name == record['name']:
+            previous = record
+    if name is None:
+        return live
+    if any(r['name'] == name for r in live):
+        raise ValueError('name already live')
+    links = []
+    for peer in peers:
+        matches = [r['agent_id'] for r in live if r['name'] == peer]
+        if len(matches) != 1:
+            raise ValueError('missing or ambiguous configured peer: ' + peer)
+        links.extend(matches)
+    aid = previous['agent_id'] if previous else 'a' + os.urandom(6).hex()
+    record = dict(agent_id=aid, address='mailbox:' + aid, alive=True, name=name,
+                  peers=links, pid=os.getpid(), kind='mcp', cwd=os.getcwd(),
+                  session='', role='', mission='', parent='', member='', state='idle')
+    replace(root / (aid + '.json'), json.dumps(record).encode())
+    return record
+
+
+def pending(root, agent, ack=None, reply_to=None, read=True):
+    """Serialize with publication. An answer consumes one matching request."""
+    import json
+    box = mailbox(root / 'mailbox', agent['agent_id'])
+    with locked(box / '.publish.lock'):
+        messages = []
+        for path in sorted((box / 'new').glob('m*.msg'), key=lambda p: p.stat().st_mtime_ns):
+            meta = dict(line.split('=', 1) for line in path.with_suffix('.meta').read_text().splitlines())
+            messages.append(dict(id=path.stem, kind=meta['kind'], sender=meta['from_name'],
+                                 from_id=meta['from_id'], queued_at=int(meta['queued_at']),
+                                 text=path.read_bytes().decode() if read else None))
+        if reply_to:
+            ack = next((m['id'] for m in messages if m['kind'] == 'request'
+                        and m['from_id'] == reply_to), None)
+        if ack:
+            if not re.fullmatch('m[0-9a-f]{12}', ack):
+                raise ValueError('invalid message ID')
+            path = box / 'new' / (ack + '.msg')
+            if path.exists():
+                transition(path, 'ack-unclaimed')
+            elif not (box / 'cur' / path.name).exists():
+                raise ValueError('unknown message ID')
+            messages = [m for m in messages if m['id'] != ack]
+        waiting = str(messages[0]['queued_at']) if messages else ''
+        if agent.get('msg_waiting_since') != waiting:
+            agent['msg_waiting_since'] = waiting
+            replace(root / 'registry' / (agent['agent_id'] + '.json'), json.dumps(agent).encode())
+        return messages
 
 
 if __name__ == '__main__':

@@ -93,6 +93,8 @@ Items marked decided record the user’s choices. Provisional defaults apply whe
 - **Lifetime.** Should the wrapper stay in the foreground or run as a daemon?
 - **Peek parity.** (defaulted 2026-12-24, pending user review) Keep a bounded scrollback ring with a wrap flag per row.
 - **Duplicate delivery.** (defaulted 2026-12-24, pending user review) Use one wake path per agent. Prefer terminal delivery when available and use channels only for MCP-only agents. Hide pasted messages in the inbox.
+- **MCP connections.** (defaulted 2026-12-24, pending user review) Start isolated. At registration resolve the server operator's space-separated `TMUX_AGENTS_MCP_PEERS` to live IDs for two-way messaging. A tool call cannot grant itself peers. Reuse the offline name's mailbox ID on restart and resolve its configured links again.
+- **MCP completion.** (defaulted 2026-12-24, pending user review) Reply acknowledges one oldest pending request from that peer. Explicit ack by ID is idempotent. Track the oldest remaining mail in `msg_waiting_since`. Keep pane turn hooks and quiet notes unchanged. See [MCP setup](../guides/mcp.md).
 - **Channel payload.** Send a nudge followed by an inbox read, or put the body in channel content?
 - **Unattended spawn.** (defaulted 2026-12-24, pending user review) Require a user-approved live probe of confirmation dialogs before enabling unattended spawn at the start of the MCP step.
 - **Order.** Decided 2026-12-24. Steps 1 and 2, file registry, MCP and channels, wrapper, emulator, then attach.
