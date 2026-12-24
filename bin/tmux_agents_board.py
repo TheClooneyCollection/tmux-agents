@@ -167,14 +167,18 @@ def records(directory: Path, repo: str, state: Path, detailed: bool) -> tuple[li
                                           expires=expires, source='report'))
             m['latest'] = entry['text']
         result.append(m)
-    return ordered(result), repo
+    return ordered(result, legacy_json=detailed), repo
 
 
-def ordered(items: list[Record]) -> list[Record]:
+def ordered(items: list[Record], *, legacy_json: bool = False) -> list[Record]:
     dates: dict[str, int] = {}
     for m in items:
         root = m['id'].partition('-')[0]
         created = int(m['created'])
+        # Perl compared created numerically only after the first file in
+        # each family. Preserve that JSON type before running-view filtering.
+        if legacy_json and root in dates:
+            m['created'] = created
         dates[root] = min(created, dates.get(root, created))
     dates.update({m['id']: int(m['created']) for m in items if '-' not in m['id']})
 

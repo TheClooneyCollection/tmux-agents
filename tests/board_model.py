@@ -26,6 +26,20 @@ class BoardModel(unittest.TestCase):
             self.assertEqual((m['helpers'], m['helper_limit']), (1, 7))
             self.assertEqual([e['time'] for e in m['entries']], [1, 2])
 
+    def test_created_type_follows_legacy_family_comparison(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch('tmux_agents_board_git.history',
+                                                         return_value=dict(commits=[], docs=[])):
+            directory = Path(tmp)
+            for mid, status in [('M1', 'done'), ('M1-1', 'done'), ('M1-2', 'active'),
+                                ('M2-10', 'active'), ('M2-2', 'done'), ('M3-1', 'active')]:
+                (directory / (mid + '.mission')).write_text(
+                    f'id={mid}\ntitle=test\nowner=test\nstatus={status}\ncreated=17\nupdated=23\nturns=4\n')
+            (directory / 'M1-1.log').write_text('42\tworker\tdone\tfinished\n')
+            rows, _ = board.records(directory, '', directory, True)
+            self.assertEqual({m['id']: m['created'] for m in rows}, {
+                'M1': '17', 'M1-1': 17, 'M1-2': 17, 'M2-2': '17', 'M2-10': 17, 'M3-1': '17'})
+            self.assertTrue(all(m['turns'] == '4' for m in rows))
+
     def test_updated_type_follows_legacy_done_sort(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, patch('tmux_agents_board_git.history',
                                                          return_value=dict(commits=[], docs=[])):
