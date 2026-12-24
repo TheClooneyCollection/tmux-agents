@@ -8,6 +8,7 @@ import sys
 import time
 
 import tmux_agents_core as core
+from tmux_agents_ask import message_id
 
 HERE = Path(__file__).resolve().parent
 KINDS = ['request', 'reply', 'notice', 'note']
@@ -98,7 +99,7 @@ class Server:
                 target or me['agent_id'] not in dest['peers']):
             raise ValueError('not connected')
         kind, text = args['kind'], args['text']
-        mid = 'm' + os.urandom(6).hex()
+        mid = message_id()
         wrapped = dest['address'].startswith('unix:')
         if target and me['address'].startswith('tmux:'):
             if dest['name'].startswith('-'):

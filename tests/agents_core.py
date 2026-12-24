@@ -11,11 +11,50 @@ import unittest
 from pathlib import Path
 
 import tmux_agents_core as core
+import tmux_agents_ask as ask
 from tmux_agents_list import Graph, Pane, build, project, read_records
 
 root = Path(sys.argv.pop())
 registry = root / 'registry'
 parent, child = 'a000000000001', 'a000000000002'
+
+
+class AskTests(unittest.TestCase):
+    def test_mode_and_log(self):
+        for mode, kind, log in [([], 'request', 'request'), (['--reply'], 'reply', 'report'),
+                                (['--notice'], 'notice', 'note'), (['--note'], 'note', 'note'),
+                                (['--notice', '--reply'], 'notice', 'note')]:
+            fields = ask.parse_ask(mode + ['peer', '--', 'literal', '--reply\n'])
+            self.assertEqual(fields[4:6], [kind, log])
+            self.assertEqual(fields[-3], 'literal --reply\n')
+            self.assertEqual(fields[-1], '')
+        with self.assertRaises(ValueError):
+            ask.parse_ask(['--reply', '--note', 'peer'])
+
+    def test_retention(self):
+        token = 'm123456789abc'
+        with patch.dict(os.environ, TMUX_ASK_MCP_ID=token):
+            for args in [['--summary', 'brief', 'peer', 'full'],
+                         ['peer', '--message-file', 'path', 'brief']]:
+                self.assertEqual(ask.parse_ask(args)[-2:], [token, '\nRead the full message here: tmux-read ' + token])
+        with tempfile.TemporaryDirectory() as tmp:
+            core.retain_message(Path(tmp), token, b'full\n\n')
+            with self.assertRaises(FileExistsError):
+                core.retain_message(Path(tmp), token, b'other')
+            self.assertEqual((Path(tmp) / (token + '.txt')).read_bytes(), b'full\n\n')
+
+    def test_requester_changes_only_after_successful_request(self):
+        with patch.object(core, 'transition') as ack, patch.object(core, 'registry_cli') as update:
+            for kind in ('notice', 'reply'):
+                core.acknowledge(Path('body'), registry, '%1', kind, parent)
+            core.acknowledge(Path('body'), registry, '%1', 'request', '')
+            update.assert_not_called()
+            core.acknowledge(Path('body'), registry, '%1', 'request', parent)
+            update.assert_called_once_with(registry, 'set', '%1', '@last_requester', parent)
+            ack.side_effect = OSError
+            with self.assertRaises(OSError):
+                core.acknowledge(Path('body'), registry, '%1', 'request', child)
+            self.assertEqual(update.call_count, 1)
 
 
 class ListGraphTests(unittest.TestCase):

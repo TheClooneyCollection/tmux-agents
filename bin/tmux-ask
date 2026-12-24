@@ -68,7 +68,9 @@ queue_info() {
       esac
     done < "$meta"
   fi
-  header="$(head -n 1 "$body" 2>/dev/null || true)"
+  if [ -z "$from_name" ] || [ -z "$to_name" ] || [ -z "$kind" ]; then
+    header="$(head -n 1 "$body" 2>/dev/null || true)"
+  fi
   [ -n "$from_name" ] || from_name="$(printf '%s\n' "$header" | sed -n 's/^\[.* from \([^ ]*\) to .* via tmux-ask[^]]*].*/\1/p')"
   [ -n "$to_name" ] || to_name="$(printf '%s\n' "$header" | sed -n 's/^\[.* to \([^ ]*\) via tmux-ask[^]]*].*/\1/p')"
   [ -n "$kind" ] || kind="$(printf '%s\n' "$header" | sed -n 's/^\[\([^ ]*\) from .*/\1/p')"
@@ -98,7 +100,7 @@ refresh_waiting() {
   now="$(date +%s)"
   for f in "$dir"/*-"${p#%}".msg "$dir"/*-"${p#%}".sending; do
     [ -f "$f" ] || continue
-    stamp="$(basename "$f")"; stamp="${stamp%%-*}"
+    stamp="${f##*/}"; stamp="${stamp%%-*}"
     case "$stamp" in ''|*[!0-9]*) continue ;; esac
     # settings_get assigns this variable by name.
     # shellcheck disable=SC2154
@@ -139,7 +141,7 @@ esac
 # Keep the documented epoch-pid-pane filename, including batch retries.
 publish() {
   file="$(printf '%s' "$1" | agents_core publish "$MAILBOX" "$from_id" "$to_id" \
-    "$from_pane" "$from_name" "$to_pane" "$to_name" "$kind" "$queued_at" "${message_id:-}")"
+    "$from_pane" "$from_name" "$to_pane" "$to_name" "$kind" "$queued_at" "${message_id:-}" "${@:2}")"
 }
 
 bounce() {
@@ -210,10 +212,7 @@ try_delivery_locked() {
   active_file="$source"
   if ! agents_core mail claim "$source"; then return 1; fi
   if deliver "$peer" "$(cat "$sending")"; then
-    agents_core mail ack "$source" || return 1
-    if [ "$kind" = request ] && [ -n "$from_id" ]; then
-      agent_set "$peer" @last_requester "$from_id"
-    fi
+    agents_core delivered "$source" "${MAILBOX%/mailbox}/registry" "$peer" "$kind" "$from_id" || return 1
     turn_message_delivered "$peer" "$kind" "$message_id" || true
     active_file=""
     refresh_waiting "$peer" "${source%/*}"
@@ -500,33 +499,22 @@ Settings (environment overrides option):
 EOF
 }
 
-explicit_mission=""
-target="" reply=0 notice=0 note=0 mission="" any=0 msg="" full_message="" FROM_PANE="" message_file="" message_file_given=0 positional_message=0 summary="" summary_given=0
-while [ $# -gt 0 ]; do
-  case "$1" in
-    -h|--help) usage; exit 0 ;;
-    --request-id) [ "$#" -ge 2 ] || die "--request-id needs an ID"; printf "%s\n" "tmux-ask: --request-id is no longer needed" >&2; shift 2 ;;
-    --message-file) [ "$#" -ge 2 ] || die "--message-file needs a path"; [ "$message_file_given" -eq 0 ] || die "--message-file may only be used once"; message_file="$2"; message_file_given=1; shift 2 ;;
-    --summary) [ "$#" -ge 2 ] && [ -n "$2" ] || die "--summary needs text"; [ "$summary_given" -eq 0 ] || die "--summary may only be used once"; summary="$2"; summary_given=1; shift 2 ;;
-    --reply) reply=1; shift ;;
-    --notice) notice=1; shift ;;
-    --note) note=1; shift ;;
-    --mission) [ "$#" -ge 2 ] && [ -n "$2" ] || die "--mission needs an ID"; mission="$2"; shift 2 ;;
-    --from) FROM_PANE="${2:-}"; shift 2 ;;
-    --any) any=1; shift ;;
-    --) shift; [ "$#" -eq 0 ] || positional_message=1; msg="$*"; break ;;
-    -*) usage >&2; exit 1 ;;
-    *)
-      if [ -z "$target" ]; then target="$1"; shift
-      else positional_message=1; msg="$*"; break
-      fi
-      ;;
+# NUL framing preserves literal arguments, including trailing newlines.
+# A failed or incomplete parser response cannot reach the send path.
+{
+  IFS= read -r -d '' action || exit 1
+  case "$action" in
+    help) usage; exit 0 ;;
+    usage) usage >&2; exit 1 ;;
+    send) ;;
+    *) exit 1 ;;
   esac
-done
-
-[ -n "$target" ] || [ "$reply" -eq 1 ] || { usage >&2; exit 1; }
-[ "$note" -eq 0 ] || [ "$((reply + notice))" -eq 0 ] || die '--note conflicts with --reply and --notice'
-[ "$summary_given" -eq 0 ] || [ "$message_file_given" -eq 0 ] || [ "$positional_message" -eq 0 ] || die "--summary with --message-file cannot also take positional text"
+  reply=0 positional_message=0 message_file_given=0 message_file="" any=0 log_kind=""
+  for field in target FROM_PANE mission kind log_kind reply any message_file_given message_file summary positional_message msg message_id pointer; do
+    IFS= read -r -d '' "$field" || exit 1
+  done
+} < <(python3 -S "$here/tmux_agents_ask.py" "$@")
+full_message=""
 # Read-only preflight before publishing any mission message.
 explicit_mission="$mission"
 if [ -n "$mission" ]; then
@@ -572,13 +560,9 @@ fi
 [ -n "$msg" ] || missing_message "empty message"
 
 send_direct() {
-  local mode=request
-  [ "$reply" = 0 ] || mode=reply
-  [ "$notice" = 0 ] || mode=notice
-  [ "$note" = 0 ] || mode=note
   [ -n "$target" ] || die 'use --reply NAME'
-  [ "$summary_given" = 0 ] && [ -z "$explicit_mission" ] || die 'direct delivery does not support --summary or --mission'
-  printf '%s' "$msg" | python3 -S "$here/tmux-agents-mcp" --ask "$1" "$target" "$mode"
+  [ -z "$summary" ] && [ -z "$explicit_mission" ] || die 'direct delivery does not support --summary or --mission'
+  printf '%s' "$msg" | python3 -S "$here/tmux-agents-mcp" --ask "$1" "$target" "$kind"
   exit $?
 }
 if [ "$direct_send" = 1 ]; then send_direct "$FROM_PANE"; fi
@@ -594,10 +578,10 @@ if [ "${TMUX_ASK_IDENTITY_LOCKED:-}" != 1 ]; then
     auto_name "$self" >/dev/null
   fi
   ensure_agent_id "$self" >/dev/null
-  [ "$note" = 1 ] || mailbox_import "$QUEUE_DIR" "$MAILBOX" start_deliverer
+  [ "$kind" = note ] || mailbox_import "$QUEUE_DIR" "$MAILBOX" start_deliverer
   # FD 9 belongs to this shell; flock survives the short helper process.
   # Close it on exit, including input-independent publication failures.
-  identity_path="/tmp/tmux-agents-$(id -u)/queue/.identity.lock"
+  identity_path="/tmp/tmux-agents-$EUID/queue/.identity.lock"
   exec 9>>"$identity_path"
   identity_lock_fd "$identity_path" shared 9
   export TMUX_ASK_IDENTITY_LOCKED=1
@@ -637,7 +621,7 @@ if [ -z "$mission" ] && [ "${TMUX_ASK_SKIP_AUTO_LOG:-0}" != 1 ]; then
 fi
 from_id="$(agent_get "$self" @agent_id)"
 peer="" to_id="" to_name=""
-if [ "$note" -eq 1 ] && [ -z "$named_target" ] && ! is_target "$target"; then
+if [ "$kind" = note ] && [ -z "$named_target" ] && ! is_target "$target"; then
   ids="$(record_ids_by_name "$target")"
   if valid_agent_id "$target" && [ -f "$(sessions_dir)/$target" ]; then ids="$target"; fi
   [ -n "$ids" ] || die "no agent named '$target'"
@@ -668,30 +652,16 @@ else
   to_id="$(agent_get "$peer" @agent_id)" to_name="$(agent_get "$peer" @agent)"
 fi
 
-# A pane-to-pane MCP send returns this same ID to its caller.
-if [[ "${TMUX_ASK_MCP_ID:-}" =~ ^m[0-9a-f]{12}$ ]]; then
-  message_id="$TMUX_ASK_MCP_ID"
-  unset TMUX_ASK_MCP_ID
-else
-  message_id="$(new_message_id)"
-fi
-
-# --summary archives the body; the legacy file plus positional summary also works.
-if [ "$summary_given" -eq 1 ]; then
+unset TMUX_ASK_MCP_ID
+# A legacy positional summary leaves the original in full_message.
+if [ -n "$summary" ]; then
   [ "$message_file_given" -eq 1 ] || full_message="$msg"
   msg="$summary"
 fi
-# Build the pointer first, but do not retain the body until mission logging
-# succeeds. A busy or unwritable mission must not leave an orphan attachment.
-retain=0
 report_summary="$msg"
-if [ "$summary_given" -eq 1 ] || { [ "$message_file_given" -eq 1 ] && [ "$positional_message" -eq 1 ]; }; then
-  retain=1
-  msg="$msg
-Read the full message here: tmux-read $message_id"
-fi
+msg="$msg$pointer"
 # Only explicit missions add delivery labels; membership supplies logging context.
-if [ -n "$explicit_mission" ] && [ "$note" -eq 0 ] && [ "$retain" -eq 0 ]; then
+if [ -n "$explicit_mission" ] && [ "$kind" != note ] && [ -z "$pointer" ]; then
   case "$msg" in
     "[$mission]"*|"[$mission "*|"[$mission"$'\t'*|"[$mission"$'\n'*) ;;
     *)
@@ -701,42 +671,32 @@ if [ -n "$explicit_mission" ] && [ "$note" -eq 0 ] && [ "$retain" -eq 0 ]; then
   report_summary="$msg"
 fi
 if [ -n "$mission" ]; then
-  log_kind=request
-  [ "$reply" -eq 0 ] || log_kind=report
-  [ "$note" -eq 0 ] && [ "$notice" -eq 0 ] || log_kind=note
   mission_text="$(printf '%s' "$report_summary" | perl -CSDA -0777 -pe 's/[\r\n].*//s; s/\t/ /g; $_=substr($_,0,240)')"
-  if [ "$retain" -eq 1 ]; then
+  if [ -n "$pointer" ]; then
     mission_text="$(perl -CSDA -MJSON::PP -e 'print JSON::PP->new->encode({report=>$ARGV[0],summary=>$ARGV[1],time=>0+$ARGV[2],expires=>$ARGV[2]+604800,source=>"report"})' "$message_id" "$mission_text" "$(date +%s)")"
   fi
   failure_kind=message
-  [ "$note" -eq 0 ] || failure_kind=note
+  [ "$kind" != note ] || failure_kind=note
   "$here/tmux-agents-mission" log --from "$me" --kind "$log_kind" -- "$mission" "$mission_text" ||
     die "cannot log mission '$mission'; $failure_kind was not saved"
 fi
-[ "$retain" -eq 0 ] || store_message "$full_message" "$message_id"
+[ -z "$pointer" ] || store_message "$full_message" "$message_id"
 
-if [ "$note" -eq 1 ]; then
+if [ "$kind" = note ]; then
   notes_write "$to_id" "$from_id" "$me" "$message_id" "$msg"
   notes_start_digest "$to_id"
   printf 'noted to %s (%s)\n' "$to_name" "${peer:-closed}"
   exit 0
 fi
 
-if [ "$notice" -eq 1 ]; then
-  body="$(notice_body "$me" "$msg" "$(agent_get "$peer" @agent)" "$message_id")"
-elif [ "$reply" -eq 1 ]; then
-  body="$(reply_body "$me" "$msg" "$(agent_get "$peer" @agent)" "$message_id")"
-else
-  body="$(request_body "$me" "$msg" "$(agent_get "$peer" @agent)" "$([ "$any" -eq 1 ] && printf '%s' '--any ')" "$to_id" "$message_id")"
+# Persist even immediate sends. Only Claude has a distinct reply template.
+flags="" adapter=""
+if [ "$kind" = request ]; then
+  [ "$any" = 0 ] || flags='--any '
+  if valid_agent_id "$to_id"; then adapter="$(record_get "$to_id" kind)"; fi
 fi
-
-# Persist even immediate sends, so a failed paste cannot lose the body.
-kind=request
-[ "$reply" -eq 0 ] || kind=reply
-[ "$notice" -eq 0 ] || kind=notice
-from_id="$(agent_get "$self" @agent_id)" to_id="$(agent_get "$peer" @agent_id)"
-from_pane="$self" from_name="$me" to_pane="$peer" to_name="$(agent_get "$peer" @agent)" queued_at="$(date +%s)"
-publish "$body"
+from_pane="$self" from_name="$me" to_pane="$peer" queued_at="$(date +%s)"
+publish "$msg" "$flags" "$adapter"
 queued=0
 if ! try_delivery "$peer" "$file"; then
   start_deliverer "$peer" "$file" || printf 'delivery worker could not start; message retained at %s\n' "$file" >&2

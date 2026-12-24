@@ -36,9 +36,11 @@ shutil.copytree(source, bins)
 for path in bins.iterdir():
     if path.is_file():
         raw = path.read_bytes()
-        old = b'/tmp/tmux-agents-$(id -u)/queue'
-        if old in raw:
-            path.write_bytes(raw.replace(old, str(queue).encode()))
+        redirected = raw
+        for prefix in (b'/tmp/tmux-agents-$(id -u)/queue', b'/tmp/tmux-agents-$EUID/queue'):
+            redirected = redirected.replace(prefix, str(queue).encode())
+        if redirected != raw:
+            path.write_bytes(redirected)
 print('source ask sha256=' + hashlib.sha256((pathlib.Path(source)/'tmux-ask').read_bytes()).hexdigest(), flush=True)
 tools = root / 'tools'
 tools.mkdir()

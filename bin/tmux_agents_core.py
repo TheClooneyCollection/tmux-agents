@@ -428,9 +428,37 @@ def registry_cli(root: Path, action: str, *args: str) -> None:
                             live['last_requester'], live['peers']]))
 
 
+def acknowledge(source: Path, registry: Path, peer: str, kind: str, sender: str) -> None:
+    """Only a successfully delivered request changes the nameless reply target."""
+    transition(source, 'ack')
+    if kind == 'request' and sender:
+        registry_cli(registry, 'set', peer, '@last_requester', sender)
+
+
+def retain_message(directory: Path, token: str, text: bytes) -> None:
+    if not re.fullmatch('m[0-9a-f]{12}', token):
+        raise ValueError('invalid message id')
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (directory / (token + '.txt')).open('xb') as stream:
+        stream.write(text)
+
+
 def main(action: str, *args: str) -> None:
     os.umask(0o077)
-    if action == 'wrapped':
+    if action == 'message-id':
+        from tmux_agents_ask import message_id
+        print(message_id())
+    elif action == 'body':
+        from tmux_agents_ask import message_body
+        sys.stdout.buffer.write(message_body(sys.stdin.buffer.read(), *args))
+    elif action == 'retain':
+        try:
+            retain_message(Path(args[0]), args[1], sys.stdin.buffer.read())
+        except OSError as exc:
+            sys.exit(f'cannot save message: {exc.strerror}')
+    elif action == 'delivered':
+        acknowledge(Path(args[0]), Path(args[1]), *args[2:])
+    elif action == 'wrapped':
         root = Path(args[0]) if args[0] else state_root() / 'registry'
         with locked(root / '.lock'):
             sys.exit(0 if any(r['address'].startswith('unix:') and r['name'] == args[1]
@@ -439,7 +467,14 @@ def main(action: str, *args: str) -> None:
         registry_cli(state_root() / 'registry', action)
     elif action == 'publish':
         root = Path(args[0])
-        path = publish(root, dict(zip(META, args[1:])), sys.stdin.buffer.read())
+        metadata = dict(zip(META, args[1:]))
+        body = sys.stdin.buffer.read()
+        # Retry republishes the original bytes, including legacy headers.
+        if len(args) > len(META) + 1:
+            from tmux_agents_ask import message_body
+            body = message_body(body, metadata['kind'], metadata['from_name'], metadata['to_name'],
+                                metadata['message_id'], *args[1 + len(META):])
+        path = publish(root, metadata, body)
         print(args[0] + '/' + str(path.relative_to(root)))
     elif action == 'import':
         for row in migrate(Path(args[0]), Path(args[1]), args[2]):

@@ -491,7 +491,7 @@ user_typing() {
 }
 
 # Paste tokens are independent of retained message files and agent identity.
-new_message_id() { printf 'm%s\n' "$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"; }
+new_message_id() { agents_core message-id; }
 
 # State migration is only called by writers, never display paths or tool hooks.
 # A filesystem lock serializes first writers; the server option is authoritative.
@@ -575,49 +575,21 @@ prune_messages() {
 store_message() {
   local text="$1" id="$2" dir
   dir="$(messages_dir)"
-  (umask 077; mkdir -p "$dir") || return 1
   prune_messages "$dir" || return 1
-  printf '%s' "$text" | perl -MFcntl=:DEFAULT -e '
-    my ($path) = @ARGV;
-    sysopen(my $fh, $path, O_WRONLY | O_CREAT | O_EXCL, 0600) or die "cannot save message: $!\n";
-    while (read(STDIN, my $part, 65536)) { print {$fh} $part or die "cannot save message: $!\n" }
-    close($fh) or die "cannot save message: $!\n";
-  ' "$dir/$id.txt" || return 1
+  printf '%s' "$text" | agents_core retain "$dir" "$id"
 }
 
-# Message bodies for tmux-ask. Requests carry their own reply instructions,
-# so a receiver that never loaded the skill can still answer.
-# Args: sender, message, receiver[, extra reply flags[, receiver ID]]. The
-# receiver's name goes into the reply command as --from, so it works even where
-# TMUX_PANE is wrong; $4 adds flags such as --any when the two aren't connected.
-# Both end with an [end of ...] line: text outside the markers in the same
-# prompt was typed by the user (a draft can get submitted along with it).
+# Spawn and internal notices use the same formatter as mailbox publication.
 request_body() {
-  local reply_command receiver_kind token="${6:-}"
-  [ -n "$token" ] || token="$(new_message_id)"
-  receiver_kind="$(request_receiver_kind "${5:-}")"
-  case "$receiver_kind" in
-    claude)
-      reply_command="$(printf 'reply with:\ntmux-ask --from %s%s --reply %s <<'\''MSG'\''\n<your reply>\nMSG' "$3" "${4:+ $4}" "$1")"
-      ;;
-    *)
-      reply_command="$(printf 'send a reply as one quoted argument (multi-line text is allowed): tmux-ask --from %s%s --reply %s "answer". For a long report, use --reply %s --summary "short summary" -- "full report" to retain the body and send only the summary plus a tmux-read pointer.' "$3" "${4:+ $4}" "$1" "$1")"
-      ;;
-  esac
-  printf '[request from %s to %s via tmux-ask · %s]\n%s\n\n(You are %s. When done, %s)\n[end of request from %s to %s]' "$1" "$3" "$token" "$2" "$3" "$reply_command" "$1" "$3"
+  printf '%s' "$2" | agents_core body request "$1" "$3" "${6:-}" "${4:-}" "$(request_receiver_kind "${5:-}")"
 }
 
 reply_body() {
-  local token="${4:-}"
-  [ -n "$token" ] || token="$(new_message_id)"
-  printf '[reply from %s to %s via tmux-ask · %s]\n%s\n\n(This is a reply. Do not answer it unless you have a new request.)\n[end of reply from %s to %s]' "$1" "$3" "$token" "$2" "$1" "$3"
+  printf '%s' "$2" | agents_core body reply "$1" "$3" "${4:-}"
 }
 
-# A notice needs no answer and asks for nothing (e.g. "X connected to you").
 notice_body() {
-  local token="${4:-}"
-  [ -n "$token" ] || token="$(new_message_id)"
-  printf '[notice from %s to %s via tmux-ask · %s]\n%s\n\n(This is a notice. No reply or action is needed; carry on with what you were doing.)\n[end of notice from %s to %s]' "$1" "$3" "$token" "$2" "$1" "$3"
+  printf '%s' "$2" | agents_core body notice "$1" "$3" "${4:-}"
 }
 
 # Give pane $1 the name $2, refusing names another pane already holds.
@@ -2005,7 +1977,8 @@ with_lock() {
 # Shared with tmux-ask: pane IDs are only unique within one server.
 message_queue_dir() {
   local message_socket="${TMUX:-default}"
-  printf '%s\n' "/tmp/tmux-agents-$(id -u)/queue/$(basename "${message_socket%%,*}")"
+  message_socket="${message_socket%%,*}"
+  printf '%s\n' "/tmp/tmux-agents-$EUID/queue/${message_socket##*/}"
 }
 
 # Check the cursor's input line, not old prompts in scrollback. A resumed
