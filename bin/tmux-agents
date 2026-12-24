@@ -22,7 +22,7 @@ usage: tmux-agents [--client NAME]
 Lists sub agents and persistent shells with a live preview.
 Bound to prefix + a.
 
-Commands: run AGENT [ARGS...], attach [--input] NAME, list, mcp (stdio), status, resume, role ROLE [--from ME], ci [--watch] [REF], open NAME [--from ME], board [--all] [--watch [SECS]], start AGENT, start chain, chain-config, chain-profile, chain (project picker),
+Commands: run AGENT [ARGS...], attach [--input] NAME, list, mcp (stdio), status, resume, role ROLE [--from ME], ci [--watch] [REF], open NAME [--from ME], board [--current-all|--running|--projects] [--all] [--watch [SECS]], start AGENT, start chain, chain-config, chain-profile, chain (project picker),
           main-sequence (configured project session group), mission (project records).
 Run tmux-agents COMMAND --help for its flags.
 

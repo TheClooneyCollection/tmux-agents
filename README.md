@@ -52,7 +52,7 @@ Follow the installer's printed steps to configure tmux, PATH and Claude permissi
 ## Quick start
 
 1. Run `tmux-agents start chain` in your project directory. It starts main in the current pane; use `--new-window` for a separate team window; outside tmux, it creates or attaches to a session named after the project.
-2. In another pane, run `tmux-agents board --watch` to keep the live board open.
+2. In another pane, run `tmux-agents board --watch` to see active work in this project. Press `c` for the full project (`--current-all`) and `p` to return.
 3. Give the main a goal, such as “add parser tests and arrange a review”. Watch it open missions and spawn helpers on the board.
 4. Press `prefix + a` to preview a helper, or open it to give direction.
 

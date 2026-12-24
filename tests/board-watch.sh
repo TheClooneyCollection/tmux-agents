@@ -106,7 +106,7 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
     env = dict(base, **(extra or {}))
     if toggle:
         env['TEST_TOGGLE'] = '1'
-    process = subprocess.Popen([board] + (['--watch', '30' if toggle or initial_view else '1'] if watch else []) + (['--all'] if all_missions else []) + (['--' + initial_view] if initial_view and initial_view != 'current' else []),
+    process = subprocess.Popen([board] + (['--watch', '30' if toggle or initial_view else '1'] if watch else []) + (['--all'] if all_missions else []) + (['--current-all' if initial_view == 'current' else '--' + initial_view] if initial_view and initial_view != 'current-running' else []),
                                stdin=slave, stdout=slave, stderr=subprocess.PIPE,
                                env=env, preexec_fn=terminal)
     os.close(slave)
@@ -129,7 +129,7 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
     try:
         if initial_view:
             collect(lambda d: b'\x1b[J' in d)
-            keys = {'current': b'p', 'running': b'r', 'projects': b'A'}
+            keys = {'current-running': b'p', 'current': b'c', 'running': b'r', 'projects': b'A'}
             other = next(view for view in keys if view != initial_view)
             third = next(view for view in keys if view not in (initial_view, other))
             # A fresh current-key press preserves selection; the following j
@@ -154,7 +154,7 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
                 assert (b'M1 Earlier mission' in chunk) == expanded, chunk
                 assert ('✓ Shipped earlier mission'.encode() in chunk) == expanded, chunk
                 assert (b'earlier done: M1' in chunk) != expanded, chunk
-                assert 'a all missions · d done agents · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'.encode() in re.sub(rb'\x1b\[[0-9;]*[mK]',b'',chunk).replace(b'\r',b'').replace(b'\n',b''), chunk
+                assert 'a all missions · d done agents · p active here · c full here · r active everywhere · A projects · ↑↓/jk select · Enter/Space history · q quit'.encode() in re.sub(rb'\x1b\[[0-9;]*[mK]',b'',chunk).replace(b'\r',b'').replace(b'\n',b''), chunk
             check_view(data)
             for show in (True,False):
                 start=len(data);os.write(master,b'd')
@@ -203,7 +203,7 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
         if watch:
             plain = re.sub(rb'\x1b\[[0-9;]*m', b'', data).decode()
             hints = [line.split('\x1b[K', 1)[0] for line in plain.splitlines() if line.startswith('a all')]
-            hint='a all missions · d done agents · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'
+            hint='a all missions · d done agents · p active here · c full here · r active everywhere · A projects · ↑↓/jk select · Enter/Space history · q quit'
             assert hints and all(line == hint[:width] for line in hints), (width, hints, data)
             # Every footer character survives across explicit, width-fitted rows.
             for refresh in plain.split('\x1b[H\x1b[2J\x1b[3J')[1:]:
@@ -308,7 +308,7 @@ for quit_signal in ('INT', 'TERM', 'HUP'):
 interrupted_write('', 'Input/output error')
 interrupted_write('', 'Interrupted system call')
 
-for initial_view in ('current', 'running', 'projects'):
+for initial_view in ('current-running', 'current', 'running', 'projects'):
     run(initial_view=initial_view, extra={'TEST_VIEWS': '1', 'NO_COLOR': '1'})
 
 gate=Path(temp)/'render-gate'

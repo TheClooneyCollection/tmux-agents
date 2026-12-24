@@ -4,7 +4,7 @@ Walk the user through one step at a time, explaining each in a sentence or two. 
 
 1. **Start a chain.** In tmux, have the user run `tmux-agents start chain`. An already running agent can claim main with `tmux-agents role main --from NAME`, using its verified name. Continue when main is ready.
 
-2. **Watch the board.** Have them run `tmux-agents board --watch` in another pane. Confirm the board is visible beside main.
+2. **Watch the board.** Have them run `tmux-agents board --watch` in another pane. Confirm the board is visible beside main. It starts with active work here (`p`). Press `c` for the full project, `r` for active work across projects or `A` for all projects.
 
 3. **Give main a few goals.** Ask them to give main several goals for their project. Watch missions and helpers appear on the board before continuing.
 

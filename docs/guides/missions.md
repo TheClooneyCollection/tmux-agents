@@ -30,11 +30,12 @@ Details: [mission fields, document paths and logs](../reference/missions/README.
 
 ## Mission board
 
-Run `tmux-agents board --watch` for a continuously updated terminal view.
+Run `tmux-agents board --watch` for a live view of active work in this project. For a full snapshot, run `tmux-agents board --current-all`.
 
 | Key | Action |
 | --- | --- |
-| `p` | Current project |
+| `p` | Running work in this project (default) |
+| `c` | Full current project, including the three latest completions |
 | `r` | Running work across projects |
 | `A` | All projects |
 | ↑/↓ or `j`/`k` | Select a mission |
@@ -43,7 +44,7 @@ Run `tmux-agents board --watch` for a continuously updated terminal view.
 | `d` | Show done agents |
 | `q` or Ctrl-C | Quit |
 
-The board folds completed agents and older missions so current work stays readable. A mission with only done agents keeps its most recent contributor visible until the mission is complete. Use tmux copy-mode to scroll a tall board; each refresh replaces the previous screen and scrollback.
+The full board folds completed agents and older missions so current work stays readable. A mission with only done agents keeps its most recent contributor visible until the mission is complete. Use tmux copy-mode to scroll a tall board; each refresh replaces the previous screen and scrollback.
 
 ## Web views
 

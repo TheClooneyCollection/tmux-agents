@@ -835,7 +835,7 @@ def startup_diagnostics(child, pid_file):
  finally:
   for _,stream in errors: stream.close()
 
-def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current', expected_all=False, startup_signal=None):
+def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current-running', expected_all=False, startup_signal=None):
  master,slave=pty.openpty()
  fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',30,width,0,0))
  def terminal():
@@ -934,8 +934,9 @@ kill() {
     assert web['view']=='current',web
    with urlopen(base+'/board.json?view=projects',timeout=5) as response:
     assert len(json.load(response)['projects'])==2
-   assert ('Earlier done 6' in plain)==(expected_view!='running'),plain
+   assert ('Earlier done 6' in plain)==(expected_view in ('current','projects')),plain
    assert ('Other' in plain)==(expected_view=='projects'),plain
+   if expected_view=='current-running': assert 'Nothing running in ' in plain,plain
    if expected_view=='running': assert 'Nothing running right now' in plain,plain
    assert bool(re.search(r'M3 +Earlier done 3',plain))==expected_all,plain
    server_pid=int(pid_file.read_text())
@@ -974,7 +975,7 @@ for startup_signal in ('HUP','TERM','INT'):
 watch(['--watch','1','--serve','0'])
 watch(['--serve','0','--watch','1','--running'],stop=signal.SIGTERM,expected_view='running')
 watch(['--watch','1','--projects','--serve','0'],stop=signal.SIGHUP,expected_view='projects')
-watch(['--all','--serve','0','--watch','1'],stop=signal.SIGINT,expected_all=True)
+watch(['--all','--serve','0','--watch','1'],stop=signal.SIGINT,expected_view='current',expected_all=True)
 watch(['--watch','1','--serve','0'],width=28)
 watch(['--serve','0','--watch','1'],stop='close')
 watch(['--watch','--serve','0'],terminal_error=True)

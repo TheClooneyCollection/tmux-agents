@@ -49,7 +49,7 @@ def new(name,parent='-',tag='',directory=repo,session='work'):
  return p
 def setup(p,name,parent='-',tag=''):
  for k,v in dict(agent='codex-project-'+name,parent=parent,tracked='1',state='working',activity='LIVE-'+name,mission=tag,role='worker').items(): option(p,'@'+k,v)
-def board(*args): return subprocess.check_output([cli,'board',*args],cwd=repo,text=True)
+def board(*args): return subprocess.check_output([cli,'board',*(['--current-all'] if '--json' not in args else []),*args],cwd=repo,text=True)
 def snapshot(*args): return json.loads(board('--json',*args))['projects']
 def flatten(nodes): return [a for n in nodes for a in [n,*flatten(n['children'])]]
 def project(*args): return next(p for p in snapshot(*args) if p['project']=='project')

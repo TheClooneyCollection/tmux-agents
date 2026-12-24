@@ -88,7 +88,7 @@ aid="$(pane_agent_id %0)"
 [ "$(record_get "$aid" id)" = "$sid" ]
 [ "$(record_get "$aid" name)" = tmux-project-old ]
 [ "$(record_get "$aid" dir)" = "$(pwd -P)" ]
-"$here/bin/tmux-agents" board > "$tmp/board"
+"$here/bin/tmux-agents" board --current-all > "$tmp/board"
 grep -Eq 'claude.*sonnet' "$tmp/board"
 # An existing kind and hook-recorded ID survive a different process tree.
 record_set "$aid" id hook-session
@@ -123,7 +123,7 @@ printf 'codex -m gpt-test\n' > "$tmp/args"
 printf 'codex -m gpt-test HOME=/other CODEX_HOME=%s OTHER=value\n' "$tmp/account" > "$tmp/env"
 run main > /dev/null
 [ "$(record_get "$aid" kind)" = account ]
-"$here/bin/tmux-agents" board > "$tmp/board"
+"$here/bin/tmux-agents" board --current-all > "$tmp/board"
 grep -Eq 'account.*gpt-test' "$tmp/board"
 # Linux uses the NUL-delimited environment of the matched PID.
 export ROLE_OS=Linux
@@ -174,7 +174,7 @@ printf 'claude --resume some-label\n' > "$tmp/args"
 run main > /dev/null
 [ "$(record_get "$aid" kind)" = claude ]
 [ -z "$(record_get "$aid" id)" ]
-"$here/bin/tmux-agents" board > "$tmp/board"
+"$here/bin/tmux-agents" board --current-all > "$tmp/board"
 grep -Eq 'claude.*default' "$tmp/board"
 # UUID flags accept equals syntax too, and never overwrite the hook ID.
 record_set "$aid" kind ''

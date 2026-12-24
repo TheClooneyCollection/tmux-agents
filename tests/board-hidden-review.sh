@@ -39,7 +39,7 @@ def pane(name,directory,parent='-',tag=''):
  p=t('new-window','-d','-t','work','-c',str(directory),'-P','-F','#{pane_id}',str(tmp/'bin/codex'))
  setup(p,name,parent,tag)
  return p
-def board(*args,cwd=None): return subprocess.check_output([cli,'board',*args],cwd=cwd or tmp/'alpha',text=True)
+def board(*args,cwd=None): return subprocess.check_output([cli,'board',*(['--current-all'] if '--json' not in args else []),*args],cwd=cwd or tmp/'alpha',text=True)
 def snapshots(*args,cwd=None): return json.loads(board('--json',*args,cwd=cwd))['projects']
 def flat(nodes): return [a for n in nodes for a in [n,*flat(n['children'])]]
 def nodes(*args): return {a['pane']:a for p in snapshots(*args) for a in flat(p['agents'])}

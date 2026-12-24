@@ -22,7 +22,7 @@ Combine `--watch --serve [PORT]` in either order to run both boards. Watch start
 only after the server is listening; startup errors exit before opening watch.
 The wrapping footer shows the listening address, including the chosen port
 when using `0`. Quitting with `q`, Ctrl-C, TERM or HUP, or a watch error, stops
-and reaps the server. With watch, `--running`, `--projects` and `--all` set only
+and reaps the server. With watch, `--current-all`, `--running`, `--projects` and `--all` set only
 the terminal's initial view; the web page keeps its own view switcher.
 Without watch, these view flags cannot combine with `--serve`. `--json` and
 `--log` cannot combine with `--serve` in either mode.

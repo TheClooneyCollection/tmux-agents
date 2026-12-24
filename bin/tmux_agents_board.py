@@ -560,9 +560,9 @@ def main() -> None:
         rows = list(core.projected_rows(state / 'registry', 'board', PROJECTION))
     except subprocess.CalledProcessError:
         raise ValueError('cannot read pane snapshot') from None
-    snapshot = Snapshot(rows, view == 'running', projects, state)
+    snapshot = Snapshot(rows, view in ('running', 'current-running'), projects, state)
     current = Path(directory)
-    dirs = [current] if view == 'current' else [p for p in files(current.parent)
+    dirs = [current] if view in ('current', 'current-running') else [p for p in files(current.parent)
                                                if not p.name.startswith('.') and p.is_dir()]
     boards = [b for d in dirs if (b := snapshot.board(d, current.name, detailed))]
     selected = selection(boards)
@@ -571,6 +571,8 @@ def main() -> None:
         print(os.fsencode(output).decode('utf-8', 'replace'))
     else:
         width = snapshot.width if snapshot.width >= 2 else 80
+        if view == 'current-running' and not boards:
+            print(f'Nothing running in {current.name} · c full project · A projects'[:width])
         if view == 'running' and not boards:
             print('Nothing running right now'[:width])
         options = dict(env, BOARD_SELECTED=selected, LIST_NOW=str(int(time.time())), LIST_BOARD='1', LC_ALL='C')

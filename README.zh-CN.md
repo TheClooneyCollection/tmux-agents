@@ -52,7 +52,7 @@ cd tmux-agents
 ## 快速上手
 
 1. 在项目目录中运行 `tmux-agents start chain`，在当前 pane 启动 main agent；用 `--new-window` 打开独立团队窗口；如果尚未进入 tmux，它会创建或连接以项目命名的 session。
-2. 在另一个 pane 运行 `tmux-agents board --watch`，保持实时看板打开。
+2. 在另一个 pane 运行 `tmux-agents board --watch`，实时查看当前项目正在进行的工作。按 `c` 查看完整项目（`--current-all`），按 `p` 返回。
 3. 给 main 一个目标，例如“补充 parser 测试并安排 review”，看它在看板上创建任务、派出助手。
 4. 按 `prefix + a` 预览助手，也可以打开它的 pane 给它指示。
 

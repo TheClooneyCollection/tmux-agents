@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-12-24 | [Start the terminal board with active work in this project](2026-12-24-board-default.md) |
 | 2026-12-21 | [Agents beyond tmux](2026-12-21-agents-beyond-tmux.md) |
 | 2026-12-20 | [Chain quality gates come from the project](2026-12-20-chain-gates-from-project.md) |
 | 2026-12-09 | [Public landing page](2026-12-09-landing-page.md) |

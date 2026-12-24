@@ -61,7 +61,7 @@ def git(*args):
 def mission(*args):
  return subprocess.check_output([cli,'mission',*args,'--from','claude-project-main'],cwd=repo,text=True).strip()
 def board(*args):
- return subprocess.check_output([cli,'board',*args],cwd=repo,text=True)
+ return subprocess.check_output([cli,'board',*(['--current-all'] if '--json' not in args else []),*args],cwd=repo,text=True)
 def snapshot():
  return {m['id']:m for m in json.loads(board('--json'))['projects'][0]['missions']}
 git('init','-q','-b','main'); git('config','user.name','Test'); git('config','user.email','test@example.com'); git('config','commit.gpgsign','false')

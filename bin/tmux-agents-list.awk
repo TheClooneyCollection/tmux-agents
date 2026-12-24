@@ -382,7 +382,7 @@ function board_tree(p, depth, visited, unassigned, pinned_tree, j, child, short,
     if (show) {
         short=board_short[name[p]]
         status=live_status(p)
-        if (ENVIRON["BOARD_VIEW"]=="running" && perm[p]=="-" && waiting[p]=="-" && state[p]!~/^(working|needs_you|idle|done)$/) status="-"
+        if (ENVIRON["BOARD_VIEW"]~/^(current-)?running$/ && perm[p]=="-" && waiting[p]=="-" && state[p]!~/^(working|needs_you|idle|done)$/) status="-"
         style=color(status); sub(/^\033\[/,"",style); sub(/m.*/,"",style)
         glyph=status=="-" ? "·" : substr(status,1,index(status," ")-1)
         sub(/^[^ ]+ /,"",status)

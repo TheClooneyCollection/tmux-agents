@@ -124,7 +124,7 @@ try:
 finally:
  fixture.write_text(original); calls.write_text('')
 OPTIONS
-"$here/bin/tmux-agents" board > "$tmp/out"
+"$here/bin/tmux-agents" board --current-all > "$tmp/out"
 grep -Eq '^M3  Mission=title  active · [0-9]+[smhd] ago$' "$tmp/out"
 grep -Fq '  ○ owner  claude · default  idle' "$tmp/out"
 grep -Fq '    ✓ child  codex-profile · test-model  done' "$tmp/out"
@@ -145,7 +145,7 @@ if grep -q 'M99' "$tmp/out"; then echo 'FAIL legacy board read'; exit 1; fi
 (
  cd "$tmp/linked"
  "$here/bin/tmux-agents" mission show M3 --from test > "$tmp/mission-out"
- TMUX_PANE=%13 "$here/bin/tmux-agents" board > "$tmp/linked-out"
+ TMUX_PANE=%13 "$here/bin/tmux-agents" board --current-all > "$tmp/linked-out"
 )
 grep -Fq 'Mission=title' "$tmp/mission-out"
 grep -Fq "M3  Mission=title  active" "$tmp/linked-out"
@@ -178,7 +178,7 @@ for r in rows:
  if r[1]=='%0': r[30]='M3'; r[29]='worker'
  if r[1]=='%4': r[30]='M3'; r[29]='runner'
 def save(): fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
-def board(*args): return subprocess.check_output([cli,'board',*args],text=True)
+def board(*args): return subprocess.check_output([cli,'board','--current-all',*args],text=True)
 def section(text, heading): return text.split(heading,1)[1].split('\nM',1)[0].split('\n▸',1)[0]
 def flat(nodes): return [a for n in nodes for a in [n,*flat(n['children'])]]
 save()
@@ -339,7 +339,7 @@ missions=tmp/'state/tmux-agents/missions/project'
 fixture=tmp/'panes'
 original=fixture.read_text()
 def board(*args):
-    return subprocess.check_output([cli, 'board', *args], text=True)
+    return subprocess.check_output([cli, 'board', '--current-all', *args], text=True)
 for n in range(20,25):
     (missions/f'M{n}.mission').write_text(f'id=M{n}\ntitle=Completed {n}\nowner=claude-project-offline\nstatus=done\ncreated={n}\nupdated={n}\n')
     # Completion time, not creation or update time, determines expansion.
@@ -486,7 +486,9 @@ other=root/'other'; other.mkdir()
 (other/'M1.mission').write_text('id=M1\ntitle=Other <task> 汉字\nowner=codex-other-outside\nstatus=active\ncreated=1\nupdated=2\n')
 (root/'project/M3.log').write_text('1\tauthor\tprogress\tFirst history\n2\tauthor\tdecision\tLatest 汉字\n')
 def board(*args): return subprocess.check_output([cli,'board',*args],text=True)
-assert 'Other <task>' not in board()
+local=board()
+assert 'M3  Mission=title' in local and 'M10  Later' not in local and 'Other <task>' not in local,local
+assert 'M10  Later' in board('--current-all')
 assert 'Other <task>' in board('--projects')
 # Project boundaries have exactly one blank line and a fitted rule, never edges.
 for args in [('--projects',), ('--running',), ('--projects','--all'), ('--running','--all')]:
@@ -583,7 +585,7 @@ for state in ('idle','done','unknown','-'):
  fixture.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
  assert json.loads(board('--json','--running'))['projects']==[],state
  assert board('--running')=='Nothing running right now\n',state
- assert 'M3  Mission=title' in board() and 'M4  Offline' in board('--projects'),state
+ assert 'M3  Mission=title' in board('--current-all') and 'M4  Offline' in board('--projects'),state
 fixture.write_text(saved)
 assert all(m['status']!='done' for p in json.loads(board('--json','--running'))['projects'] for m in p['missions'])
 for args in [('--log',),('--log','-1'),('--log','abc')]:
@@ -602,6 +604,10 @@ def frame(key=None):
  return data.decode()
 try:
  initial=frame(); assert '> ▸ M3  Mission=title' in initial, initial
+ assert 'M10  Later' not in initial and 'Other <task>' not in initial,initial
+ assert 'M10  Later' in frame(b'c')
+ assert 'M10  Later' not in frame(b'p')
+ assert 'M10  Later' in frame(b'p')
  # Convert an idle leaf to done, then toggle the actual rendered tree twice.
  toggle_saved=fixture.read_text()
  toggle_rows=[r.split('\t') for r in toggle_saved.splitlines()]
@@ -643,7 +649,7 @@ try:
   pieces.append(line[len(prefix):])
  assert ''.join(pieces)==long_text,(pieces,long_text)
  footer=plain[plain.index(next(line for line in plain if line.startswith('a all missions'))):]
- assert ''.join(footer)=='a all missions · d done agents · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit',footer
+ assert ''.join(footer)=='a all missions · d done agents · p active here · c full here · r active everywhere · A projects · ↑↓/jk select · Enter/Space history · q quit',footer
  folded=frame(b' '); assert 'wrapped history' not in folded,folded
  log.write_text(old_log); fixture.write_text(saved)
  fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',40,140,0,0))
@@ -658,6 +664,7 @@ try:
  fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',40,140,0,0))
  current=frame(b'p'); assert 'Other <task>' not in current and '> ▸ M3  Mission=title' in current, current
  assert '\x1b[1m' not in current and '─' not in current, current
+ frame(b'c')
  # Folding earlier completions clamps the picker; the next key moves from that row.
  for n in range(20,25):
   (root/f'project/M{n}.mission').write_text(f'id=M{n}\ntitle=Extra {n}\nowner=absent\nstatus=done\ncreated={n}\nupdated={n}\n')
@@ -674,6 +681,8 @@ finally:
 # An empty running view tells the user there is nothing to follow, including in watch.
 (tmp/'empty-panes').write_text('')
 empty_env=dict(os.environ,XDG_STATE_HOME=str(tmp/'empty-state'),BOARD_FIXTURE=str(tmp/'empty-panes'))
+local_empty='Nothing running in project · c full project · A projects'
+assert subprocess.check_output([cli,'board'],env=empty_env,text=True)==local_empty+'\n'
 message='Nothing running right now'
 assert subprocess.check_output([cli,'board','--running'],env=empty_env,text=True)==message+'\n'
 assert json.loads(subprocess.check_output([cli,'board','--running','--json'],env=empty_env,text=True))['projects']==[]
@@ -681,7 +690,7 @@ master, slave=pty.openpty()
 process=subprocess.Popen([cli,'board','--watch','30'],env=empty_env,stdin=slave,stdout=slave,stderr=subprocess.PIPE)
 os.close(slave)
 try:
- frame()
+ assert local_empty in frame()
  assert message in frame(b'r')
  os.write(master,b'q');assert process.wait(timeout=5)==0
 finally:
@@ -691,12 +700,12 @@ finally:
 (root/'project/M3.log').unlink()
 VIEWS
 rm "$tmp/state/tmux-agents/missions/project/"*.mission
-"$here/bin/tmux-agents" board > "$tmp/out"
+"$here/bin/tmux-agents" board --current-all > "$tmp/out"
 grep -Fq 'No mission records' "$tmp/out"
 grep -Fq 'owner  claude · default' "$tmp/out"
 # A missing directory behaves like an empty record set; board.md was ignored above.
 rm -rf "$tmp/state/tmux-agents/missions/project"
-"$here/bin/tmux-agents" board > "$tmp/out"
+"$here/bin/tmux-agents" board --current-all > "$tmp/out"
 grep -Fq 'No mission records' "$tmp/out"
 grep -Fq 'free  codex · default' "$tmp/out"
 # Home project labels use home, while agent naming uses ~.
@@ -707,7 +716,7 @@ r=Path(sys.argv[1]).read_text().splitlines()[0].split('\t')
 r[2]='claude-~-owner'; r[7]='agents-home'
 Path(sys.argv[2]).write_text('\t'.join(r)+'\n')
 PYHOME
-(cd "$HOME"; BOARD_FIXTURE="$tmp/home-panes" "$here/bin/tmux-agents" board) > "$tmp/out"
+(cd "$HOME"; BOARD_FIXTURE="$tmp/home-panes" "$here/bin/tmux-agents" board --current-all) > "$tmp/out"
 grep -Fq 'owner  claude · default' "$tmp/out"
 if grep -Fq 'claude-~-owner' "$tmp/out"; then echo 'FAIL home prefix'; exit 1; fi
 # Width follows the current pane on each invocation, including UTF-8 truncation.
@@ -718,7 +727,7 @@ p=Path(sys.argv[1]); rows=[r.split('\t') for r in p.read_text().splitlines()]
 for r in rows:r[28]='24'
 p.write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
 PY
-"$here/bin/tmux-agents" board > "$tmp/out"
+"$here/bin/tmux-agents" board --current-all > "$tmp/out"
 python3 - "$tmp/out" <<'PY'
 import sys
 assert all(len(s.rstrip('\n'))<=24 for s in open(sys.argv[1]))
@@ -787,11 +796,11 @@ for key, height in ((b'q', 8), (b'q', len(full)+1), (b'\x03', 40), (b'q', 0)):
             rendered = data.split(b'\x1b[H\x1b[2J\x1b[3J')[1:]
             assert len(rendered) >= frames, data
             for refresh in rendered:
-                assert refresh.split(b'\x1b[J')[0] == expected.encode()+b'\x1b[K\r\n'+'a all missions · d done agents · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'.encode()+b'\x1b[K\r\n', refresh
+                assert refresh.split(b'\x1b[J')[0] == expected.encode()+b'\x1b[K\r\n'+'a all missions · d done agents · p active here · c full here · r active everywhere · A projects · ↑↓/jk select · Enter/Space history · q quit'.encode()+b'\x1b[K\r\n', refresh
             assert process.poll() is None, data
         else:
             assert not any('more rows' in line for line in lines), lines
-            assert lines == full + ['a all missions · d done agents · p current · r running · A projects · ↑↓/jk select · Enter/Space history · q quit'], (height, lines, full)
+            assert lines == full + ['a all missions · d done agents · p active here · c full here · r active everywhere · A projects · ↑↓/jk select · Enter/Space history · q quit'], (height, lines, full)
         calls=Path(os.environ['BOARD_CALLS']).read_text().splitlines()
         assert sum(c.startswith('show-option ') for c in calls)==2, calls
         if not no_project:

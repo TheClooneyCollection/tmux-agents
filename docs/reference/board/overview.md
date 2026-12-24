@@ -2,7 +2,9 @@
 
 ## Mission board
 
-Pick a project, Running or All projects; share the current scope, layout and open dossier in the URL, and use browser Back/Forward to return.
+The terminal starts with active work in this project (`p`). Press `c` or use `--current-all` for the full project. JSON and web views default to the full current project.
+
+On the web, pick a project, Running or All projects; share the current scope, layout and open dossier in the URL, and use browser Back/Forward to return.
 
 The web board offers **List**, **Lanes** and **Timeline**, shared light/dark themes, and emoji-and-name agent chips, and mission dossiers with goals, a Team timeline filter and readable docs.
 
