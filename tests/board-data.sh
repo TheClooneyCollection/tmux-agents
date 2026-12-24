@@ -241,27 +241,27 @@ for tag,expected in [('M1',2),('M2',0)]:
  assert f'interface ({expected}/5 agents)' in board()
 # A real tmux query against a nonexistent socket must silently use the default.
 os.environ['TEST_MISSING_SOCKET']=str(tmp/'nonexistent-socket')
-for args,expected in [(['perl',str(here/'bin/tmux-agents-helper-usage.pl'),'--limit'],'5'),
-                      (['perl',str(here/'bin/tmux-agents-helper-usage.pl'),str(record.with_suffix('.log'))],'2 5'),
+for args,expected in [(['python3','-S',str(here/'bin/tmux_agents_mission.py'),'--limit'],'5'),
+                      (['python3','-S',str(here/'bin/tmux_agents_mission.py'),'usage',str(record.with_suffix('.log'))],'2 5'),
                       ([cli,'mission','show','M1','--from','claude-project-main'],'helpers 2/5'),
                       ([cli,'board','--json'],'"helper_limit":5')]:
  result=subprocess.run(args,cwd=repo,text=True,capture_output=True)
  assert result.returncode==0 and not result.stderr,result
  assert expected in result.stdout,result
 os.environ.pop('TEST_MISSING_SOCKET')
-# Failure of the optional helper subprocess must not abort mission show.
+# Board limit probe failure falls back to 5. Show counts in-process.
 import shutil
-real_perl=shutil.which('perl')
-perl_stub=tmp/'bin/perl'
-perl_stub.write_text('#!/bin/sh\ncase "$1" in */tmux-agents-helper-usage.pl) exit 1 ;; esac\nexec '+real_perl+' "$@"\n')
-perl_stub.chmod(0o755)
+real_python=shutil.which('python3')
+python_stub=tmp/'bin/python3'
+python_stub.write_text('#!/bin/sh\ncase "$2:$3" in */tmux_agents_mission.py:--limit) exit 1 ;; esac\nexec '+real_python+' "$@"\n')
+python_stub.chmod(0o755)
 try:
  result=subprocess.run([cli,'mission','show','M1','--from','claude-project-main'],cwd=repo,text=True,capture_output=True)
- assert result.returncode==0 and 'helpers 0/5' in result.stdout and not result.stderr,result
+ assert result.returncode==0 and 'helpers 2/5' in result.stdout and not result.stderr,result
  result=subprocess.run([cli,'board','--json'],cwd=repo,text=True,capture_output=True)
  assert result.returncode==0 and '"helper_limit":5' in result.stdout and not result.stderr,result
 finally:
- perl_stub.unlink()
+ python_stub.unlink()
 # Handwritten continuation records exercise consumers without mission allocation.
 mission_dir=record.parent
 for mid,created in [('M85',10),('M85-10',40),('M85-2',30),('M85-1',20),('M9',9)]:

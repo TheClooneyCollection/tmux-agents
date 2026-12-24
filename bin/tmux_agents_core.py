@@ -19,9 +19,24 @@ META = 'from_id to_id from_pane from_name to_pane to_name kind queued_at message
 
 
 @contextmanager
-def locked(path: Path, wait: bool = True) -> Iterator[None]:
+def locked(path: Path, wait: bool = True, *, directory: bool = False) -> Iterator[None]:
     """Same stable inode and timeout as lib.sh with_lock."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Mission writers (including older shell clients) coordinate via mkdir.
+    if directory:
+        for attempt in range(21):
+            try:
+                path.mkdir()
+                break
+            except OSError as error:
+                if not wait or attempt == 20:
+                    raise TimeoutError(str(path)) from error
+                time.sleep(.1)
+        try:
+            yield
+        finally:
+            path.rmdir()
+        return
     with path.open('a') as handle:
         deadline = time.monotonic() + 5
         while True:

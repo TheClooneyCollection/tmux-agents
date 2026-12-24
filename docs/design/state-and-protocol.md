@@ -2,6 +2,10 @@
 
 Part of the [design notes](../../DESIGN.md).
 
+## Mission records
+
+The [mission module](../../bin/tmux_agents_mission.py) shares project records across linked worktrees. Writers acquire the project’s `.lock` directory, atomically replace the key=value record, then append any TSV log entries. A dispatch keeps its `.send-ID.lock` directory while releasing the project lock before delivery, so the interface can log its own membership. The board passes each snapshot’s log lines to the same Python helper counter used by dispatch, spawn and show.
+
 ## Registry and pane options
 
 The [Python core](../../bin/tmux_agents_core.py) stores live registrations in `${XDG_STATE_HOME:-~/.local/state}/tmux-agents/<socket>/registry/<agent_id>.json`. Parent and peer references use stable agent IDs. The tmux adapter translates them to pane IDs for existing callers. Each update takes an exclusive flock on `registry/.lock` through the snapshot, option changes and atomic record replacement. A new pane or process binding replaces stale metadata. Exit hooks and subsequent snapshots remove closed registrations while leaving mail and session history intact.

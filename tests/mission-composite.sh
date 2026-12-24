@@ -5,7 +5,7 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-mission-composite.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/project"
-cp "$here/bin/tmux-agents-mission" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$tmp/bin/"
+cp "$here/bin/tmux-agents-mission" "$here/bin/tmux_agents_core.py" "$here/bin/tmux_agents_mission.py" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$tmp/bin/"
 cat > "$tmp/bin/tmux-ask" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail

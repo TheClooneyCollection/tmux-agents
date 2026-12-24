@@ -916,7 +916,7 @@ fi
 if [ -n "$mission" ] && [ "$role" != interface ]; then
   mission_dir="$(mission_directory)" || mission_dir=""
   if [ -n "$mission_dir" ]; then
-    read -r helpers limit < <(perl "$here/tmux-agents-helper-usage.pl" "$mission_dir/$mission.log") || true
+    read -r helpers limit < <(python3 -S "$here/tmux_agents_mission.py" usage "$mission_dir/$mission.log") || true
     if [ "${helpers:-0}" -gt "${limit:-5}" ]; then
       warning="$mission: helpers $helpers/$limit after spawning $name. Ask main to send follow-ups via mission send so a sub-mission takes over."
       printf 'tmux-spawn: warning: %s\n' "$warning" >&2

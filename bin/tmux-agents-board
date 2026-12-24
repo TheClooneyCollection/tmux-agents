@@ -52,7 +52,7 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
 fi
 export BOARD_COLOR BOARD_SPIN
 if [ -z "${TMUX:-}" ]; then BOARD_HELPER_LIMIT=5; else
-BOARD_HELPER_LIMIT="$(perl "$here/tmux-agents-helper-usage.pl" --limit 2>/dev/null || printf '5\n')"
+BOARD_HELPER_LIMIT="$(python3 -S "$here/tmux_agents_mission.py" --limit 2>/dev/null || printf '5\n')"
 fi
 export BOARD_HELPER_LIMIT
 # Resolve configuration once, before refreshes. Only snapshots run inside the loop.

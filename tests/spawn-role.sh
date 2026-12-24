@@ -337,7 +337,7 @@ check 'quiet warning does not change main state' test "$(tmux show-option -pqv -
 "$B/tmux-spawn" --from "$limit_interface" --role interface --mission M85-1 --name over-interface </dev/null >"$tmp/spawn" 2>"$tmp/warning"
 check 'over-limit interface starts' wait_ready "$(pane_of claude-project-over-interface)"
 check 'over-limit interface never warns' test ! -s "$tmp/warning"
-check 'warning logs and interfaces do not count as helpers' test "$(perl "$B/tmux-agents-helper-usage.pl" "$mission_dir/M85-1.log")" = '4 3'
+check 'warning logs and interfaces do not count as helpers' test "$(python3 -S "$B/tmux_agents_mission.py" usage "$mission_dir/M85-1.log")" = '4 3'
 # If parent metadata is absent, use the project main name via existing peers.
 tmux set-option -p -t "$mission_interface" -u @parent
 tmux set-option -p -t %0 @agent project-main
@@ -353,17 +353,19 @@ check 'unavailable main is reported without failing spawn' grep -Fq 'could not q
 tmux set-option -p -t "$mission_interface" @parent %0
 # Acquire the mission lock only when the shared counter runs, after the
 # membership log. Keep it held through the warning log's real retry timeout.
-cat >"$tmp/bin/perl" <<'STUB'
+export SPAWN_REAL_PYTHON
+SPAWN_REAL_PYTHON="$(command -v python3)"
+cat >"$tmp/bin/python3" <<'STUB'
 #!/bin/sh
-case "$1" in
-  */tmux-agents-helper-usage.pl)
-    if grep -Fq 'spawned codex-project-locked-warning (worker)' "$2"; then
+case "$2:$3" in
+  */tmux_agents_mission.py:usage)
+    if grep -Fq 'spawned codex-project-locked-warning (worker)' "$4"; then
       mkdir "$SPAWN_WARNING_LOCK"
     fi ;;
 esac
-exec /usr/bin/perl "$@"
+exec "$SPAWN_REAL_PYTHON" "$@"
 STUB
-chmod +x "$tmp/bin/perl"
+chmod +x "$tmp/bin/python3"
 PATH="$tmp/bin:$PATH" SPAWN_WARNING_LOCK="$mission_dir/.lock" \
   "$B/tmux-spawn" --from main --role worker --mission M85-1 --name locked-warning --for "$limit_interface" </dev/null >"$tmp/spawn" 2>"$tmp/warning" \
     || { cat "$tmp/warning"; exit 1; }
@@ -374,7 +376,7 @@ check 'for-owner spawn succeeds despite warning log failure' grep -Fq 'as codex-
 check 'child passed its gate while warning log lock remains held' wait_ready "$(pane_of codex-project-locked-warning)"
 check 'warning test retained the lock' test -d "$mission_dir/.lock"
 rmdir "$mission_dir/.lock"
-rm "$tmp/bin/perl"
+rm "$tmp/bin/python3"
 tmux set-option -gu @tmux_agents_interface_limit
 
 # Mission work keeps names distinct from reusable role labels and preserves

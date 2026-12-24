@@ -6,7 +6,7 @@ here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-board-watch.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
-cp "$here/bin/tmux-agents-board" "$here/bin/tmux-agents-helper-usage.pl" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux-agents-list.awk" "$tmp/bin/"
+cp "$here/bin/tmux-agents-board" "$here/bin/tmux_agents_mission.py" "$here/bin/tmux_agents_core.py" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux-agents-list.awk" "$tmp/bin/"
 cat > "$tmp/bin/tmux" <<'STUB'
 #!/usr/bin/env bash
 if [ "$1" = show-option ] && [ "$3" = @tmux_agents_interface_limit ]; then printf '5\n'; exit 0; fi

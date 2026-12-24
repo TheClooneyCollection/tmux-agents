@@ -5,6 +5,7 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-mission.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 export XDG_STATE_HOME="$tmp/state"
+PYTHONPATH="$here/bin" python3 "$here/tests/mission_state.py"
 mkdir -p "$tmp/project/sub" "$tmp/stubs"
 # These commands must never run during filesystem-only mission operations.
 for name in codex claude; do
@@ -159,11 +160,33 @@ check 'operation help' mission add --help
 check 'option-like title' test "$("$here/bin/tmux-agents" mission add --from tester -- --title)" = M15
 check 'option-like title preserved' grep -qx title=--title "$dir/M15.mission"
 # Publish failure must not append either an explicit or implicit status log.
-cat > "$tmp/stubs/mv" <<'STUB'
+# Inject failures at the Python filesystem boundary in this fixture only.
+export MISSION_PYTHON
+MISSION_PYTHON="$(command -v python3)"
+cat > "$tmp/stubs/python3" <<'STUB'
 #!/bin/sh
-exit 1
+case "$2" in
+  */tmux_agents_mission.py) exec "$MISSION_PYTHON" -S "$MISSION_FIXTURE" "$@" ;;
+esac
+exec "$MISSION_PYTHON" "$@"
 STUB
-chmod +x "$tmp/stubs/mv"
+chmod +x "$tmp/stubs/python3"
+export MISSION_FIXTURE="$tmp/inject.py"
+cat > "$MISSION_FIXTURE" <<'PYTEST'
+import os, pathlib, runpy, sys, time
+sys.argv = sys.argv[2:]
+sys.path.insert(0, str(pathlib.Path(sys.argv[0]).parent))
+def reject(*args):
+    raise OSError("injected publish failure")
+def release(delay):
+    pathlib.Path(os.environ["MISSION_POLLS"]).write_text("poll")
+    os.rmdir(os.environ["MISSION_LOCK"])
+if os.environ.get("MISSION_POLLS"):
+    time.sleep = release
+else:
+    pathlib.Path.replace = reject
+runpy.run_path(sys.argv[0], run_name="__main__")
+PYTEST
 cp "$dir/M1.log" "$tmp/log-before"
 cp "$dir/M1.mission" "$tmp/record-before"
 check 'failed log publication rejected' reject log M1 'must not appear'
@@ -171,20 +194,14 @@ check 'failed log leaves log unchanged' cmp -s "$dir/M1.log" "$tmp/log-before"
 check 'failed set publication rejected' reject set M1 --status active
 check 'failed set leaves log unchanged' cmp -s "$dir/M1.log" "$tmp/log-before"
 check 'failed publication leaves record unchanged' cmp -s "$dir/M1.mission" "$tmp/record-before"
-rm "$tmp/stubs/mv"
+
 # Deterministic contention: release the holder only when the writer polls.
 export MISSION_LOCK="$dir/.lock" MISSION_POLLS="$tmp/polls"
-cat > "$tmp/stubs/sleep" <<'STUB'
-#!/bin/sh
-printf 'poll\n' >> "$MISSION_POLLS"
-rmdir "$MISSION_LOCK"
-STUB
-chmod +x "$tmp/stubs/sleep"
 mkdir "$dir/.lock"
 check 'writer retries then acquires released lock' test "$(mission add Contended)" = M16
 check 'contention reached retry boundary' test -s "$MISSION_POLLS"
 check 'retried writer releases lock' test ! -d "$dir/.lock"
-rm "$tmp/stubs/sleep"
+rm "$tmp/stubs/python3"
 mkdir -p docs
 touch 'docs/a b.md' 'docs/c=d\literal.md'
 mission set M1 --worktree ..
@@ -576,7 +593,7 @@ printf 'spawned stub (%%99) as stub-%s-interface, hidden\n' "$malformed" > "$tmp
 check 'malformed UTF-8 produces no diagnostic' diff -u "$tmp/expected-malformed-stderr" "$tmp/malformed-stderr"
 # Notify uses a sibling executable; copy the command with a recording boundary.
 mkdir -p "$tmp/notify-bin"
-cp "$here/bin/tmux-agents" "$here/bin/tmux-agents-mission" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux-agents-board-git.pl" "$tmp/notify-bin/"
+cp "$here/bin/tmux-agents" "$here/bin/tmux-agents-mission" "$here/bin/tmux_agents_core.py" "$here/bin/tmux_agents_mission.py" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux-agents-board-git.pl" "$tmp/notify-bin/"
 export MISSION_NOTICE="$tmp/notice"
 cat > "$tmp/notify-bin/tmux-ask" <<'STUB'
 #!/bin/sh

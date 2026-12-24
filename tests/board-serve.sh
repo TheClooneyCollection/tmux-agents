@@ -768,7 +768,7 @@ python=tmp/'bin/python3'
 # Gate Python startup on a test-owned FIFO. The PID marker proves the FIFO
 # writer opened; releasing the gate is an event, not a guessed startup sleep.
 python.write_text('#!/bin/sh\n'
-                  'case "$2" in */tmux_agents_core.py) exec '+shlex.quote(sys.executable)+' "$@" ;; esac\n'
+                  'case "$2" in */tmux_agents_core.py|*/tmux_agents_mission.py) exec '+shlex.quote(sys.executable)+' "$@" ;; esac\n'
                   'printf "%s\\n" "$$" >"$SERVE_PID"\n'
                   'IFS= read -r go <"$SERVE_GATE"\n'
                   'exec '+shlex.quote(sys.executable)+' "$@"\n')

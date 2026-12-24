@@ -187,6 +187,7 @@ remove_retired_link() {
 }
 
 remove_retired_link "$here/bin/tmux-agents-codex-startup.sh" "$bin_dir/tmux-agents-codex-startup.sh"
+remove_retired_link "$here/bin/tmux-agents-helper-usage.pl" "$bin_dir/tmux-agents-helper-usage.pl"
 remove_retired_link "$here/bin/tmux-clear-context" "$bin_dir/tmux-clear-context"
 remove_retired_link "$here/skills/chain-reset" "$HOME/.claude/skills/chain-reset"
 # Remove only our retired command link; do not delete a user's own executable.
@@ -197,6 +198,7 @@ fi
 # Includes tmux-read for retained messages and tmux-notes for quiet updates.
 for f in "$here"/bin/tmux-*; do link "$f" "$bin_dir/$(basename "$f")"; done
 link "$here/bin/tmux_agents_core.py" "$bin_dir/tmux_agents_core.py"
+link "$here/bin/tmux_agents_mission.py" "$bin_dir/tmux_agents_mission.py"
 link "$here/bin/tmux_terminal.py" "$bin_dir/tmux_terminal.py"
 link "$here/bin/lib.sh" "$bin_dir/lib.sh"
 link "$here/bin/turn-state.sh" "$bin_dir/turn-state.sh"
