@@ -29,3 +29,26 @@ grep -qx owner=trusted-worker "$tmp/out"
 run show M3 --from explicit > "$tmp/out"
 grep -qx owner=named "$tmp/out"
 echo 'ok inferred pinned Codex and Claude authors; untrusted refusal and explicit compatibility'
+
+# Shared path rules use logical PWD, including a symlinked checkout's .git.
+mkdir "$tmp/physical" "$tmp/café" "$tmp/checkout"
+ln -s "$tmp/physical" "$tmp/alias"
+git init -q "$tmp/source"
+ln -s "$tmp/source/.git" "$tmp/checkout/.git"
+missions="$XDG_STATE_HOME/tmux-agents/missions"
+for name in alias café checkout; do
+  cd "$tmp/$name"
+  expected="$name"
+  [ "$name" != café ] || expected=caf--
+  [ "$(umask 022; LC_ALL=C run add Path --from tester)" = M1 ]
+  [ -f "$missions/$expected/M1.mission" ]
+  python3 - "$missions/$expected" <<'PY'
+import os, stat, sys
+assert stat.S_IMODE(os.stat(sys.argv[1]).st_mode) == 0o755
+PY
+done
+code=0
+run set M1 --doc nope.md --from tester 2>"$tmp/err" || code=$?
+[ "$code" = 1 ]
+[ "$(cat "$tmp/err")" = "document file not found: $(pwd -P)/nope.md" ]
+echo 'ok mission directory aliases, byte sanitization, umask and missing documents'

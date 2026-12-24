@@ -440,9 +440,20 @@ agents_session_for() {
 
 # Mission records share the main checkout's name across linked worktrees.
 # Filesystem-only: never consult tmux configuration.
+mission_root() {
+  local project_root="${1:-$PWD}" common
+  if common="$(git -C "$project_root" rev-parse --git-common-dir 2>/dev/null)"; then
+    case "$common" in /*) ;; *) common="$project_root/$common" ;; esac
+    project_root="$(cd "$common/.." && pwd -P)"
+  fi
+  printf '%s\n' "$project_root"
+}
+
 mission_directory() {
-  local lib="${BASH_SOURCE[0]}"
-  python3 -S "${lib%/*}/tmux_agents_mission.py" directory "${1:-$PWD}"
+  local project_root project
+  project_root="$(mission_root "${1:-$PWD}")" || return
+  project="$(LC_ALL=C TMUX_AGENTS_PREFIX=agents agents_session_for "$project_root")"
+  printf '%s/tmux-agents/missions/%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}" "${project#agents-}"
 }
 
 # The project pane $1 belongs to, as in agents-<project>: a hidden sub

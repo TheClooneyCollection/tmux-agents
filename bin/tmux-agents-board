@@ -51,8 +51,10 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   [ "$watch" = 0 ] || BOARD_SPIN=1
 fi
 export BOARD_COLOR BOARD_SPIN
-if [ -z "${TMUX:-}" ]; then BOARD_HELPER_LIMIT=5; else
-BOARD_HELPER_LIMIT="$(python3 -S "$here/tmux_agents_mission.py" --limit 2>/dev/null || printf '5\n')"
+# Read once per watch. The mission counter validates this only when needed.
+BOARD_HELPER_LIMIT=5
+if [ -n "${TMUX:-}" ]; then
+  BOARD_HELPER_LIMIT="$(tmux show-option -gqv @tmux_agents_interface_limit 2>/dev/null)" || BOARD_HELPER_LIMIT=5
 fi
 export BOARD_HELPER_LIMIT
 # Resolve configuration once, before refreshes. Only snapshots run inside the loop.

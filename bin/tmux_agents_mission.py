@@ -10,7 +10,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Iterator, NoReturn, Sequence
 
-from tmux_agents_core import clean, locked, replace
+from tmux_agents_core import TemporaryRecordError, clean, locked, replace
 
 HERE = Path(__file__).parent
 Edits = Sequence[tuple[str, str]]
@@ -22,10 +22,10 @@ def fail(message: str) -> NoReturn:
     sys.exit('tmux-agents-mission: ' + message)
 
 
-def output(*args: str) -> str:
+def output(*args: str, failure: int = 0) -> str:
     result = subprocess.run(args, stdout=subprocess.PIPE)
     if result.returncode:
-        sys.exit(result.returncode)
+        sys.exit(failure or result.returncode)
     return os.fsdecode(result.stdout).rstrip('\n')
 
 
@@ -34,15 +34,18 @@ def shell(script: str, *args: str) -> str:
                   'tmux-agents-mission', str(HERE), *args)
 
 
+def parse_limit(raw: bytes) -> int:
+    value = raw.partition(b'\n')[0]
+    return int(value) if re.fullmatch(rb'[1-9][0-9]*', value) else 5
+
+
 def limit() -> int:
     try:
         raw = subprocess.check_output(['tmux', 'show-option', '-gqv', '@tmux_agents_interface_limit'],
-                                      stderr=subprocess.DEVNULL).partition(b'\n')[0]
-        if re.fullmatch(rb'[1-9][0-9]*', raw):
-            return int(raw)
+                                      stderr=subprocess.DEVNULL)
+        return parse_limit(raw)
     except (OSError, subprocess.CalledProcessError):
-        pass
-    return 5
+        return 5
 
 
 def members(lines: Sequence[str]) -> Iterator[tuple[str, str]]:
@@ -84,7 +87,7 @@ def classify(path: str, worktree: str) -> tuple[str, str]:
         my $worktree=$ARGV[2] ? File::Spec->rel2abs($ARGV[2],$repo) : "";
         my $doc=board_doc(Cwd::abs_path($path),"set",$repo,$worktree,0);
         print "$doc->{root}:$doc->{path}";
-    ''', str(HERE / 'tmux-agents-board-git.pl'), path, worktree)
+    ''', str(HERE / 'tmux-agents-board-git.pl'), path, worktree, failure=1)
     root, _, path = result.partition(':')
     return root, valid(path, '--doc')
 
@@ -108,6 +111,8 @@ def write(path: Path, lines: list[str], edits: Edits, docs: Edits = ()) -> None:
             lines.extend(['doc=' + doc, f'doc-root={root}:{doc}'])
     try:
         replace(path, os.fsencode('\n'.join(lines) + '\n'))
+    except TemporaryRecordError:
+        fail('cannot create temporary record')
     except OSError:
         fail('cannot publish mission record')
 
@@ -201,31 +206,12 @@ def show(path: Path, count: int) -> None:
     sys.stdout.buffer.write(path.read_bytes() + os.fsencode(f'helpers {helpers(lines)}/{limit()}\n' + tail))
 
 
-def repo_root(cwd: str) -> str:
-    result = subprocess.run(['git', '-C', cwd, 'rev-parse', '--git-common-dir'],
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    if result.returncode:
-        return cwd
-    return str((Path(cwd) / os.fsdecode(result.stdout).rstrip('\n') / '..').resolve())
-
-
-def mission_directory(cwd: str) -> str:
-    root = repo_root(cwd)
-    # Match agents_session_for, including bare repos and linked checkouts.
-    top = subprocess.run(['git', '-C', root, 'rev-parse', '--show-toplevel'],
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    if not top.returncode:
-        root = os.fsdecode(top.stdout).rstrip('\n')
-    project = 'home' if root == os.environ.get('HOME') else re.sub('[^A-Za-z0-9_-]', '-', output('basename', root))
-    return f'{state_home()}/tmux-agents/missions/{project}'
-
-
 def state_home() -> str:
     return os.getenv('XDG_STATE_HOME') or str(Path.home() / '.local/state')
 
 
 def documents(lines: list[str]) -> list[str]:
-    repo = repo_root(os.getcwd())
+    repo = shell('mission_root')
     worktree = fields(lines).get('worktree', '')
     docs = []
     for line in lines:
@@ -286,9 +272,29 @@ def continuation(path: Path, author: str, body: str, base: str, explicit: str,
     return child, brief
 
 
+@contextmanager
+def defer_signals() -> Iterator[None]:
+    """Match Bash foreground traps. Raising inside subprocess.run kills the child."""
+    pending = 0
+
+    def remember(signum: int, frame: object) -> None:
+        nonlocal pending
+        pending = signum
+
+    previous = {sig: signal.signal(sig, remember) for sig in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+        if pending:
+            sys.exit(128 + pending)
+
+
 def deliver(*args: str) -> bool:
     try:
-        return subprocess.run(args, stdout=sys.stderr).returncode == 0
+        with defer_signals():
+            return subprocess.run(args, stdout=sys.stderr).returncode == 0
     except OSError:
         return False
 
@@ -517,7 +523,7 @@ def run(*words: str) -> None:
         printf '%s' "$from"
     """)
     notify = options.get('--notify')
-    directory = Path(mission_directory(os.getcwd()))
+    directory = Path(shell('mission_directory'))
     if command == 'list':
         listing(directory, '--all' in options, '--tsv' in options)
         return
@@ -545,8 +551,9 @@ def run(*words: str) -> None:
         if command == 'done':
             text = f'{mid} done: {args[1]}'
         mode = '--notice' if '--notice' in options else '--note'
-        result = subprocess.run([HERE / 'tmux-ask', '--from', author, mode, notify, text],
-                                env=dict(os.environ, TMUX_ASK_SKIP_AUTO_LOG='1'))
+        with defer_signals():
+            result = subprocess.run([HERE / 'tmux-ask', '--from', author, mode, notify, text],
+                                    env=dict(os.environ, TMUX_ASK_SKIP_AUTO_LOG='1'))
         if result.returncode:
             fail(f"mission saved, but notification to '{notify}' failed; retry the notification only")
 
@@ -556,16 +563,15 @@ def main(action: str, *args: str) -> None:
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
         signal.signal(signal.SIGINT, lambda *_: sys.exit(130))
         run(*args)
-    elif action == 'directory':
-        print(mission_directory(args[0]))
     elif action == '--limit':
         print(limit())
     elif action == 'usage':
         print(helpers(lines_of(read(Path(args[0])))), limit())
     elif action == 'counts':
         import json
+        maximum = parse_limit(os.environb.get(b'BOARD_HELPER_LIMIT', b''))
         for line in sys.stdin:
-            print(helpers(json.loads(line)), flush=True)
+            print(helpers(json.loads(line)), maximum, flush=True)
 
 
 if __name__ == '__main__':

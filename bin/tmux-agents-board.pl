@@ -11,7 +11,6 @@ use Storable qw(retrieve store);
 my ($here) = @ARGV;
 require "$here/tmux-agents-board-git.pl";
 use IPC::Open2;
-my $helper_limit=0+($ENV{BOARD_HELPER_LIMIT} // 5);
 my $mission_dir=$ENV{BOARD_MISSION_DIR} // '';
 (my $project=$mission_dir) =~ s{.*/}{};
 if ($project eq '') {
@@ -201,7 +200,7 @@ sub ordered_missions {
 }
 my @base=@data;
 # One counter per snapshot. Feed the exact log already read for JSON clients.
-my $counter=open2(my $counts, my $logs, 'python3', '-S', "$here/tmux_agents_mission.py", 'counts');
+my ($counter, $counts, $logs);
 for my $directory (@dirs) {
  $mission_dir=$directory;
  ($project=$directory) =~ s{.*/}{};
@@ -255,10 +254,10 @@ if (opendir my $dir, $mission_dir) {
   }
   @record{qw(latest done done_time)}=($latest,$done,$done_time);
   # Preserve the published raw log field for JSON clients.
+  $counter //= open2($counts, $logs, 'python3', '-S', "$here/tmux_agents_mission.py", 'counts');
   print {$logs} JSON::PP->new->ascii->encode(\@log),"\n";
   my $count=<$counts> // die "missing mission helper count\n";
-  $record{helpers}=0+$count;
-  $record{helper_limit}=$helper_limit;
+  @record{qw(helpers helper_limit)}=map { 0+$_ } split ' ', $count;
   $record{log}=\@log;
   $record{entries}=\@entries;
   $record{goal}//=''; $record{docs}=\@docs;
@@ -575,4 +574,4 @@ if (($ENV{BOARD_JSON}//0) == 1) {
  print JSON::PP->new->utf8->canonical->encode(JSON::PP->new->decode(decode('UTF-8',$json))),"\n";
 }
 
-close $logs; close $counts; waitpid($counter,0);
+if ($counter) { close $logs; close $counts; waitpid($counter,0); }

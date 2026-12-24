@@ -1,4 +1,7 @@
 """Mission transitions and compatibility with shell directory locks."""
+import os
+import signal
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,6 +46,31 @@ class MissionState(unittest.TestCase):
                 mission.update(self.path, 'me', kind='decision', body='lost')
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(list(self.root.iterdir()), [self.path])
+
+    def test_temporary_record_failure(self) -> None:
+        with patch('os.open', side_effect=PermissionError), self.assertRaises(SystemExit) as error:
+            mission.write(self.path, [], [('id', 'M1')])
+        self.assertEqual(str(error.exception), 'tmux-agents-mission: cannot create temporary record')
+
+    def test_signal_waits_for_dispatch(self) -> None:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(sig=sig):
+                completed = []
+                def child(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+                    os.kill(os.getpid(), sig)
+                    completed.append(True)
+                    return subprocess.CompletedProcess([], 0)
+
+                original = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
+                try:
+                    with patch.object(mission, 'run', side_effect=lambda: mission.deliver('stub')), \
+                            patch('subprocess.run', side_effect=child), self.assertRaises(SystemExit) as error:
+                        mission.main('run')
+                    self.assertEqual(error.exception.code, 128 + sig)
+                    self.assertEqual(completed, [True])
+                finally:
+                    for s, handler in original.items():
+                        signal.signal(s, handler)
 
     def test_nested_send_does_not_release_foreign_guard(self) -> None:
         guard = self.root / '.send-M1.lock'

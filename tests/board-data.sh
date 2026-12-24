@@ -249,17 +249,20 @@ for args,expected in [(['python3','-S',str(here/'bin/tmux_agents_mission.py'),'-
  assert result.returncode==0 and not result.stderr,result
  assert expected in result.stdout,result
 os.environ.pop('TEST_MISSING_SOCKET')
-# Board limit probe failure falls back to 5. Show counts in-process.
+# No mission-module processes for a snapshot with no mission records.
 import shutil
 real_python=shutil.which('python3')
 python_stub=tmp/'bin/python3'
-python_stub.write_text('#!/bin/sh\ncase "$2:$3" in */tmux_agents_mission.py:--limit) exit 1 ;; esac\nexec '+real_python+' "$@"\n')
+python_stub.write_text('#!/bin/sh\ncase "$2" in */tmux_agents_mission.py) echo "$3" >>"$MISSION_PROBES" ;; esac\nexec '+real_python+' "$@"\n')
 python_stub.chmod(0o755)
+probes=tmp/'mission-probes'
 try:
- result=subprocess.run([cli,'mission','show','M1','--from','claude-project-main'],cwd=repo,text=True,capture_output=True)
- assert result.returncode==0 and 'helpers 2/5' in result.stdout and not result.stderr,result
- result=subprocess.run([cli,'board','--json'],cwd=repo,text=True,capture_output=True)
- assert result.returncode==0 and '"helper_limit":5' in result.stdout and not result.stderr,result
+ env=dict(os.environ,MISSION_PROBES=str(probes),XDG_STATE_HOME=str(tmp/'empty-state'))
+ subprocess.run([cli,'board','--json'],cwd=repo,env=env,check=True,capture_output=True)
+ assert not probes.exists(),probes.read_text()
+ env['XDG_STATE_HOME']=os.environ['XDG_STATE_HOME']
+ subprocess.run([cli,'board','--json'],cwd=repo,env=env,check=True,capture_output=True)
+ assert probes.read_text().splitlines()==['counts']
 finally:
  python_stub.unlink()
 # Handwritten continuation records exercise consumers without mission allocation.

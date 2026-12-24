@@ -21,7 +21,7 @@ META = 'from_id to_id from_pane from_name to_pane to_name kind queued_at message
 @contextmanager
 def locked(path: Path, wait: bool = True, *, directory: bool = False) -> Iterator[None]:
     """Same stable inode and timeout as lib.sh with_lock."""
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o777 if directory else 0o700)
     # Mission writers (including older shell clients) coordinate via mkdir.
     if directory:
         for attempt in range(21):
@@ -52,10 +52,18 @@ def locked(path: Path, wait: bool = True, *, directory: bool = False) -> Iterato
         yield
 
 
+class TemporaryRecordError(OSError):
+    """Could not create the staging file for an atomic replacement."""
+
+
 def replace(path: Path, data: bytes, tmp: Optional[Path] = None) -> None:
     stage = (tmp or path.parent) / f'.{path.name}.{os.urandom(8).hex()}'
     try:
-        with os.fdopen(os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as out:
+        fd = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except OSError as error:
+        raise TemporaryRecordError(*error.args) from error
+    try:
+        with os.fdopen(fd, 'wb') as out:
             out.write(data)
         stage.replace(path)
     finally:
