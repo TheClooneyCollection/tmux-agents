@@ -23,12 +23,23 @@ CLI = BIN / 'tmux-agents'
 RUN = runpy.run_path(str(BIN / 'tmux-agents-run'))
 Terminal = RUN['Terminal']
 STUB = """
-import os, signal, sys, tty
+import os, select, signal, sys, tty
 tty.setraw(0)
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(23))
-signal.signal(signal.SIGWINCH, lambda *_: print(os.get_terminal_size().columns, flush=True))
+# A SIGWINCH arriving just before a blocking read can leave its Python
+# handler pending until the next keystroke. Queue it alongside input.
+events, writer = os.pipe()
+os.set_blocking(writer, False)
+signal.set_wakeup_fd(writer)
+signal.signal(signal.SIGWINCH, lambda *_: None)
 print('\\033[?2004h' + os.environ['TMUX_AGENTS_NAME'], os.environ['TMUX_AGENTS_SOCK'], flush=True)
 while True:
+    ready = select.select([events, 0], [], [])[0]
+    if events in ready:
+        os.read(events, 4096)
+        print(os.get_terminal_size().columns, flush=True)
+    if 0 not in ready:
+        continue
     data = os.read(0, 4096)
     if not data:
         break
@@ -58,14 +69,22 @@ class Relay(unittest.TestCase):
         env['TMUX_AGENTS_SOCK'] = str(sock)
         return child, master, slave, sock, env
 
-    def until(self, master, token):
+    def until(self, master, *tokens):
         buf = b''
-        while token not in buf:
-            self.assertTrue(select.select([master], [], [], 5)[0], buf)
+        while missing := [token for token in tokens if token not in buf]:
+            if not select.select([master], [], [], 5)[0]:
+                self.fail(f'timeout waiting for {missing!r}, received {buf!r}')
             data = os.read(master, 8192)
-            self.assertTrue(data, buf)
+            if not data:
+                self.fail(f'EOF waiting for {missing!r}, received {buf!r}')
             buf += data
         return buf
+
+    def test_until_reports_missing_resize(self):
+        with mock.patch.object(select, 'select', side_effect=[([0], [], []), ([], [], [])]), \
+                mock.patch.object(os, 'read', return_value=b'prefix'):
+            with self.assertRaisesRegex(AssertionError, "80.*prefix"):
+                self.until(0, b'prefix', b'80')
 
     def test_relay(self):
         child, fd, slave, sock, _ = self.start('receiver')

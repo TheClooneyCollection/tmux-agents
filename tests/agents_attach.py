@@ -138,9 +138,8 @@ os.write(1, b'answer=' + os.read(0, 32))
             self.assertIn(f'\033[?{mode}l'.encode(), reset)
         self.assertIn(b'\033[<u', reset)
         self.assertEqual(client.wait(4), 0)
-        output = self.until(local, b'80')
-        if b'prefix' not in output:
-            output += self.until(local, b'prefix')
+        # The echo and SIGWINCH report can arrive in either order or together.
+        output = self.until(local, b'prefix', b'80')
         self.assertNotIn(b'ignored', output)
 
     def test_watch(self):
