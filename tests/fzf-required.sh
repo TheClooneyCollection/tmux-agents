@@ -22,6 +22,20 @@ if PATH="$tmp/path" /bin/bash -c 'command -v fzf'; then echo 'FAIL: fzf leaked i
 # A failing tmux stub prevents installation from looking at any live server.
 printf '#!/bin/sh\nexit 1\n' >"$tmp/stubs/tmux"
 chmod +x "$tmp/stubs/tmux"
+for entry in install list; do
+  if [ "$entry" = install ]; then
+    set -- /bin/bash "$here/install.sh" --home "$tmp/home"
+  else
+    set -- "$here/bin/tmux-agents" --list
+  fi
+  status=0
+  PATH="$tmp/stubs:$tmp/path" "$@" >"$tmp/error" 2>&1 || status=$?
+  if [ "$status" != 1 ] || ! grep -Fq 'Python 3.9+ is required' "$tmp/error"; then
+    cat "$tmp/error"
+    exit 1
+  fi
+done
+ln -s "$(command -v python3)" "$tmp/path/python3"
 env PATH="$tmp/stubs:$tmp/path" HOME="$tmp/home" CODEX_HOME="$tmp/home/.codex" BIN_DIR="$tmp/home/bin" \
   /bin/bash "$here/install.sh" --home "$tmp/home" >"$tmp/install-output" 2>&1
 for text in 'fzf is required' 'brew install fzf' 'apt install fzf' 'Installation continues'; do

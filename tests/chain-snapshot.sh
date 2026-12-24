@@ -584,14 +584,16 @@ for mode in ('explicit', 'default', 'generic', 'failed'):
     args = [str(launcher), 'chain', str(tmp / 'project')]
     if mode != 'default':
         args += ['--profile', 'generic' if mode == 'generic' else 'A']
-    records_before = sorted(str(p) for p in Path(os.environ['XDG_STATE_HOME']).rglob('a*') if p.is_file())
+    # Registration happens before publication. Rollback removes session records
+    # immediately, while the next registry snapshot prunes stale pane IDs.
+    records_before = sorted(str(p) for p in Path(os.environ['XDG_STATE_HOME']).rglob('sessions/a*') if p.is_file())
     send(pane, shlex.join(forward + args) + '; echo $? > ' + shlex.quote(str(status)))
     if mode == 'failed':
         wait(status.exists)
         assert status.read_text().strip() != '0'
         assert not args_file.exists(), 'agent launched despite failed publication'
         assert not field(pane, '@agent_id') and not field(pane, '@agent')
-        assert records_before == sorted(str(p) for p in Path(os.environ['XDG_STATE_HOME']).rglob('a*') if p.is_file())
+        assert records_before == sorted(str(p) for p in Path(os.environ['XDG_STATE_HOME']).rglob('sessions/a*') if p.is_file())
         screen = tmux('capture-pane', '-p', '-S', '-', '-t', pane)
         assert 'could not publish chain profile' in screen
     else:

@@ -39,7 +39,7 @@ To choose agents and model arguments for each role, ask for the [tmux-agents-rol
 
 ### By hand
 
-Requires tmux 3.2+, Python 3.9+, bash and, for the agent list and command picker, fzf.
+Requires tmux 3.2+, Python 3.9+ (`python3` on `PATH`), bash and, for the agent list and command picker, fzf.
 
 ```sh
 git clone https://github.com/TheClooneyCollection/tmux-agents.git

@@ -87,6 +87,10 @@ if [ "$force" -eq 0 ] && [ -z "$sandbox_home" ]; then
     [ "$git_dir" = "$git_common_dir" ] || refuse 'checkout is a linked git worktree'
   fi
 fi
+require_python3
+python3 -S -c 'import sys; sys.exit(sys.version_info < (3, 9))' ||
+  die "Python 3.9+ is required (check python3 on PATH)"
+
 # Discover and validate every destination before linking or removing anything.
 codex_map=''
 resolve_codex_homes codex_map

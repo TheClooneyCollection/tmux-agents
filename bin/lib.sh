@@ -112,7 +112,12 @@ pane_alive() {
 # Only tmux-ask populates this, under the identity lock. Never inherit a
 # caller's lookup cache in a fresh delivery worker.
 unset ask_snapshot
+require_python3() {
+  command -v python3 >/dev/null 2>&1 || die "Python 3.9+ is required (python3 not found on PATH)"
+}
+
 agents_core() {
+  require_python3
   local lib="${BASH_SOURCE[0]}"
   python3 -S "${lib%/*}/tmux_agents_core.py" "$@"
 }

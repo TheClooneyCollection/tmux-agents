@@ -2,6 +2,10 @@
 # Browse agent panes: live preview, open hidden ones in a popup, jump, dismiss.
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
+. "$here/lib.sh"
+case "${1:-}" in
+  run|list|mcp|board|--list|--status|--chip) require_python3 ;;
+esac
 case "${1:-}" in
   run) shift; exec python3 -S "$here/tmux-agents-run" "$@" ;;
   list) exec python3 -S "$here/tmux_agents_core.py" names ;;
@@ -9,7 +13,6 @@ case "${1:-}" in
   resume) shift; exec "$here/tmux-agents-status" "$@" ;;
   status|role|ci|open|board|start|chain-config|chain-profile|main-sequence|chain|mission) subcommand="$1"; shift; exec "$here/tmux-agents-$subcommand" "$@" ;;
 esac
-. "$here/lib.sh"
 
 usage() {
   cat <<'EOF'

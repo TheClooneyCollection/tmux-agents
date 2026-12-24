@@ -179,7 +179,9 @@ sentinel.parent.mkdir(parents=True, exist_ok=True)
 sentinel.write_text('unrelated namespace record\n')
 for placement in ('outside', 'target'):
     windows_before = tmux('list-windows', '-a', '-F', '#{window_id}')
-    records_before = {str(p): p.read_bytes() for p in state.rglob('a*') if p.is_file()}
+    # Registration happens before publication. Rollback removes session records
+    # immediately, while the next registry snapshot prunes stale pane IDs.
+    records_before = {str(p): p.read_bytes() for p in state.rglob('sessions/a*') if p.is_file()}
     command = [str(copied / 'tmux-agents-start'), 'chain', str(project), '--profile', 'cold']
     if placement == 'target':
         command += ['--target', session]
@@ -187,8 +189,13 @@ for placement in ('outside', 'target'):
     assert result.returncode != 0 and not result.stdout, result
     assert 'could not publish' in result.stderr, result.stderr
     assert tmux('list-windows', '-a', '-F', '#{window_id}') == windows_before
-    actual_records = {str(p): p.read_bytes() for p in state.rglob('a*') if p.is_file()}
+    actual_records = {str(p): p.read_bytes() for p in state.rglob('sessions/a*') if p.is_file()}
     assert actual_records == records_before, (placement, set(actual_records) - set(records_before))
+    registry = state / 'tmux-agents' / env['TEST_SOCKET'] / 'registry'
+    subprocess.run(['python3', '-S', str(repo / 'bin/tmux_agents_core.py'), 'sync', str(registry)],
+                   env=env, check=True)
+    live = set(tmux('list-panes', '-a', '-F', '#{@agent_id}').splitlines())
+    assert {p.stem for p in registry.glob('a*.json')} <= live
     print('ok    parent rollback uses actual named socket namespace', placement)
 
 PY
