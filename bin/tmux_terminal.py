@@ -61,6 +61,18 @@ class Terminal:
             return
         self.cols, self.rows = cols, rows
         for grid in [self.grid] + ([self.main] if self.main is not None else []):
+            # Discard space below the cursor first, then scroll just enough
+            # to keep its row visible. Only the primary screen owns history.
+            y = self.y if grid is self.grid else self.main_cursor[1]
+            shift = max(0, y + 1 - rows)
+            if grid is self.main or self.main is None:
+                self.history.extend(grid[:shift])
+            if grid is self.grid:
+                self.y -= shift
+            else:
+                x, _, dim, origin = self.main_cursor
+                self.main_cursor = x, y-shift, dim, origin
+            del grid[:shift]
             del grid[rows:]
             grid.extend(self.blank() for _ in range(rows-len(grid)))
             for line in grid:
@@ -76,20 +88,20 @@ class Terminal:
         lo, hi = (self.top, self.bottom) if self.origin else (0, self.rows-1)
         self.y = max(lo, min(hi, y))
 
-    def scroll(self, start, n, down=False):
+    def scroll(self, start, n, down=False, *, history=False):
         for _ in range(min(n, self.bottom-start+1)):
             if down:
                 self.grid.pop(self.bottom)
                 self.grid.insert(start, self.blank())
             else:
                 old = self.grid.pop(start)
-                if not start and self.main is None:
+                if history and not start and self.main is None:
                     self.history.append(old)
                 self.grid.insert(self.bottom, self.blank())
 
     def index(self, reverse=False):
         if self.y == (self.top if reverse else self.bottom):
-            self.scroll(self.top, 1, reverse)
+            self.scroll(self.top, 1, reverse, history=True)
         else:
             self.y = min(self.rows-1, max(0, self.y + (-1 if reverse else 1)))
 
@@ -139,7 +151,7 @@ class Terminal:
         elif code == 2026:
             if not on:
                 self.sync_until = 0
-            elif not self.sync_until:
+            elif time.monotonic() >= self.sync_until:
                 self.sync_until = time.monotonic()+1
         elif code == 1048:
             self.save() if on else self.restore()
@@ -207,7 +219,7 @@ class Terminal:
                 self.top, self.bottom = n-1, bottom-1
                 self.move(0, 0)
         elif op in 'ST':
-            self.scroll(self.top, n, op == 'T')
+            self.scroll(self.top, n, op == 'T', history=True)
         elif op in 'LM' and self.top <= y <= self.bottom:
             self.scroll(y, n, op == 'L')
         elif op in 'JK' and k <= 2:

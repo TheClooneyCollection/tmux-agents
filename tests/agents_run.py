@@ -145,6 +145,13 @@ class Relay(unittest.TestCase):
             self.assertEqual(outputs, [conn])
             self.assertEqual(bytes(snapshots.clients[conn][1]), b'partial\n')
 
+    def test_prompt_hint(self):
+        snapshots = RUN['Snapshots']()
+        with socket.socket() as conn:
+            snapshots.clients[conn] = (13, b'S')
+            snapshots.prepare([], [], Terminal(), 10, 'claude', waiting_prompt=True)
+            self.assertIn(b'Waiting for an empty prompt.', bytes(snapshots.clients[conn][1]))
+
     def test_startup(self):
         stub = core.state_root() / 'claude'
         stub.parent.mkdir(parents=True, exist_ok=True)
@@ -157,21 +164,25 @@ os.write(1, 'Accessing workspace:\r\nYes, I trust this folder\r\n❯ '.encode())
 if os.read(0, 1) != b'!':
     os._exit(31)
 os.write(1, '\033[2J\033[H❯ \033[2mghost\r\033[2C'.encode())
-data = b''
-while not data.endswith(b'\r'):
+data = os.read(0, 4096)
+os.write(1, b'\033[2J\033[Hbusy')
+while data.count(b'\r') < 2:
     data += os.read(0, 4096)
 os.write(1, data)
 """
         env = dict(os.environ, TMUX_AGENTS_NAME='startup', TMUX_ASK_IDLE_SECS='0',
-                   TMUX_ASK_ENTER_DELAY='0')
+                   TMUX_ASK_ENTER_DELAY='0.15')
         child = subprocess.Popen([CLI, 'run', stub, sys.executable, '-c', code],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         self.addCleanup(child.kill)
         self.until(child.stdout.fileno(), '❯ '.encode())
         _, _, _, _, sender = self.start('starter', 'startup')
         subprocess.check_call([BIN / 'tmux-ask', 'startup', 'queued'], env=sender)
+        subprocess.check_call([BIN / 'tmux-ask', 'startup', 'second'], env=sender)
         self.assertIn(b'trust', subprocess.check_output([BIN / 'tmux-peek', 'startup'], env=sender))
-        self.assertIn(b'queued', child.communicate(b'!', timeout=5)[0])
+        output = child.communicate(b'!', timeout=5)[0]
+        self.assertIn(b'queued', output)
+        self.assertIn(b'second', output)
 
     def test_grandchild(self):
         read, write = os.pipe()

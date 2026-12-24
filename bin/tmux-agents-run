@@ -23,7 +23,7 @@ class Snapshots:
     def __init__(self):
         self.clients = {}
 
-    def prepare(self, inputs, outputs, terminal, now, kind):
+    def prepare(self, inputs, outputs, terminal, now, kind, waiting_prompt=False):
         deadline = None
         for conn, (expires, data) in list(self.clients.items()):
             if now >= expires:
@@ -40,6 +40,8 @@ class Snapshots:
                     text = terminal.screen(peek, peek)
                     if not peek and terminal.trust_dialog(kind):
                         text += '\nWaiting for folder trust confirmation.'
+                    elif not peek and waiting_prompt:
+                        text += '\nWaiting for an empty prompt.'
                     self.clients[conn] = expires, memoryview((text+'\n').encode())
                     outputs.append(conn)
             else:
@@ -147,7 +149,7 @@ def relay(pid, master, listener, root, agent, events):
         if keyboard and not current and len(outgoing) < 65536:
             inputs.append(0)
         outputs = [master] if outgoing else []
-        expiry = snapshots.prepare(inputs, outputs, terminal, now, agent['kind'])
+        expiry = snapshots.prepare(inputs, outputs, terminal, now, agent['kind'], waiting_prompt)
         if expiry is not None:
             deadline = expiry if deadline is None else min(deadline, expiry)
         # SIGCHLD wakes select. Also check before sleeping in case the child
@@ -188,7 +190,7 @@ def relay(pid, master, listener, root, agent, events):
             sys.stdout.buffer.write(data)
             sys.stdout.buffer.flush()
             (replies if current else outgoing).extend(terminal.observe(data, interactive))
-            if startup and waiting_prompt:
+            if waiting_prompt:
                 check = True
         if 0 in ready:
             data = os.read(0, 4096)
@@ -210,7 +212,7 @@ def relay(pid, master, listener, root, agent, events):
                 if startup and not terminal.ready(agent['kind']):
                     waiting_prompt = True
                     continue
-                startup = False
+                startup = waiting_prompt = False
                 current = messages[0]
                 outgoing.extend(terminal.frame(current['text']))
 

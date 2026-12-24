@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tty
 import unittest
+from unittest import mock
 
 if sys.argv[1] == 'stub':
     tty.setraw(0)
@@ -130,6 +131,37 @@ class Screen(unittest.TestCase):
         t.resize(7, 3)
         t.observe(b'\033[2J\033[Hredrawn')
         self.assertEqual(t.screen(), 'redrawn')
+
+    def test_delete_vs_scroll(self):
+        t = Terminal(8, 3)
+        t.observe(b'gone\r\nkept\r\nlast\033[H\033[M')
+        self.assertEqual(t.screen(True), 'kept\nlast')
+        t.observe(b'\033[S')
+        self.assertEqual(t.history[0].text().strip(), 'kept')
+
+    def test_shrink(self):
+        t = Terminal(8, 4)
+        t.observe(b'one\r\ntwo\r\nthree\r\nfour')
+        t.resize(8, 2)
+        self.assertEqual((t.y, t.screen()), (1, 'three\nfour'))
+        self.assertEqual(t.screen(True), 'one\ntwo\nthree\nfour')
+        t.observe(b'\033[?1049h\033[Halt\r\nnext')
+        t.resize(8, 1)
+        self.assertEqual(t.screen(True), 'next')
+        t.observe(b'\033[?1049l')
+        self.assertEqual(t.screen(), 'four')
+        self.assertEqual(t.screen(True), 'one\ntwo\nthree\nfour')
+
+    def test_sync_rearm(self):
+        t = Terminal()
+        with mock.patch('time.monotonic', return_value=10) as clock:
+            t.observe(b'\033[?2026h')
+            clock.return_value = 10.5
+            t.observe(b'\033[?2026h')
+            self.assertEqual(t.sync_until, 11)
+            clock.return_value = 12
+            t.observe(b'\033[?2026h')
+            self.assertEqual(t.sync_until, 13)
 
     def test_save_mode(self):
         # tmux 3.5a ignores standalone DEC 1048. Check VT semantics directly.
