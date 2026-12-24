@@ -8,7 +8,7 @@ The goal is to let an agent outside tmux join the same chain. Design only, revis
 
 ## Decision
 
-Every agent we launch has a shell. Keep the CLI and give `tmux-ask` two delivery adapters. It first writes each message to a maildir-style mailbox, renaming a file from `tmp/` into `new/` so a failed delivery can be retried. The recipient's registry address selects the adapter.
+Keep two terminal delivery adapters for `tmux-ask`. It first writes each message to a maildir-style mailbox, renaming a file from `tmp/` into `new/` so a failed delivery can be retried. The recipient's registry address selects the adapter.
 
 1. **tmux paste** keeps the current checks and delivery unchanged.
 2. **pty wrapper** (`tmux-agents run AGENT ...`) uses Python's `pty` module. It registers on startup, forwards raw terminal I/O, signals and resizes, accepts bracketed paste over a Unix socket and cleans up on exit. Owning the pty lets it wake an idle agent.
@@ -23,7 +23,7 @@ Build with the Python 3.9 standard library alone. Feed child output incrementall
 - Track pending wrap at the right margin so autowrap waits for the next printable character. Use `unicodedata` for wide/CJK cell widths and combining marks.
 - Parse and discard SGR, OSC and other modes. The wrapper separately tracks synchronized output (`?2026`) and defers reads until the frame closes.
 
-### Risks and tests
+### Emulator risks and tests
 
 Width differences and partial redraws can move or hide a prompt. Keep messages queued when the screen is incomplete or the prompt check fails.
 
@@ -45,6 +45,23 @@ After the emulator, add dtach-style `attach`. The wrapper sends a text and curso
   - Sockets in `/tmp/tmux-agents-$UID/run/<id>.sock` (mode 0700 directory). Not under XDG_STATE: unix socket paths are capped near 104 bytes on macOS and the state path can be long. The registry entry stores the real path.
 - A stale entry (dead pid) is removed on read, the same as a vanished pane today.
 
+### MCP server
+
+Expose the same file registry and mailbox over stdio using only the Python 3.9 standard library. Tools `register` and `whoami` bind and inspect the session identity. `send` uses the CLI's peer checks and mailbox-first path. `inbox` reads pending messages and accepts explicit acknowledgments by message ID. Reading leaves messages pending. The tool alone only receives when called and cannot wake an idle agent.
+
+#### Receive via push
+
+Based on documentation reviewed 2026-12-24, without live probes:
+
+- **Claude Code** uses [channels](https://code.claude.com/docs/en/channels) for a wake-up when enabled. The stdio server declares `capabilities.experimental['claude/channel']: {}`. On new mail, emit `notifications/claude/channel` with `{content, meta}` prompting an inbox read. Keys matching `^[A-Za-z0-9_]+$` become attributes on `<channel>`. Idle sessions wake. Busy sessions receive queued events together next turn. Notifications have no acknowledgment, so the mailbox remains authoritative. Read and acknowledge through `inbox`. A separate reply tool is optional for two-way channels.
+- **Codex** has no documented server-initiated wake path in its [MCP guide](https://developers.openai.com/codex/mcp/). Keep MCP pull-only and wake via tmux paste or the pty wrapper. Neither `list_changed` nor elicitation starts a turn. Codex elicitation claims remain unverified.
+
+For a custom [channel server](https://code.claude.com/docs/en/channels-reference), configure `.mcp.json` and launch `claude --dangerously-load-development-channels server:<name>` interactively. Expect confirmation dialogs. The hidden flags are ignored with `-p` or the SDK. `--channels` is for allowlisted plugins only. Use claude.ai or Console authentication. Bedrock, Vertex and Foundry are unsupported. Team, Enterprise and managed Console organizations need `channelsEnabled`.
+
+**Risks and tests.** Research preview flags and protocol support can change. The December findings report that servers negotiating `2026-07-28` fail to register as channels. Recheck the `MCP_PROTOCOL_NEGOTIATION=legacy` workaround before rollout. Keep terminal wake available when channels are disabled. With stub clients, test identity and peer checks, CLI/MCP mailbox interoperability, restart before ack, repeated ack, lost or duplicate nudges, busy-session batches and pull-only operation. Verify a notification never clears mail.
+
+The alternative [MCP events beta](https://code.claude.com/docs/en/mcp) requires `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1`, v2.1.345+, protocol `2026-07-28` and claude.ai sign-in. We exclude it because responses stop after 20 without a user message.
+
 ### Migration order
 
 Preserve tmux behavior and pass the existing suites at each step.
@@ -54,3 +71,4 @@ Preserve tmux behavior and pass the existing suites at each step.
 3. Add the file registry and passthrough `tmux-agents run` with an injection socket. Select the adapter by address. Keep deliveries requiring screen checks queued until step 4.
 4. Add the emulator, screen comparisons, peek, status and pre-delivery checks.
 5. Add read-only `attach`, then `attach --input`.
+6. With the mailbox and file registry in place, add MCP tools, then opt-in Claude Code channel wake-ups.
