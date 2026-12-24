@@ -457,7 +457,7 @@ def registrations(root, panes, name=None, peers=(), listener=None, kind='mcp'):
                 os.kill(int(record['pid']), 0)
                 if wrapped and not Path(address[5:]).is_socket():
                     raise ProcessLookupError
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 if wrapped and Path(address[5:]) == socket_dir() / (path.stem + '.sock'):
                     Path(address[5:]).unlink(missing_ok=True)
                 record.update(alive=False, peers=[], pid=None)

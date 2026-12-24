@@ -7,11 +7,14 @@ import pty
 import runpy
 import select
 import signal
+import socket
 import struct
 import subprocess
 import sys
 import termios
+import time
 import unittest
+from unittest import mock
 
 import tmux_agents_core as core
 
@@ -73,6 +76,7 @@ class Relay(unittest.TestCase):
         child.send_signal(signal.SIGWINCH)
         self.until(fd, b'101')
         _, _, _, _, sender = self.start('sender', 'receiver')
+        typed = time.monotonic()
         os.write(fd, b'\x01human')
         self.until(fd, b'\x01human')
         mid = subprocess.check_output([BIN / 'tmux-ask', '--from', 'sender', 'receiver', 'hello'],
@@ -80,6 +84,7 @@ class Relay(unittest.TestCase):
         box = core.state_root() / 'mailbox' / sock.stem
         self.assertIn(b'hello', (box / 'new' / (mid + '.msg')).read_bytes())
         paste = self.until(fd, b'\033[201~')
+        self.assertGreaterEqual(time.monotonic() - typed, 0.5)
         self.assertIn(b'\033[200~[request from sender', paste)
         os.write(fd, b'key')
         self.assertIn(b'\rkey', self.until(fd, b'key'))
@@ -113,6 +118,63 @@ class Relay(unittest.TestCase):
         result = subprocess.check_output([CLI, 'run', sys.executable, '-c', query],
                                          stdin=subprocess.DEVNULL, timeout=5)
         self.assertEqual(result, b'\033[6n\033[1;1R')
+
+    def test_frame_controls(self):
+        terminal = Terminal()
+        unsafe = 'one\033[201~\r\x03\t行\n\x1f'
+        clean = 'one[201~\t行\n'.encode()
+        self.assertEqual(terminal.frame(unsafe), clean)
+        terminal.paste = True
+        self.assertEqual(terminal.frame(unsafe), b'\033[200~' + clean + b'\033[201~')
+
+    def test_foreign_pid(self):
+        registry = core.state_root() / 'registry'
+        with core.locked(registry / '.lock'):
+            agent = core.registrations(registry, {}, 'foreign')
+            with mock.patch.object(os, 'kill', side_effect=PermissionError):
+                self.assertNotIn(agent, core.registrations(registry, {}))
+            new = core.registrations(registry, {}, 'foreign')
+            self.assertEqual(agent['agent_id'], new['agent_id'])
+
+    def test_queued_after_wake_failure(self):
+        registry = core.state_root() / 'registry'
+        with socket.socket(socket.AF_UNIX) as listener, core.locked(registry / '.lock'):
+            dest = core.registrations(registry, {}, 'sleeping', listener=listener)
+        # Closing the listener leaves the socket path and a live PID.
+        self.addCleanup(Path(dest['address'][5:]).unlink, missing_ok=True)
+        _, _, _, _, env = self.start('writer', 'sleeping')
+        result = subprocess.run([BIN / 'tmux-ask', 'sleeping', 'queued-body'],
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('queued', result.stderr)
+        mid = result.stdout.split()[1]
+        box = core.state_root() / 'mailbox' / dest['agent_id']
+        self.assertIn('queued-body', (box / 'new' / (mid + '.msg')).read_text())
+
+    def test_signaled_child(self):
+        code = 'import os, signal; os.kill(os.getpid(), signal.SIGKILL)'
+        result = subprocess.run([CLI, 'run', sys.executable, '-c', code],
+                                stdin=subprocess.DEVNULL, timeout=5)
+        self.assertEqual(result.returncode, 128 + signal.SIGKILL)
+
+    def test_unsafe_directory(self):
+        base = core.state_root() / 'unsafe'
+        directory = base / 'run'
+        directory.mkdir(parents=True)
+        directory.chmod(0o755)
+        with mock.patch.object(core, 'Path', return_value=base):
+            with self.assertRaisesRegex(PermissionError, 'unsafe socket directory'):
+                core.socket_dir()
+
+    def test_wrong_peer(self):
+        path = core.socket_dir() / ('test-' + str(os.getpid()) + '.sock')
+        with socket.socket(socket.AF_UNIX) as listener:
+            listener.bind(str(path))
+            self.addCleanup(path.unlink)
+            listener.listen()
+            with mock.patch.object(core, 'same_user', return_value=False):
+                with self.assertRaisesRegex(PermissionError, 'wrong socket owner'):
+                    core.wake('unix:' + str(path))
 
     def test_queries(self):
         terminal = Terminal()

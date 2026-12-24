@@ -58,9 +58,9 @@ TMUX_AGENTS_NAME=desk tmux-agents run claude
 TMUX_AGENTS_NAME=helper TMUX_AGENTS_MCP_PEERS=desk tmux-agents run codex
 ```
 
-The default name is the executable basename. The child inherits the registered name and socket. From helper, use `tmux-ask --from helper desk "Check the build"`. From desk, use `tmux-ask --reply helper "Passed"`. Wrapped recipients receive requests, replies and `--note` as terminal input. MCP send uses the same mailbox. Keep the agent at a trusted prompt. The wrapper cannot detect dialogs or attach to a running session.
+The default name is the executable basename. Set `TMUX_AGENTS_NAME` to a different name for a second instance of the same agent. The child inherits the registered name and socket. From helper, use `tmux-ask --from helper desk "Check the build"`. From desk, use `tmux-ask --reply helper "Passed"`. Wrapped recipients receive requests, replies and `--note` as terminal input. MCP send uses the same mailbox. Keep the agent at a trusted prompt. The wrapper cannot detect dialogs or attach to a running session.
 
-默认名称取自可执行文件名。子进程继承注册名和套接字路径。helper 可执行 `tmux-ask --from helper desk "Check the build"`，desk 可用 `tmux-ask --reply helper "Passed"` 回复。包装器会将请求、回复和 `--note` 送入终端。MCP send 共用同一邮箱。请确保当前是可信的输入提示。包装器无法识别对话框，也不支持附加到运行中的会话。
+默认名称取自可执行文件名。启动同一代理的第二个实例时，用 `TMUX_AGENTS_NAME` 指定不同的名字。子进程继承注册名和套接字路径。helper 可执行 `tmux-ask --from helper desk "Check the build"`，desk 可用 `tmux-ask --reply helper "Passed"` 回复。包装器会将请求、回复和 `--note` 送入终端。MCP send 共用同一邮箱。请确保当前是可信的输入提示。包装器无法识别对话框，也不支持附加到运行中的会话。
 
 Use `tmux-agents list` or `tmux-agents board` in the same namespace. Delivery waits for keyboard inactivity (`TMUX_ASK_IDLE_SECS`, default 8), then pastes and submits after `TMUX_ASK_ENTER_DELAY` seconds (default 0.5). Restart with the same name to recover pending mail. An interruption before acknowledgment can repeat a paste.
 

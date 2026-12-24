@@ -44,7 +44,8 @@ class Terminal:
         return b''.join(answers)
 
     def frame(self, text):
-        body = text.encode()
+        # A message cannot close the paste or submit it ahead of the relay.
+        body = re.sub(rb'[\x00-\x08\x0b-\x1f]', b'', text.encode())
         return b'\033[200~' + body + b'\033[201~' if self.paste else body
 
 
