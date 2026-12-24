@@ -2,6 +2,7 @@
 # Board dossier contract: mission metadata, history crew, local Git cache and caps.
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
+PYTHONPATH="$here/bin" python3 "$here/tests/board_model.py"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-board-data.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
@@ -211,7 +212,7 @@ for limit,expected in [('',5),('2',2),('1',1),('0',5),('bad',5),('05',5)]:
  label=f'interface (2/{expected} agents)'+(' full' if expected<=2 else '')
  assert label in board(),board()
  if expected==2:
-  coloured=subprocess.check_output(['perl',str(here/'bin/tmux-agents-board.pl'),str(here/'bin')],cwd=repo,text=True,env=dict(os.environ,BOARD_MISSION_DIR=str(tmp/'state/tmux-agents/missions/project'),BOARD_HELPER_LIMIT='2',BOARD_COLOR='1'))
+  coloured=subprocess.check_output(['python3','-S',str(here/'bin/tmux_agents_board.py')],cwd=repo,text=True,env=dict(os.environ,BOARD_MISSION_DIR=str(tmp/'state/tmux-agents/missions/project'),BOARD_HELPER_LIMIT='2',BOARD_COLOR='1'))
   assert '\x1b[1m (2/2 agents) full\x1b[0m' in coloured,coloured
  assert snapshot()['M2']['helpers']==0
 # Owner fallback supports older interfaces without role metadata or a mission tag.
@@ -262,7 +263,7 @@ try:
  assert not probes.exists(),probes.read_text()
  env['XDG_STATE_HOME']=os.environ['XDG_STATE_HOME']
  subprocess.run([cli,'board','--json'],cwd=repo,env=env,check=True,capture_output=True)
- assert probes.read_text().splitlines()==['counts']
+ assert not probes.exists(),probes.read_text()
 finally:
  python_stub.unlink()
 # Handwritten continuation records exercise consumers without mission allocation.

@@ -364,6 +364,38 @@ def snapshot(root: Path, projection: str = '', target: str = '',
         return rows, records
 
 
+def registry_rows(root: Path, action: str, projection: str) -> tuple[Rows, dict[str, Record]]:
+    with locked(root / '.lock'):
+        direct = root.parent.name == 'direct' and not os.getenv('TMUX')
+        rows, records = ([], {}) if direct else snapshot(root, projection, held=True)
+        if action in ('json', 'board', 'list', 'names'):
+            for r in registrations(root, records):
+                if not r['address'].startswith('unix:'):
+                    continue
+                aid = r['agent_id']
+                records[aid] = r
+                if projection:
+                    view = ['-'] * len(projection.split('\t'))
+                    view[:4] = ['P', aid, r['name'], '0']
+                    view[7:11] = ['direct', '-', clean(r['cwd']), 'direct']
+                    view[14], view[23], view[28] = aid, '0', '80'
+                    rows.append((aid, r, '\t'.join(view)))
+    return rows, records
+
+
+def projected_rows(root: Path, action: str, projection: str) -> Iterator[list[str]]:
+    rows, records = registry_rows(root, action, projection)
+    for pane, live, row in rows:
+        view = row.split('\t')
+        if pane in records:
+            for idx, key in COLUMNS.items():
+                fallback = '0' if idx in (21, 22) else '-' if idx < 15 else ''
+                view[idx] = live.get(key) or fallback
+            if action == 'board':
+                view[29:31] = [live['role'], live['mission']]
+        yield view
+
+
 def registry_cli(root: Path, action: str, *args: str) -> None:
     import json
     if action in ('set', 'unset'):
@@ -374,21 +406,11 @@ def registry_cli(root: Path, action: str, *args: str) -> None:
         links = any(k in ('@parent', '@peers', 'parent', 'peers') for k in args[1:])
         rows, records = snapshot(root, read=args[0], links=links)
     else:
-        with locked(root / '.lock'):
-            direct = root.parent.name == 'direct' and not os.getenv('TMUX')
-            rows, records = ([], {}) if direct else snapshot(root, projection, held=True)
-            if action in ('json', 'board', 'list', 'names'):
-                for r in registrations(root, records):
-                    if not r['address'].startswith('unix:'):
-                        continue
-                    aid = r['agent_id']
-                    records[aid] = r
-                    if projection:
-                        view = ['-'] * len(projection.split('\t'))
-                        view[:4] = ['P', aid, r['name'], '0']
-                        view[7:11] = ['direct', '-', clean(r['cwd']), 'direct']
-                        view[14], view[23], view[28] = aid, '0', '80'
-                        rows.append((aid, r, '\t'.join(view)))
+        if projection:
+            for view in projected_rows(root, action, projection):
+                print('\t'.join(view))
+            return
+        rows, records = registry_rows(root, action, projection)
     if action == 'names':
         for r in records.values():
             print(r['name'], r['kind'], clean(r['cwd']), sep='\t')
@@ -396,16 +418,7 @@ def registry_cli(root: Path, action: str, *args: str) -> None:
     if action == 'json':
         print(json.dumps(list(records.values())))
     for pane, live, row in rows:
-        if projection:
-            view = row.split('\t')
-            if pane in records:
-                for idx, key in COLUMNS.items():
-                    fallback = '0' if idx in (21, 22) else '-' if idx < 15 else ''
-                    view[idx] = live.get(key) or fallback
-                if action == 'board':
-                    view[29:31] = [live['role'], live['mission']]
-            print('\t'.join(view))
-        elif action == 'get' and pane == args[0]:
+        if action == 'get' and pane == args[0]:
             print('\t'.join(str(live.get(KEYS.get(k, k), '')) for k in args[1:]))
             return
         elif action == 'sweep':

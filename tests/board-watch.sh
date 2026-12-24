@@ -17,8 +17,9 @@ fi
 printf 'Unexpected tmux call: %s\n' "$*" >&2
 exit 1
 STUB
-cat > "$tmp/bin/tmux-agents-board.pl" <<'RENDER'
-use strict;
+cat > "$tmp/bin/tmux_agents_board.py" <<'RENDER'
+import os
+os.execlp('perl', 'perl', '-e', r'''use strict;
 use warnings;
 if ($ENV{TEST_FAIL} && -f $ENV{TEST_FAIL}) {
     unlink $ENV{TEST_FAIL};
@@ -49,6 +50,7 @@ if ($ENV{TEST_VIEWS}) {
 if ($ENV{TEST_TOGGLE}) {
     print $ENV{BOARD_ALL} eq '1' ? "M1 Earlier mission\n  ✓ Shipped earlier mission\n" : "… 1 earlier done: M1\n";
 }
+''')
 RENDER
 chmod +x "$tmp/bin/tmux"
 # Read the stubbed tmux frame rate instead of the direct-mode default.

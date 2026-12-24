@@ -585,6 +585,7 @@ initialized=false;responseData={view:'current',projects:[],start_project:'',proj
  import importlib.util
  import threading
  from urllib.parse import urlencode
+ sys.path.insert(0,str(Path(helper).parent))
  spec=importlib.util.spec_from_file_location('board_serve',helper)
  module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
  repo=tmp/'doc-repo';repo.mkdir();(repo/'docs').mkdir()
@@ -768,7 +769,7 @@ python=tmp/'bin/python3'
 # Gate Python startup on a test-owned FIFO. The PID marker proves the FIFO
 # writer opened; releasing the gate is an event, not a guessed startup sleep.
 python.write_text('#!/bin/sh\n'
-                  'case "$2" in */tmux_agents_core.py|*/tmux_agents_mission.py) exec '+shlex.quote(sys.executable)+' "$@" ;; esac\n'
+                  'case "$2" in */tmux_agents_core.py|*/tmux_agents_mission.py|*/tmux_agents_board.py) exec '+shlex.quote(sys.executable)+' "$@" ;; esac\n'
                   'printf "%s\\n" "$$" >"$SERVE_PID"\n'
                   'IFS= read -r go <"$SERVE_GATE"\n'
                   'exec '+shlex.quote(sys.executable)+' "$@"\n')
@@ -988,6 +989,7 @@ import sys
 sys.dont_write_bytecode=True
 import importlib.util,json,threading,time
 from pathlib import Path
+sys.path.insert(0,str(Path(sys.argv[1]).parent))
 spec=importlib.util.spec_from_file_location('serve',sys.argv[1]);serve=importlib.util.module_from_spec(spec);spec.loader.exec_module(serve)
 tmp=Path(sys.argv[2]);count=tmp/'runs';gate=tmp/'gate';stub=tmp/'cache-stub'
 stub.write_text('#!/usr/bin/env python3\nimport json,os,time\nopen(%r,"a").write("x")\nwhile os.path.exists(%r): time.sleep(0.05)\nif os.path.exists(%r): raise SystemExit(1)\nprint(json.dumps(dict(projects=[],n=len(open(%r).read()))))\n'%(str(count),str(gate),str(tmp/'boom'),str(count)));stub.chmod(0o755)

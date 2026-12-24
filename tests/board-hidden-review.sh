@@ -79,6 +79,7 @@ if case in ('all','documents'):
  (tmp/'alpha/review.md').write_text('# Registered historical document\n')
  record=mission('alpha',extra='doc=review.md\ndoc-root=repo:review.md\n')
  before=record.read_bytes()
+ sys.path.insert(0,str(here/"bin"))
  spec=importlib.util.spec_from_file_location('board_serve',here/'bin/tmux-agents-board-serve.py')
  web=importlib.util.module_from_spec(spec); spec.loader.exec_module(web)
  def document():

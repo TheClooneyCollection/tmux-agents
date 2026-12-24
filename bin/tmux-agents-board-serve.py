@@ -15,6 +15,8 @@ from pathlib import Path
 from socketserver import TCPServer
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
+from tmux_agents_board import web_view
+
 PAGE = r'''<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mission board</title>
@@ -480,19 +482,6 @@ theme.addEventListener('change',()=>{try{localStorage.setItem('board-theme',them
 </script></html>''')
 
 
-def mission_needs(mission, project):
-    def flatten(agents):
-        for agent in agents:
-            yield agent
-            yield from flatten(agent.get('children', []))
-    crew = mission.get('crew')
-    if not isinstance(crew, list):
-        crew = [a for a in flatten(project.get('agents', []))
-                if a.get('board_mission') == mission.get('id')]
-    return (mission.get('needs_you') is True or mission.get('status') == 'needs-decision'
-            or any(a.get('status') == 'needs you' for a in crew))
-
-
 class SnapshotUnavailable(Exception):
     pass
 
@@ -648,26 +637,7 @@ def make_handler(board_command):
                     if view == 'running':
                         wanted.append((('--running',), ttl))
                     values, taken, stale = cache.get_many(wanted)
-                    projects, current = values[0], values[1]
-                    data = dict(projects) if view != 'running' else dict(values[2])
-                    if view == 'current':
-                        names = [p['project'] for p in current['projects']][:1]
-                        boards = [p for p in projects['projects'] if p['project'] in names]
-                        # Only existing mission directories appear in --projects;
-                        # a start project without one keeps its own current board.
-                        data = dict(projects, view='current', projects=boards or current['projects'][:1])
-                    data['snapshot_time'] = int(taken)
-                    data['stale'] = stale
-                    data['start_project'] = next((p['project'] for p in current['projects']), '')
-                    data['project_index'] = [dict(project=p['project'],
-                        active=sum(m.get('status') != 'done' for m in p['missions']),
-                        needs_you=sum(mission_needs(m, p) for m in p['missions']))
-                        for p in projects['projects'] if p['missions']]
-                    data['projects_without_missions'] = sum(not p['missions'] for p in projects['projects'])
-                    if view == 'project':
-                        data['view'] = view
-                        data['projects'] = [p for p in projects['projects'] if p['project'] == name]
-                        data['known'] = bool(data['projects'])
+                    data = web_view(view, name, values, taken, stale)
                 except (SnapshotUnavailable, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
                     self.respond(503, b'{"error":"board snapshot unavailable"}', 'application/json')
                     return

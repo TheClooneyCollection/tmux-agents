@@ -210,7 +210,7 @@ folded=board()
 assert '✓ 2 done' in section(folded,'M3  '),folded
 assert '✓ 2 done' not in section(folded,'▸ pinned'),folded
 assert 'tagged80' not in folded and 'tagged81' not in folded,folded
-expanded=subprocess.check_output(['perl',str(Path(cli).with_name('tmux-agents-board.pl')),str(Path(cli).parent)],text=True,env=dict(__import__('os').environ,BOARD_SHOW_DONE='1',BOARD_MISSION_DIR=str(mission.parent)))
+expanded=subprocess.check_output(['python3','-S',str(Path(cli).with_name('tmux_agents_board.py'))],text=True,env=dict(__import__('os').environ,BOARD_SHOW_DONE='1',BOARD_MISSION_DIR=str(mission.parent)))
 assert expanded.count('tagged80  codex')==expanded.count('tagged81  codex')==1,expanded
 assert 'tagged80  codex' in section(expanded,'M3  '),expanded
 tagged_json=flat(json.loads(board('--json'))['projects'][0]['agents'])
@@ -246,7 +246,7 @@ assert 'owner  claude' not in last and 'tagged80' not in last,last
 all_done=json.loads(board('--json'))['projects'][0]
 assert [a['pane'] for a in flat(all_done['agents']) if a['keep_done'] and a['board_mission']=='M3']==['%2'],all_done
 # Show-done still reveals every row.
-shown=subprocess.check_output(['perl',str(Path(cli).with_name('tmux-agents-board.pl')),str(Path(cli).parent)],text=True,env=dict(__import__('os').environ,BOARD_SHOW_DONE='1',BOARD_MISSION_DIR=str(mission.parent)))
+shown=subprocess.check_output(['python3','-S',str(Path(cli).with_name('tmux_agents_board.py'))],text=True,env=dict(__import__('os').environ,BOARD_SHOW_DONE='1',BOARD_MISSION_DIR=str(mission.parent)))
 assert 'tagged80  codex' in shown and 'owner  claude' in shown,shown
 # Any non-done sibling restores ordinary folding, including user attention.
 for state in ['working','needs_you','idle']:
@@ -312,7 +312,7 @@ def render(width, colour, spin):
     rows=[r.split('\t') for r in (tmp/'panes').read_text().splitlines()]
     for row in rows: row[28]=str(width)
     (tmp/'panes').write_text('\n'.join('\t'.join(r) for r in rows)+'\n')
-    return subprocess.check_output(['perl', str(here/'tmux-agents-board.pl'), str(here)],
+    return subprocess.check_output(['python3','-S',str(here/'tmux_agents_board.py')],
         env=dict(env, BOARD_COLOR=str(colour), BOARD_SPIN=str(spin))).decode()
 for width in (2, 8, 24, 45, 140):
     plain=render(width, 0, 0)
@@ -355,7 +355,7 @@ assert '… 3 earlier done: M24, M23, M22' in s, s
 assert 'M20  Completed' in s and 'M21  Completed' in s, s
 assert s.count('⚠ owner gone (missing) · last: Latest decision')==5, s
 assert 'reopen:' not in s and 'not live' not in s, s
-coloured=subprocess.check_output(['perl', str(Path(cli).with_name('tmux-agents-board.pl')), str(Path(cli).parent)],
+coloured=subprocess.check_output(['python3','-S',str(Path(cli).with_name('tmux_agents_board.py'))],
     env=dict(os.environ, BOARD_MISSION_DIR=str(missions), BOARD_COLOR='1', BOARD_SPIN='0'), text=True)
 assert '\x1b[38;5;240m  ✓ Landed f7db584' in coloured, coloured
 assert '\x1b[1;30;48;5;214m  ⚠ owner gone (missing)' in coloured, coloured
@@ -497,7 +497,7 @@ for args in [('--projects',), ('--running',), ('--projects','--all'), ('--runnin
 assert '─' not in board() and '─' not in board('--all')
 import os,re
 for width in (2,15,45):
- text=subprocess.check_output(['perl',str(Path(cli).with_name('tmux-agents-board.pl')),str(Path(cli).parent)],
+ text=subprocess.check_output(['python3','-S',str(Path(cli).with_name('tmux_agents_board.py'))],
   env=dict(os.environ,BOARD_MISSION_DIR=str(root/'project'),BOARD_VIEW='projects',BOARD_COLUMNS=str(width),BOARD_COLOR='1'),text=True)
  assert text.count('\x1b[2m'+'─'*width+'\x1b[0m')==1,(width,text)
  assert all(len(line)<=width for line in re.sub(r'\x1b\[[0-9;]*m','',text).splitlines()),(width,text)
@@ -756,8 +756,8 @@ assert (result.returncode, result.stdout, result.stderr) == (0, expected+'\n', '
 # The renderer also handles an absent mission-directory environment value.
 renderer_env = dict(os.environ)
 renderer_env.pop('BOARD_MISSION_DIR', None)
-renderer = str(Path(sys.argv[1]).with_name('tmux-agents-board.pl'))
-result = subprocess.run(['perl', renderer, str(Path(renderer).parent)], env=renderer_env, text=True, capture_output=True)
+renderer = str(Path(sys.argv[1]).with_name('tmux_agents_board.py'))
+result = subprocess.run(['python3','-S',renderer], env=renderer_env, text=True, capture_output=True)
 assert (result.returncode, result.stdout, result.stderr) == (0, expected+'\n', ''), result
 for key, height in ((b'q', 8), (b'q', len(full)+1), (b'\x03', 40), (b'q', 0)):
     no_project = height == 0

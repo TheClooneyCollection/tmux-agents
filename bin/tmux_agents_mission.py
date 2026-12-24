@@ -78,18 +78,14 @@ def fields(lines: Sequence[str]) -> dict[str, str]:
 
 
 def classify(path: str, worktree: str) -> tuple[str, str]:
-    # Share the board's containment and home-relative path rules.
-    result = output('perl', '-MCwd', '-MFile::Basename', '-MFile::Spec', '-e', r'''
-        require $ARGV[0];
-        my $path=File::Spec->rel2abs(board_doc_expand_home($ARGV[1]));
-        die "document file not found: $path\n" unless -f $path;
-        my $repo=board_repo_root(Cwd::getcwd()) || Cwd::getcwd();
-        my $worktree=$ARGV[2] ? File::Spec->rel2abs($ARGV[2],$repo) : "";
-        my $doc=board_doc(Cwd::abs_path($path),"set",$repo,$worktree,0);
-        print "$doc->{root}:$doc->{path}";
-    ''', str(HERE / 'tmux-agents-board-git.pl'), path, worktree, failure=1)
-    root, _, path = result.partition(':')
-    return root, valid(path, '--doc')
+    from tmux_agents_board_git import document, expand, repo_root
+    absolute = expand(path).absolute()
+    if not absolute.is_file():
+        sys.exit(f'document file not found: {absolute}')
+    repo = repo_root(os.getcwd()) or os.getcwd()
+    result = document(str(absolute.resolve()), repo, os.path.join(repo, worktree) if worktree else '')
+    assert result is not None
+    return result[0], valid(result[1], '--doc')
 
 
 def write(path: Path, lines: list[str], edits: Edits, docs: Edits = ()) -> None:
@@ -567,11 +563,6 @@ def main(action: str, *args: str) -> None:
         print(limit())
     elif action == 'usage':
         print(helpers(lines_of(read(Path(args[0])))), limit())
-    elif action == 'counts':
-        import json
-        maximum = parse_limit(os.environb.get(b'BOARD_HELPER_LIMIT', b''))
-        for line in sys.stdin:
-            print(helpers(json.loads(line)), maximum, flush=True)
 
 
 if __name__ == '__main__':

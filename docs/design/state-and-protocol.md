@@ -4,7 +4,7 @@ Part of the [design notes](../../DESIGN.md).
 
 ## Mission records
 
-The [mission module](../../bin/tmux_agents_mission.py) shares project records across linked worktrees. Writers acquire the project’s `.lock` directory, atomically replace the key=value record, then append any TSV log entries. A dispatch keeps its `.send-ID.lock` directory while releasing the project lock before delivery, so the interface can log its own membership. The board passes each snapshot’s log lines to the same Python helper counter used by dispatch, spawn and show.
+The [mission module](../../bin/tmux_agents_mission.py) shares project records across linked worktrees. Writers acquire the project’s `.lock` directory, atomically replace the key=value record, then append any TSV log entries. A dispatch keeps its `.send-ID.lock` directory while releasing the project lock before delivery, so the interface can log its own membership. The [board model](../../bin/tmux_agents_board.py) reads the registry projection and counts helpers from each mission log in process, using the same counter as dispatch, spawn and show. The terminal passes the model to the list renderer. The web server collects CLI JSON in a subprocess so it can time out slow refreshes, then uses the same model for view selection and project counts.
 
 ## Registry and pane options
 

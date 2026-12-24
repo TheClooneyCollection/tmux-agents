@@ -593,7 +593,7 @@ printf 'spawned stub (%%99) as stub-%s-interface, hidden\n' "$malformed" > "$tmp
 check 'malformed UTF-8 produces no diagnostic' diff -u "$tmp/expected-malformed-stderr" "$tmp/malformed-stderr"
 # Notify uses a sibling executable; copy the command with a recording boundary.
 mkdir -p "$tmp/notify-bin"
-cp "$here/bin/tmux-agents" "$here/bin/tmux-agents-mission" "$here/bin/tmux_agents_core.py" "$here/bin/tmux_agents_mission.py" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux-agents-board-git.pl" "$tmp/notify-bin/"
+cp "$here/bin/tmux-agents" "$here/bin/tmux-agents-mission" "$here/bin/tmux_agents_core.py" "$here/bin/tmux_agents_mission.py" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux_agents_board_git.py" "$tmp/notify-bin/"
 export MISSION_NOTICE="$tmp/notice"
 cat > "$tmp/notify-bin/tmux-ask" <<'STUB'
 #!/bin/sh
