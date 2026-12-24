@@ -88,7 +88,7 @@ if [ "$force" -eq 0 ] && [ -z "$sandbox_home" ]; then
   fi
 fi
 require_python3
-python3 -S -c 'import sys; sys.exit(sys.version_info < (3, 9))' ||
+python3 -B -S -c 'import sys; sys.exit(sys.version_info < (3, 9))' ||
   die "Python 3.9+ is required (check python3 on PATH)"
 
 # Discover and validate every destination before linking or removing anything.
