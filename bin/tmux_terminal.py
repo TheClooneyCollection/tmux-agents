@@ -50,6 +50,7 @@ class Terminal:
         self.bottom = rows-1
         self.saved = (0, 0, False, False)
         self.dim = self.origin = self.paste = False
+        self.cursor_visible = True
         self.wrap = True
         self.sync_until = 0
 
@@ -146,6 +147,8 @@ class Terminal:
             self.move(0, 0)
         elif code == 7:
             self.wrap = on
+        elif code == 25:
+            self.cursor_visible = on
         elif code == 2004:
             self.paste = on
         elif code == 2026:
@@ -345,6 +348,7 @@ class Terminal:
     def repaint(self):
         """Paint visible cells and resume the live stream at this byte boundary."""
         parts = ['\033[0m\033[?6l\033[r\033[?7h\033[2J']
+        parts.append('\033[?25h' if self.cursor_visible else '\033[?25l')
         dim = False
         for y, row in enumerate(self.grid):
             parts.append(f'\033[{y+1};1H')

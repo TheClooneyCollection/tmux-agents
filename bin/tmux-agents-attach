@@ -23,10 +23,12 @@ def address(name):
 
 
 def relay(conn, control, events):
-    pending = bytearray(b'I' if control else b'A')
+    keyboard = os.isatty(0)
+    request = b'I' if keyboard and os.isatty(1) else b'i'
+    pending = bytearray(request if control else b'A')
 
     def resize():
-        if control and os.isatty(0):
+        if control and keyboard:
             cols, rows = os.get_terminal_size(0)
             if rows and cols:
                 pending.extend(struct.pack('!HH', rows, cols))
@@ -35,7 +37,7 @@ def relay(conn, control, events):
     conn.setblocking(False)
     while True:
         inputs = [events, conn]
-        if os.isatty(0) and len(pending) < 65536:
+        if keyboard and len(pending) < 65536:
             inputs.append(0)
         ready, writable, _ = select.select(inputs, [conn] if pending else [], [])
         if events in ready:
@@ -50,11 +52,18 @@ def relay(conn, control, events):
             sys.stdout.buffer.flush()
         if 0 in ready:
             data = os.read(0, 4096)
-            if not data or b'\035' in data:  # Ctrl-]
-                return
-            if control:
+            data, detach, _ = data.partition(b'\035')  # Ctrl-]
+            if control and data:
                 pending.extend(struct.pack('!HH', 0, len(data)))
                 pending.extend(data)
+            if detach or not data:
+                if pending:
+                    conn.settimeout(.2)
+                    try:
+                        conn.sendall(pending)
+                    except socket.timeout:
+                        pass
+                return
         if writable:
             del pending[:conn.send(pending)]
 
@@ -86,7 +95,8 @@ def main():
             if saved:
                 termios.tcsetattr(0, termios.TCSANOW, saved)
             if os.isatty(1):
-                os.write(1, b'\030\033[?2026l\033[?2004l\033[?25h\033[?7h\033[?6l\033[r\033[0m\033[?1049l')
+                os.write(1, b'\030\033[?2026l\033[?2004l\033[?1004l\033[?1000l\033[?1002l'
+                            b'\033[?1003l\033[?1006l\033[<u\033[?1l\033[?25h\033[?7h\033[?6l\033[r\033[0m\033[?1049l')
 
 
 if __name__ == '__main__':

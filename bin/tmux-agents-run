@@ -19,16 +19,18 @@ from tmux_terminal import Terminal
 
 
 class Streams:
-    """A watches, I takes control. Client frames are !HH rows/cols or 0/key length."""
+    """A watches, I takes tty control, i takes non-tty control. Client frames are !HH rows/cols or 0/key length."""
     def __init__(self):
         self.pending = {}
         self.owner = None
+        self.owner_tty = False
         self.frame = bytearray()
 
-    def add(self, conn, writable):
+    def add(self, conn, writable, tty=False):
         self.pending[conn] = None
         if writable:
             self.owner = conn
+            self.owner_tty = tty
             self.frame.clear()
 
     def drop(self, conn):
@@ -64,6 +66,17 @@ class Streams:
         # A slow observer must never stall the child or grow without bound.
         if len(buf) > 2**20:
             self.drop(conn)
+
+    def drain(self):
+        """Give all clients one shared exit budget, even if a reader stalls."""
+        deadline = time.monotonic() + .2
+        while True:
+            waiting = [conn for conn, buf in self.pending.items() if buf]
+            remaining = deadline - time.monotonic()
+            if not waiting or remaining <= 0:
+                return
+            for conn in select.select([], waiting, [], remaining)[1]:
+                self.flush(conn)
 
     def broadcast(self, data):
         for conn, buf in list(self.pending.items()):
@@ -156,9 +169,9 @@ class Snapshots:
             try:
                 if conn in ready:
                     request = conn.recv(1)
-                    if request in (b'A', b'I'):
+                    if request in (b'A', b'I', b'i'):
                         del self.clients[conn]
-                        self.streams.add(conn, request == b'I')
+                        self.streams.add(conn, request != b'A', request == b'I')
                         continue
                     if request in (b'P', b'S'):
                         self.clients[conn] = expires, request
@@ -273,7 +286,7 @@ def relay(pid, master, listener, root, agent, events):
                     except ProcessLookupError:
                         pass
         if status is not None and (master not in ready or remaining <= 0):
-            return status
+            break
         owner = streams.owner
         if snapshots.service(listener, ready, writable):
             check = True
@@ -284,16 +297,16 @@ def relay(pid, master, listener, root, agent, events):
             except OSError as error:
                 if error.errno != errno.EIO:
                     raise
-                return status
+                break
             if not data:
-                return status
+                break
             if status is not None:
                 # Bound the final drain even if a descendant keeps writing.
                 remaining -= len(data)
             sys.stdout.buffer.write(data)
             sys.stdout.buffer.flush()
             streams.broadcast(data)
-            answered = interactive or streams.pending.get(streams.owner) is not None
+            answered = interactive or (streams.owner_tty and streams.pending.get(streams.owner) is not None)
             (replies if current else outgoing).extend(terminal.observe(data, answered))
             if waiting_prompt:
                 check = True
@@ -323,6 +336,9 @@ def relay(pid, master, listener, root, agent, events):
                 startup = waiting_prompt = False
                 current = messages[0]
                 outgoing.extend(terminal.frame(current['text']))
+
+    streams.drain()
+    return status
 
 
 def restore_tty(saved):

@@ -6,6 +6,7 @@ import signal
 import socket
 import struct
 import subprocess
+import sys
 import termios
 import time
 import unittest
@@ -43,6 +44,20 @@ class Snapshot(unittest.TestCase):
             streams.service([a], [], None, None)
             self.assertIsNone(streams.owner)
             self.assertFalse(streams.pending)
+
+    def test_exit_drain_and_hidden_cursor(self):
+        streams = harness.RUN['Streams']()
+        terminal = harness.Terminal()
+        terminal.observe(b'\033[?25l')
+        a, b = socket.socketpair()
+        with a, b:
+            streams.add(a, False)
+            streams.prepare([], [], terminal, 0, True)
+            streams.drain()
+            self.assertIn(b'\033[?25l', b.recv(4096))
+            self.assertFalse(streams.pending[a])
+        terminal.observe(b'\033[?25h')
+        self.assertIn(b'\033[?25h', terminal.repaint())
 
     def test_frames(self):
         streams = harness.RUN['Streams']()
@@ -86,6 +101,47 @@ class Attach(unittest.TestCase):
 
     def size(self, slave, cols):
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, cols, 0, 0))
+
+    def test_headless_query_with_non_tty_owner(self):
+        stub = """
+import os, tty
+tty.setraw(0)
+os.write(1, b'ready')
+os.read(0, 1)
+os.write(1, b'\\033[6n')
+os.write(1, b'answer=' + os.read(0, 32))
+"""
+        env = dict(os.environ, TMUX_AGENTS_NAME='headless')
+        wrapper = subprocess.Popen([harness.CLI, 'run', sys.executable, '-c', stub],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        self.addCleanup(wrapper.communicate, timeout=4)
+        self.addCleanup(wrapper.terminate)
+        self.until(wrapper.stdout.fileno(), b'ready')
+        client = subprocess.Popen([harness.CLI, 'attach', '--input', 'headless'],
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        self.addCleanup(client.communicate, timeout=4)
+        self.addCleanup(client.terminate)
+        self.until(client.stdout.fileno(), b'ready')
+        os.write(wrapper.stdin.fileno(), b'x')
+        self.until(client.stdout.fileno(), b'answer=\033[1;6R')
+        self.assertEqual(wrapper.wait(4), 0)
+        self.assertEqual(client.wait(4), 0)
+
+    def test_detach_prefix_and_reset(self):
+        _, local, outer, _, _ = self.start('desk')
+        self.size(outer, 80)
+        client, fd, _ = self.attach(90)
+        self.until(local, b'90')
+        os.write(fd, b'prefix\035ignored')
+        reset = self.until(fd, b'\033[?1049l')
+        for mode in (1004, 1000, 1002, 1003, 1006, 1):
+            self.assertIn(f'\033[?{mode}l'.encode(), reset)
+        self.assertIn(b'\033[<u', reset)
+        self.assertEqual(client.wait(4), 0)
+        output = self.until(local, b'80')
+        if b'prefix' not in output:
+            output += self.until(local, b'prefix')
+        self.assertNotIn(b'ignored', output)
 
     def test_watch(self):
         wrapper, local, _, _, _ = self.start('desk')
