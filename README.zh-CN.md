@@ -39,7 +39,7 @@ Claude 和 Codex 支持完整功能；你的编程 agent 可以通过 tmux-agent
 
 ### 手动安装
 
-需要 tmux 3.2+、Python 3.9+（`PATH` 中可用的 `python3`） 和 bash；agent 列表与命令选择器还需要 fzf。
+需要 tmux 3.2+、Python 3.9+（`PATH` 中可用的 `python3`）和 bash；agent 列表与命令选择器还需要 fzf。
 
 ```sh
 git clone https://github.com/TheClooneyCollection/tmux-agents.git
