@@ -2,7 +2,7 @@
 
 ## Context
 
-Revised 2026-12-24. Let agents outside tmux join the same chain. Today pane options hold the registry. The board reads state reported by hooks and [turn events](../../bin/turn-state.sh). Peek and status can display screen text. Only startup and resume use [`chain_prompt_input`](../../bin/lib.sh) to check prompt readiness, including the prompt glyph, ghost text and trust dialogs.
+Revised 2026-12-24. Let agents outside tmux join the same chain. Pane options originally held the registry. The board reads state reported by hooks and [turn events](../../bin/turn-state.sh). Peek and status can display screen text. Only startup and resume use [`chain_prompt_input`](../../bin/lib.sh) to check prompt readiness, including the prompt glyph, ghost text and trust dialogs.
 
 Ordinary `tmux-ask` checks `user_busy`, `pane_in_mode`, queue order and pane identity without inspecting screen text. Preserve its load-buffer, paste-buffer and send-keys behavior.
 
@@ -12,11 +12,11 @@ Write mail first by renaming a message from `tmp/` into `new/`. Route by registr
 
 ### Registry and storage
 
-Share a Perl backend between the Bash helpers in `lib.sh` and direct Perl callers (`board.pl`, status, chain-profile and project-config). Provide atomic multi-key `agent_get`, `agent_set`, `agent_unset` and a bulk `agent_list` snapshot. Map native tmux fields and direct process metadata to common `alive`, `pid`, `kind`, `cwd` and `session` fields.
+Decided 2026-12-24. Use one [Python 3.9 standard library core](../../bin/tmux_agents_core.py) for the registry and mailbox. Bash is a thin CLI client. The board and picker request one bulk snapshot each. MCP and the pty wrapper can import the same module. Provide atomic multi-key `agent_get`, `agent_set`, `agent_unset` and a bulk `agent_list` snapshot. Map native tmux fields and direct process metadata to common `alive`, `pid`, `kind`, `cwd` and `session` fields.
 
 Under `$XDG_STATE_HOME/tmux-agents/<server>/` (tmux socket name or `direct`), key both stores by stable ID so renaming an agent preserves mail and relationships.
 
-- `registry/<agent_id>.json` holds agent_id, name, peers, role, mission, parent, member, state, address and process metadata. Store peers and the equivalent of `@parent` as agent IDs. Use the existing Perl `flock` helper on a stable lock file across read, modify and atomic replacement.
+- `registry/<agent_id>.json` holds agent_id, name, peers, role, mission, parent, member, state, address and process metadata. Store peers and the equivalent of `@parent` as agent IDs. Use Python `fcntl.flock` with the existing five-second blocking timeout on a stable lock file across read, modify and atomic replacement.
 - `mailbox/<agent_id>/{tmp,new,cur}/` holds each tmux body as `<epoch>-<pid>-<pane>.msg` and a same-stem `.meta` file. The adapter claims a body as `.sending` and keeps bounced mail as `.undelivered`.
 - Addresses are `tmux:%12` (live pane), `unix:/path` (live wrapper PID and socket) or `mailbox:<agent_id>` (MCP-only, live server PID). Discard stale registrations on lookup.
 
@@ -72,7 +72,7 @@ The alternative [MCP events beta](https://code.claude.com/docs/en/mcp) requires 
 
 ### Migration order
 
-Keep tmux-only installs Python-free and pass existing suites at each landing.
+Require Python 3.9+ for tmux installs from step 3a and pass existing suites at each landing.
 
 1. Introduce the registry API with a tmux backend and unchanged behavior.
 2. Write the mailbox first in `tmux-ask`, preserving tmux paste.
@@ -84,15 +84,15 @@ MCP tools and optional Claude Code channels depend on 3a. Land them before 3b.
 
 ## Open decisions
 
-Items marked decided record the user’s choices. The remaining questions are open.
+Items marked decided record the user’s choices. Provisional defaults apply where the reviewer made a recommendation. The remaining questions are open.
 
 - **Queue.** Decided 2026-12-24. Replace the temporary queue with the mailbox. Migrate in-flight files once.
 - **Step 1.** Decided 2026-12-24. Convert only the keys tmux-ask needs for steps 2 and 3. Measure before and after using tmux-agents-perf without load loops.
 - **Retention.** How long should delivered mail stay in `cur/`? It currently has no automatic expiry. Retained originals for `tmux-read` have a separate lifetime.
 - **Commands.** Which commands support direct agents first?
 - **Lifetime.** Should the wrapper stay in the foreground or run as a daemon?
-- **Peek parity.** How much history to retain? The reviewer suggests a bounded scrollback ring with a wrap flag per row.
-- **Duplicate delivery.** The reviewer recommends one wake path per agent, terminal when present and channel only for MCP-only agents. The inbox would hide messages marked as pasted.
+- **Peek parity.** (defaulted 2026-12-24, pending user review) How much history to retain? The reviewer suggests a bounded scrollback ring with a wrap flag per row.
+- **Duplicate delivery.** (defaulted 2026-12-24, pending user review) The reviewer recommends one wake path per agent, terminal when present and channel only for MCP-only agents. The inbox would hide messages marked as pasted.
 - **Channel payload.** Send a nudge followed by an inbox read, or put the body in channel content?
-- **Unattended spawn.** How should the development flag's confirmation dialogs be handled? The reviewer proposes gating the MCP step on a user-approved live probe at its start.
+- **Unattended spawn.** (defaulted 2026-12-24, pending user review) How should the development flag's confirmation dialogs be handled? The reviewer proposes gating the MCP step on a user-approved live probe at its start.
 - **Order.** Decided 2026-12-24. Steps 1 and 2, file registry, MCP and channels, wrapper, emulator, then attach.

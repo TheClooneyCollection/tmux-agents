@@ -2,9 +2,11 @@
 
 Part of the [design notes](../../DESIGN.md).
 
-## State lives on panes
+## Registry and pane options
 
-Live state uses tmux user options on the panes (`set-option -p`); session records and message metadata retain identity after panes close:
+The [Python core](../../bin/tmux_agents_core.py) stores live registrations in `${XDG_STATE_HOME:-~/.local/state}/tmux-agents/<socket>/registry/<agent_id>.json`. Parent and peer references use stable agent IDs. The tmux adapter translates them to pane IDs for existing callers. Each update takes an exclusive flock on `registry/.lock` through the snapshot, option changes and atomic record replacement. A new pane or process binding replaces stale metadata. Exit hooks and subsequent snapshots remove closed registrations while leaving mail and session history intact.
+
+The board, list and sender each read a batch of records. The adapter also imports changes made by older hooks since the last mirrored snapshot. Native tmux fields remain live, including copy mode and delivery-time identity checks. The following pane options support tmux formats and existing commands.
 
 | Option | Meaning |
 | --- | --- |

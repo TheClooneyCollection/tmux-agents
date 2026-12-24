@@ -521,6 +521,8 @@ else
   tmux set-option -p -t "$pane" @tracked 0
 fi
 
+
+registry sync
 refresh_labels
 launch_mode=new
 [ -z "$chain_resume" ] || launch_mode=resume

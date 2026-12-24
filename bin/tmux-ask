@@ -69,12 +69,6 @@ queue_info() {
   [ -n "$queued_at" ] || { queued_at="$(basename "$body")"; queued_at="${queued_at%%-*}"; }
 }
 
-write_meta() {
-  printf 'from_id=%s\nto_id=%s\nfrom_pane=%s\nfrom_name=%s\nto_pane=%s\nto_name=%s\nkind=%s\nqueued_at=%s\n' \
-    "$from_id" "$to_id" "$from_pane" "$from_name" "$to_pane" "$to_name" "$kind" "$queued_at" > "$1" || return 1
-  printf 'message_id=%s\n' "${message_id:-}" >> "$1"
-}
-
 queue_files() {
   find "$1" "${MAILBOX%/*/*}"/*/mailbox/*/new -type f \( -name '*.msg' -o -name '*.sending' -o -name '*.undelivered' \) 2>/dev/null | sort -t/ -k1 || true
 }
@@ -84,7 +78,7 @@ queue_files() {
 active_file=""
 cleanup() {
   if [ -n "$active_file" ] && [ -f "${active_file%.msg}.sending" ]; then
-    mv "${active_file%.msg}.sending" "$active_file" 2>/dev/null || true
+    agents_core mail release "$active_file" 2>/dev/null || true
   fi
 }
 trap cleanup EXIT
@@ -138,30 +132,15 @@ esac
 # Publish metadata before the body, so readers never see a partial message.
 # Keep the documented epoch-pid-pane filename, including batch retries.
 publish() {
-  local body="$1" stamp box="$MAILBOX/$to_id" tmp
-  valid_agent_id "$to_id" || return 1
-  while :; do
-    stamp="$(date +%s)"
-    file="$box/new/$stamp-$(printf '%06d' $$)-${to_pane#%}.msg"
-    [ -e "${file%.msg}.meta" ] || [ -e "$box/cur/${file##*/}" ] || break
-    sleep 1
-  done
-  (
-    umask 077
-    mkdir -p "$box"/{tmp,new,cur} || exit 1
-    tmp="$box/tmp/${file##*/}"
-    write_meta "$tmp.meta" || exit 1
-    printf '%s' "$body" > "$tmp" || exit 1
-    mv "$tmp.meta" "${file%.msg}.meta" || exit 1
-    mv "$tmp" "$file" || exit 1
-  )
+  file="$(printf '%s' "$1" | agents_core publish "$MAILBOX" "$from_id" "$to_id" \
+    "$from_pane" "$from_name" "$to_pane" "$to_name" "$kind" "$queued_at" "${message_id:-}")"
 }
 
 bounce() {
   local source="$1" reason="${2:-is gone}" kept sender text reopen
   kept="${source%.msg}.undelivered"
   queue_info "$source"
-  mv "$source" "$kept" || return 1
+  agents_core mail bounce "$source" || return 1
   sender=""
   if [ -n "$from_id" ]; then sender="$(find_pane_by_id "$from_id")"; fi
   text="your ${kind:-message} to ${to_name:-$to_pane} wasn't delivered: ${to_name:-$to_pane} $reason. The text is kept at $kept."
@@ -188,7 +167,7 @@ try_delivery() {
 }
 
 try_delivery_locked() {
-  local peer="$1" source="$2" kick="${3:-0}" older sending restored
+  local peer="$1" source="$2" kick="${3:-0}" older sending
   # A pre-upgrade worker can invoke the new --attempt with a legacy path.
   # We already hold this pane lock. The imported body gets a fresh worker.
   if [ "${source%/*}" = "$QUEUE_DIR" ]; then
@@ -199,9 +178,8 @@ try_delivery_locked() {
   # Holding the kernel lock proves no active paste owns these .sending files.
   for sending in "${source%/*}"/*-"${peer#%}".sending "${source%/*}"/*-"${peer#%}".msg.sending; do
     [ -f "$sending" ] || continue
-    restored="${sending%.sending}"; restored="${restored%.msg}.msg"
-    [ ! -e "$restored" ] || continue
-    mv "$sending" "$restored" || return 1
+    agents_core mail recover "$source" || return 1
+    break
   done
   [ -f "$source" ] || return 0
   queue_info "$source"
@@ -224,11 +202,9 @@ try_delivery_locked() {
   fi
   sending="${source%.msg}.sending"
   active_file="$source"
-  if ! mv "$source" "$sending"; then return 1; fi
+  if ! agents_core mail claim "$source"; then return 1; fi
   if deliver "$peer" "$(cat "$sending")"; then
-    local cur="${source%/new/*}/cur/${source##*/}"
-    mv "$sending" "$cur" || return 1
-    mv "${source%.msg}.meta" "${cur%.msg}.meta" || true
+    agents_core mail ack "$source" || return 1
     if [ "$kind" = request ] && [ -n "$from_id" ]; then
       agent_set "$peer" @last_requester "$from_id"
     fi
@@ -388,7 +364,7 @@ if [ "${1:-}" = --retry-locked ]; then
     [ -f "$source" ] || continue
     to_pane="$receiver"
     publish "$(cat "$source")"
-    rm -f "$source" "${source%.undelivered}.meta"
+    agents_core mail retire "$source"
 
     if try_delivery "$receiver" "$file"; then
       printf 'retried: %s\n' "$source"
@@ -581,7 +557,7 @@ require_agent_pane "$self"
 if [ "${TMUX_ASK_IDENTITY_LOCKED:-}" != 1 ]; then
   ensure_agent_ids
   migrate_turn_state
-  if [ -z "$(agent_get "$self" @agent)" ]; then
+  if [ -z "$(pane_name "$self")" ]; then
     trusted_pane || die "this pane has no name; run tmux-connect first, or pass --from <your name>"
     auto_name "$self" >/dev/null
   fi
@@ -594,6 +570,7 @@ if [ "${TMUX_ASK_IDENTITY_LOCKED:-}" != 1 ]; then
   identity_lock_fd "$identity_path" shared 9
   export TMUX_ASK_IDENTITY_LOCKED=1
 fi
+ask_snapshot="$(registry ask)"
 # Names may have changed while acquiring the lock. Resolve the sender again
 # under the same lock as recipient lookup and publication.
 self="$(self_pane)"

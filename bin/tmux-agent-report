@@ -331,6 +331,6 @@ esac
 text="$*"
 [ -n "$text" ] || { usage >&2; exit 1; }
 text="$(printf '%s' "$text" | tr '\n\t' '  ' | cut -c1-60)"
-tmux set-option -p -t "$pane" @activity "$text"
+agent_set "$pane" @activity "$text"
 turn_progress "$pane"
 echo "reported: $text"

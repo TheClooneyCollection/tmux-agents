@@ -119,4 +119,6 @@ else
   if [ "$keep_children" -eq 1 ]; then panes="$pane"; else panes="$(pane_subtree "$pane")"; fi
   for pane in $panes; do close_pane "$pane"; done
 fi
+registry sync
+
 refresh_labels

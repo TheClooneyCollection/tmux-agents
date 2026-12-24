@@ -27,7 +27,10 @@ my @fields = ('P', '#{pane_id}', '#{?@agent,#{@agent},-}', '#{pane_dead}',
  '#{@state_since}', '#{@worked}', '#{@last_turn}', '#{@turns}', '#{@turn_start}', '#{@started}',
  '#{?@member,#{@member},0}', '#{?@tracked,#{@tracked},0}', '#{?@shell,#{@shell},0}',
  '-', '-', '-', '-', '#{pane_width}', '#{@role}', '#{@mission}');
-open my $tmux, '-|', 'tmux', 'list-panes', '-a', '-F', join("\t", @fields) or die "tmux: $!\n";
+my $registry_socket = (split /,/, $ENV{TMUX} || 'default')[0];
+$registry_socket =~ s{.*/}{};
+my $registry = ($ENV{XDG_STATE_HOME} || "$ENV{HOME}/.local/state")."/tmux-agents/$registry_socket/registry";
+open my $tmux, '-|', 'python3', '-S', "$here/tmux_agents_core.py", 'board', $registry, join("\t", @fields) or die "tmux: $!\n";
 my @rows;
 while (<$tmux>) { chomp; push @rows, [split /\t/, $_, -1]; }
 close $tmux or die "tmux-agents board: cannot read pane snapshot\n";

@@ -1,6 +1,6 @@
 # Shared helpers for the tmux-* agent pairing scripts. Sourced, not executed.
 #
-# State lives on the panes themselves as tmux user options:
+# Registry records mirror these tmux user options for formats and legacy readers:
 #   @agent  this pane's name (unique across the tmux server)
 #   @peers  space-separated pane ids this pane is connected to
 # Pane ids (%12) survive pane moves, and the options vanish with the pane.
@@ -109,31 +109,45 @@ pane_alive() {
   printf '%s\n' "$panes" | grep -qx -- "$1"
 }
 
-# Registry access for delivery. Read one tab-separated snapshot or submit
-# all option/value pairs in one tmux command list.
-agent_get() {
-  local pane="$1" key format=""
-  shift
-  for key in "$@"; do
-    format="${format:+$format$'\t'}#{${key}}"
-  done
-  # Identity queries race pane exit, like pane_name and pane_agent_id.
-  case "$1" in
-    @agent|@agent_id) tmux display-message -p -t "$pane" "$format" 2>/dev/null ;;
-    *) tmux display-message -p -t "$pane" "$format" ;;
-  esac
+# Only tmux-ask populates this, under the identity lock. Never inherit a
+# caller's lookup cache in a fresh delivery worker.
+unset ask_snapshot
+agents_core() {
+  local lib="${BASH_SOURCE[0]}"
+  python3 -S "${lib%/*}/tmux_agents_core.py" "$@"
 }
 
-agent_set() {
-  local pane="$1" args=()
+registry() {
+  local action="$1" sessions
   shift
-  while [ "$#" -ge 2 ]; do
-    if [ "${#args[@]}" -gt 0 ]; then args+=(';'); fi
-    args+=(set-option -p -t "$pane" "$1" "$2")
-    shift 2
-  done
-  [ "$#" = 0 ] && [ "${#args[@]}" -gt 0 ] || return 1
-  tmux "${args[@]}"
+  sessions="$(sessions_dir)"
+  agents_core "$action" "${sessions%/sessions}/registry" "$@"
+}
+
+agent_list() { registry json; }
+agent_set() { registry set "$@"; }
+agent_unset() { registry unset "$@"; }
+agent_get() {
+  local p id name mission requester peers
+  case "$2:$#" in
+    pane_in_mode:2|@shell:2)
+      tmux display-message -p -t "$1" "#{$2}" 2>/dev/null
+      return ;;
+  esac
+  if [ -n "${ask_snapshot:-}" ] && [ "$#" = 2 ]; then
+    while IFS='|' read -r p id name mission requester peers; do
+      [ "$p" = "$1" ] || continue
+      case "$2" in
+        @agent_id) printf '%s' "$id"; return ;;
+        @agent) printf '%s' "$name"; return ;;
+        @mission) printf '%s' "$mission"; return ;;
+        @last_requester) printf '%s' "$requester"; return ;;
+        @peers) printf '%s' "$peers"; return ;;
+      esac
+    done <<<"$ask_snapshot"
+  fi
+  if [ "$2:$#" = @agent_id:2 ]; then pane_agent_id "$1"; return; fi
+  registry get "$@"
 }
 
 pane_name() {
@@ -289,6 +303,13 @@ pane_location() {
 
 # Print the id of the pane named $1, if any.
 find_pane() {
+  local p _id name _rest
+  if [ -n "${ask_snapshot:-}" ]; then
+    while IFS='|' read -r p _id name _rest; do
+      if [ "$name" = "$1" ]; then printf '%s\n' "$p"; return; fi
+    done <<<"$ask_snapshot"
+    return 0
+  fi
   tmux list-panes -a -F '#{pane_id} #{@agent}' | awk -v n="$1" '$2 == n { print $1; exit }'
 }
 
@@ -598,13 +619,14 @@ set_name() {
   fi
   ensure_agent_ids || return 1
   ensure_agent_id "$1" >/dev/null || return 1
-  tmux set-option -p -t "$1" @agent "$2"
+  agent_set "$1" @agent "$2"
 }
 
 # Print live peer ids of pane $1, one per line, pruning dead ones.
 get_peers() {
   local raw id live=""
-  raw="$(tmux display-message -p -t "$1" '#{@peers}' 2>/dev/null)"
+  if [ -n "${ask_snapshot:-}" ]; then raw="$(agent_get "$1" @peers)"
+  else raw="$(tmux display-message -p -t "$1" '#{@peers}' 2>/dev/null)"; fi
   for id in $raw; do
     if pane_alive "$id" && [ "$(tmux show-options -pqv -t "$id" @shell)" != 1 ] &&
         [ "$(tmux show-options -pqv -t "$1" @shell)" != 1 ]; then
@@ -620,9 +642,9 @@ get_peers() {
 
 set_peers() {
   if [ -n "$2" ]; then
-    tmux set-option -p -t "$1" @peers "$2"
+    agent_set "$1" @peers "$2"
   else
-    tmux set-option -pu -t "$1" @peers 2>/dev/null || true
+    agent_unset "$1" @peers 2>/dev/null || true
   fi
 }
 
@@ -1063,10 +1085,10 @@ agent_start_work() { _agent_work "$1" spawn "$2" "${3:-}"; }
 
 _agent_work() {
   [ "$(tmux show-option -pqv -t "$1" @shell)" != 1 ] || return 0
-  local d
+  local d changed
   d="$(sessions_dir)"
   mkdir -p "$d"
-  perl -MFcntl=:flock -e '
+  changed="$(perl -MFcntl=:flock -e '
     use strict; use warnings;
     my ($dir, $pane, $op, $value, $now, $identity, $kind) = @ARGV;
     die "invalid pane" unless $pane =~ /^%[0-9]+$/;
@@ -1186,6 +1208,7 @@ _agent_work() {
       push @cmd, $v{$key} if length($v{$key} // "");
     }
     system("tmux", @cmd) == 0 or die "accounting update failed" if @cmd;
+    print "changed" if @cmd;
     # Persist timing transitions in this same process. Repeated reports do not
     # rewrite unchanged counters; initial/restore checkpoints also bind pane ID.
     my $persist = $op =~ /^(save|spawn|checkpoint|restore)$/;
@@ -1222,7 +1245,10 @@ _agent_work() {
       print $out "$_=$r{$_}\n" for sort keys %r;
       close($out) or die "$!"; rename($tmp, "$dir/$id") or die "$!";
     }
-  ' "$d" "$1" "$2" "$3" "$4" "${5:-}" "${6:-}"
+  ' "$d" "$1" "$2" "$3" "$4" "${5:-}" "${6:-}")" || return 1
+  # Spawn/restore owners publish once after all launch options are ready.
+  case "$2" in spawn|restore) return 0 ;; save) changed=1 ;; esac
+  [ -z "$changed" ] || registry sync
 }
 
 # Takeover and exit share state cleanup; only takeover retains connections.
@@ -1242,6 +1268,7 @@ clear_agent() {
     case "$key" in agent|peers|peer_names) [ "$keep_connections" != 1 ] || continue ;; esac
     tmux set-option -pu -t "$pane" "@$key" 2>/dev/null || true
   done
+  registry sync
   refresh_labels
 }
 
@@ -1403,7 +1430,7 @@ _rename_agent_locked() {
   aid="$(_ensure_agent_id_locked "$pane")" || return 1
   dir="$(sessions_dir)"
   if [ -f "$dir/$aid" ]; then record_set "$aid" name "$new" || return 1; fi
-  tmux set-option -p -t "$pane" @agent "$new" || return 1
+  agent_set "$pane" @agent "$new" || return 1
   refresh_labels || return 1
   printf '%s\n' "$old"
 }
@@ -1618,12 +1645,15 @@ resolve_codex_homes() {
 # Hooks after removal cannot read the removed panes. Close their records using
 # one snapshot, retaining checkpointed work without guessing the lost interval.
 agent_sweep_closed() {
-  local d
+  local d lib="${BASH_SOURCE[0]}"
   d="$(sessions_dir)"
-  [ -d "$d" ] || return 0
+  if [ ! -d "$d" ]; then
+    [ ! -d "${d%/sessions}/registry" ] || registry sync
+    return 0
+  fi
   perl -MFcntl=:flock -e '
     use strict; use warnings;
-    my ($dir) = @ARGV;
+    my ($dir, $core, $registry) = @ARGV;
     sub read_record {
       my ($file) = @_; my %r;
       if (open(my $in, "<", $file)) {
@@ -1644,8 +1674,8 @@ agent_sweep_closed() {
       $candidate{$id}=$r{pane};
     }
     closedir $dh;
-    exit 0 unless %candidate;
-    open(my $panes, "-|", "tmux", "list-panes", "-a", "-F", "#{pane_id}") or die "$!";
+    exit 0 unless %candidate || -d $registry;
+    open(my $panes, "-|", "python3", "-S", $core, "sweep", $registry) or die "$!";
     my %live; while (<$panes>) { chomp; $live{$_}=1 }
     close($panes) or exit 0; # A failed query is not evidence of disappearance.
     my $now=time;
@@ -1666,7 +1696,7 @@ agent_sweep_closed() {
       close($out) or die "$!";
       rename($tmp,"$dir/$id") or die "$!";
     }
-  ' "$d"
+  ' "$d" "${lib%/*}/tmux_agents_core.py" "${d%/sessions}/registry"
 }
 
 codex_home_for() {
@@ -2079,60 +2109,7 @@ mailbox_import() {
   local queue="$1" root="$2" restart="$3" f pane relative
   for f in "$queue"/*.msg "$queue"/*.sending "$queue"/*.undelivered; do
     [ -f "$f" ] || continue
-    # Perl interpolates the fields below.
-    # shellcheck disable=SC2016
-    with_lock "$queue/.import.lock" --blocking perl -MFcntl=:flock -MFile::Path=make_path -MFile::Copy=copy -e '
-      use strict;
-      use warnings;
-      umask 0077;
-      my ($q, $root, $held) = @ARGV;
-      opendir(my $dir, $q) or die $!;
-      my $import = sub {
-        my ($name) = @_;
-        return unless $name =~ /^([\w.-]+?)\.(msg|(?:msg\.)?sending|undelivered)$/;
-        my ($stem, $state) = ($1, $2);
-        my $body = "$q/$name";
-        my $meta = "$q/$stem.meta";
-        return unless -f $body && -f $meta;
-        open(my $fh, "<", $meta) or return;
-        my %fields = map { chomp; split /=/, $_, 2 } grep { /^(to_id|to_pane)=/ } <$fh>;
-        my $id = $fields{to_id} // "";
-        return unless $id =~ /^a[0-9a-f]{12}$/;
-        my ($pane) = ($fields{to_pane} // "") =~ /^%(\d+)$/;
-        ($pane) = $stem =~ /-(\d+)$/ unless defined $pane;
-        return unless defined($pane) || $state eq "undelivered";
-        my $lock;
-        if (defined($pane) && $held ne "%$pane") {
-          open($lock, ">>", "$q/.pane-$pane.lock") or die $!;
-          flock($lock, LOCK_EX | LOCK_NB) or return;
-        }
-        return unless -f $body;
-        my $box = "$root/$id";
-        make_path(map { "$box/$_" } qw(tmp new cur));
-        $state = "msg" if $state =~ /sending$/;
-        my $dst = "$box/new/$stem";
-        # Never discard a different message on a filename collision.
-        return if -e "$box/cur/$stem.msg" || -e "$dst.sending";
-        if (-e "$dst.$state") {
-          require File::Compare;
-          return if File::Compare::compare($body, "$dst.$state")
-               || File::Compare::compare($meta, "$dst.meta");
-        }
-        unless (-e "$dst.$state") {
-          copy($meta, "$box/tmp/$stem.meta") or die $!;
-          copy($body, "$box/tmp/$stem.msg") or die $!;
-          rename("$box/tmp/$stem.meta", "$dst.meta") or die $!;
-          rename("$box/tmp/$stem.msg", "$dst.$state") or die $!;
-        }
-        unlink($body) or die $!;
-        unlink($meta) or die $!;
-        print "%$pane\t$id/new/$stem.msg\n" if $state eq "msg";
-      };
-      for my $name (sort readdir($dir)) {
-        eval { $import->($name) };
-        warn "tmux-ask: cannot import $q/$name: $@" if $@;
-      }
-    ' "$queue" "$root" "${4:-}" | while IFS=$'\t' read -r pane relative; do
+    agents_core import "$queue" "$root" "${4:-}" | while IFS=$'\t' read -r pane relative; do
       # The old worker will exit when its /tmp body disappears.
       "$restart" "$pane" "$root/$relative" || printf 'notice retained at %s\n' "$root/$relative" >&2
     done || printf 'tmux-ask: could not finish importing %s\n' "$queue" >&2

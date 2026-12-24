@@ -4,6 +4,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$here"
 command -v shellcheck >/dev/null || { echo 'ERROR: shellcheck is required' >&2; exit 1; }
+python3 -m py_compile bin/tmux_agents_core.py
 files=(install.sh)
 while IFS= read -r -d '' file; do
   case "$file" in

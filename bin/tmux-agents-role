@@ -66,5 +66,5 @@ if [ -z "$(record_get "$agent_id" kind)" ]; then
     printf 'agent kind could not be detected; tracking initialized without kind\n' >&2
   fi
 fi
-tmux set-option -p -t "$pane" @role "$role"
+agent_set "$pane" @role "$role"
 printf 'role: %s (pane %s)\n' "$role" "$pane"

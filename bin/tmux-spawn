@@ -631,6 +631,7 @@ if [ -n "$resume$resume_id" ]; then
   saved_mission="$(record_get "$resume_id" mission)"
   [ -z "$saved_mission" ] || tmux set-option -p -t "$pane" @mission "$saved_mission"
   agent_restore_work "$pane" "$resume_id"
+  registry sync
   record_set "$resume_id" name "$resume"
   record_set "$resume_id" closed ""
   if [ -n "$parent" ]; then
@@ -903,6 +904,8 @@ fi
 if [ -n "$mission" ]; then
   "$here/tmux-agents" mission log --from "$name" "$mission" "spawned $name (${role:-none})" --kind spawn
 fi
+
+registry sync
 # Complete every pane-state write before a fast child can exit and clear it.
 if [ -n "$split_gate" ]; then
   tmux wait-for -S "$split_gate"
