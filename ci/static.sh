@@ -14,6 +14,7 @@ while IFS= read -r -d '' file; do
   esac
 done < <(find bin tests ci -type f -print0)
 failed=0
+python3 ci/shell_guards.py "${files[@]}" || failed=1
 for file in "${files[@]}"; do
   /bin/bash -n "$file" || failed=1
 done

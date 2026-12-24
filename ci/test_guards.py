@@ -1,0 +1,66 @@
+"""Offline guard regressions. No real tmux commands are executed."""
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+from history import git, linear_history, release_boundary
+from shell_guards import violations
+
+
+class Guards(unittest.TestCase):
+    def test_shell(self):
+        path = Path("tests/example.sh")
+        for line in ("declare -A a", "mapfile a", "readarray a", "echo ${a^^}",
+                     "echo ${a,,}", "cmd &>>log", "tmux kill-server",
+                     "x=$(tmux display)", "tmux -L default ls", "TMUX= tmux ls"):
+            self.assertTrue(list(violations(path, line)), line)
+        setup = """tmux -L test new-session -d
+S="$(tmux -L test display -p '#{socket_path}')"
+case "$S" in ''|*/default) exit 1 ;; esac
+export TMUX="$S,1,0"
+tmux ls
+"""
+        self.assertFalse(list(violations(path, setup)))
+        self.assertTrue(list(violations(path, setup + "unset TMUX\ntmux ls")))
+        self.assertTrue(list(violations(path, setup.replace("*/default", "foo"))))
+
+    def test_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                git("init", "-q")
+                git("config", "user.name", "Test")
+                git("config", "user.email", "ci@example.invalid")
+                tree = git("write-tree")
+
+                def commit(*parents):
+                    args = [arg for parent in parents for arg in ("-p", parent)]
+                    return git("commit-tree", tree, "-m", "fixture", *args)
+
+                root = commit()
+                head = commit(root)
+                merge = commit(root, head)
+                release_boundary(False)
+                with self.assertRaises(SystemExit):
+                    release_boundary(True)
+                git("update-ref", "refs/remotes/origin/main", head)
+                git("update-ref", "refs/tags/v1.9.0", root)
+                with self.assertRaises(SystemExit):
+                    release_boundary(True)
+                git("update-ref", "refs/tags/v1.10.0", head)
+                release_boundary(True)
+                git("update-ref", "refs/remotes/origin/main", root)
+                release_boundary(True)
+                linear_history(root, head)
+                linear_history(merge, commit(merge))
+                for base in (root, "0" * 40, "f" * 40):
+                    with self.assertRaises(SystemExit):
+                        linear_history(base, merge)
+            finally:
+                os.chdir(previous)
+
+
+if __name__ == "__main__":
+    unittest.main()

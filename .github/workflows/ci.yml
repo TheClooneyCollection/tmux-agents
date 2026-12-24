@@ -24,6 +24,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+      - run: python3 ci/history.py
       - id: changes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -36,6 +37,7 @@ jobs:
       - run: python3 -m pip install mypy==1.18.2
       - run: /bin/bash ci/typecheck.sh
       - run: python3 ci/test_changes.py
+      - run: python3 ci/test_guards.py
       - run: python3 ci/test_ci_ok.py
       - name: Install ShellCheck 0.11.0
         run: |

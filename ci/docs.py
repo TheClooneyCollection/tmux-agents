@@ -109,12 +109,14 @@ def readme_links(prose):
     return [x for x in links(prose) if x not in ("README.md", "README.zh-CN.md") and not x.startswith("#")]
 
 check(readme_links(parsed[0][2]) == readme_links(parsed[1][2]), "README links/images differ")
-files = sorted(set(readmes + list(ROOT.glob("*.md"))
+files = sorted(set(readmes + [ROOT / "ci" / "README.md"] + list(ROOT.glob("*.md"))
                    + list((ROOT / "docs").rglob("*.md"))
                    + list((ROOT / "skills").rglob("*.md"))))
 for path in files:
     text = path.read_text()
-    check("\u2014" not in text, f"{path.relative_to(ROOT)}: em dash")
+    for number, line in enumerate(text.splitlines(), 1):
+        if "\u2014" in line:
+            errors.append(f"{path.relative_to(ROOT)}:{number}: em dash")
     _, _, prose = parse(text, str(path.relative_to(ROOT)))
     for target in links(prose):
         url = urlsplit(target)
