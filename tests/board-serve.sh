@@ -1022,5 +1022,11 @@ time.sleep(0.01)
 t0=time.monotonic();values,taken,stale=cache.get_many([((),0.001,True)])
 assert time.monotonic()-t0<0.25 and stale is False,(stale,)
 gate.unlink()
+# The last optional refresh still runs the stub (gate poll, count write) in a
+# daemon thread. Wait for every flight so nothing writes into $tmp after exit.
+deadline=time.monotonic()+10
+while any(e['flight'] is not None for e in cache.entries.values()):
+ assert time.monotonic()<deadline,'snapshot refresh outlived the test'
+ time.sleep(0.05)
 print('PASS: board snapshot cache single flight and stale fallback')
 PY
