@@ -51,6 +51,8 @@ if ($ENV{TEST_TOGGLE}) {
 }
 RENDER
 chmod +x "$tmp/bin/tmux"
+# Read the stubbed tmux frame rate instead of the direct-mode default.
+export TMUX="$tmp/board-watch,1,0" TMUX_PANE=%0
 export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_PREFIX=agents
 python3 - "$tmp/bin/tmux-agents-board" "$tmp" <<'PY'
 import errno

@@ -21,6 +21,8 @@ case "$1" in
 esac
 STUB
 chmod +x "$tmp/bin/tmux"
+# Exercise the tmux snapshot stub even when CI clears the caller identity.
+export TMUX="$tmp/board-serve,1,0" TMUX_PANE=%0
 export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" SERVE_FAIL="$tmp/fail" SERVE_PANES="$tmp/panes" TMUX_AGENTS_BOARD_CACHE_SECS=0
 : >"$SERVE_PANES"
 cd "$tmp/tmux-agents"
