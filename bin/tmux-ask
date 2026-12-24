@@ -642,7 +642,13 @@ else
   to_id="$(agent_get "$peer" @agent_id)" to_name="$(agent_get "$peer" @agent)"
 fi
 
-message_id="$(new_message_id)"
+# A pane-to-pane MCP send returns this same ID to its caller.
+if [[ "${TMUX_ASK_MCP_ID:-}" =~ ^m[0-9a-f]{12}$ ]]; then
+  message_id="$TMUX_ASK_MCP_ID"
+  unset TMUX_ASK_MCP_ID
+else
+  message_id="$(new_message_id)"
+fi
 
 # --summary archives the body; the legacy file plus positional summary also works.
 if [ "$summary_given" -eq 1 ]; then

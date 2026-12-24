@@ -62,12 +62,24 @@ with client(TMUX_AGENTS_NAME='missing') as stale:
 with client(TMUX_PANE='%0') as main, client(TMUX_AGENTS_NAME='child') as child:
     assert main('whoami')['name'] == 'main'
     assert child('whoami')['address'] == 'tmux:%1'
-    send(main, 'main', 'child', 'pane-only', 'notice')
+    mid = send(main, 'main', 'child', 'pane-only', 'notice')['id']
+    assert any('message_id=' + mid in f.read_text()
+               for f in (root / 'mailbox/a000000000002/cur').glob('*.meta'))
     assert child('inbox') == []
     with client(TMUX_AGENTS_MCP_PEERS='main') as remote:
         remote('whoami', True)
         remote('register', True, name='main')
         aid = remote('register', name='remote')['agent_id']
+        with client(TMUX_AGENTS_NAME='remote') as impostor:
+            impostor('whoami', True)
+            impostor('inbox', True)
+        record = root / 'registry' / (aid + '.json')
+        original = record.read_bytes()
+        broken = json.loads(original)
+        del broken['pid']
+        core.replace(record, json.dumps(broken).encode())
+        remote('whoami', True)
+        core.replace(record, original)
         assert remote('whoami')['agent_id'] == aid
         send(remote, 'main', 'child', 'spoof', fail=True)
         send(remote, 'remote', 'child', 'disconnected', fail=True)
@@ -78,8 +90,9 @@ with client(TMUX_PANE='%0') as main, client(TMUX_AGENTS_NAME='child') as child:
         body = next(f for f in cur.glob('*.msg') if 'hello-mcp' in f.read_text())
         assert 'from_id=' + aid in body.with_suffix('.meta').read_text()
         assert b'hello-mcp' in subprocess.check_output(['tmux','capture-pane','-pt','%0'])
-        send(main, 'main', 'remote', 'question')
+        mid = send(main, 'main', 'remote', 'question')['id']
         mail = remote('inbox')
+        assert mail[0]['id'] == mid
         assert mail == remote('inbox') and mail[0]['text'] == 'question'
         subprocess.run([bin_dir / 'tmux-ask', '--retry'], check=True)
         assert remote('inbox') == mail

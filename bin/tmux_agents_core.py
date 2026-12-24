@@ -376,7 +376,7 @@ def main(action, *args):
 
 
 def registrations(root, panes, name=None, peers=()):
-    """Caller holds registry .lock. Keep offline IDs for unread mail only."""
+    """Caller holds registry .lock. Retain offline records for same-name registration and mailbox reuse."""
     import json
     live = list(panes.values())
     previous = None

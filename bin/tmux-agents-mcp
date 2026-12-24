@@ -72,7 +72,8 @@ class Server:
                 raise ValueError('register first')
             me = unique(r for r in live if r['name']
                         and (self.pane is None or r['address'] == 'tmux:' + self.pane)
-                        and (self.name is None or r['name'] == self.name)
+                        and (self.name is None or (r['address'].startswith('tmux:')
+                                                   and r['name'] == self.name))
                         and (not self.bound or self.bound == r['agent_id']))
             self.bound = me['agent_id']
             if method == 'whoami':
@@ -82,11 +83,11 @@ class Server:
                 if terminal and 'ack' in args:
                     raise ValueError('terminal delivery owns acknowledgment')
                 return [] if terminal else core.pending(self.root, me, args.get('ack'))
-            command = self.send(me, live, args, terminal)
+            command, mid = self.send(me, live, args, terminal)
         # The paste adapter itself takes registry locks. Never inherit stdin.
         if command:
             subprocess.run(command, input=args['text'].encode(), stdout=subprocess.DEVNULL, check=True)
-        return {'sent': True}
+        return {'sent': True, 'id': mid}
 
     def send(self, me, live, args, terminal):
         dest = unique(r for r in live if r['name'] == args['to'])
@@ -101,7 +102,7 @@ class Server:
         if target and terminal:
             if dest['name'].startswith('-'):
                 raise ValueError('ambiguous CLI target')
-            command = [HERE / 'tmux-ask', '--from', me['name']]
+            command = ['env', 'TMUX_ASK_MCP_ID=' + mid, HERE / 'tmux-ask', '--from', me['name']]
             if kind != 'request':
                 command.append('--' + kind)
             command.append(dest['name'])
@@ -126,7 +127,7 @@ class Server:
                 command = None
         if kind == 'reply' and not terminal:
             core.pending(self.root, me, reply_to=dest['agent_id'], read=False)
-        return command
+        return command, mid
 
 
 def response(server, msg):
@@ -159,7 +160,7 @@ def response(server, msg):
         try:
             text = json.dumps(server.call(name, args))
             failed = False
-        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        except Exception as exc:
             text, failed = str(exc), True
         result = dict(content=[dict(type='text', text=text)], isError=failed)
     else:
