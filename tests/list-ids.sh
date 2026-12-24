@@ -155,4 +155,11 @@ check 'expiry removes corresponding record lock' test ! -e "$records/.record-a00
 check 'expiry keeps retained record lock' test -e "$records/.record-a000000000005.lock"
 check 'sweep removes vanished pane lock' test ! -e "$records/.work-$vanished.lock"
 check 'sweep preserves live pane lock' test -e "$records/.work-%0.lock"
+# A strict Python pipe must round-trip legacy names with non-UTF-8 bytes.
+record a000000000007 $'bad\xff\xfe' "$main_id" "$now"
+PYTHONIOENCODING=utf-8:strict FZF_PROMPT='all · all windows> ' "$B/tmux-agents" --list >"$tmp/raw"
+check 'raw name bytes survive picker output' env LC_ALL=C grep -aFq $'bad\xff\xfe' "$tmp/raw"
+TMUX_AGENTS_SELECT_FILE="$tmp/position" TMUX_AGENTS_SELECT=duplicate \
+  FZF_PROMPT='all · all windows> ' "$B/tmux-agents" --initial-list >"$tmp/initial"
+check 'raw name bytes survive initial picker output' env LC_ALL=C grep -aFq $'bad\xff\xfe' "$tmp/initial"
 echo "$count checks passed"

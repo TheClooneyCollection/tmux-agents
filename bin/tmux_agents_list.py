@@ -1,6 +1,7 @@
 """Build the picker graph from one registry projection and one record pass."""
 from __future__ import annotations
 
+import io
 import os
 import re
 import subprocess
@@ -98,9 +99,9 @@ def read_records(root: Path, panes: dict[str, Pane], cutoff: int) -> tuple[dict[
     commands = []
     for directory, pattern in ((sessions, '*'), (root / 'commands', '*.record')):
         for path in directory.glob(pattern):
-            if path.name.startswith('.') or not path.is_file():
-                continue
             try:
+                if path.name.startswith('.') or not path.is_file():
+                    continue
                 data = path.read_text(errors='surrogateescape')
                 fields = dict(line.split('=', 1) for line in data.split('\n') if '=' in line)
                 if directory != sessions:
@@ -115,11 +116,14 @@ def read_records(root: Path, panes: dict[str, Pane], cutoff: int) -> tuple[dict[
                 elif data:
                     fields['closed'] = at
                     records[path.name] = fields
-            except FileNotFoundError:
+            except OSError:
                 continue
     for lock in sessions.glob('.work-%*.lock'):
-        if lock.name[6:-5] not in panes and lock.is_file():
-            lock.unlink(missing_ok=True)
+        try:
+            if lock.name[6:-5] not in panes and lock.is_file():
+                lock.unlink(missing_ok=True)
+        except OSError:
+            continue
     return records, commands
 
 
@@ -127,9 +131,9 @@ def project(path: str) -> str:
     result = subprocess.run(['git', '-C', path, 'rev-parse', '--show-toplevel'],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     root = path if result.returncode else os.fsdecode(result.stdout).rstrip('\n')
-    if root == os.environ['HOME']:
+    if root == os.environ.get('HOME', ''):
         return 'home'
-    name = os.path.basename(root.rstrip('/')) or '-'
+    name = os.path.basename(root.removesuffix('/')) or '-'
     return re.sub(rb'[^a-zA-Z0-9_-]', b'-', os.fsencode(name)).decode()
 
 
@@ -184,4 +188,7 @@ def build(directory: str, projection: str, prefix: str, target: str,
 
 if __name__ == '__main__':
     os.umask(0o077)
+    # Preserve undecodable record bytes through the pipe to awk.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors='surrogateescape')
     build(*sys.argv[1:])

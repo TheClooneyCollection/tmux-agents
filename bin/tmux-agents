@@ -356,7 +356,7 @@ case "${1:-}" in
     rows="$(list_agents "$list_mode" "$list_scope" "${TMUX_AGENTS_LIST_CLIENT:-}")"
     if [ -n "${TMUX_AGENTS_SELECT_FILE:-}" ]; then
       # Write positioning before publishing rows; load runs after this reload.
-      printf '%s' "$rows" | awk -v RS='\036' -v s="$TMUX_AGENTS_SELECT" '
+      printf '%s' "$rows" | LC_ALL=C awk -v RS='\036' -v s="$TMUX_AGENTS_SELECT" '
         NR > 1 {
           if (index($0,"\037")) {
             split($0,f,"\037")
@@ -368,9 +368,9 @@ case "${1:-}" in
         }
       ' >"$TMUX_AGENTS_SELECT_FILE"
     fi
-    printf '%s' "$rows" | tr '\036' '\0'
+    printf '%s' "$rows" | LC_ALL=C tr '\036' '\0'
     exit 0 ;;
-  --list) require_tmux; parse_prompt "${FZF_PROMPT:-}"; list_agents "$list_mode" "$list_scope" "${TMUX_AGENTS_LIST_CLIENT:-}" | tr '\036' '\0'; exit 0 ;;
+  --list) require_tmux; parse_prompt "${FZF_PROMPT:-}"; list_agents "$list_mode" "$list_scope" "${TMUX_AGENTS_LIST_CLIENT:-}" | LC_ALL=C tr '\036' '\0'; exit 0 ;;
   # Popup body: a nested client on the hidden session, showing pane $2.
   # Detaching (prefix + d) brings back the list, on the same agent.
   --view)

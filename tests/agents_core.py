@@ -1,12 +1,17 @@
 """Called by agents-core.sh with a verified private server."""
+import io
 import json
+import os
+import tempfile
+from contextlib import redirect_stdout
+from unittest.mock import patch
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 
 import tmux_agents_core as core
-from tmux_agents_list import Graph, Pane
+from tmux_agents_list import Graph, Pane, build, project, read_records
 
 root = Path(sys.argv.pop())
 registry = root / 'registry'
@@ -41,6 +46,63 @@ class ListGraphTests(unittest.TestCase):
         self.assertEqual(self.graph.visible(self.panes['%2']).key, '%2')
         self.assertEqual(self.graph.in_window('@1'), {'%1', '%2'})
         self.assertEqual(self.graph.waits(), {'%1': ['leaf']})
+
+
+class ListRecordTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.sessions = self.root / 'sessions'
+        self.sessions.mkdir()
+
+    def test_expiry_and_lock_lifetimes(self):
+        for name, at in [('old', '99'), ('edge', '100'), ('unknown', 'bad')]:
+            (self.sessions / name).write_text(f'closed={at}\n')
+            (self.sessions / f'.record-{name}.lock').touch()
+        for key in ('%0', '%1'):
+            (self.sessions / f'.work-{key}.lock').touch()
+        pane = Pane('%0', 'main', True, 'idle', '-', 'work', '@0', 'a', True, False, '-', '-')
+        records, _ = read_records(self.root, {'%0': pane}, 100)
+        self.assertEqual(set(records), {'edge', 'unknown'})
+        self.assertEqual({p.name for p in self.sessions.iterdir()},
+                         {'edge', 'unknown', '.record-edge.lock', '.record-unknown.lock',
+                          '.work-%0.lock'})
+
+    def test_unreadable_record_is_skipped(self):
+        (self.sessions / 'bad').touch()
+        with patch.object(Path, 'read_text', side_effect=PermissionError):
+            self.assertEqual(read_records(self.root, {}, 100), ({}, []))
+
+    def test_project_without_home_strips_one_slash(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(project('/missing/project/'), 'project')
+            self.assertEqual(project('/missing/project//'), '-')
+
+    def test_saved_rows_use_parent_scope_and_hide_live_duplicates(self):
+        row = ['P', '%0', 'main'] + ['-'] * 26
+        row[7], row[13], row[14], row[25] = 'agents-test', '@0', 'a', 'running'
+        for aid, extra in [('a', 'id=live'), ('launcher', 'id=l\nlauncher=1'),
+                           ('bridge', ''), ('child', 'id=c\nparent=bridge'),
+                           ('away', 'id=z\nparent=missing')]:
+            (self.sessions / aid).write_text(f'parent=a\nclosed=100\n{extra}\n')
+        commands = self.root / 'commands'
+        commands.mkdir()
+        for key, parent, origin in [('running', 'a', '@0'), ('local', 'bridge', '@1'),
+                                    ('fallback', 'missing', '@0'), ('other', 'missing', '@1')]:
+            (commands / (key + '.record')).write_text(
+                f'command_id={key}\nparent={parent}\norigin_window={origin}\n')
+
+        def rows(scope):
+            output = io.StringIO()
+            with patch.object(core, 'projected_rows', return_value=[row]), redirect_stdout(output):
+                build(str(self.sessions), '', 'agents', '@0', scope, '100', '1')
+            return {tuple(line.split('\t')[:2]) for line in output.getvalue().splitlines()
+                    if line.startswith(('R\t', 'C\t'))}
+
+        local = {('R', 'child'), ('C', 'local'), ('C', 'fallback')}
+        self.assertEqual(rows('window'), local)
+        self.assertEqual(rows('all'), local | {('R', 'away'), ('C', 'other')})
 
 
 class RegistryTests(unittest.TestCase):

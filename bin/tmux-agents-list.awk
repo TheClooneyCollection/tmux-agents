@@ -1,4 +1,4 @@
-# One pane snapshot and one record batch; all graph walks stay in memory.
+# Format Python-resolved picker rows, previews, board output and standalone chip snapshots.
 BEGIN { FS = "\t"; OFS = "\t"; prefix = ENVIRON["LIST_PREFIX"] "-"; now = ENVIRON["LIST_NOW"] + 0; for (i=1;i<256;i++) byte[sprintf("%c",i)]=i }
 # Preview activity is the final field and can contain tabs or multiple lines.
 # Handle the whole preview stream before interpreting list protocol tags.

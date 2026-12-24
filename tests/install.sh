@@ -30,12 +30,14 @@ all_skills() {
 }
 mkdir -p "$BIN_DIR"
 ln -s "$here/bin/tmux-agents-helper-usage.pl" "$BIN_DIR/tmux-agents-helper-usage.pl"
+ln -s "$here/bin/tmux-agents-records.awk" "$BIN_DIR/tmux-agents-records.awk"
 ln -s "$here/bin/tmux-agents-board.pl" "$BIN_DIR/tmux-agents-board.pl"
 ln -s "$here/bin/tmux-agents-board-git.pl" "$BIN_DIR/tmux-agents-board-git.pl"
 ln -s "$here/bin/tmux-agents-codex-startup.sh" "$BIN_DIR/tmux-agents-codex-startup.sh"
 install
 check 'install hint uses current chain role flags' contains "$tmp/output" 'tmux-agents start chain [DIR] [--new-window] [--main AGENT] [--interface AGENT] [--worker AGENT]'
 check 'retired mission helper link removed' test ! -L "$BIN_DIR/tmux-agents-helper-usage.pl"
+check 'retired records link removed' test ! -L "$BIN_DIR/tmux-agents-records.awk"
 check 'retired board link removed' test ! -L "$BIN_DIR/tmux-agents-board.pl"
 check 'retired board-git link removed' test ! -L "$BIN_DIR/tmux-agents-board-git.pl"
 check 'list module linked' test "$BIN_DIR/tmux_agents_list.py" -ef "$here/bin/tmux_agents_list.py"

@@ -188,6 +188,7 @@ remove_retired_link() {
 
 remove_retired_link "$here/bin/tmux-agents-codex-startup.sh" "$bin_dir/tmux-agents-codex-startup.sh"
 remove_retired_link "$here/bin/tmux-agents-helper-usage.pl" "$bin_dir/tmux-agents-helper-usage.pl"
+remove_retired_link "$here/bin/tmux-agents-records.awk" "$bin_dir/tmux-agents-records.awk"
 remove_retired_link "$here/bin/tmux-agents-board.pl" "$bin_dir/tmux-agents-board.pl"
 remove_retired_link "$here/bin/tmux-agents-board-git.pl" "$bin_dir/tmux-agents-board-git.pl"
 remove_retired_link "$here/bin/tmux-agents-chain-profile-store.pl" "$bin_dir/tmux-agents-chain-profile-store.pl"
