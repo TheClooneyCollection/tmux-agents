@@ -438,20 +438,13 @@ def acknowledge(source: Path, registry: Path, peer: str, kind: str, sender: str)
 def retain_message(directory: Path, token: str, text: bytes) -> None:
     if not re.fullmatch('m[0-9a-f]{12}', token):
         raise ValueError('invalid message id')
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (directory / (token + '.txt')).open('xb') as stream:
         stream.write(text)
 
 
 def main(action: str, *args: str) -> None:
     os.umask(0o077)
-    if action == 'message-id':
-        from tmux_agents_ask import message_id
-        print(message_id())
-    elif action == 'body':
-        from tmux_agents_ask import message_body
-        sys.stdout.buffer.write(message_body(sys.stdin.buffer.read(), *args))
-    elif action == 'retain':
+    if action == 'retain':
         try:
             retain_message(Path(args[0]), args[1], sys.stdin.buffer.read())
         except OSError as exc:

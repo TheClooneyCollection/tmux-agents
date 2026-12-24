@@ -20,6 +20,37 @@ parent, child = 'a000000000001', 'a000000000002'
 
 
 class AskTests(unittest.TestCase):
+    def test_message_templates(self):
+        token = 'm123456789abc'
+        text = b'100% $HOME\n\xff\n'
+        cases = [
+            ('request', 'claude', '', "You are b. When done, reply with:\n"
+             "tmux-ask --from b --reply a <<'MSG'\n<your reply>\nMSG"),
+            ('request', 'codex', '--any ', 'You are b. When done, send a reply as one quoted argument '
+             '(multi-line text is allowed): tmux-ask --from b --any  --reply a "answer". '
+             'For a long report, use --reply a --summary "short summary" -- "full report" '
+             'to retain the body and send only the summary plus a tmux-read pointer.'),
+            ('notice', '', '', 'This is a notice. No reply or action is needed; carry on with what you were doing.'),
+            ('reply', '', '', 'This is a reply. Do not answer it unless you have a new request.'),
+        ]
+        for kind, adapter, flags, footer in cases:
+            with self.subTest(kind=kind, adapter=adapter):
+                expected = (f'[{kind} from a to b via tmux-ask · {token}]\n'.encode() + text
+                            + f'\n\n({footer})\n[end of {kind} from a to b]'.encode())
+                self.assertEqual(ask.message_body(text, kind, 'a', 'b', token, flags, adapter), expected)
+                # Queue-free paths must render the same bytes without Python.
+                rendered = subprocess.check_output([
+                    '/bin/bash', '-c', '. "$1"; shift; _message_body "$@"', 'test',
+                    Path(ask.__file__).with_name('lib.sh'), kind, 'a', text, 'b', token, flags, adapter])
+                self.assertEqual(rendered, expected)
+
+    def test_empty_token(self):
+        with patch.object(ask.os, 'urandom', return_value=bytes.fromhex('123456789abc')):
+            self.assertEqual(ask.message_body(b'answer', 'reply', 'a', 'b', ''),
+                             '[reply from a to b via tmux-ask · m123456789abc]\nanswer\n\n'
+                             '(This is a reply. Do not answer it unless you have a new request.)\n'
+                             '[end of reply from a to b]'.encode())
+
     def test_mode_and_log(self):
         for mode, kind, log in [([], 'request', 'request'), (['--reply'], 'reply', 'report'),
                                 (['--notice'], 'notice', 'note'), (['--note'], 'note', 'note'),

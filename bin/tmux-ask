@@ -160,7 +160,7 @@ bounce() {
       [ "$(agent_get "$sender" @shell)" != 1 ]; then
     # A bounce is an ordinary durable notice, with no request-state effects.
     to_id="$from_id" from_id="" to_pane="$sender" to_name="$(agent_get "$sender" @agent)" from_pane="" from_name=tmux-ask kind=notice message_id="$(new_message_id)" queued_at="$(date +%s)"
-    publish "$(notice_body tmux-ask "$text" "$to_name" "$message_id")" || { printf 'bounce could not be queued; original retained at %s\n' "$kept" >&2; return 1; }
+    publish "$text" "" "" || { printf 'bounce could not be queued; original retained at %s\n' "$kept" >&2; return 1; }
     start_deliverer "$to_pane" "$file" || printf 'notice retained at %s\n' "$file" >&2
   else
     for c in $(tmux list-clients -F '#{client_name}'); do
@@ -297,7 +297,7 @@ if [ "${1:-}" = --system-notice ]; then
   require_agent_pane "$to_pane"
   to_id="$(agent_get "$to_pane" @agent_id)" from_id=""
   from_pane="" from_name="$sender" kind=notice message_id="$(new_message_id)" queued_at="$(date +%s)"
-  publish "$(notice_body "$sender" "$3" "$to_name" "$message_id")"
+  publish "$3" "" ""
   if ! try_delivery "$to_pane" "$file"; then
     start_deliverer "$to_pane" "$file" || printf 'notice retained at %s\n' "$file" >&2
   fi
@@ -498,6 +498,13 @@ Settings (environment overrides option):
   paste-to-Enter seconds: option @tmux_agents_ask_enter_delay, env TMUX_ASK_ENTER_DELAY (0.5)
 EOF
 }
+
+# Help and bare usage remain available even on a machine missing Python.
+case "${1-}" in
+  -h|--help) usage; exit 0 ;;
+  '') if [ "$#" = 0 ]; then usage >&2; exit 1; fi ;;
+esac
+require_python3
 
 # NUL framing preserves literal arguments, including trailing newlines.
 # A failed or incomplete parser response cannot reach the send path.

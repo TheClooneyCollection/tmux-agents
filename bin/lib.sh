@@ -491,7 +491,7 @@ user_typing() {
 }
 
 # Paste tokens are independent of retained message files and agent identity.
-new_message_id() { agents_core message-id; }
+new_message_id() { printf 'm%s\n' "$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"; }
 
 # State migration is only called by writers, never display paths or tool hooks.
 # A filesystem lock serializes first writers; the server option is authoritative.
@@ -575,22 +575,41 @@ prune_messages() {
 store_message() {
   local text="$1" id="$2" dir
   dir="$(messages_dir)"
+  (umask 077; mkdir -p "$dir") || return 1
   prune_messages "$dir" || return 1
   printf '%s' "$text" | agents_core retain "$dir" "$id"
 }
 
-# Spawn and internal notices use the same formatter as mailbox publication.
+# Spawn prompts and digests bypass publication. Read the same printf templates
+# as tmux_agents_ask without starting an interpreter or evaluating message data.
+_message_body() {
+  local kind="$1" sender="$2" text="$3" receiver="$4" token="$5" flags="${6:-}" adapter="${7:-}"
+  local lib="${BASH_SOURCE[0]}" key format envelope footer label="$1 from $2 to $4"
+  [ -n "$token" ] || token="$(new_message_id)"
+  if [ "$kind" = request ] && [ "$adapter" = claude ]; then kind=claude; fi
+  while IFS='=' read -r key format; do
+    if [ "$key" = body ]; then envelope="$format"; fi
+    [ "$key" = "$kind" ] || continue
+    # Formats are installed literals. Only their arguments contain user data.
+    # shellcheck disable=SC2059
+    case "$kind" in
+      claude) printf -v footer "$format" "$receiver" "$receiver" "${flags:+ $flags}" "$sender" ;;
+      request) printf -v footer "$format" "$receiver" "$receiver" "${flags:+ $flags}" "$sender" "$sender" ;;
+      *) footer="$format" ;;
+    esac
+    # shellcheck disable=SC2059
+    printf "$envelope" "$label" "$token" "$text" "$footer" "$label"
+    return
+  done < "${lib%/*}/tmux_agents_messages.txt"
+  return 1
+}
+
 request_body() {
-  printf '%s' "$2" | agents_core body request "$1" "$3" "${6:-}" "${4:-}" "$(request_receiver_kind "${5:-}")"
+  _message_body request "$1" "$2" "$3" "${6:-}" "${4:-}" "$(request_receiver_kind "${5:-}")"
 }
 
-reply_body() {
-  printf '%s' "$2" | agents_core body reply "$1" "$3" "${4:-}"
-}
-
-notice_body() {
-  printf '%s' "$2" | agents_core body notice "$1" "$3" "${4:-}"
-}
+reply_body() { _message_body reply "$1" "$2" "$3" "${4:-}"; }
+notice_body() { _message_body notice "$1" "$2" "$3" "${4:-}"; }
 
 # Give pane $1 the name $2, refusing names another pane already holds.
 set_name() {

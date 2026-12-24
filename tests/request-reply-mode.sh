@@ -23,6 +23,28 @@ tmux set -p -t %0 @agent sender
 ensure_agent_ids "$tmp/empty-queue"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
+# The help and bare usage paths need no Python installation.
+mkdir "$tmp/no-python"
+for cmd in bash cat dirname basename od tr; do ln -s "$(command -v "$cmd")" "$tmp/no-python/$cmd"; done
+without_python() { PATH="$tmp/no-python" TMUX_AGENTS_SOCK=stub "$B/tmux-ask" "$@"; }
+(
+  export PATH="$tmp/no-python"
+  token="$(new_message_id)"
+  [[ "$token" =~ ^m[0-9a-f]{12}$ ]] || fail 'message id without Python'
+  notice_body sender hi receiver "$token" >/dev/null
+  _message_body request sender hi receiver "$token" "" claude >/dev/null
+)
+without_python --help >"$tmp/help"
+grep -q '^usage: tmux-ask' "$tmp/help" || fail 'missing help'
+rc=0
+without_python 2>"$tmp/usage" || rc=$?
+[ "$rc" = 1 ] || fail 'bare usage exit status'
+cmp "$tmp/help" "$tmp/usage" || fail 'bare usage without Python'
+rc=0
+without_python receiver text 2>"$tmp/error" || rc=$?
+[ "$rc" = 1 ] || fail 'missing Python exit status'
+grep -Fxq 'tmux-ask: Python 3.9+ is required (python3 not found on PATH)' "$tmp/error" || fail 'missing Python diagnostic'
+
 count=0
 check() {
   label="$1"; shift; count=$((count + 1))

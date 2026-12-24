@@ -203,6 +203,7 @@ fi
 for f in "$here"/bin/tmux-*; do link "$f" "$bin_dir/$(basename "$f")"; done
 link "$here/bin/tmux_agents_config.py" "$bin_dir/tmux_agents_config.py"
 link "$here/bin/tmux_agents_ask.py" "$bin_dir/tmux_agents_ask.py"
+link "$here/bin/tmux_agents_messages.txt" "$bin_dir/tmux_agents_messages.txt"
 link "$here/bin/tmux_agents_list.py" "$bin_dir/tmux_agents_list.py"
 link "$here/bin/tmux_agents_core.py" "$bin_dir/tmux_agents_core.py"
 link "$here/bin/tmux_agents_mission.py" "$bin_dir/tmux_agents_mission.py"

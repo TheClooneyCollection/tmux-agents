@@ -68,25 +68,22 @@ def parse_ask(args: list[str]) -> list[str]:
 
 def message_body(text: bytes, kind: str, sender: str, receiver: str, token: str,
                  flags: str = '', adapter: str = '') -> bytes:
-    label = f'{kind} from {sender} to {receiver}'
-    if kind == 'notice':
-        footer = 'This is a notice. No reply or action is needed; carry on with what you were doing.'
-    elif kind == 'reply':
-        footer = 'This is a reply. Do not answer it unless you have a new request.'
+    # Spawn prompts and digests use these same installed printf formats.
+    with open(os.path.join(os.path.dirname(__file__), 'tmux_agents_messages.txt'), 'rb') as stream:
+        formats = dict(line.rstrip(b'\n').replace(b'\\n', b'\n').split(b'=', 1) for line in stream)
+    label = os.fsencode(f'{kind} from {sender} to {receiver}')
+    if kind in ('notice', 'reply'):
+        footer = formats[kind.encode()]
     elif kind == 'request':
         extra = ' ' + flags if flags else ''
-        command = f'tmux-ask --from {receiver}{extra} --reply {sender}'
+        args = tuple(map(os.fsencode, (receiver, receiver, extra, sender)))
         if adapter == 'claude':
-            reply = f"reply with:\n{command} <<'MSG'\n<your reply>\nMSG"
+            footer = formats[b'claude'] % args
         else:
-            reply = (f'send a reply as one quoted argument (multi-line text is allowed): {command} "answer". '
-                     f'For a long report, use --reply {sender} --summary "short summary" -- "full report" '
-                     'to retain the body and send only the summary plus a tmux-read pointer.')
-        footer = f'You are {receiver}. When done, {reply}'
+            footer = formats[b'request'] % (*args, os.fsencode(sender))
     else:
         raise ValueError('quiet notes have no paste body')
-    return (os.fsencode(f'[{label} via tmux-ask · {token or message_id()}]\n') + text
-            + os.fsencode(f'\n\n({footer})\n[end of {label}]'))
+    return formats[b'body'] % (label, os.fsencode(token or message_id()), text, footer, label)
 
 
 if __name__ == '__main__':

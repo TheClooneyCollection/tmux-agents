@@ -820,7 +820,6 @@ manual_task=0
 if ! full_agent_kind "$agent" && [ -n "$task" ]; then manual_task=1; task=""; fi
 
 agent_id="$(new_agent_id)"
-record_set "$agent_id" kind "$agent"
 spawn_message_id=""
 [ -z "$task" ] || spawn_message_id="$(new_message_id)"
 agent_args_encoded="$(encode_agent_args ${agent_args[@]+"${agent_args[@]}"})"
@@ -832,7 +831,7 @@ if [ -n "$task" ]; then
   task="$task
 
 (Progress: when you start, and at each major step, run tmux-agent-report --from $name \"<what you're doing, a few words>\". It shows in the user's status bar.)"
-  request_body "$me" "$task" "$name" "" "$agent_id" "$spawn_message_id" > "$file"
+  _message_body request "$me" "$task" "$name" "$spawn_message_id" "" "$agent" > "$file"
 fi
 # Record the session so the sub agent can be reopened once closed. Claude
 # takes the id we give it; Codex's is filled in when its first turn ends.

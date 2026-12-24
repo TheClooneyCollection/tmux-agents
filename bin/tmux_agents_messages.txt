@@ -1,0 +1,5 @@
+body=[%s via tmux-ask · %s]\n%s\n\n(%s)\n[end of %s]
+notice=This is a notice. No reply or action is needed; carry on with what you were doing.
+reply=This is a reply. Do not answer it unless you have a new request.
+claude=You are %s. When done, reply with:\ntmux-ask --from %s%s --reply %s <<'MSG'\n<your reply>\nMSG
+request=You are %s. When done, send a reply as one quoted argument (multi-line text is allowed): tmux-ask --from %s%s --reply %s "answer". For a long report, use --reply %s --summary "short summary" -- "full report" to retain the body and send only the summary plus a tmux-read pointer.
