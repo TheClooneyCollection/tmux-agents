@@ -20,7 +20,8 @@ import tmux_agents_core as core
 
 BIN = Path(core.__file__).parent
 CLI = BIN / 'tmux-agents'
-Terminal = runpy.run_path(str(BIN / 'tmux-agents-run'))['Terminal']
+RUN = runpy.run_path(str(BIN / 'tmux-agents-run'))
+Terminal = RUN['Terminal']
 STUB = """
 import os, signal, sys, tty
 tty.setraw(0)
@@ -76,6 +77,12 @@ class Relay(unittest.TestCase):
         child.send_signal(signal.SIGWINCH)
         self.until(fd, b'101')
         _, _, _, _, sender = self.start('sender', 'receiver')
+        self.assertIn(b'receiver', subprocess.check_output(
+            [BIN / 'tmux-peek', '--from', 'sender', 'receiver', '2'], env=sender))
+        self.assertIn(b'receiver', subprocess.check_output([CLI, 'status', 'receiver'], env=sender))
+        self.assertIn(b'you: sender', subprocess.check_output([CLI, 'status'], env=sender))
+        self.assertNotEqual(subprocess.run([BIN / 'tmux-peek', '--from', 'receiver', 'receiver'],
+                                           env=sender, capture_output=True).returncode, 0)
         typed = time.monotonic()
         os.write(fd, b'\x01human')
         self.until(fd, b'\x01human')
@@ -114,10 +121,96 @@ class Relay(unittest.TestCase):
         self.assertEqual(self.start('recover')[3], sock)
 
     def test_no_client(self):
-        query = "import os, tty; tty.setraw(0); os.write(1, b'\\033[6n'); os.write(1, os.read(0, 16))"
+        query = "import os, tty; tty.setraw(0); os.write(1, b'abc\\033[6n'); os.write(1, os.read(0, 16))"
         result = subprocess.check_output([CLI, 'run', sys.executable, '-c', query],
                                          stdin=subprocess.DEVNULL, timeout=5)
-        self.assertEqual(result, b'\033[6n\033[1;1R')
+        self.assertEqual(result, b'abc\033[6n\033[1;4R')
+
+    def test_restore(self):
+        with mock.patch.object(termios, 'tcsetattr') as restore:
+            RUN['restore_tty'](['saved'])
+            restore.assert_called_once_with(0, termios.TCSADRAIN, ['saved'])
+
+    def test_sync(self):
+        t = Terminal()
+        snapshots = RUN['Snapshots']()
+        with socket.socket() as conn, mock.patch.object(time, 'monotonic', return_value=10):
+            snapshots.clients[conn] = (13, b'P')
+            t.observe(b'\033[?2026hpart')
+            outputs = []
+            self.assertEqual(snapshots.prepare([], outputs, t, 10, 'stub'), 11)
+            self.assertEqual(outputs, [])
+            t.observe(b'ial\033[?2026l')
+            snapshots.prepare([], outputs, t, 10, 'stub')
+            self.assertEqual(outputs, [conn])
+            self.assertEqual(bytes(snapshots.clients[conn][1]), b'partial\n')
+
+    def test_startup(self):
+        stub = core.state_root() / 'claude'
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        stub.write_text('#!/bin/sh\nexec "$@"\n')
+        stub.chmod(0o700)
+        code = r"""
+import os, tty
+tty.setraw(0)
+os.write(1, 'Accessing workspace:\r\nYes, I trust this folder\r\n❯ '.encode())
+if os.read(0, 1) != b'!':
+    os._exit(31)
+os.write(1, '\033[2J\033[H❯ \033[2mghost\r\033[2C'.encode())
+data = b''
+while not data.endswith(b'\r'):
+    data += os.read(0, 4096)
+os.write(1, data)
+"""
+        env = dict(os.environ, TMUX_AGENTS_NAME='startup', TMUX_ASK_IDLE_SECS='0',
+                   TMUX_ASK_ENTER_DELAY='0')
+        child = subprocess.Popen([CLI, 'run', stub, sys.executable, '-c', code],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        self.addCleanup(child.kill)
+        self.until(child.stdout.fileno(), '❯ '.encode())
+        _, _, _, _, sender = self.start('starter', 'startup')
+        subprocess.check_call([BIN / 'tmux-ask', 'startup', 'queued'], env=sender)
+        self.assertIn(b'trust', subprocess.check_output([BIN / 'tmux-peek', 'startup'], env=sender))
+        self.assertIn(b'queued', child.communicate(b'!', timeout=5)[0])
+
+    def test_grandchild(self):
+        read, write = os.pipe()
+        self.addCleanup(os.close, write)
+        self.addCleanup(os.close, read)
+        code = f"""
+import os, signal
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+if not os.fork():
+    os.read({read}, 1)
+os._exit(17)
+"""
+        result = subprocess.run([CLI, 'run', sys.executable, '-c', code], pass_fds=(read,),
+                                stdin=subprocess.DEVNULL, timeout=5)
+        self.assertEqual(result.returncode, 17)
+
+    def test_query_during_paste(self):
+        code = r"""
+import os, tty
+tty.setraw(0)
+os.write(1, b'\033[?2004hREADY\n')
+buf = b''
+while not buf.endswith(b'\033[201~'):
+    buf += os.read(0, 4096)
+os.write(1, b'\033[6n')
+data = b''
+while not data.endswith(b'R'):
+    data += os.read(0, 32)
+os.write(1, data)
+"""
+        env = dict(os.environ, TMUX_AGENTS_NAME='query')
+        child = subprocess.Popen([CLI, 'run', sys.executable, '-c', code],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=env)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(child.kill)
+        self.until(child.stdout.fileno(), b'READY')
+        _, _, _, _, sender = self.start('questioner', 'query')
+        subprocess.check_call([BIN / 'tmux-ask', 'query', 'body'], env=sender)
+        self.assertEqual(child.communicate(timeout=5)[0], b'\033[6n\r\033[2;6R')
 
     def test_frame_controls(self):
         terminal = Terminal()

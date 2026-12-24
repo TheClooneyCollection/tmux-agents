@@ -381,7 +381,7 @@ def registry_cli(root, action, *args):
 def main(action, *args):
     os.umask(0o077)
     if action == 'wrapped':
-        root = Path(args[0])
+        root = Path(args[0]) if args[0] else state_root() / 'registry'
         with locked(root / '.lock'):
             sys.exit(0 if any(r['address'].startswith('unix:') and r['name'] == args[1]
                               for r in registrations(root, {})) else 1)

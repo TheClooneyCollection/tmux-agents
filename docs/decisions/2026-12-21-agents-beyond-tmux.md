@@ -92,6 +92,8 @@ Items marked decided record the user’s choices. Provisional defaults apply whe
 - **Commands.** (defaulted 2026-12-24, pending user review) Start with tmux-ask send, reply and note, the agent list and the board.
 - **Lifetime.** (defaulted 2026-12-24, pending user review) Keep run in the foreground like script(1).
 - **Peek parity.** (defaulted 2026-12-24, pending user review) Keep a bounded scrollback ring with a wrap flag per row.
+- **Snapshot limits.** (defaulted 2026-12-24, pending user review) Keep 500 physical rows to match peek. Use 80 columns and 24 rows without a usable tty size. Show the last five non-trailing screen rows in wrapper status.
+- **Startup gate.** (defaulted 2026-12-24, pending user review) For executables named exactly `claude` or `codex`, check the current prompt before the first paste on each run, including mailbox recovery. Keep mail pending until ready. Custom executables and subsequent sends use the keyboard idle check alone.
 - **Duplicate delivery.** (defaulted 2026-12-24, pending user review) Use one wake path per agent. Prefer terminal delivery when available and use channels only for MCP-only agents. Hide pasted messages in the inbox.
 - **Wrapper identity.** (defaulted 2026-12-24, pending user review) Default to the executable basename, allow TMUX_AGENTS_NAME and reuse the MCP configured peer policy. A socket wake carries no message content.
 - **MCP connections.** (defaulted 2026-12-24, pending user review) Start isolated. At registration resolve the server operator's space-separated `TMUX_AGENTS_MCP_PEERS` to live IDs for two-way messaging. A tool call cannot grant itself peers. Reuse the offline name's mailbox ID on restart and resolve its configured links again.

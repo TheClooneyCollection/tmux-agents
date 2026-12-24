@@ -58,10 +58,18 @@ TMUX_AGENTS_NAME=desk tmux-agents run claude
 TMUX_AGENTS_NAME=helper TMUX_AGENTS_MCP_PEERS=desk tmux-agents run codex
 ```
 
-The default name is the executable basename. Set `TMUX_AGENTS_NAME` to a different name for a second instance of the same agent. The child inherits the registered name and socket. From helper, use `tmux-ask --from helper desk "Check the build"`. From desk, use `tmux-ask --reply helper "Passed"`. Wrapped recipients receive requests, replies and `--note` as terminal input. MCP send uses the same mailbox. Keep the agent at a trusted prompt. The wrapper cannot detect dialogs or attach to a running session.
+The default name is the executable basename. Set `TMUX_AGENTS_NAME` to a different name for a second instance of the same agent. The child inherits the registered name and socket. From helper, use `tmux-ask --from helper desk "Check the build"`. From desk, use `tmux-ask --reply helper "Passed"`. Wrapped recipients receive requests, replies and `--note` as terminal input. MCP send uses the same mailbox. Keep the agent at a trusted prompt. Attach is not available yet.
 
-默认名称取自可执行文件名。启动同一代理的第二个实例时，用 `TMUX_AGENTS_NAME` 指定不同的名字。子进程继承注册名和套接字路径。helper 可执行 `tmux-ask --from helper desk "Check the build"`，desk 可用 `tmux-ask --reply helper "Passed"` 回复。包装器会将请求、回复和 `--note` 送入终端。MCP send 共用同一邮箱。请确保当前是可信的输入提示。包装器无法识别对话框，也不支持附加到运行中的会话。
+默认名称取自可执行文件名。启动同一代理的第二个实例时，用 `TMUX_AGENTS_NAME` 指定不同的名字。子进程继承注册名和套接字路径。helper 可执行 `tmux-ask --from helper desk "Check the build"`，desk 可用 `tmux-ask --reply helper "Passed"` 回复。包装器会将请求、回复和 `--note` 送入终端。MCP send 共用同一邮箱。请确保当前是可信的输入提示。暂不支持附加到运行中的会话。
 
 Use `tmux-agents list` or `tmux-agents board` in the same namespace. Delivery waits for keyboard inactivity (`TMUX_ASK_IDLE_SECS`, default 8), then pastes and submits after `TMUX_ASK_ENTER_DELAY` seconds (default 0.5). Restart with the same name to recover pending mail. An interruption before acknowledgment can repeat a paste.
 
 在同一命名空间运行 `tmux-agents list` 或 `tmux-agents board` 查看代理。键盘闲置 `TMUX_ASK_IDLE_SECS` 秒（默认 8）后粘贴，再等 `TMUX_ASK_ENTER_DELAY` 秒（默认 0.5）提交。同名重启可恢复待投递消息。确认前中断可能导致重复粘贴。
+
+From helper, run `tmux-peek desk 40` for the last 40 logical lines or `tmux-agents status desk` for a five-row preview. The wrapper keeps 500 rows of scrollback in memory and joins soft wraps for peek. Resizing does not reflow existing text. Synchronized output can delay a preview by up to one second.
+
+在 helper 中运行 `tmux-peek desk 40` 可查看最近 40 个逻辑行，运行 `tmux-agents status desk` 可预览末尾五行。包装器在内存中保留 500 行历史，peek 会拼接自动折行。调整窗口大小不会重排已有文本。同步输出期间，预览最多等待一秒。
+
+On each launch of an executable named `claude` or `codex`, the first paste waits for an empty prompt, including after restart. Dim suggestions are allowed. Resolve folder trust yourself. Later messages and custom executables use the idle check alone.
+
+可执行文件名为 `claude` 或 `codex` 时，每次启动或重启后的首次粘贴都会等到提示符处没有输入。暗显的建议不算输入。请自行处理目录信任确认。后续消息和自定义可执行文件只检查键盘是否闲置。

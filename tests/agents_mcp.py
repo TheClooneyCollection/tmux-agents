@@ -128,4 +128,23 @@ with client() as a, client() as b:
             assert 'name already live' in str(error), error
     with ThreadPoolExecutor(2) as pool:
         assert sum(bool(x) for x in pool.map(claim, [a, b])) == 1
+# A pane and its linked wrapper can read each other's screens.
+cli = bin_dir / 'tmux-agents'
+peek = bin_dir / 'tmux-peek'
+env = dict(os.environ, TMUX_AGENTS_NAME='wrapped', TMUX_AGENTS_MCP_PEERS='main')
+code = "import os; print(os.environ['TMUX_AGENTS_SOCK'], flush=True); input()"
+with subprocess.Popen([cli, 'run', sys.executable, '-c', code], env=env,
+                      stdin=subprocess.PIPE, stdout=subprocess.PIPE) as wrapper:
+    try:
+        path = wrapper.stdout.readline().strip()
+        assert path.endswith(b'.sock')
+        assert path in subprocess.check_output([peek, '--from', 'main', 'wrapped'])
+        assert path in subprocess.check_output([cli, 'status', '--from', 'main', 'wrapped'])
+        denied = subprocess.run([peek, '--from', 'child', 'wrapped'], capture_output=True)
+        assert denied.returncode and b'not connected' in denied.stderr, denied
+        env.pop('TMUX_PANE')
+        env['TMUX_AGENTS_SOCK'] = path.decode()
+        assert b'hello-mcp' in subprocess.check_output([peek, 'main'], env=env)
+    finally:
+        wrapper.terminate()
 print('PASS: MCP protocol, identity, delivery, acknowledgments and registration lock')

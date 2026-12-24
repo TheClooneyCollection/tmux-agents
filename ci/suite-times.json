@@ -5,6 +5,7 @@
     "agents-core.sh": 6.747,
     "agents-mcp.sh": 3.375,
     "agents-run.sh": 2.347,
+    "agents-terminal.sh": 1.2,
     "ask-message-file.sh": 6.085767,
     "ask-queue.sh": 11.905,
     "ask-streamlined.sh": 18.163259,

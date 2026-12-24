@@ -177,7 +177,54 @@ def response(server, msg):
     return dict(base, result=result)
 
 
+def screen(mode, sender, peer, lines):
+    import socket
+    server = Server()
+    who = server.call('whoami', {})
+    if sender and sender not in (who['name'], server.pane):
+        raise ValueError('invalid sender')
+    with core.locked(server.registry / '.lock'):
+        panes = core.snapshot(server.registry, held=True)[1] if server.tmux else {}
+        live = core.registrations(server.registry, panes)
+        me = unique(r for r in live if r['agent_id'] == who['agent_id'])
+        target = unique(r for r in live if r['name'] == (peer or me['name']))
+        if (target != me and target['agent_id'] not in me['peers']
+                and me['agent_id'] not in target['peers']):
+            raise ValueError('not connected')
+    if mode == 'status':
+        print(f"{'peer' if peer else 'you'}: {target['name']} kind={target['kind']} state={target['state']}")
+    if target['address'].startswith('tmux:'):
+        pane = target['address'][5:]
+        flags = ['-J', '-S', '-500'] if mode == 'peek' else []
+        data = subprocess.check_output(['tmux', 'capture-pane', '-pt', pane, *flags])
+    elif target['address'].startswith('unix:'):
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(4)
+            client.connect(target['address'][5:])
+            if not core.same_user(client):
+                raise PermissionError('wrong socket owner')
+            client.sendall(b'P' if mode == 'peek' else b'S')
+            with client.makefile('rb') as stream:
+                data = stream.read()
+    else:
+        raise ValueError('no terminal screen')
+    if not data:
+        raise ValueError('snapshot unavailable')
+    rows = data.decode().split('\n')
+    while rows and not rows[-1].strip():
+        rows.pop()
+    if int(lines):
+        for row in rows[-int(lines):]:
+            print(row)
+
+
 if __name__ == '__main__':
+    if len(sys.argv) == 6 and sys.argv[1] == '--screen':
+        try:
+            screen(*sys.argv[2:])
+        except (ValueError, OSError, subprocess.CalledProcessError) as error:
+            sys.exit(f'screen: {error}')
+        sys.exit()
     if len(sys.argv) == 5 and sys.argv[1] == '--ask':
         server = Server()
         sender, target, kind = sys.argv[2:]

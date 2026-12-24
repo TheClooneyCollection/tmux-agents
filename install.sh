@@ -197,6 +197,7 @@ fi
 # Includes tmux-read for retained messages and tmux-notes for quiet updates.
 for f in "$here"/bin/tmux-*; do link "$f" "$bin_dir/$(basename "$f")"; done
 link "$here/bin/tmux_agents_core.py" "$bin_dir/tmux_agents_core.py"
+link "$here/bin/tmux_terminal.py" "$bin_dir/tmux_terminal.py"
 link "$here/bin/lib.sh" "$bin_dir/lib.sh"
 link "$here/bin/turn-state.sh" "$bin_dir/turn-state.sh"
 link "$here/bin/notes-lib.sh" "$bin_dir/notes-lib.sh"

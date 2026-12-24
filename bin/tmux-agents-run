@@ -1,4 +1,4 @@
-"""Foreground pseudo-terminal relay. Socket connections only wake the mailbox reader."""
+"""Foreground pseudo-terminal relay. Socket clients wake delivery or read a snapshot."""
 import errno
 import fcntl
 import os
@@ -8,50 +8,88 @@ import re
 import select
 import signal
 import socket
+import struct
 import sys
 import termios
 import time
 import tty
 
 import tmux_agents_core as core
+from tmux_terminal import Terminal
 
 
-class Terminal:
-    replies = {b'\033[6n': b'\033[1;1R', b'\033[c': b'\033[?1;2c',
-               b'\033[0c': b'\033[?1;2c', b'\033[?u': b'\033[?0u'}
-    for color, rgb in [(b'10', b'ffff/ffff/ffff'), (b'11', b'0000/0000/0000')]:
-        for end in (b'\007', b'\033\\'):
-            replies[b'\033]' + color + b';?' + end] = b'\033]' + color + b';rgb:' + rgb + end
-    modes = {b'\033[?2004h': True, b'\033[?2004l': False}
-    tokens = re.compile(b'|'.join(map(re.escape, [*replies, *modes])))
-
+class Snapshots:
+    """EOF wakes the mailbox. P requests joined history, S physical rows."""
     def __init__(self):
-        self.tail = b''
-        self.paste = False
+        self.clients = {}
 
-    def observe(self, data, interactive):
-        stream = self.tail + data
-        answers = []
-        offset = 0
-        for match in self.tokens.finditer(stream):
-            token = match[0]
-            offset = match.end()
-            if token in self.modes:
-                self.paste = self.modes[token]
-            elif not interactive:
-                answers.append(self.replies[token])
-        self.tail = stream[max(offset, len(stream) - 16):]
-        return b''.join(answers)
+    def prepare(self, inputs, outputs, terminal, now, kind):
+        deadline = None
+        for conn, (expires, data) in list(self.clients.items()):
+            if now >= expires:
+                conn.close()
+                del self.clients[conn]
+                continue
+            if data is None:
+                inputs.append(conn)
+            elif isinstance(data, bytes):
+                if now < terminal.sync_until:
+                    expires = min(expires, terminal.sync_until)
+                else:
+                    peek = data == b'P'
+                    text = terminal.screen(peek, peek)
+                    if not peek and terminal.trust_dialog(kind):
+                        text += '\nWaiting for folder trust confirmation.'
+                    self.clients[conn] = expires, memoryview((text+'\n').encode())
+                    outputs.append(conn)
+            else:
+                outputs.append(conn)
+            deadline = expires if deadline is None else min(deadline, expires)
+        return deadline
 
-    def frame(self, text):
-        # A message cannot close the paste or submit it ahead of the relay.
-        body = re.sub(rb'[\x00-\x08\x0b-\x1f]', b'', text.encode())
-        return b'\033[200~' + body + b'\033[201~' if self.paste else body
+    def service(self, listener, ready, writable):
+        wake = False
+        if listener in ready:
+            conn, _ = listener.accept()
+            if not core.same_user(conn):
+                conn.close()
+            elif len(self.clients) < 64:
+                conn.setblocking(False)
+                self.clients[conn] = time.monotonic()+3, None
+            else:
+                conn.close()
+                wake = True
+        for conn, (expires, data) in list(self.clients.items()):
+            try:
+                if conn in ready:
+                    request = conn.recv(1)
+                    if request in (b'P', b'S'):
+                        self.clients[conn] = expires, request
+                        continue
+                    wake |= not request
+                elif conn in writable:
+                    rest = data[conn.send(data):]
+                    if rest:
+                        self.clients[conn] = expires, rest
+                        continue
+                else:
+                    continue
+            except BlockingIOError:
+                continue
+            except OSError:
+                pass
+            conn.close()
+            del self.clients[conn]
+        return wake
 
 
-def resize(master):
+def resize(master, terminal):
     if os.isatty(0):
         size = fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8))
+        fcntl.ioctl(master, termios.TIOCSWINSZ, size)
+        terminal.resize(*os.get_terminal_size(master))
+    else:
+        size = struct.pack('HHHH', terminal.rows, terminal.cols, 0, 0)
         fcntl.ioctl(master, termios.TIOCSWINSZ, size)
 
 
@@ -59,6 +97,12 @@ def relay(pid, master, listener, root, agent, events):
     idle = float(os.getenv('TMUX_ASK_IDLE_SECS') or 8)
     delay = float(os.getenv('TMUX_ASK_ENTER_DELAY') or .5)
     terminal = Terminal()
+    snapshots = Snapshots()
+    replies = bytearray()
+    startup = agent['kind'] in ('claude', 'codex')
+    waiting_prompt = False
+    status = None
+    remaining = 1024 * 1024
     interactive = os.isatty(0) and os.isatty(1)
     keyboard = True
     busy_until = 0
@@ -67,7 +111,7 @@ def relay(pid, master, listener, root, agent, events):
     submitted = False
     check = True
     os.set_blocking(master, False)
-    resize(master)
+    resize(master, terminal)
 
     def mail(ack=None):
         registry = root / 'registry'
@@ -82,6 +126,8 @@ def relay(pid, master, listener, root, agent, events):
         deadline = None
         if not outgoing:
             if current and submitted:
+                outgoing.extend(replies)
+                replies.clear()
                 mail(current['id'])
                 current = enter_at = None
                 submitted = False
@@ -100,50 +146,77 @@ def relay(pid, master, listener, root, agent, events):
         # Leave human bytes queued in the outer tty until Enter has drained.
         if keyboard and not current and len(outgoing) < 65536:
             inputs.append(0)
+        outputs = [master] if outgoing else []
+        expiry = snapshots.prepare(inputs, outputs, terminal, now, agent['kind'])
+        if expiry is not None:
+            deadline = expiry if deadline is None else min(deadline, expiry)
+        # SIGCHLD wakes select. Also check before sleeping in case the child
+        # exited before the wakeup fd was installed. Drain buffered output.
+        if status is None:
+            done, result = os.waitpid(pid, os.WNOHANG)
+            if done:
+                status = result
+        if status is not None:
+            deadline = now
         timeout = None if deadline is None else max(0, deadline - now)
-        ready, writable, _ = select.select(inputs, [master] if outgoing else [], [], timeout)
+        ready, writable, _ = select.select(inputs, outputs, [], timeout)
         if events in ready:
             for sig in os.read(events, 4096):
                 if sig == signal.SIGWINCH:
-                    resize(master)
+                    resize(master, terminal)
                 elif sig != signal.SIGCHLD:
                     try:
                         os.killpg(pid, sig)
                     except ProcessLookupError:
                         pass
-        if listener in ready:
-            with listener.accept()[0] as conn:
-                if core.same_user(conn):
-                    check = True
+        if status is not None and (master not in ready or remaining <= 0):
+            return status
+        if snapshots.service(listener, ready, writable):
+            check = True
         if master in ready:
             try:
                 data = os.read(master, 65536)
             except OSError as error:
                 if error.errno != errno.EIO:
                     raise
-                return
+                return status
             if not data:
-                return
+                return status
+            if status is not None:
+                # Bound the final drain even if a descendant keeps writing.
+                remaining -= len(data)
             sys.stdout.buffer.write(data)
             sys.stdout.buffer.flush()
-            outgoing.extend(terminal.observe(data, interactive))
+            (replies if current else outgoing).extend(terminal.observe(data, interactive))
+            if startup and waiting_prompt:
+                check = True
         if 0 in ready:
             data = os.read(0, 4096)
             keyboard = bool(data)
             if data:
                 outgoing.extend(data)
                 busy_until = time.monotonic() + idle
-        if writable:
+        if master in writable:
             try:
                 del outgoing[:os.write(master, outgoing)]
             except BlockingIOError:
                 pass
         if not current and check and not outgoing and time.monotonic() >= busy_until:
-            messages = mail()
             check = False
+            if waiting_prompt and not terminal.ready(agent['kind']):
+                continue
+            messages = mail()
             if messages:
+                if startup and not terminal.ready(agent['kind']):
+                    waiting_prompt = True
+                    continue
+                startup = False
                 current = messages[0]
                 outgoing.extend(terminal.frame(current['text']))
+
+
+def restore_tty(saved):
+    termios.tcsetattr(0, termios.TCSADRAIN, saved)
 
 
 def run(argv):
@@ -183,12 +256,12 @@ def run(argv):
                 if os.isatty(0):
                     saved = termios.tcgetattr(0)
                     tty.setraw(0)
-                relay(pid, master, listener, root, agent, events)
+                status = relay(pid, master, listener, root, agent, events)
             finally:
                 os.close(master)
                 if saved:
-                    termios.tcsetattr(0, termios.TCSANOW, saved)
-            code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+                    restore_tty(saved)
+            code = os.waitstatus_to_exitcode(status if status is not None else os.waitpid(pid, 0)[1])
             return code if code >= 0 else 128 - code
         finally:
             with core.locked(registry / '.lock'):
