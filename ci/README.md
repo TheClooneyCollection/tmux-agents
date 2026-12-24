@@ -4,6 +4,7 @@ Run from the repository root with Bash 3.2 or newer:
 
 ```sh
 /bin/bash ci/static.sh
+/bin/bash ci/typecheck.sh
 python3 ci/docs.py
 python3 ci/site.py
 python3 ci/test_ci_ok.py
@@ -23,7 +24,7 @@ CI runs four suite shards per OS with fail-fast disabled and artifacts named `su
 
 `ci/shards.txt` records the assignment. Run `python3 ci/shards.py` to regenerate it after updating `ci/suite-times.json` with measured seconds. The generator sorts longest first by macOS time and assigns each suite to the least-loaded shard (ties use name/shard order). The initial measurements come from CI run 46300727331 on both OSes; the two naming suites initially each use half the original naming suite time as an estimate. Ubuntu timings are retained for comparison. New suites need a macOS measurement before regeneration, but run immediately through the shard-0 fallback.
 
-The independent Ubuntu `changes` job computes the gate while `static` runs ShellCheck, `python3 ci/docs.py`, `python3 ci/test_changes.py` and `python3 ci/test_ci_ok.py`. Heavy jobs depend only on `changes`, so they start alongside static checks and still run if static fails. They skip only when every changed path is a root Markdown file or Markdown/image file under `docs/`. Skills, scripts, CI configuration and unknown paths require full CI.
+The independent Ubuntu `changes` job computes the gate while `static` runs ShellCheck, `ci/typecheck.sh` (mypy 1.18.2, strict for `bin/tmux_*.py`, skipped locally if missing), `python3 ci/docs.py`, `python3 ci/test_changes.py` and `python3 ci/test_ci_ok.py`. Heavy jobs depend only on `changes`, so they start alongside static checks and still run if static fails. They skip only when every changed path is a root Markdown file or Markdown/image file under `docs/`. Skills, scripts, CI configuration and unknown paths require full CI.
 
 For branch pushes, the gate reads the latest successful full CI run on that branch with `gh api` (`actions: read`) and compares its `head_sha` with the pushed head. A successful run qualifies only if all eight suite shards, both install jobs and the Ubuntu skills CLI job succeeded. Cancelled, failed and documentation-only runs cannot advance that baseline, so a later docs push still tests earlier unverified code, including after a force push or rebase. The search is bounded to the latest 100 successful workflow runs and a one-minute search budget; no verified baseline, API errors, unavailable Git history, new branches and empty diffs conservatively run heavy CI. PRs compare against their merge base. Renames check both old and new paths.
 

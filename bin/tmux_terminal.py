@@ -1,5 +1,7 @@
 """Incremental VT subset for direct agents. x == width denotes pending wrap."""
+from __future__ import annotations
 import codecs
+from typing import Optional
 from collections import deque
 import re
 import time
@@ -9,10 +11,10 @@ SPACE = (' ', False)
 PAD = ('', False)
 
 
-class Row(list):
+class Row(list[tuple[str, bool]]):
     wrapped = False
 
-    def clear_at(self, x):
+    def clear_at(self, x: int) -> None:
         if 0 <= x < len(self):
             if self[x] == PAD and x:
                 self[x-1] = SPACE
@@ -20,7 +22,7 @@ class Row(list):
                 self[x+1] = SPACE
             self[x] = SPACE
 
-    def erase(self, start, end):
+    def erase(self, start: int, end: int) -> None:
         if end > start:
             self.clear_at(start)
             self.clear_at(end-1)
@@ -28,36 +30,38 @@ class Row(list):
             if end == len(self):
                 self.wrapped = False
 
-    def text(self):
+    def text(self) -> str:
         return ''.join(c for c, _ in self)
 
 
-def width(c):
+def width(c: str) -> int:
     if unicodedata.combining(c) or unicodedata.category(c) in ('Mn', 'Me', 'Cf'):
         return 0
     return 2 if unicodedata.east_asian_width(c) in 'WF' else 1
 
 
 class Terminal:
-    def __init__(self, cols=80, rows=24):
+    main_cursor: tuple[int, int, bool, bool]
+
+    def __init__(self, cols: int = 80, rows: int = 24) -> None:
         self.decoder = codecs.getincrementaldecoder('utf8')('replace')
         self.state = self.buf = ''
         self.cols, self.rows = cols, rows
-        self.history = deque(maxlen=500)
+        self.history: deque[Row] = deque(maxlen=500)
         self.grid = [self.blank() for _ in range(rows)]
-        self.main = None
+        self.main: Optional[list[Row]] = None
         self.x = self.y = self.top = 0
         self.bottom = rows-1
         self.saved = (0, 0, False, False)
         self.dim = self.origin = self.paste = False
         self.cursor_visible = True
         self.wrap = True
-        self.sync_until = 0
+        self.sync_until: float = 0
 
-    def blank(self):
+    def blank(self) -> Row:
         return Row([SPACE] * self.cols)
 
-    def resize(self, cols, rows):
+    def resize(self, cols: int, rows: int) -> None:
         if not cols or not rows or (cols, rows) == (self.cols, self.rows):
             return
         self.cols, self.rows = cols, rows
@@ -84,12 +88,12 @@ class Terminal:
         self.top, self.bottom = 0, rows-1
         self.move(self.x, self.y)
 
-    def move(self, x, y):
+    def move(self, x: int, y: int) -> None:
         self.x = max(0, min(self.cols-1, x))
         lo, hi = (self.top, self.bottom) if self.origin else (0, self.rows-1)
         self.y = max(lo, min(hi, y))
 
-    def scroll(self, start, n, down=False, *, history=False):
+    def scroll(self, start: int, n: int, down: bool = False, *, history: bool = False) -> None:
         for _ in range(min(n, self.bottom-start+1)):
             if down:
                 self.grid.pop(self.bottom)
@@ -100,13 +104,13 @@ class Terminal:
                     self.history.append(old)
                 self.grid.insert(self.bottom, self.blank())
 
-    def index(self, reverse=False):
+    def index(self, reverse: bool = False) -> None:
         if self.y == (self.top if reverse else self.bottom):
             self.scroll(self.top, 1, reverse, history=True)
         else:
             self.y = min(self.rows-1, max(0, self.y + (-1 if reverse else 1)))
 
-    def put(self, c):
+    def put(self, c: str) -> None:
         size = width(c)
         if not size:
             line = self.grid[self.y]
@@ -134,14 +138,14 @@ class Terminal:
         if not self.wrap:
             self.x = min(self.x, self.cols-1)
 
-    def save(self):
+    def save(self) -> None:
         self.saved = self.x, self.y, self.dim, self.origin
 
-    def restore(self):
+    def restore(self) -> None:
         x, y, self.dim, self.origin = self.saved
         self.move(x, y)
 
-    def mode(self, code, on):
+    def mode(self, code: int, on: bool) -> None:
         if code == 6:
             self.origin = on
             self.move(0, 0)
@@ -169,7 +173,7 @@ class Terminal:
                     x, y, self.dim, self.origin = self.main_cursor
                     self.move(x, y)
 
-    def sgr(self, raw):
+    def sgr(self, raw: str) -> None:
         parts = iter(raw.split(';'))
         for part in parts:
             code = int(part.partition(':')[0] or 0)
@@ -182,7 +186,7 @@ class Terminal:
             elif code in (0, 2, 22):
                 self.dim = code == 2
 
-    def csi(self, raw, op):
+    def csi(self, raw: str, op: str) -> Optional[str]:
         if (raw, op) == ('6', 'n'):
             return f'\033[{self.y+1};{min(self.cols, self.x+1)}R'
         if op == 'c' and raw in ('', '0'):
@@ -191,13 +195,13 @@ class Terminal:
             return '\033[?0u'
         if op == 'm' and re.fullmatch('[0-9;:]*', raw):
             self.sgr(raw)
-            return
+            return None
         if op in 'hl' and re.fullmatch(r'\?[0-9;]+', raw):
             for code in raw[1:].split(';'):
                 self.mode(int(code or 0), op == 'h')
-            return
+            return None
         if not re.fullmatch('[0-9;]*', raw):
-            return
+            return None
         args = [int(s or 0) for s in raw.split(';')] + [0]
         k, n = args[0], args[0] or 1
         base = self.top if self.origin else 0
@@ -248,7 +252,9 @@ class Terminal:
         elif op == 'u':
             self.restore()
 
-    def step(self, c):
+        return None
+
+    def step(self, c: str) -> Optional[str]:
         state = self.state
         if c in '\030\032':
             self.state = ''
@@ -300,7 +306,9 @@ class Terminal:
         elif ord(c) >= 160 or ord(c) < 128:
             self.put(c)
 
-    def observe(self, data, interactive=False):
+        return None
+
+    def observe(self, data: bytes, interactive: bool = False) -> bytes:
         answers = []
         for c in self.decoder.decode(data):
             answer = self.step(c)
@@ -308,12 +316,12 @@ class Terminal:
                 answers.append(answer)
         return ''.join(answers).encode()
 
-    def screen(self, history=False, join=False):
+    def screen(self, history: bool = False, join: bool = False) -> str:
         lines = list(self.history) if history and self.main is None else []
         return ''.join(row.text() if join and row.wrapped else row.text().rstrip(' ')+'\n'
                        for row in lines+self.grid).rstrip('\n')
 
-    def prompt(self, glyph, expected=''):
+    def prompt(self, glyph: str, expected: str = '') -> bool:
         line = self.grid[self.y]
         match = re.match('[ \u00a0]*'+re.escape(glyph)+'[ \u00a0]', line.text())
         if not match:
@@ -325,7 +333,7 @@ class Terminal:
                 and not any(dim for _, dim in typed)
                 and all(dim or c in ('', ' ', '\u00a0') for c, dim in line[end:]))
 
-    def trust_dialog(self, kind):
+    def trust_dialog(self, kind: str) -> bool:
         if kind == 'claude':
             text = self.screen()
             return 'Accessing workspace:' in text and 'Yes, I trust this folder' in text
@@ -337,15 +345,15 @@ class Terminal:
                 '2. Back to Agent Command Center'))
         return False
 
-    def ready(self, kind):
+    def ready(self, kind: str) -> bool:
         glyph = {'claude': '❯', 'codex': '›'}.get(kind)
         return not glyph or (not self.trust_dialog(kind) and self.prompt(glyph))
 
-    def frame(self, text):
+    def frame(self, text: str) -> bytes:
         body = re.sub(rb'[\x00-\x08\x0b-\x1f]', b'', text.encode())
         return b'\033[200~' + body + b'\033[201~' if self.paste else body
 
-    def repaint(self):
+    def repaint(self) -> bytes:
         """Paint visible cells and resume the live stream at this byte boundary."""
         parts = ['\033[0m\033[?6l\033[r\033[?7h\033[2J']
         parts.append('\033[?25h' if self.cursor_visible else '\033[?25l')

@@ -1,4 +1,5 @@
 """Server-scoped registry and mailbox. Python 3.9+, standard library only."""
+from __future__ import annotations
 import fcntl
 import os
 import re
@@ -6,13 +7,19 @@ import sys
 import time
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from typing import Any, Iterator, Optional, Sequence, Union, overload, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from socket import socket
+    Record = dict[str, Any]
+    Rows = list[tuple[str, Record, str]]
 
 ID = re.compile(r'a[0-9a-f]{12}')
 META = 'from_id to_id from_pane from_name to_pane to_name kind queued_at message_id'.split()
 
 
 @contextmanager
-def locked(path, wait=True):
+def locked(path: Path, wait: bool = True) -> Iterator[None]:
     """Same stable inode and timeout as lib.sh with_lock."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with path.open('a') as handle:
@@ -30,7 +37,7 @@ def locked(path, wait=True):
         yield
 
 
-def replace(path, data, tmp=None):
+def replace(path: Path, data: bytes, tmp: Optional[Path] = None) -> None:
     stage = (tmp or path.parent) / f'.{path.name}.{os.urandom(8).hex()}'
     try:
         with os.fdopen(os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as out:
@@ -40,7 +47,7 @@ def replace(path, data, tmp=None):
         stage.unlink(missing_ok=True)
 
 
-def mailbox(root, aid):
+def mailbox(root: Path, aid: str) -> Path:
     if not ID.fullmatch(aid):
         raise ValueError('invalid recipient')
     box = root / aid
@@ -49,7 +56,7 @@ def mailbox(root, aid):
     return box
 
 
-def store(box, stem, state, body, metadata):
+def store(box: Path, stem: str, state: str, body: bytes, metadata: bytes) -> Path:
     dest = box / 'new' / stem
     replace(Path(f'{dest}.meta'), metadata, box / 'tmp')
     path = Path(f'{dest}.{state}')
@@ -57,7 +64,7 @@ def store(box, stem, state, body, metadata):
     return path
 
 
-def publish(root, fields, body):
+def publish(root: Path, fields: dict[str, str], body: bytes) -> Path:
     box = mailbox(root, fields['to_id'])
     pane = fields['to_pane'].removeprefix('%')
     if pane and not re.fullmatch('[0-9]+', pane):
@@ -78,7 +85,7 @@ def publish(root, fields, body):
             time.sleep(1)
 
 
-def transition(source, action, peer=None):
+def transition(source: Path, action: str, peer: Optional[str] = None) -> None:
     """Caller owns the pane delivery lock throughout paste and ack."""
     sending = source.with_suffix('.sending')
     if action in ('ack', 'ack-unclaimed'):
@@ -109,50 +116,51 @@ def transition(source, action, peer=None):
         raise ValueError(action)
 
 
-def migrate_one(path, root, held):
+def migrate_one(path: Path, root: Path, held: str) -> Optional[tuple[str, str]]:
     match = re.fullmatch(r'([\w.-]+?)\.(msg|(?:msg\.)?sending|undelivered)', path.name, re.ASCII)
     if not match or not path.is_file():
-        return
+        return None
     stem, state = match.groups()
     meta = path.parent / (stem + '.meta')
     if not meta.is_file():
-        return
+        return None
     raw = meta.read_bytes()
     fields = dict(line.split(b'=', 1) for line in raw.splitlines() if b'=' in line)
     aid = os.fsdecode(fields.get(b'to_id', b''))
     if not ID.fullmatch(aid):
-        return
+        return None
     m = re.fullmatch(r'%([0-9]+)', os.fsdecode(fields.get(b'to_pane', b''))) or re.search(r'-([0-9]+)$', stem)
     if not m and state != 'undelivered':
-        return
+        return None
     pane = m[1] if m else ''
     guard = locked(path.parent / f'.pane-{pane}.lock', False) if pane and held != '%' + pane else nullcontext()
     with guard:
         if not path.is_file() or meta.read_bytes() != raw:
-            return
+            return None
         box = mailbox(root, aid)
         state = 'msg' if state.endswith('sending') else state
         dest = box / 'new' / f'{stem}.{state}'
         body = path.read_bytes()
         with locked(box / '.publish.lock'):
             if (box / 'cur' / (stem + '.msg')).exists():
-                return
+                return None
             for suffix in ('msg', 'sending', 'msg.sending', 'undelivered'):
                 other = box / 'new' / f'{stem}.{suffix}'
                 if other.exists() and (other != dest or other.read_bytes() != body):
-                    return
+                    return None
             side = dest.with_suffix('.meta')
             if side.exists() and side.read_bytes() != raw:
-                return
+                return None
             if not dest.exists():
                 store(box, stem, state, body, raw)
             path.unlink()
             meta.unlink()
         if state == 'msg':
             return '%' + pane, str(dest.relative_to(root))
+    return None
 
 
-def migrate(queue, root, held=''):
+def migrate(queue: Path, root: Path, held: str = '') -> Iterator[tuple[str, str]]:
     with locked(queue / '.import.lock'):
         for path in sorted(queue.iterdir()):
             try:
@@ -180,7 +188,7 @@ FIELDS = dict(**PROCESS, **OPTIONS, dead='pane_dead', shell='@shell', pane_in_mo
 KEYS = {value: key for key, value in FIELDS.items()}
 
 
-def read_record(path):
+def read_record(path: Path) -> Record:
     import json
     try:
         record = json.loads(path.read_bytes())
@@ -191,7 +199,8 @@ def read_record(path):
     return {}
 
 
-def reconcile(root, pane, live, ids, changed, persist=True):
+def reconcile(root: Path, pane: str, live: Record, ids: dict[str, str],
+              changed: dict[str, str], persist: bool = True) -> Record:
     """Writers hold .lock. Convert option references before persisting."""
     import json
     path = root / (ids[pane] + '.json')
@@ -201,7 +210,7 @@ def reconcile(root, pane, live, ids, changed, persist=True):
         old = {}
     # Hooks and older clients still write pane options. Import deltas against
     # the last mirror, preserving independent changes made through the file.
-    mirror = {k: live[k] for k in OPTIONS}
+    mirror: Record = {k: live[k] for k in OPTIONS}
     mirror['parent'] = ids.get(live['parent'], '')
     mirror['peers'] = [ids[p] for p in live['peers'].split() if p in ids]
     record = dict(old)
@@ -216,12 +225,13 @@ def reconcile(root, pane, live, ids, changed, persist=True):
     return record
 
 
-def set_options(target, changes, unset):
+def set_options(target: str, changes: Sequence[str], unset: bool) -> dict[str, str]:
     import subprocess
     if not re.fullmatch(r'%[0-9]+', target) or not changes or (not unset and len(changes) % 2):
         raise ValueError('invalid pane or option pairs')
     pairs = [(k, '') for k in changes] if unset else zip(changes[::2], changes[1::2])
-    commands, updated = [], {}
+    commands: list[str] = []
+    updated = {}
     for key, value in pairs:
         if key not in OPTIONS.values() or any(c in value for c in '\r\n\t'):
             raise ValueError('invalid registry option')
@@ -235,11 +245,11 @@ def set_options(target, changes, unset):
     return updated
 
 
-def clean(value):
+def clean(value: str) -> str:
     return value.translate({9: 32, 10: 32, 13: 32})
 
 
-def clean_projection(fmt, view, unsafe):
+def clean_projection(fmt: str, view: str, unsafe: dict[str, str]) -> str:
     """Clean rendered fields in place without treating a literal tab in one
     field as a column separator or replacing separators in unrelated columns.
     """
@@ -255,7 +265,7 @@ def clean_projection(fmt, view, unsafe):
     return '\t'.join(columns)
 
 
-def pane_rows(projection='', pane=''):
+def pane_rows(projection: str = '', pane: str = '') -> Rows:
     """Frame fields before cleaning them. A path or option can contain tabs
     and newlines. The caller's format is an opaque final field.
     """
@@ -292,7 +302,9 @@ def pane_rows(projection='', pane=''):
     return rows
 
 
-def snapshot(root, projection='', target='', changes=(), unset=False, read='', links=False, held=False):
+def snapshot(root: Path, projection: str = '', target: str = '',
+             changes: Sequence[str] = (), unset: bool = False, read: str = '',
+             links: bool = False, held: bool = False) -> tuple[Rows, dict[str, Record]]:
     """Readers use atomic files. Only writers reconcile and prune under flock."""
     with nullcontext() if read or held else locked(root / '.lock'):
         rows = pane_rows(projection, '' if links else read)
@@ -327,7 +339,7 @@ def snapshot(root, projection='', target='', changes=(), unset=False, read='', l
         return rows, records
 
 
-def registry_cli(root, action, *args):
+def registry_cli(root: Path, action: str, *args: str) -> None:
     import json
     if action in ('set', 'unset'):
         snapshot(root, target=args[0], changes=args[1:], unset=action == 'unset')
@@ -378,7 +390,7 @@ def registry_cli(root, action, *args):
                             live['last_requester'], live['peers']]))
 
 
-def main(action, *args):
+def main(action: str, *args: str) -> None:
     os.umask(0o077)
     if action == 'wrapped':
         root = Path(args[0]) if args[0] else state_root() / 'registry'
@@ -400,12 +412,12 @@ def main(action, *args):
         registry_cli(Path(args[0]), action, *args[1:])
 
 
-def state_root():
+def state_root() -> Path:
     state = Path(os.getenv('XDG_STATE_HOME') or Path.home() / '.local/state')
     return state / 'tmux-agents' / (Path(os.getenv('TMUX', '').split(',')[0]).name or 'direct')
 
 
-def socket_dir():
+def socket_dir() -> Path:
     import stat
     base = Path(f'/tmp/tmux-agents-{os.getuid()}')
     for path in (base, base / 'run'):
@@ -418,21 +430,21 @@ def socket_dir():
     return base / 'run'
 
 
-def same_user(conn):
+def same_user(conn: socket) -> bool:
     import socket
     import struct
     if hasattr(socket, 'SO_PEERCRED'):
-        uid = struct.unpack('iII', conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+        uid: int = struct.unpack('iII', conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
     else:
         import ctypes
-        uid, gid = ctypes.c_uint(), ctypes.c_uint()
-        if ctypes.CDLL(None).getpeereid(conn.fileno(), ctypes.byref(uid), ctypes.byref(gid)):
+        user, gid = ctypes.c_uint(), ctypes.c_uint()
+        if ctypes.CDLL(None).getpeereid(conn.fileno(), ctypes.byref(user), ctypes.byref(gid)):
             return False
-        uid = uid.value
+        uid = user.value
     return uid == os.getuid()
 
 
-def wake(address):
+def wake(address: str) -> None:
     import socket
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(1)
@@ -441,7 +453,21 @@ def wake(address):
             raise PermissionError('wrong socket owner')
 
 
-def registrations(root, panes, name=None, peers=(), listener=None, kind='mcp'):
+@overload
+def registrations(root: Path, panes: dict[str, Record], name: None = ...,
+                  peers: Sequence[str] = ..., listener: Optional[socket] = ...,
+                  kind: str = ...) -> list[Record]: ...
+
+
+@overload
+def registrations(root: Path, panes: dict[str, Record], name: str,
+                  peers: Sequence[str] = ..., listener: Optional[socket] = ...,
+                  kind: str = ...) -> Record: ...
+
+
+def registrations(root: Path, panes: dict[str, Record], name: Optional[str] = None,
+                  peers: Sequence[str] = (), listener: Optional[socket] = None,
+                  kind: str = 'mcp') -> Union[list[Record], Record]:
     """Caller holds registry .lock. Retain offline records for same-name registration and mailbox reuse."""
     import json
     live = list(panes.values())
@@ -490,12 +516,13 @@ def registrations(root, panes, name=None, peers=(), listener=None, kind='mcp'):
     return record
 
 
-def pending(root, agent, ack=None, reply_to=None, read=True):
+def pending(root: Path, agent: Record, ack: Optional[str] = None,
+            reply_to: Optional[str] = None, read: bool = True) -> list[Record]:
     """Serialize with publication. An answer consumes one matching request."""
     import json
     box = mailbox(root / 'mailbox', agent['agent_id'])
     with locked(box / '.publish.lock'):
-        messages = []
+        messages: list[Record] = []
         for path in sorted((box / 'new').glob('m*.msg'), key=lambda p: p.stat().st_mtime_ns):
             meta = dict(line.split('=', 1) for line in path.with_suffix('.meta').read_text().splitlines())
             messages.append(dict(id=path.stem, kind=meta['kind'], sender=meta['from_name'],

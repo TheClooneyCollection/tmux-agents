@@ -136,6 +136,7 @@ code = "import os; print(os.environ['TMUX_AGENTS_SOCK'], flush=True); input()"
 with subprocess.Popen([cli, 'run', sys.executable, '-c', code], env=env,
                       stdin=subprocess.PIPE, stdout=subprocess.PIPE) as wrapper:
     try:
+        assert wrapper.stdout is not None
         path = wrapper.stdout.readline().strip()
         assert path.endswith(b'.sock')
         assert path in subprocess.check_output([peek, '--from', 'main', 'wrapped'])

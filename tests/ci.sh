@@ -5,6 +5,14 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-ci.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/project"
+# Missing mypy is optional locally and fatal whenever CI is set.
+(
+  unset CI
+  PATH="$tmp/bin" /bin/bash "$here/ci/typecheck.sh" 2>"$tmp/err"
+  grep -q 'SKIP: mypy' "$tmp/err"
+  if CI=true PATH="$tmp/bin" /bin/bash "$here/ci/typecheck.sh" 2>"$tmp/err"; then exit 1; fi
+  grep -q 'ERROR: mypy' "$tmp/err"
+)
 git -C "$tmp/project" init -q
 git -C "$tmp/project" -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -qm initial --allow-empty
 cat > "$tmp/bin/gh" <<'STUB'
