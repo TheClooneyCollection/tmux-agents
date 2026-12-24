@@ -13,7 +13,7 @@ ENVIRON["LIST_PREVIEW"]=="1" {
     } else preview_activity=preview_activity "\n" $0
     next
 }
-# Chip rows use the same live graph, before membership/attention filtering.
+# Chip refreshes skip Python and resolve waits here before filtering.
 ENVIRON["LIST_CHIP"]=="1" {
     p=$1
     if (p in name) next
@@ -31,17 +31,16 @@ $1 == "P" {
     session[p]=$8; activity[p]=$9; path[p]=$10; location[p]=$11
     # P16..21 are timing; P22 is membership; P23 is explicit hook tracking.
     # P24..25 identify persistent shells and their independent origin window.
-    isshell[p]=($24==1); shellwindow[p]=$25
+    isshell[p]=($24==1)
     command_id[p]=$26; command_text[p]=$27; command_status[p]=$28; startup[p]=($29==1)
-    if ($26!="" && $26!="-") livecommand[$26]=p
-    attention[p]=$12; waiting[p]=$13; window[p]=$14; ismember[p]=($22==1); tracked[p]=($23==1)
-    if ($15 != "-") byid[$15]=p
+    attention[p]=$12; waiting[p]=$13; ismember[p]=($22==1); tracked[p]=($23==1)
     state_since[p]=$16; worked[p]=$17; last_turn[p]=$18; turns[p]=$19; turn_start[p]=$20; started[p]=$21
     next
 }
-# R9..14 are saved timing; R15 is membership; R16 marks top-level launchers.
-$1 == "R" { record[$2]=1; rid[$2]=$3; closed[$2]=$4; owner[$2]=$5; dir[$2]=$6; label[$2]=$7; parentlabel[$2]=$8; saved_since[$2]=$9; saved_worked[$2]=$10; saved_last[$2]=$11; saved_turns[$2]=$12; saved_start[$2]=$14; recordmember[$2]=($15==1); launcher[$2]=($16==1); next }
-$1 == "C" { commands[$2]=1; commandpane[$2]=$3; commandcreated[$2]=$4; commandowner[$2]=$5; commanddir[$2]=$6; commandname[$2]=$7; commandparent[$2]=$8; commandwindow[$2]=$9; commandtext[$2]=$10; commandstatus[$2]=$11; next }
+# Python resolves ancestry and filters saved rows before formatting.
+$1 == "V" { visible[$2]=$3; inwindow[$2]=$4; livewaiting[$2]=$5; next }
+$1 == "R" { record[$2]=1; closed[$2]=$3; dir[$2]=$4; label[$2]=$5; parentlabel[$2]=$6; saved_worked[$2]=$7; recordmember[$2]=($8==1); next }
+$1 == "C" { commands[$2]=1; commandcreated[$2]=$3; commanddir[$2]=$4; commandname[$2]=$5; commandparent[$2]=$6; commandtext[$2]=$7; commandstatus[$2]=$8; next }
 $1 == "D" { project[$2]=$3; next }
 # Propagate each working node up through nonworking ancestors. Stopping at
 # another working node produces the nearest working descendants in pane order.
@@ -63,30 +62,6 @@ function waiting_report(p, report) {
     if (livewaiting[p]=="") return report
     if (report=="" || report=="-") report=state[p]=="needs_you" ? "needs you" : state[p]
     return report " · waiting on " livewaiting[p]
-}
-# Walk to the first visible live ancestor, with the original pane as fallback.
-function visible(p, original, visited) {
-    original=p
-    while ((p in name) && !index(visited, "|" p "|")) {
-        visited=visited "|" p "|"
-        if (index(session[p], prefix) != 1) return p
-        p=parent[p]
-    }
-    return original
-}
-function record_window(n, visited) {
-    while (n != "" && !index(visited, "|" n "|")) {
-        visited=visited "|" n "|"
-        if (n in byid) return window[visible(byid[n])]
-        n=owner[n]
-    }
-    return ""
-}
-function owner_label(n, p) {
-    p=owner[n]
-    if (p in byid) return name[byid[p]]
-    if (label[p]!="") return label[p]
-    return parentlabel[n]!="" ? parentlabel[n] : "-"
 }
 # Decode UTF-8 explicitly under LC_ALL=C, so BSD awk and byte-oriented awk
 # agree. Combining marks occupy no cells; East Asian wide/emoji occupy two.
@@ -245,8 +220,8 @@ END {
         exit
     }
     if (ENVIRON["LIST_BOARD"]=="1") { board_render(); exit }
-    live_waits()
     if (ENVIRON["LIST_CHIP"]=="1") {
+        live_waits()
         for (i=1;i<=np;i++) {
             p=order[i]
             if (((parent[p]!="-" && name[p]!="-") || (name[p]!="-" && dead[p]!=1 && global_attention(p)) || waiting[p]!="-") &&
@@ -255,15 +230,8 @@ END {
         }
         exit
     }
-    target=ENVIRON["LIST_WINDOW"]
-    if (target=="") target=window[ENVIRON["TMUX_PANE"]]
     scope=ENVIRON["LIST_SCOPE"]; mode=ENVIRON["LIST_MODE"]
     namewidth=26; statuswidth=6
-    for (p in name) if (target!="" && (window[p]==target || (isshell[p] && (parent[p]=="-" || !(parent[p] in name)) && shellwindow[p]==target))) inwindow[p]=1
-    do {
-        changed=0
-        for (p in name) if (!inwindow[p] && inwindow[parent[p]]) { inwindow[p]=1; changed=1 }
-    } while (changed)
     for (i=1;i<=np;i++) {
         p=order[i]
         if (!((name[p]!="-" && (mode=="all" || parent[p]!="-" || isshell[p] || (dead[p]!=1 && global_attention(p)))) || waiting[p]!="-")) continue
@@ -278,7 +246,7 @@ END {
             if (since !~ /^[0-9]+$/) since=now
             rank=since-20000000000
             if (report=="-") report="no report yet"
-            report=location[visible(p)] " · " section " · " report
+            report=location[visible[p]] " · " section " · " report
             section="needs you"
         } else {
             if (mode!="all" && ismember[p] && index(session[p],prefix)!=1) continue
@@ -303,23 +271,19 @@ END {
         rowprojects[nr]=rowproject
     }
     # Shell glob order used to be the stable tie-break for closed records.
-    for (n in record) if (!launcher[n] && rid[n]!="" && !(n in byid) && (scope=="all" || (target!="" && record_window(owner[n])==target))) {
+    for (n in record) {
         j=++nc
         while (j>1 && "x" names[j-1]>"x" n) { names[j]=names[j-1]; j-- }
         names[j]=n
     }
     for (i=1;i<=nc;i++) {
         n=names[i]
-        add(20000000000-closed[n],"closed (" nc ") · enter reopens","closed:" n,label[n],"↺ closed",owner_label(n),project[dir[n]],timecell(closed[n],saved_worked[n]))
+        add(20000000000-closed[n],"closed (" nc ") · enter reopens","closed:" n,label[n],"↺ closed",parentlabel[n],project[dir[n]],timecell(closed[n],saved_worked[n]))
         rowmembers[nr]=recordmember[n]
         rowprojects[nr]=project[dir[n]]
     }
-    for (n in commands) if (!(n in livecommand)) {
-        cw=record_window(commandowner[n]); if (cw=="") cw=commandwindow[n]
-        if (scope!="all" && (target=="" || cw!=target)) continue
-        cp=commandowner[n]
-        ownername=(cp in byid) ? name[byid[cp]] : commandparent[n]
-        if (ownername=="") ownername="-"
+    for (n in commands) {
+        ownername=commandparent[n]
         add(6,"commands","command:" n,commandname[n],commandstatus[n],ownername,commandtext[n],timecell(commandcreated[n],""))
         rowprojects[nr]=project[commanddir[n]]
     }

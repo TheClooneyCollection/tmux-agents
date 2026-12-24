@@ -56,20 +56,13 @@ parse_prompt() {
   case "$1" in *'all windows>'*) list_scope=all ;; esac
 }
 
-# Use byte-wise replacement, matching agents_session_for's tr under any locale.
-list_project_label() { local LC_ALL=C; project="${1//[^a-zA-Z0-9_-]/-}"; }
-
-# A rebuild makes one pane snapshot and one batched record read. Graph walks,
-# sorting and alignment happen in awk; external work never scales with agents.
+# One Python snapshot and graph walk feed the shared awk formatter.
 list_agents() {
-  local mode="${1:-sub}" scope="${2:-window}" client="${3:-}" snapshot window="" clients c w
-  local now records="" raw="" mtimes="" dir sock f tag rest path root project pane live_panes=" " paths="" projects=""
-  local -a files=() expired=()
-  local tab=$'\t' nl=$'\n' resume_days
+  local mode="${1:-sub}" scope="${2:-window}" client="${3:-}" window="" clients c w
+  local now tab=$'\t' resume_days
   ensure_agent_ids
   settings_get AGENTS_PREFIX TMUX_AGENTS_PREFIX @tmux_agents_session_prefix agents
   settings_get resume_days TMUX_AGENTS_RESUME_DAYS @tmux_agents_resume_days 7
-  snapshot="$(registry list 'P	#{pane_id}	#{?@agent,#{@agent},-}	#{pane_dead}	#{?@perm_since,#{@perm_since},-}	#{?@state,#{@state},-}	#{?@parent,#{@parent},-}	#{session_name}	#{?@activity,#{@activity},-}	#{pane_current_path}	#{session_name}:#{window_index}	#{?@attention_since,#{@attention_since},-}	#{?@msg_waiting_since,#{@msg_waiting_since},-}	#{window_id}	#{?@agent_id,#{@agent_id},-}	#{@state_since}	#{@worked}	#{@last_turn}	#{@turns}	#{@turn_start}	#{@started}	#{?@member,#{@member},0}	#{?@tracked,#{@tracked},0}	#{?@shell,#{@shell},0}	#{?@shell_origin_window,#{@shell_origin_window},-}	#{?@shell_command_id,#{@shell_command_id},-}	#{?@shell_command,#{@shell_command},-}	#{?@shell_status,#{@shell_status},-}	#{?@codex_startup_wait,1,0}')"
   if [ -n "$client" ]; then
     clients="$(tmux list-clients -F '#{client_name}	#{window_id}')"
     while IFS="$tab" read -r c w; do [ "$c" != "$client" ] || { window="$w"; break; }; done <<<"$clients"
@@ -79,51 +72,9 @@ list_agents() {
     window="$(tmux display-message -p '#{window_id}')"
   fi
   now="$(date +%s)"
-  sock="${TMUX%%,*}"; dir="${XDG_STATE_HOME:-$HOME/.local/state}/tmux-agents/${sock##*/}/sessions"
-  for f in "$dir"/*; do [ ! -f "$f" ] || files+=("$f"); done
-  for f in "${dir%/sessions}/commands"/*.record; do [ ! -f "$f" ] || files+=("$f"); done
-  if [ ${#files[@]} -gt 0 ]; then
-    case "$OSTYPE" in
-      darwin*|*bsd*) mtimes="$(stat -f "%m$tab%N" "${files[@]}")" ;;
-      *) mtimes="$(stat -c "%Y$tab%n" "${files[@]}")" ;;
-    esac
-    raw="$(LIST_MTIMES="$mtimes" awk -v now="$now" -v keep="$(( resume_days * 86400 ))" -f "$here/tmux-agents-records.awk" "${files[@]}")"
-    while IFS="$tab" read -r tag rest; do
-      if [ "$tag" = X ]; then expired+=("$rest" "$dir/.record-${rest##*/}.lock")
-      elif [ "$tag" = R ] || [ "$tag" = C ]; then records="$records$tag$tab$rest$nl"
-      fi
-    done <<<"$raw"
-  fi
-  # Keep work locks while their pane exists, including retained dead panes.
-  # Saving on close can overlap a final hook, so sweep only vanished panes.
-  # Reuse the snapshot and the expiry batch: no per-lock subprocesses.
-  while IFS="$tab" read -r tag pane rest; do
-    [ "$tag" != P ] || live_panes="$live_panes$pane "
-  done <<<"$snapshot"
-  for f in "$dir"/.work-%*.lock; do
-    [ -f "$f" ] || continue
-    pane="${f##*/.work-}"; pane="${pane%.lock}"
-    case "$live_panes" in *" $pane "*) ;; *) expired+=("$f") ;; esac
-  done
-  [ ${#expired[@]} -eq 0 ] || rm -f "${expired[@]}"
-  # Deduplicate directories across live panes and records before git lookup.
-  paths="$(printf '%s\n%s' "$snapshot" "$records" | awk -F '\t' -v prefix="$AGENTS_PREFIX-" '
-    $1 == "P" && index($8,prefix) != 1 { path=$10; if (!seen[path]++) print path }
-    ($1 == "R" || $1 == "C") { path=$6; if (!seen[path]++) print path }')"
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    root="$(git -C "$path" rev-parse --show-toplevel 2>/dev/null)" || root="$path"
-    if [ "$root" = "$HOME" ]; then project=home
-    else
-      root="${root%/}"; project="${root##*/}"
-      [ -n "$project" ] || project=-
-      # Match agents_session_for's ASCII sanitization without another process.
-      list_project_label "$project"
-    fi
-    projects="$projects""D$tab$path$tab$project$nl"
-  done <<<"$paths"
-  printf '%s\n%s%s' "$snapshot" "$records" "$projects" |
-    LIST_PREFIX="$AGENTS_PREFIX" LIST_NOW="$now" LIST_WINDOW="$window" LIST_SCOPE="$scope" LIST_MODE="$mode" LC_ALL=C awk -f "$here/tmux-agents-list.awk"
+  python3 -S "$here/tmux_agents_list.py" "$(sessions_dir)" 'P	#{pane_id}	#{?@agent,#{@agent},-}	#{pane_dead}	#{?@perm_since,#{@perm_since},-}	#{?@state,#{@state},-}	#{?@parent,#{@parent},-}	#{session_name}	#{?@activity,#{@activity},-}	#{pane_current_path}	#{session_name}:#{window_index}	#{?@attention_since,#{@attention_since},-}	#{?@msg_waiting_since,#{@msg_waiting_since},-}	#{window_id}	#{?@agent_id,#{@agent_id},-}	#{@state_since}	#{@worked}	#{@last_turn}	#{@turns}	#{@turn_start}	#{@started}	#{?@member,#{@member},0}	#{?@tracked,#{@tracked},0}	#{?@shell,#{@shell},0}	#{?@shell_origin_window,#{@shell_origin_window},-}	#{?@shell_command_id,#{@shell_command_id},-}	#{?@shell_command,#{@shell_command},-}	#{?@shell_status,#{@shell_status},-}	#{?@codex_startup_wait,1,0}' \
+    "$AGENTS_PREFIX" "$window" "$scope" "$now" "$resume_days" |
+    LIST_PREFIX="$AGENTS_PREFIX" LIST_NOW="$now" LIST_SCOPE="$scope" LIST_MODE="$mode" LC_ALL=C awk -f "$here/tmux-agents-list.awk"
 }
 
 # Preview timing uses the same formatter as rows, refreshed on every capture.

@@ -201,6 +201,7 @@ fi
 # Includes tmux-read for retained messages and tmux-notes for quiet updates.
 for f in "$here"/bin/tmux-*; do link "$f" "$bin_dir/$(basename "$f")"; done
 link "$here/bin/tmux_agents_config.py" "$bin_dir/tmux_agents_config.py"
+link "$here/bin/tmux_agents_list.py" "$bin_dir/tmux_agents_list.py"
 link "$here/bin/tmux_agents_core.py" "$bin_dir/tmux_agents_core.py"
 link "$here/bin/tmux_agents_mission.py" "$bin_dir/tmux_agents_mission.py"
 link "$here/bin/tmux_agents_board.py" "$bin_dir/tmux_agents_board.py"

@@ -3,8 +3,10 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 before=""
+panes=50
+if [ "${1:-}" = --small ]; then panes=2; shift; fi
 if [ "${1:-}" = --before ]; then before="$2"; shift 2; fi
-[ "$#" -eq 0 ] || { echo 'usage: list-budget.sh [--before SCRIPT]' >&2; exit 1; }
+[ "$#" -eq 0 ] || { echo 'usage: list-budget.sh [--small] [--before SCRIPT]' >&2; exit 1; }
 sock="tmux-list-budget-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-list-budget.XXXXXX")"
 tmp="$(cd "$tmp" && pwd -P)"
@@ -24,7 +26,7 @@ export TMUX="$S,1,0" TMUX_PANE=%0
 tmux set -g default-shell /bin/sh
 now="$(date +%s)"
 tmux set -p -t %0 @agent main
-for ((i=1; i<=49; i++)); do
+for ((i=1; i<panes; i++)); do
   case "$((i%3))" in 0) dir="$tmp/project-one" ;; 1) dir="$tmp/project-two" ;; 2) dir="$tmp/plain" ;; esac
   p="$(tmux new-window -d -t work -c "$dir" -P -F '#{pane_id}' cat)"
   tmux set -p -t "$p" @agent "agent-$i"
@@ -41,9 +43,9 @@ for ((i=1; i<=49; i++)); do
 done
 records="$XDG_STATE_HOME/tmux-agents/${S##*/}/sessions"
 mkdir -p "$records"
-for ((i=1; i<=100; i++)); do
+for ((i=1; i<=2*panes; i++)); do
   case "$((i%3))" in 0) dir="$tmp/project-one" ;; 1) dir="$tmp/project-two" ;; 2) dir="$tmp/plain" ;; esac
-  parent=main; [ "$i" -le 50 ] || parent="closed-$((i-50))"
+  parent=main; [ "$i" -le "$panes" ] || parent="closed-$((i-panes))"
   printf 'kind=codex\nid=bench-%s\ndir=%s\nparent=%s\nclosed=%s\n' "$i" "$dir" "$parent" "$((now-i))" >"$records/closed-$i"
 done
 . "$here/bin/lib.sh"
@@ -119,11 +121,12 @@ for tool in tmux python3 perl awk git basename sed date stat dirname tr column s
 done
 export PATH="$tmp/count:$PATH" BENCH_RECEIVED="$tmp/received" BENCH_EXECUTED="$tmp/executed" BENCH_EXEC_CALLS="$tmp/exec-calls"
 mkdir "$tmp/installed"
-for file in "$here"/bin/tmux-* "$here/bin/tmux_agents_core.py" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/notes-lib.sh"; do ln -s "$file" "$tmp/installed/${file##*/}"; done
-python3 - "$before" "$tmp/installed/tmux-agents" "$client" <<'PY'
+for file in "$here"/bin/tmux-* "$here/bin/tmux_agents_list.py" "$here/bin/tmux_agents_core.py" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/notes-lib.sh"; do ln -s "$file" "$tmp/installed/${file##*/}"; done
+python3 - "$before" "$tmp/installed/tmux-agents" "$client" "$panes" <<'PY'
 import collections, os, statistics, subprocess, sys, time
-before, after, client = sys.argv[1:]
-print('fixture: 50 panes, 100 records, nested/closed ancestors, 3 paths', flush=True)
+before, after, client, size = sys.argv[1:]
+records = 2 * int(size)
+print(f'fixture: {size} panes, {records} records, 3 paths', flush=True)
 # 300ms was noisy under concurrent test load; process limits are deterministic.
 # Keep a loose 1s regression cap, overridable on reliably faster/slower hosts.
 cap = float(os.environ.get('TMUX_LIST_BUDGET_MS', '1000'))
@@ -160,8 +163,9 @@ for label, script in [('before', before), ('after', after)]:
                 exec_times.append((os.stat(env['BENCH_EXECUTED']).st_mtime_ns / 1e9 - start)*1000)
                 exec_counts.append(sum(c != 'snapshot' for c in open(env['BENCH_EXEC_CALLS']).read().splitlines()))
             else:
-                assert b'message waiting' in result.stdout and b'closed-100' in result.stdout
-                assert b'waiting on agent-' in result.stdout
+                assert b'message waiting' in result.stdout and f'closed-{records}'.encode() in result.stdout
+                if size == '50':
+                    assert b'waiting on agent-' in result.stdout
                 if label == 'before': old[mode] = result.stdout
                 elif mode in old:
                     assert result.stdout == old[mode], f'{mode}: output changed'
@@ -180,8 +184,9 @@ for label, script in [('before', before), ('after', after)]:
                         checks += 1
                 assert len(calls) <= 20, (mode, len(calls), detail)
                 assert snapshots == 1, calls
+                assert detail['python3'] == 1, detail
                 assert detail['git'] == 3, detail
-                checks += 3
+                checks += 4
         if exec_times:
             print(f'{label:6s} {mode:11s} to fzf exec: {statistics.median(exec_times):.1f} ms; {max(exec_counts)} tools', flush=True)
         median = statistics.median(timings)

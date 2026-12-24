@@ -6,10 +6,41 @@ import unittest
 from pathlib import Path
 
 import tmux_agents_core as core
+from tmux_agents_list import Graph, Pane
 
 root = Path(sys.argv.pop())
 registry = root / 'registry'
 parent, child = 'a000000000001', 'a000000000002'
+
+
+class ListGraphTests(unittest.TestCase):
+    def setUp(self):
+        root = Pane('%0', 'main', False, 'idle', '-', 'work', '@0', 'a', True, False, '-', '-')
+        child = root._replace(key='%1', aid='b', name='child', parent='%0',
+                              window='@1', session='agents-project')
+        leaf = child._replace(key='%2', aid='c', name='leaf', parent='%1', state='working')
+        self.panes = {p.key: p for p in (root, child, leaf)}
+        self.graph = Graph(self.panes, {'old': {'parent': 'c'}}, 'agents-')
+
+    def test_hidden_ancestors_and_closed_parent(self):
+        self.assertEqual(self.graph.record_window('old'), '@0')
+        self.assertEqual(self.graph.in_window('@1'), {'%1', '%2'})
+        self.assertEqual(self.graph.waits(), {'%1': ['leaf'], '%0': ['leaf']})
+
+    def test_waits_stop_at_working_or_dead_parent(self):
+        child = self.panes['%1']
+        self.panes['%1'] = child._replace(state='working')
+        self.assertEqual(self.graph.waits(), {'%0': ['child']})
+        self.panes['%1'] = child._replace(dead=True)
+        self.assertEqual(self.graph.waits(), {})
+
+    def test_cycles_stop_and_fall_back_to_original(self):
+        self.panes['%1'] = self.panes['%1']._replace(parent='%2')
+        self.graph.records['old']['parent'] = 'old'
+        self.assertEqual(self.graph.record_window('old'), '')
+        self.assertEqual(self.graph.visible(self.panes['%2']).key, '%2')
+        self.assertEqual(self.graph.in_window('@1'), {'%1', '%2'})
+        self.assertEqual(self.graph.waits(), {'%1': ['leaf']})
 
 
 class RegistryTests(unittest.TestCase):

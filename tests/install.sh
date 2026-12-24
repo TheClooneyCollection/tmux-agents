@@ -38,6 +38,7 @@ check 'install hint uses current chain role flags' contains "$tmp/output" 'tmux-
 check 'retired mission helper link removed' test ! -L "$BIN_DIR/tmux-agents-helper-usage.pl"
 check 'retired board link removed' test ! -L "$BIN_DIR/tmux-agents-board.pl"
 check 'retired board-git link removed' test ! -L "$BIN_DIR/tmux-agents-board-git.pl"
+check 'list module linked' test "$BIN_DIR/tmux_agents_list.py" -ef "$here/bin/tmux_agents_list.py"
 check 'config module linked' test "$BIN_DIR/tmux_agents_config.py" -ef "$here/bin/tmux_agents_config.py"
 check 'mission module linked' test "$BIN_DIR/tmux_agents_mission.py" -ef "$here/bin/tmux_agents_mission.py"
 check 'board module linked' test "$BIN_DIR/tmux_agents_board.py" -ef "$here/bin/tmux_agents_board.py"

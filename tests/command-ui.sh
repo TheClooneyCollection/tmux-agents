@@ -103,10 +103,10 @@ check 'preview preserves multiline command first line' grep -q '^printf first$' 
 check 'preview preserves tabs and Unicode' grep -q $'^\tprintf 中文$' "$tmp/safe-details"
 check 'preview strips terminal controls from metadata and command' test "$(LC_ALL=C tr -cd '\000-\010\013-\037\177' <"$tmp/safe-details" | wc -c | tr -d ' ')" = 0
 check 'preview neutralizes encoded C1 OSC' test "$(grep -c $'\302\235' "$tmp/safe-details" || true)" = 0
-# Capture one list build: records share the same stat and awk process.
+# Capture one list build: records share the same Python process.
 mkdir "$tmp/bin"
 export COMMAND_UI_LOG="$tmp/calls"
-for tool in tmux stat awk; do
+for tool in tmux stat awk python3; do
   real="$(command -v "$tool")"
   cat >"$tmp/bin/$tool" <<EOF
 #!/bin/sh
@@ -117,8 +117,8 @@ EOF
 done
 PATH="$tmp/bin:$PATH" "$B/tmux-agents" --list >/dev/null
 check 'one pane snapshot per list build' test "$(grep -c '^tmux list-panes -a' "$COMMAND_UI_LOG")" = 1
-check 'one batched stat for all records' test "$(grep -c '^stat ' "$COMMAND_UI_LOG")" = 1
-check 'one record awk read' test "$(grep -c '^awk .*tmux-agents-records.awk' "$COMMAND_UI_LOG")" = 1
+check 'no external stat for records' test "$(grep -c '^stat ' "$COMMAND_UI_LOG")" = 0
+check 'one Python process' test "$(grep -c '^python3 ' "$COMMAND_UI_LOG")" = 1
 # Clearing records never enters agent resume, and live commands clear by ID.
 "$B/tmux-agents" --dismiss command:c000000000001
 check 'clear closed command removes metadata' test ! -f "$d/c000000000001.record"
