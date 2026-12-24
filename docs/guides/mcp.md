@@ -1,8 +1,8 @@
 # MCP for Claude Code and Codex / MCP 配置
 
-Run `tmux-agents mcp` with Python 3.9+ on PATH. The client starts one stdio process per session. It only responds to calls. There is no channel or automatic wake-up outside tmux.
+Run `tmux-agents mcp` with Python 3.9+ on PATH. The client starts one stdio process per session. It only responds to calls. MCP-only sessions must poll for mail.
 
-确保 PATH 中有 Python 3.9 或更高版本。客户端为每个会话启动一个 `tmux-agents mcp` 标准输入输出进程。服务只响应调用，未启用频道，tmux 外的会话不会自动唤醒。
+确保 PATH 中有 Python 3.9 或更高版本。客户端为每个会话启动一个 `tmux-agents mcp` 标准输入输出进程。服务只响应调用，纯 MCP 会话需轮询收件箱。
 
 ## Claude Code
 
@@ -32,7 +32,7 @@ Add this table to [Codex configuration](https://developers.openai.com/codex/mcp/
 [mcp_servers.tmux-agents]
 command = "tmux-agents"
 args = ["mcp"]
-env_vars = ["TMUX", "TMUX_PANE", "TMUX_AGENTS_NAME", "TMUX_AGENTS_MCP_PEERS", "XDG_STATE_HOME"]
+env_vars = ["TMUX", "TMUX_PANE", "TMUX_AGENTS_NAME", "TMUX_AGENTS_SOCK", "TMUX_AGENTS_MCP_PEERS", "XDG_STATE_HOME"]
 ```
 
 ## Messaging / 收发消息
@@ -46,3 +46,22 @@ env_vars = ["TMUX", "TMUX_PANE", "TMUX_AGENTS_NAME", "TMUX_AGENTS_MCP_PEERS", "X
 2. 两项都未设置时，调用 `register` 并传入 `{"name":"desk"}`。不能占用在线名字。默认没有连接。启动前在注册方的服务进程环境中设置 `TMUX_AGENTS_MCP_PEERS=main`，多个在线名字用空格分隔。要联系窗格，请共用同一 `TMUX` 套接字和状态目录。仅在独立的纯 MCP 客户端中省略 `TMUX_PANE`。未设置 `TMUX` 的客户端共用独立的 `direct` 命名空间。
 3. 调用 `send`，例如 `{"from":"desk","to":"main","kind":"request","text":"Check the build"}`。回复、通知、静默便签分别用 `reply`、`notice`、`note`。窗格沿用终端投递或静默便签。未配置 MCP 的窗格无法回复纯 MCP 发件人。
 4. 调用 `inbox` 并传入 `{}` 读取，随后用返回的 ID 确认，例如 `{"ack":"m0123456789ab"}`。仅阅读会保留待收消息。回复会确认来自该对方的一条待处理请求。旧进程退出后用同名重新注册可取回未读邮件。
+
+## Run
+
+Use `tmux-agents run AGENT [ARGS...]` in the foreground for push delivery. In two terminals outside tmux, start the first command before the second. Replace the executable names as needed.
+
+在 tmux 外打开两个终端，依次运行下面两条命令。按需替换可执行文件名。`tmux-agents run AGENT [ARGS...]` 在前台运行，负责推送消息。
+
+```sh
+TMUX_AGENTS_NAME=desk tmux-agents run claude
+TMUX_AGENTS_NAME=helper TMUX_AGENTS_MCP_PEERS=desk tmux-agents run codex
+```
+
+The default name is the executable basename. The child inherits the registered name and socket. From helper, use `tmux-ask --from helper desk "Check the build"`. From desk, use `tmux-ask --reply helper "Passed"`. Wrapped recipients receive requests, replies and `--note` as terminal input. MCP send uses the same mailbox. Keep the agent at a trusted prompt. The wrapper cannot detect dialogs or attach to a running session.
+
+默认名称取自可执行文件名。子进程继承注册名和套接字路径。helper 可执行 `tmux-ask --from helper desk "Check the build"`，desk 可用 `tmux-ask --reply helper "Passed"` 回复。包装器会将请求、回复和 `--note` 送入终端。MCP send 共用同一邮箱。请确保当前是可信的输入提示。包装器无法识别对话框，也不支持附加到运行中的会话。
+
+Use `tmux-agents list` or `tmux-agents board` in the same namespace. Delivery waits for keyboard inactivity (`TMUX_ASK_IDLE_SECS`, default 8), then pastes and submits after `TMUX_ASK_ENTER_DELAY` seconds (default 0.5). Restart with the same name to recover pending mail. An interruption before acknowledgment can repeat a paste.
+
+在同一命名空间运行 `tmux-agents list` 或 `tmux-agents board` 查看代理。键盘闲置 `TMUX_ASK_IDLE_SECS` 秒（默认 8）后粘贴，再等 `TMUX_ASK_ENTER_DELAY` 秒（默认 0.5）提交。同名重启可恢复待投递消息。确认前中断可能导致重复粘贴。

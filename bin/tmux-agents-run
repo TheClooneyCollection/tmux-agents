@@ -1,0 +1,207 @@
+"""Foreground pseudo-terminal relay. Socket connections only wake the mailbox reader."""
+import errno
+import fcntl
+import os
+from pathlib import Path
+import pty
+import re
+import select
+import signal
+import socket
+import sys
+import termios
+import time
+import tty
+
+import tmux_agents_core as core
+
+
+class Terminal:
+    replies = {b'\033[6n': b'\033[1;1R', b'\033[c': b'\033[?1;2c',
+               b'\033[0c': b'\033[?1;2c', b'\033[?u': b'\033[?0u'}
+    for color, rgb in [(b'10', b'ffff/ffff/ffff'), (b'11', b'0000/0000/0000')]:
+        for end in (b'\007', b'\033\\'):
+            replies[b'\033]' + color + b';?' + end] = b'\033]' + color + b';rgb:' + rgb + end
+    modes = {b'\033[?2004h': True, b'\033[?2004l': False}
+    tokens = re.compile(b'|'.join(map(re.escape, [*replies, *modes])))
+
+    def __init__(self):
+        self.tail = b''
+        self.paste = False
+
+    def observe(self, data, interactive):
+        stream = self.tail + data
+        answers = []
+        offset = 0
+        for match in self.tokens.finditer(stream):
+            token = match[0]
+            offset = match.end()
+            if token in self.modes:
+                self.paste = self.modes[token]
+            elif not interactive:
+                answers.append(self.replies[token])
+        self.tail = stream[max(offset, len(stream) - 16):]
+        return b''.join(answers)
+
+    def frame(self, text):
+        body = text.encode()
+        return b'\033[200~' + body + b'\033[201~' if self.paste else body
+
+
+def resize(master):
+    if os.isatty(0):
+        size = fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8))
+        fcntl.ioctl(master, termios.TIOCSWINSZ, size)
+
+
+def relay(pid, master, listener, root, agent, events):
+    idle = float(os.getenv('TMUX_ASK_IDLE_SECS') or 8)
+    delay = float(os.getenv('TMUX_ASK_ENTER_DELAY') or .5)
+    terminal = Terminal()
+    interactive = os.isatty(0) and os.isatty(1)
+    keyboard = True
+    busy_until = 0
+    outgoing = bytearray()
+    current = enter_at = None
+    submitted = False
+    check = True
+    os.set_blocking(master, False)
+    resize(master)
+
+    def mail(ack=None):
+        registry = root / 'registry'
+        with core.locked(registry / '.lock'):
+            live = core.read_record(registry / (agent['agent_id'] + '.json'))
+            if live.get('pid') != os.getpid() or live.get('address') != agent['address']:
+                raise ValueError('wrapper registration changed')
+            return core.pending(root, live, ack)
+
+    while True:
+        now = time.monotonic()
+        deadline = None
+        if not outgoing:
+            if current and submitted:
+                mail(current['id'])
+                current = enter_at = None
+                submitted = False
+                check = True
+            if current:
+                if enter_at is None:
+                    enter_at = now + delay
+                if now >= enter_at:
+                    outgoing.extend(b'\r')
+                    submitted = True
+                else:
+                    deadline = enter_at
+            elif check:
+                deadline = max(now, busy_until)
+        inputs = [master, listener, events]
+        # Leave human bytes queued in the outer tty until Enter has drained.
+        if keyboard and not current and len(outgoing) < 65536:
+            inputs.append(0)
+        timeout = None if deadline is None else max(0, deadline - now)
+        ready, writable, _ = select.select(inputs, [master] if outgoing else [], [], timeout)
+        if events in ready:
+            for sig in os.read(events, 4096):
+                if sig == signal.SIGWINCH:
+                    resize(master)
+                elif sig != signal.SIGCHLD:
+                    try:
+                        os.killpg(pid, sig)
+                    except ProcessLookupError:
+                        pass
+        if listener in ready:
+            with listener.accept()[0] as conn:
+                if core.same_user(conn):
+                    check = True
+        if master in ready:
+            try:
+                data = os.read(master, 65536)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                return
+            if not data:
+                return
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+            outgoing.extend(terminal.observe(data, interactive))
+        if 0 in ready:
+            data = os.read(0, 4096)
+            keyboard = bool(data)
+            if data:
+                outgoing.extend(data)
+                busy_until = time.monotonic() + idle
+        if writable:
+            try:
+                del outgoing[:os.write(master, outgoing)]
+            except BlockingIOError:
+                pass
+        if not current and check and not outgoing and time.monotonic() >= busy_until:
+            messages = mail()
+            check = False
+            if messages:
+                current = messages[0]
+                outgoing.extend(terminal.frame(current['text']))
+
+
+def run(argv):
+    root = core.state_root()
+    registry = root / 'registry'
+    kind = Path(argv[0]).name
+    name = os.getenv('TMUX_AGENTS_NAME') or kind
+    if not re.fullmatch(r'[A-Za-z0-9._~-]+', name):
+        raise ValueError('invalid agent name')
+    with socket.socket(socket.AF_UNIX) as listener:
+        with core.locked(registry / '.lock'):
+            panes = core.snapshot(registry, held=True)[1] if os.getenv('TMUX') else {}
+            agent = core.registrations(registry, panes, name,
+                                       os.getenv('TMUX_AGENTS_MCP_PEERS', '').split(), listener, kind)
+        path = Path(agent['address'][5:])
+        saved = None
+        try:
+            initial = fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)) if os.isatty(0) else None
+            pid, master = pty.fork()
+            if not pid:
+                try:
+                    if initial:
+                        fcntl.ioctl(0, termios.TIOCSWINSZ, initial)
+                    os.environ.pop('TMUX_PANE', None)
+                    os.environ.update(TMUX_AGENTS_NAME=name, TMUX_AGENTS_SOCK=str(path))
+                    os.execvp(argv[0], argv)
+                except OSError as error:
+                    print(error, file=sys.stderr)
+                os._exit(127)
+            try:
+                events, writer = os.pipe()
+                os.set_blocking(writer, False)
+                signal.set_wakeup_fd(writer)
+                for sig in (signal.SIGWINCH, signal.SIGINT, signal.SIGQUIT, signal.SIGHUP,
+                            signal.SIGTERM, signal.SIGUSR1, signal.SIGUSR2, signal.SIGCHLD):
+                    signal.signal(sig, lambda *_: None)
+                if os.isatty(0):
+                    saved = termios.tcgetattr(0)
+                    tty.setraw(0)
+                relay(pid, master, listener, root, agent, events)
+            finally:
+                os.close(master)
+                if saved:
+                    termios.tcsetattr(0, termios.TCSANOW, saved)
+            code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+            return code if code >= 0 else 128 - code
+        finally:
+            with core.locked(registry / '.lock'):
+                live = core.read_record(registry / (agent['agent_id'] + '.json'))
+                if live.get('pid') == os.getpid():
+                    path.unlink(missing_ok=True)
+                core.registrations(registry, {})
+
+
+if __name__ == '__main__':
+    if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
+        print('usage: tmux-agents run AGENT [ARGS...]')
+        sys.exit(0 if len(sys.argv) > 1 else 2)
+    try:
+        sys.exit(run(sys.argv[1:]))
+    except (ValueError, OSError) as error:
+        sys.exit(f'tmux-agents run: {error}')

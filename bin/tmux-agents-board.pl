@@ -27,7 +27,7 @@ my @fields = ('P', '#{pane_id}', '#{?@agent,#{@agent},-}', '#{pane_dead}',
  '#{@state_since}', '#{@worked}', '#{@last_turn}', '#{@turns}', '#{@turn_start}', '#{@started}',
  '#{?@member,#{@member},0}', '#{?@tracked,#{@tracked},0}', '#{?@shell,#{@shell},0}',
  '-', '-', '-', '-', '#{pane_width}', '#{@role}', '#{@mission}');
-my $registry_socket = (split /,/, $ENV{TMUX} || 'default')[0];
+my $registry_socket = (split /,/, $ENV{TMUX} || 'direct')[0];
 $registry_socket =~ s{.*/}{};
 my $registry = ($ENV{XDG_STATE_HOME} || "$ENV{HOME}/.local/state")."/tmux-agents/$registry_socket/registry";
 open my $tmux, '-|', 'python3', '-S', "$here/tmux_agents_core.py", 'board', $registry, join("\t", @fields) or die "tmux: $!\n";
@@ -38,7 +38,7 @@ close $tmux or die "tmux-agents board: cannot read pane snapshot\n";
 # value. Read the two local option scopes explicitly, deduplicating linked IDs.
 # Non-value output quotes control characters onto one line; arbitrary option
 # contents cannot impersonate the resolved-ID boundary, including unset values.
-my %locations=map { ($_->[1]=>1, $_->[13]=>1) } @rows;
+my %locations=map { ($_->[1]=>1, $_->[13]=>1) } grep { $_->[1] !~ /^a[0-9a-f]{12}$/ } @rows;
 my @locations=sort keys %locations;
 my %hidden;
 while (@locations) {

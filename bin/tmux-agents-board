@@ -42,6 +42,7 @@ if [ "$watch" = 1 ] && { [ ! -t 0 ] || [ ! -t 1 ]; }; then
   echo 'tmux-agents board: --watch requires a terminal' >&2; exit 2
 fi
 . "$here/lib.sh"
+if [ -z "${TMUX:-}" ]; then export TMUX_AGENTS_PREFIX="${TMUX_AGENTS_PREFIX:-agents}"; fi
 BOARD_MISSION_DIR="$(mission_directory)"
 export BOARD_MISSION_DIR
 BOARD_COLOR=0 BOARD_SPIN=0
@@ -50,7 +51,9 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   [ "$watch" = 0 ] || BOARD_SPIN=1
 fi
 export BOARD_COLOR BOARD_SPIN
+if [ -z "${TMUX:-}" ]; then BOARD_HELPER_LIMIT=5; else
 BOARD_HELPER_LIMIT="$(perl "$here/tmux-agents-helper-usage.pl" --limit 2>/dev/null || printf '5\n')"
+fi
 export BOARD_HELPER_LIMIT
 # Resolve configuration once, before refreshes. Only snapshots run inside the loop.
 if [ -z "${TMUX_AGENTS_PREFIX:-}" ]; then
@@ -124,7 +127,7 @@ if [ "$watch" = 1 ]; then
   exec 3<&0
   terminal_state="$(stty -g <&3)"
   stty -icanon -echo min 1 time 0
-  settings_get fps "" @tmux_agents_chip_fps 10
+  if [ -n "${TMUX:-}" ]; then settings_get fps "" @tmux_agents_chip_fps 10; else fps=10; fi
   case "$fps" in ''|*[!0-9]*) fps=10 ;; esac
   # Strip leading zeros before shell arithmetic (bash treats them as octal).
   fps="$(printf '%s' "$fps" | sed 's/^0*//')"

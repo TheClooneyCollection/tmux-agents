@@ -43,8 +43,7 @@ def identity(record):
 class Server:
     def __init__(self):
         self.tmux = os.getenv('TMUX', '').split(',')[0]
-        state = Path(os.getenv('XDG_STATE_HOME') or Path.home() / '.local/state')
-        self.root = state / 'tmux-agents' / (Path(self.tmux).name if self.tmux else 'direct')
+        self.root = core.state_root()
         self.registry = self.root / 'registry'
         self.pane = os.getenv('TMUX_PANE')
         self.name = os.getenv('TMUX_AGENTS_NAME')
@@ -72,13 +71,14 @@ class Server:
                 raise ValueError('register first')
             me = unique(r for r in live if r['name']
                         and (self.pane is None or r['address'] == 'tmux:' + self.pane)
-                        and (self.name is None or (r['address'].startswith('tmux:')
-                                                   and r['name'] == self.name))
+                        and (self.name is None or (r['name'] == self.name and (
+                            r['address'].startswith('tmux:') or
+                            r['address'] == 'unix:' + os.getenv('TMUX_AGENTS_SOCK', ''))))
                         and (not self.bound or self.bound == r['agent_id']))
             self.bound = me['agent_id']
             if method == 'whoami':
                 return identity(me)
-            terminal = me['address'].startswith('tmux:')
+            terminal = me['address'].startswith(('tmux:', 'unix:'))
             if method == 'inbox':
                 if terminal and 'ack' in args:
                     raise ValueError('terminal delivery owns acknowledgment')
@@ -99,7 +99,8 @@ class Server:
             raise ValueError('not connected')
         kind, text = args['kind'], args['text']
         mid = 'm' + os.urandom(6).hex()
-        if target and terminal:
+        wrapped = dest['address'].startswith('unix:')
+        if target and me['address'].startswith('tmux:'):
             if dest['name'].startswith('-'):
                 raise ValueError('ambiguous CLI target')
             command = ['env', 'TMUX_ASK_MCP_ID=' + mid, HERE / 'tmux-ask', '--from', me['name']]
@@ -115,15 +116,19 @@ class Server:
             stamp = str(int(time.time()))
             fields = dict(from_id=me['agent_id'], from_name=me['name'], to_id=dest['agent_id'],
                           to_name=dest['name'], to_pane=pane, queued_at=stamp, kind=kind, message_id=mid)
-            if target:
+            if target or wrapped:
                 label = f"{kind} from {me['name']} to {dest['name']}"
                 hint = '\nReply via MCP send with kind reply.' if kind == 'request' else ''
+                if wrapped and kind == 'request':
+                    hint = f"\nReply with tmux-ask --reply {me['name']} or MCP send with kind reply."
                 text = f'[{label} via tmux-ask · {mid}]\n{text}{hint}\n[end of {label}]'
             path = core.publish(self.root / 'mailbox', fields, text.encode())
             if target:
                 command = [HERE / 'tmux-ask', '--mcp-deliver', pane, path]
             else:
                 core.pending(self.root, dest, read=False)
+                if wrapped:
+                    core.wake(dest['address'])
                 command = None
         if kind == 'reply' and not terminal:
             core.pending(self.root, me, reply_to=dest['agent_id'], read=False)
@@ -169,6 +174,17 @@ def response(server, msg):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 5 and sys.argv[1] == '--ask':
+        server = Server()
+        sender, target, kind = sys.argv[2:]
+        try:
+            me = server.call('whoami', {})
+            result = server.call('send', {'from': sender or me['name'], 'to': target,
+                                          'kind': kind, 'text': sys.stdin.read()})
+            print('sent', result['id'])
+        except (OSError, ValueError) as error:
+            sys.exit(f'tmux-ask: {error}')
+        sys.exit()
     if len(sys.argv) > 1:
         print('usage: tmux-agents mcp (JSON-RPC over stdio)', file=sys.stderr)
         sys.exit(0 if sys.argv[1:] == ['--help'] else 2)

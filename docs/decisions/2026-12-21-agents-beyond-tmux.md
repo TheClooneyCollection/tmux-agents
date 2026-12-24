@@ -89,10 +89,11 @@ Items marked decided record the user’s choices. Provisional defaults apply whe
 - **Queue.** Decided 2026-12-24. Replace the temporary queue with the mailbox. Migrate in-flight files once.
 - **Step 1.** Decided 2026-12-24. Convert only the keys tmux-ask needs for steps 2 and 3. Measure before and after using tmux-agents-perf without load loops.
 - **Retention.** How long should delivered mail stay in `cur/`? It currently has no automatic expiry. Retained originals for `tmux-read` have a separate lifetime.
-- **Commands.** Which commands support direct agents first?
-- **Lifetime.** Should the wrapper stay in the foreground or run as a daemon?
+- **Commands.** (defaulted 2026-12-24, pending user review) Start with tmux-ask send, reply and note, the agent list and the board.
+- **Lifetime.** (defaulted 2026-12-24, pending user review) Keep run in the foreground like script(1).
 - **Peek parity.** (defaulted 2026-12-24, pending user review) Keep a bounded scrollback ring with a wrap flag per row.
 - **Duplicate delivery.** (defaulted 2026-12-24, pending user review) Use one wake path per agent. Prefer terminal delivery when available and use channels only for MCP-only agents. Hide pasted messages in the inbox.
+- **Wrapper identity.** (defaulted 2026-12-24, pending user review) Default to the executable basename, allow TMUX_AGENTS_NAME and reuse the MCP configured peer policy. A socket wake carries no message content.
 - **MCP connections.** (defaulted 2026-12-24, pending user review) Start isolated. At registration resolve the server operator's space-separated `TMUX_AGENTS_MCP_PEERS` to live IDs for two-way messaging. A tool call cannot grant itself peers. Reuse the offline name's mailbox ID on restart and resolve its configured links again.
 - **MCP completion.** (defaulted 2026-12-24, pending user review) Reply acknowledges one oldest pending request from that peer. Explicit ack by ID is idempotent. Track the oldest remaining mail in `msg_waiting_since`. Keep pane turn hooks and quiet notes unchanged. See [MCP setup](../guides/mcp.md).
 - **Channel payload.** Send a nudge followed by an inbox read, or put the body in channel content?

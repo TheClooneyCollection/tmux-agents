@@ -78,6 +78,7 @@ When I leave my desk, the read-only web board lets me check progress on my phone
 
 ## More
 
+- [Push delivery outside tmux with `tmux-agents run AGENT [ARGS...]`](docs/guides/mcp.md#run).
 - [MCP setup](docs/guides/mcp.md): Claude Code and Codex.
 - [Guide](docs/guide.md): missions, messages, navigation and commands.
 - [Configuration](docs/reference/configuration/README.md): shortcuts, roles and Codex accounts.

@@ -307,7 +307,7 @@ def snapshot(root, projection='', target='', changes=(), unset=False, read='', l
         if not read and not target:
             for path in root.glob('a????????????.json'):
                 if ID.fullmatch(path.stem) and path.stem not in panes:
-                    if not read_record(path).get('address', '').startswith('mailbox:'):
+                    if not read_record(path).get('address', '').startswith(('mailbox:', 'unix:')):
                         path.unlink()
         updates = set_options(target, changes, unset) if target else {}
         records = {}
@@ -337,7 +337,25 @@ def registry_cli(root, action, *args):
         links = any(k in ('@parent', '@peers', 'parent', 'peers') for k in args[1:])
         rows, records = snapshot(root, read=args[0], links=links)
     else:
-        rows, records = snapshot(root, projection)
+        with locked(root / '.lock'):
+            direct = root.parent.name == 'direct' and not os.getenv('TMUX')
+            rows, records = ([], {}) if direct else snapshot(root, projection, held=True)
+            if action in ('json', 'board', 'list', 'names'):
+                for r in registrations(root, records):
+                    if not r['address'].startswith('unix:'):
+                        continue
+                    aid = r['agent_id']
+                    records[aid] = r
+                    if projection:
+                        view = ['-'] * len(projection.split('\t'))
+                        view[:4] = ['P', aid, r['name'], '0']
+                        view[7:11] = ['direct', '-', clean(r['cwd']), 'direct']
+                        view[14], view[23], view[28] = aid, '0', '80'
+                        rows.append((aid, r, '\t'.join(view)))
+    if action == 'names':
+        for r in records.values():
+            print(r['name'], r['kind'], clean(r['cwd']), sep='\t')
+        return
     if action == 'json':
         print(json.dumps(list(records.values())))
     for pane, live, row in rows:
@@ -346,7 +364,7 @@ def registry_cli(root, action, *args):
             if pane in records:
                 for idx, key in COLUMNS.items():
                     fallback = '0' if idx in (21, 22) else '-' if idx < 15 else ''
-                    view[idx] = live[key] or fallback
+                    view[idx] = live.get(key) or fallback
                 if action == 'board':
                     view[29:31] = [live['role'], live['mission']]
             print('\t'.join(view))
@@ -362,7 +380,14 @@ def registry_cli(root, action, *args):
 
 def main(action, *args):
     os.umask(0o077)
-    if action == 'publish':
+    if action == 'wrapped':
+        root = Path(args[0])
+        with locked(root / '.lock'):
+            sys.exit(0 if any(r['address'].startswith('unix:') and r['name'] == args[1]
+                              for r in registrations(root, {})) else 1)
+    elif action == 'names':
+        registry_cli(state_root() / 'registry', action)
+    elif action == 'publish':
         root = Path(args[0])
         path = publish(root, dict(zip(META, args[1:])), sys.stdin.buffer.read())
         print(args[0] + '/' + str(path.relative_to(root)))
@@ -375,19 +400,66 @@ def main(action, *args):
         registry_cli(Path(args[0]), action, *args[1:])
 
 
-def registrations(root, panes, name=None, peers=()):
+def state_root():
+    state = Path(os.getenv('XDG_STATE_HOME') or Path.home() / '.local/state')
+    return state / 'tmux-agents' / (Path(os.getenv('TMUX', '').split(',')[0]).name or 'direct')
+
+
+def socket_dir():
+    import stat
+    base = Path(f'/tmp/tmux-agents-{os.getuid()}')
+    for path in (base, base / 'run'):
+        path.mkdir(mode=0o700, exist_ok=True)
+        info = path.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+                or (path == base and info.st_mode & 0o022)
+                or (path != base and stat.S_IMODE(info.st_mode) != 0o700)):
+            raise PermissionError(f'unsafe socket directory: {path}')
+    return base / 'run'
+
+
+def same_user(conn):
+    import socket
+    import struct
+    if hasattr(socket, 'SO_PEERCRED'):
+        uid = struct.unpack('iII', conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+    else:
+        import ctypes
+        uid, gid = ctypes.c_uint(), ctypes.c_uint()
+        if ctypes.CDLL(None).getpeereid(conn.fileno(), ctypes.byref(uid), ctypes.byref(gid)):
+            return False
+        uid = uid.value
+    return uid == os.getuid()
+
+
+def wake(address):
+    import socket
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(1)
+        client.connect(address[5:])
+        if not same_user(client):
+            raise PermissionError('wrong socket owner')
+
+
+def registrations(root, panes, name=None, peers=(), listener=None, kind='mcp'):
     """Caller holds registry .lock. Retain offline records for same-name registration and mailbox reuse."""
     import json
     live = list(panes.values())
     previous = None
     for path in root.glob('a????????????.json'):
         record = read_record(path)
-        if not ID.fullmatch(path.stem) or record.get('address') != 'mailbox:' + path.stem:
+        address = record.get('address', '')
+        wrapped = address.startswith('unix:')
+        if not ID.fullmatch(path.stem) or not (wrapped or address == 'mailbox:' + path.stem):
             continue
         if record['alive']:
             try:
                 os.kill(int(record['pid']), 0)
+                if wrapped and not Path(address[5:]).is_socket():
+                    raise ProcessLookupError
             except ProcessLookupError:
+                if wrapped and Path(address[5:]) == socket_dir() / (path.stem + '.sock'):
+                    Path(address[5:]).unlink(missing_ok=True)
                 record.update(alive=False, peers=[], pid=None)
                 replace(path, json.dumps(record).encode())
         if record['alive']:
@@ -406,8 +478,14 @@ def registrations(root, panes, name=None, peers=()):
         links.extend(matches)
     aid = previous['agent_id'] if previous else 'a' + os.urandom(6).hex()
     record = dict(agent_id=aid, address='mailbox:' + aid, alive=True, name=name,
-                  peers=links, pid=os.getpid(), kind='mcp', cwd=os.getcwd(),
+                  peers=links, pid=os.getpid(), kind=kind, cwd=os.getcwd(),
                   session='', role='', mission='', parent='', member='', state='idle')
+    if listener is not None:
+        sock = socket_dir() / (aid + '.sock')
+        sock.unlink(missing_ok=True)
+        listener.bind(str(sock))
+        listener.listen()
+        record.update(address='unix:' + str(sock), started=str(int(time.time())))
     replace(root / (aid + '.json'), json.dumps(record).encode())
     return record
 

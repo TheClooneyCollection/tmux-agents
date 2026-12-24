@@ -26,6 +26,12 @@ case "${1:-}" in
     fi ;;
 esac
 
+direct_send=0
+if [ -n "${TMUX_AGENTS_SOCK:-}" ] || { [ -z "${TMUX:-}" ] && [ -n "${TMUX_AGENTS_NAME:-}" ]; }; then
+  direct_send=1
+  _TMUX_SETTINGS_LOADED=1
+  _TMUX_SETTING_KEYS=() _TMUX_SETTING_VALUES=()
+fi
 settings_get ask_enter_delay TMUX_ASK_ENTER_DELAY @tmux_agents_ask_enter_delay 0.5
 settings_get ask_queue_secs TMUX_ASK_QUEUE_SECS @tmux_agents_ask_queue_secs 1800
 settings_get ask_copy_idle_secs TMUX_ASK_COPY_IDLE_SECS @tmux_agents_ask_copy_idle_secs 300
@@ -548,12 +554,14 @@ else
         [ "$reply" -eq 0 ] || missing_message "missing recipient"
         die "missing recipient: supply a known agent name before the message"
       fi
-      if is_target "$target"; then
+      if [ "$direct_send" = 1 ]; then :
+      elif is_target "$target"; then
         candidate="$(tmux display-message -p -t "$target" '#{pane_id}' 2>/dev/null)" || candidate=""
         if [ -z "$candidate" ] || ! pane_alive "$candidate"; then
           die "missing recipient: no known pane '$target'"
         fi
-      elif [ -z "$(find_pane "$target")" ] && [ -z "$(record_ids_by_name "$target")" ]; then
+      elif [ -z "$(find_pane "$target")" ] && [ -z "$(record_ids_by_name "$target")" ] &&
+           ! agents_core wrapped "${MAILBOX%/mailbox}/registry" "$target"; then
         die "missing recipient: no known agent named '$target'"
       fi
     fi
@@ -562,6 +570,18 @@ else
   fi
 fi
 [ -n "$msg" ] || missing_message "empty message"
+
+send_direct() {
+  local mode=request
+  [ "$reply" = 0 ] || mode=reply
+  [ "$notice" = 0 ] || mode=notice
+  [ "$note" = 0 ] || mode=note
+  [ -n "$target" ] || die 'use --reply NAME'
+  [ "$summary_given" = 0 ] && [ -z "$explicit_mission" ] || die 'direct delivery does not support --summary or --mission'
+  printf '%s' "$msg" | python3 -S "$here/tmux-agents-mcp" --ask "$1" "$target" "$mode"
+  exit $?
+}
+if [ "$direct_send" = 1 ]; then send_direct "$FROM_PANE"; fi
 
 require_tmux
 self="$(self_pane)"
@@ -597,6 +617,12 @@ fi
 named_target="$(find_pane "$target")"
 [ -z "$named_target" ] || require_agent_pane "$named_target"
 me="$(agent_get "$self" @agent)"
+if [ -z "$named_target" ] && [ -n "$me" ] && ! is_target "$target" && [ -n "${TMUX:-}" ]; then
+  if agents_core wrapped "${MAILBOX%/mailbox}/registry" "$target"; then
+    export TMUX_PANE="$self"
+    send_direct "$me"
+  fi
+fi
 if [ -z "$me" ]; then
   trusted_pane || die "this pane has no name; run tmux-connect first, or pass --from <your name>"
   me="$(auto_name "$self")" || die "couldn't give pane $self a name"
