@@ -109,6 +109,33 @@ pane_alive() {
   printf '%s\n' "$panes" | grep -qx -- "$1"
 }
 
+# Registry access for delivery. Read one tab-separated snapshot or submit
+# all option/value pairs in one tmux command list.
+agent_get() {
+  local pane="$1" key format=""
+  shift
+  for key in "$@"; do
+    format="${format:+$format$'\t'}#{${key}}"
+  done
+  # Identity queries race pane exit, like pane_name and pane_agent_id.
+  case "$1" in
+    @agent|@agent_id) tmux display-message -p -t "$pane" "$format" 2>/dev/null ;;
+    *) tmux display-message -p -t "$pane" "$format" ;;
+  esac
+}
+
+agent_set() {
+  local pane="$1" args=()
+  shift
+  while [ "$#" -ge 2 ]; do
+    if [ "${#args[@]}" -gt 0 ]; then args+=(';'); fi
+    args+=(set-option -p -t "$pane" "$1" "$2")
+    shift 2
+  done
+  [ "$#" = 0 ] && [ "${#args[@]}" -gt 0 ] || return 1
+  tmux "${args[@]}"
+}
+
 pane_name() {
   tmux display-message -p -t "$1" '#{@agent}' 2>/dev/null
 }

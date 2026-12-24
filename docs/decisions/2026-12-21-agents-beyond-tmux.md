@@ -2,7 +2,7 @@
 
 ## Context
 
-Design only, revised 2026-12-24. Let agents outside tmux join the same chain. Today pane options hold the registry. The board reads state reported by hooks and [turn events](../../bin/turn-state.sh). Peek and status can display screen text. Only startup and resume use [`chain_prompt_input`](../../bin/lib.sh) to check prompt readiness, including the prompt glyph, ghost text and trust dialogs.
+Revised 2026-12-24. Let agents outside tmux join the same chain. Today pane options hold the registry. The board reads state reported by hooks and [turn events](../../bin/turn-state.sh). Peek and status can display screen text. Only startup and resume use [`chain_prompt_input`](../../bin/lib.sh) to check prompt readiness, including the prompt glyph, ghost text and trust dialogs.
 
 Ordinary `tmux-ask` checks `user_busy`, `pane_in_mode`, queue order and pane identity without inspecting screen text. Preserve its load-buffer, paste-buffer and send-keys behavior.
 
@@ -80,18 +80,18 @@ Keep tmux-only installs Python-free and pass existing suites at each landing.
 4. Add the emulator, peek, screen-based status and startup/resume checks.
 5. Add read-only attach, then input control.
 
-MCP tools and optional Claude Code channels depend on 3a. Their placement relative to 3b remains open.
+MCP tools and optional Claude Code channels depend on 3a. Land them before 3b.
 
 ## Open decisions
 
 Review recommendations where supplied, pending user choice:
 
-- **Queue.** Replace the current queue or run both? The reviewer recommends replacement with migration of in-flight files.
-- **Step 1.** How much to convert? The reviewer suggests starting with keys `tmux-ask` needs for steps 2 and 3 and requesting `tmux-agents-perf` measurements.
+- **Queue.** Decided 2026-12-24. Replace the temporary queue with the mailbox. Migrate in-flight files once.
+- **Step 1.** Decided 2026-12-24. Convert only the keys tmux-ask needs for steps 2 and 3. Measure before and after using tmux-agents-perf without load loops.
 - **Commands.** Which commands support direct agents first?
 - **Lifetime.** Should the wrapper stay in the foreground or run as a daemon?
 - **Peek parity.** How much history to retain? The reviewer suggests a bounded scrollback ring with a wrap flag per row.
 - **Duplicate delivery.** The reviewer recommends one wake path per agent, terminal when present and channel only for MCP-only agents. The inbox would hide messages marked as pasted.
 - **Channel payload.** Send a nudge followed by an inbox read, or put the body in channel content?
 - **Unattended spawn.** How should the development flag's confirmation dialogs be handled? The reviewer proposes gating the MCP step on a user-approved live probe at its start.
-- **Order.** Move MCP ahead of the emulator? The reviewer suggests steps 1, 2, file registry, MCP and channels, wrapper, emulator, then attach.
+- **Order.** Decided 2026-12-24. Steps 1 and 2, file registry, MCP and channels, wrapper, emulator, then attach.

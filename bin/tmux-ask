@@ -104,7 +104,7 @@ refresh_waiting() {
     fi
   done
   if [ -n "$oldest" ]; then
-    previous="$(tmux show-options -pqv -t "$p" @msg_waiting_since 2>/dev/null || true)"
+    previous="$(agent_get "$p" @msg_waiting_since 2>/dev/null || true)"
     agent_set_wait "$p" message "$oldest" 2>/dev/null || true
     if [ -z "$previous" ]; then
       "$here/tmux-agents" --chip-layout on >/dev/null 2>&1 || true
@@ -153,9 +153,9 @@ bounce() {
   if [ -n "$reopen" ]; then text="$text It will be delivered if $to_name is reopened; you needn't resend it."
   fi
   if [ -n "$sender" ] && [ "$from_name" != tmux-ask ] &&
-      [ "$(tmux show-options -pqv -t "$sender" @shell)" != 1 ]; then
+      [ "$(agent_get "$sender" @shell)" != 1 ]; then
     # A bounce is an ordinary durable notice, with no request-state effects.
-    to_id="$from_id" from_id="" to_pane="$sender" to_name="$(pane_name "$sender")" from_pane="" from_name=tmux-ask kind=notice message_id="$(new_message_id)" queued_at="$(date +%s)"
+    to_id="$from_id" from_id="" to_pane="$sender" to_name="$(agent_get "$sender" @agent)" from_pane="" from_name=tmux-ask kind=notice message_id="$(new_message_id)" queued_at="$(date +%s)"
     publish "$(notice_body tmux-ask "$text" "$to_name" "$message_id")" || { printf 'bounce could not be queued; original retained at %s\n' "$kept" >&2; return 1; }
     start_deliverer "$to_pane" "$file" || printf 'notice retained at %s\n' "$file" >&2
   else
@@ -185,13 +185,13 @@ try_delivery_locked() {
     bounce "$source" 'is a shell, not an agent' || return 1
     return 0
   fi
-  if [ -z "$to_id" ] || ! pane_alive "$peer" || [ "$(pane_agent_id "$peer")" != "$to_id" ]; then
+  if [ -z "$to_id" ] || ! pane_alive "$peer" || [ "$(agent_get "$peer" @agent_id)" != "$to_id" ]; then
     if ! bounce "$source"; then return 1; fi
     return 0
   fi
   older="$(find "$QUEUE_DIR" -type f \( -name "*-${peer#%}.msg" -o -name "*-${peer#%}.sending" \) | sort | awk -v f="$source" '$0 < f { print; exit }')"
   if [ -n "$older" ] || { [ "$kick" = 0 ] && user_busy "$peer"; } ||
-      [ "$(tmux display-message -p -t "$peer" '#{pane_in_mode}')" = 1 ]; then
+      [ "$(agent_get "$peer" pane_in_mode)" = 1 ]; then
     refresh_waiting "$peer"
     return 1
   fi
@@ -201,7 +201,7 @@ try_delivery_locked() {
   if deliver "$peer" "$(cat "$sending")"; then
     rm -f "$sending" "${source%.msg}.meta"
     if [ "$kind" = request ] && [ -n "$from_id" ]; then
-      tmux set-option -p -t "$peer" @last_requester "$from_id"
+      agent_set "$peer" @last_requester "$from_id"
     fi
     turn_message_delivered "$peer" "$kind" "$message_id" || true
     active_file=""
@@ -273,9 +273,9 @@ if [ "${1:-}" = --system-notice ]; then
   sender="${4:-tmux-rename}"
   case "$sender" in tmux-rename|tmux-agents) ;; *) die 'invalid system notice sender' ;; esac
   require_tmux
-  to_pane="$(resolve_pane "$2")" to_name="$(pane_name "$2")"
+  to_pane="$(resolve_pane "$2")" to_name="$(agent_get "$2" @agent)"
   require_agent_pane "$to_pane"
-  to_id="$(pane_agent_id "$to_pane")" from_id=""
+  to_id="$(agent_get "$to_pane" @agent_id)" from_id=""
   from_pane="" from_name="$sender" kind=notice message_id="$(new_message_id)" queued_at="$(date +%s)"
   publish "$(notice_body "$sender" "$3" "$to_name" "$message_id")"
   if ! try_delivery "$to_pane" "$file"; then
@@ -323,7 +323,7 @@ if [ "${1:-}" = --retry-locked ]; then
       exit 0
     fi
     require_agent_pane "$filter_pane"
-    filter_id="$(pane_agent_id "$filter_pane")"
+    filter_id="$(agent_get "$filter_pane" @agent_id)"
   fi
   # Also restart persisted queued work whose worker failed to launch or died.
   for source in "$QUEUE_DIR"/*.msg "$QUEUE_DIR"/*.sending; do
@@ -384,7 +384,7 @@ if [ "${1:-}" = --deliver ]; then
   peer="$2" source="$3" copy_idle=0
   while [ -f "$source" ] || [ -f "${source%.msg}.sending" ]; do
     try_delivery "$peer" "$source" && exit 0
-    if [ "$(tmux display-message -p -t "$peer" '#{pane_in_mode}' 2>/dev/null)" = 1 ] && ! user_typing "$peer"; then
+    if [ "$(agent_get "$peer" pane_in_mode 2>/dev/null)" = 1 ] && ! user_typing "$peer"; then
       copy_idle=$((copy_idle + 2))
     else
       copy_idle=0
@@ -535,7 +535,7 @@ require_agent_pane "$self"
 if [ "${TMUX_ASK_IDENTITY_LOCKED:-}" != 1 ]; then
   ensure_agent_ids
   migrate_turn_state
-  if [ -z "$(pane_name "$self")" ]; then
+  if [ -z "$(agent_get "$self" @agent)" ]; then
     trusted_pane || die "this pane has no name; run tmux-connect first, or pass --from <your name>"
     auto_name "$self" >/dev/null
   fi
@@ -552,7 +552,7 @@ fi
 self="$(self_pane)"
 require_agent_pane "$self"
 if [ -z "$target" ]; then
-  requester="$(tmux show-options -pqv -t "$self" @last_requester)"
+  requester="$(agent_get "$self" @last_requester)"
   [ -n "$requester" ] || die 'no remembered requester; use --reply NAME'
   target="$(find_pane_by_id "$requester")"
   [ -n "$target" ] || die 'latest requester is unavailable; use --reply NAME'
@@ -560,20 +560,20 @@ fi
 # Check named shells before peer filtering hides stale connections.
 named_target="$(find_pane "$target")"
 [ -z "$named_target" ] || require_agent_pane "$named_target"
-me="$(pane_name "$self")"
+me="$(agent_get "$self" @agent)"
 if [ -z "$me" ]; then
   trusted_pane || die "this pane has no name; run tmux-connect first, or pass --from <your name>"
   me="$(auto_name "$self")" || die "couldn't give pane $self a name"
 fi
 # Internal notifications already have a mission entry at their source.
 if [ -z "$mission" ] && [ "${TMUX_ASK_SKIP_AUTO_LOG:-0}" != 1 ]; then
-  mission="$(tmux show-option -pqv -t "$self" @mission)"
+  mission="$(agent_get "$self" @mission)"
   if [ -n "$mission" ]; then
     "$here/tmux-agents-mission" show --from "$me" --log 0 -- "$mission" >/dev/null ||
       die "cannot read mission '$mission'; message was not saved"
   fi
 fi
-from_id="$(pane_agent_id "$self")"
+from_id="$(agent_get "$self" @agent_id)"
 peer="" to_id="" to_name=""
 if [ "$note" -eq 1 ] && [ -z "$named_target" ] && ! is_target "$target"; then
   ids="$(record_ids_by_name "$target")"
@@ -595,7 +595,7 @@ else
     peer="$(resolve_pane "$target")"
     require_agent_pane "$peer"
     [ "$peer" != "$self" ] || die "that's you"
-    [ -n "$(pane_name "$peer")" ] || die "pane $peer has no name, so it couldn't reply; name it with tmux-connect first"
+    [ -n "$(agent_get "$peer" @agent)" ] || die "pane $peer has no name, so it couldn't reply; name it with tmux-connect first"
   else
     if is_target "$target"; then
       candidate="$(resolve_pane "$target")"
@@ -603,7 +603,7 @@ else
     fi
     peer="$(resolve_peer "$self" "$target")"
   fi
-  to_id="$(pane_agent_id "$peer")" to_name="$(pane_name "$peer")"
+  to_id="$(agent_get "$peer" @agent_id)" to_name="$(agent_get "$peer" @agent)"
 fi
 
 message_id="$(new_message_id)"
@@ -655,19 +655,19 @@ if [ "$note" -eq 1 ]; then
 fi
 
 if [ "$notice" -eq 1 ]; then
-  body="$(notice_body "$me" "$msg" "$(pane_name "$peer")" "$message_id")"
+  body="$(notice_body "$me" "$msg" "$(agent_get "$peer" @agent)" "$message_id")"
 elif [ "$reply" -eq 1 ]; then
-  body="$(reply_body "$me" "$msg" "$(pane_name "$peer")" "$message_id")"
+  body="$(reply_body "$me" "$msg" "$(agent_get "$peer" @agent)" "$message_id")"
 else
-  body="$(request_body "$me" "$msg" "$(pane_name "$peer")" "$([ "$any" -eq 1 ] && printf '%s' '--any ')" "$to_id" "$message_id")"
+  body="$(request_body "$me" "$msg" "$(agent_get "$peer" @agent)" "$([ "$any" -eq 1 ] && printf '%s' '--any ')" "$to_id" "$message_id")"
 fi
 
 # Persist even immediate sends, so a failed paste cannot lose the body.
 kind=request
 [ "$reply" -eq 0 ] || kind=reply
 [ "$notice" -eq 0 ] || kind=notice
-from_id="$(pane_agent_id "$self")" to_id="$(pane_agent_id "$peer")"
-from_pane="$self" from_name="$me" to_pane="$peer" to_name="$(pane_name "$peer")" queued_at="$(date +%s)"
+from_id="$(agent_get "$self" @agent_id)" to_id="$(agent_get "$peer" @agent_id)"
+from_pane="$self" from_name="$me" to_pane="$peer" to_name="$(agent_get "$peer" @agent)" queued_at="$(date +%s)"
 publish "$body"
 queued=0
 if ! try_delivery "$peer" "$file"; then

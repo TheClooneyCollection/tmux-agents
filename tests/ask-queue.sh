@@ -30,6 +30,10 @@ tmux set -p -t %1 @peers %0
 . "$B/lib.sh"
 ensure_agent_ids "$state_dir/empty-queue"
 receiver_id="$(pane_agent_id %1)"
+(tmux() { echo 'missing pane' >&2; return 1; }; agent_get %1 @agent_id || true) 2>"$state_dir/identity-error"
+[ ! -s "$state_dir/identity-error" ] || exit 1
+agent_set %1 @state idle @tracked 1
+[ "$(agent_get %1 @state @tracked pane_in_mode)" = $'idle\t1\t0' ] || exit 1
 count=0
 check() { if "$@"; then count=$((count + 1)); echo "ok $count: $*"; else echo "FAIL: $*"; exit 1; fi; }
 wait_for() { local n; for n in $(seq 1 60); do "$@" && return 0; sleep .1; done; return 1; }
