@@ -3,7 +3,7 @@
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-start-pick.XXXXXX")"
-trap 'rm -rf "$tmp"' EXIT
+trap 'if [ -f "$tmp/pty.timeout" ]; then cat "$tmp/pty.timeout" >&2; fi; rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/config" "$tmp/state"
 export XDG_CONFIG_HOME="$tmp/config" XDG_STATE_HOME="$tmp/state" HOME="$tmp/home" TEST_LOG="$tmp"
 unset TMUX TMUX_PANE
@@ -36,15 +36,38 @@ check() { local label="$1"; shift; if "$@"; then echo "ok    $label"; else echo 
 # Run the picker under a pty so stdin and stdout are terminals.
 PY="$(command -v python3)"
 pty() { "$PY" - "$@" <<'PY'
-import os, pty, sys
-out = []
-def read(fd):
-    d = os.read(fd, 4096); out.append(d); return d
-status = pty.spawn(['bash', '-c', sys.argv[1]], read)
-sys.stdout.write(b''.join(out).decode(errors='replace'))
-sys.exit(os.waitstatus_to_exitcode(status))
+import os, pty, select, signal, subprocess, sys, time
+
+# macOS Python 3.9 can wait forever for terminal EOF in pty.spawn.
+# Keep the slave open and drain the picker's short output without waiting for EOF.
+master, slave = pty.openpty()
+timeout = float(sys.argv[2]) if len(sys.argv) > 2 else 10
+with subprocess.Popen(['bash', '-c', sys.argv[1]], stdin=slave, stdout=slave,
+                      stderr=slave, start_new_session=True) as child:
+    deadline = time.monotonic() + timeout
+    while True:
+        status = child.poll()
+        if time.monotonic() >= deadline:
+            if status is None:
+                os.killpg(child.pid, signal.SIGKILL)
+            with open(os.path.join(os.environ['TEST_LOG'], 'pty.timeout'), 'a') as log:
+                print('pty timed out:', sys.argv[1], file=log)
+            sys.exit(124)
+        if select.select([master], [], [], 0.02 if status is None else 0)[0]:
+            data = os.read(master, 4096)
+            if not data and status is not None:
+                break
+            sys.stdout.buffer.write(data)
+        elif status is not None:
+            break
+sys.exit(status)
 PY
 }
+out="$(pty 'test -t 0 && test -t 1 && printf ready; exit 7')" && rc=0 || rc=$?
+check 'pty preserves terminal output and exit status' test "$out/$rc" = ready/7
+pty 'read -r line' 0.2 && rc=0 || rc=$?
+check 'pty times out a blocked child' test "$rc" = 124
+rm -f "$tmp/pty.timeout"
 # shellcheck disable=SC2016
 fn='. "$1/bin/lib.sh"; . "$1/bin/tmux-agents-chain-profile.sh"; chain_profile_pick ${PICK_FORCE:-} || exit 7; printf "PICK=[%s]\n" "$chain_pick_name"'
 "$here/bin/tmux-agents-chain-profile" default set beta >/dev/null
@@ -88,4 +111,8 @@ for flags in '--no-pick' '--profile nope' '--worker codex' '--target nosuch'; do
   pty "'$here/bin/tmux-agents' start chain '$tmp/missing' --new-window $flags" >/dev/null 2>&1 || true
   check "no picker with $flags" sh -c "[ ! -e '$tmp/fzf.called' ]"
 done
+# Negative cases may ignore command failures, but never a timeout.
+if [ -f "$tmp/pty.timeout" ]; then
+  exit 1
+fi
 exit "$fail"
