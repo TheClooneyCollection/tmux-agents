@@ -32,8 +32,9 @@ def client(**env):
         def call(tool, fail=False, **args):
             result = rpc('tools/call', name=tool, arguments=args)['result']
             assert result['isError'] == fail, result
-            if not fail:
-                return json.loads(result['content'][0]['text'])
+            if fail:
+                return result['content'][0]['text']
+            return json.loads(result['content'][0]['text'])
 
         assert raw('{')['error']['code'] == -32700
         assert raw('[]')['error']['code'] == -32600
@@ -53,6 +54,12 @@ def send(call, sender, to, text, kind='request', fail=False):
     return call('send', fail, to=to, text=text, kind=kind, **{'from': sender})
 
 
+with client(TMUX_PANE='%99', TMUX_AGENTS_NAME='unregistered') as unknown:
+    errors = [unknown('whoami', True), unknown('register', True, name='free')]
+    for error in errors:
+        assert 'unset TMUX_AGENTS_NAME TMUX_PANE' in error, errors
+
+
 with client(TMUX_PANE='%0', TMUX_AGENTS_NAME='child') as wrong:
     wrong('whoami', True)
     wrong('register', True, name='unused')
@@ -70,6 +77,15 @@ with client(TMUX_PANE='%0') as main, client(TMUX_AGENTS_NAME='child') as child:
         remote('whoami', True)
         remote('register', True, name='main')
         aid = remote('register', name='remote')['agent_id']
+        ask = bin_dir / 'tmux-ask'
+        for target, kind in [('remote', 'request'), (aid, 'reply')]:
+            flags = [] if kind == 'request' else ['--reply']
+            sent = subprocess.check_output([ask, '--from', 'main', *flags, target, 'from-pane'])
+            item, = remote('inbox')
+            assert item['id'].encode() in sent and item['text'] == 'from-pane', item
+            assert item['kind'] == kind and remote('inbox', ack=item['id']) == []
+        denied = subprocess.run([ask, '--from', 'child', aid, 'blocked'], capture_output=True)
+        assert denied.returncode and b'not connected' in denied.stderr and not remote('inbox'), denied
         with client(TMUX_AGENTS_NAME='remote') as impostor:
             impostor('whoami', True)
             impostor('inbox', True)

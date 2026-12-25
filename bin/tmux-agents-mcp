@@ -30,10 +30,13 @@ TOOLS = {t['name']: t for t in [
 ]}
 
 
-def unique(records):
+REGISTER_HINT = 'for a separate MCP client, unset TMUX_AGENTS_NAME TMUX_PANE and restart before register'
+
+
+def unique(records, hint=''):
     matches = list(records)
     if len(matches) != 1:
-        raise ValueError('missing or ambiguous live agent')
+        raise ValueError('missing or ambiguous live agent' + hint)
     return matches[0]
 
 
@@ -59,8 +62,10 @@ class Server:
         with core.locked(self.registry / '.lock'):
             panes = core.snapshot(self.registry, held=True)[1] if self.tmux else {}
             if method == 'register':
-                if self.pane is not None or self.name is not None or self.bound:
-                    raise ValueError('identity already supplied')
+                if self.bound:
+                    raise ValueError('already registered, use whoami')
+                if self.pane is not None or self.name is not None:
+                    raise ValueError('identity already supplied, ' + REGISTER_HINT)
                 if not re.fullmatch(r'[A-Za-z0-9._~-]+', args['name']):
                     raise ValueError('invalid agent name')
                 me = core.registrations(self.registry, panes, args['name'],
@@ -70,12 +75,13 @@ class Server:
             live = core.registrations(self.registry, panes)
             if not (self.bound or self.pane or self.name):
                 raise ValueError('register first')
-            me = unique(r for r in live if r['name']
+            me = unique((r for r in live if r['name']
                         and (self.pane is None or r['address'] == 'tmux:' + self.pane)
                         and (self.name is None or (r['name'] == self.name and (
                             r['address'].startswith('tmux:') or
                             r['address'] == 'unix:' + os.getenv('TMUX_AGENTS_SOCK', ''))))
-                        and (not self.bound or self.bound == r['agent_id']))
+                        and (not self.bound or self.bound == r['agent_id'])),
+                        ', ' + REGISTER_HINT if self.pane is not None or self.name is not None else '')
             self.bound = me['agent_id']
             if method == 'whoami':
                 return identity(me)
@@ -91,7 +97,7 @@ class Server:
         return {'sent': True, 'id': mid}
 
     def send(self, me, live, args, terminal):
-        dest = unique(r for r in live if r['name'] == args['to'])
+        dest = unique(r for r in live if core.message_target(r, args['to']))
         if args['from'] != me['name'] or me == dest:
             raise ValueError('invalid sender or self-send')
         target = dest['address'].startswith('tmux:')
@@ -119,8 +125,8 @@ class Server:
                           to_name=dest['name'], to_pane=pane, queued_at=stamp, kind=kind, message_id=mid)
             if target or wrapped:
                 label = f"{kind} from {me['name']} to {dest['name']}"
-                hint = '\nReply via MCP send with kind reply.' if kind == 'request' else ''
-                if wrapped and kind == 'request':
+                hint = ''
+                if kind == 'request':
                     hint = f"\nReply with tmux-ask --reply {me['name']} or MCP send with kind reply."
                 text = f'[{label} via tmux-ask · {mid}]\n{text}{hint}\n[end of {label}]'
             path = core.publish(self.root / 'mailbox', fields, text.encode())

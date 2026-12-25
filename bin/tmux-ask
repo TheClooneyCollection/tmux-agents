@@ -556,7 +556,7 @@ else
           die "missing recipient: no known pane '$target'"
         fi
       elif [ -z "$(find_pane "$target")" ] && [ -z "$(record_ids_by_name "$target")" ] &&
-           ! agents_core wrapped "${MAILBOX%/mailbox}/registry" "$target"; then
+           ! agents_core direct-target "${MAILBOX%/mailbox}/registry" "$target"; then
         die "missing recipient: no known agent named '$target'"
       fi
     fi
@@ -609,7 +609,7 @@ named_target="$(find_pane "$target")"
 [ -z "$named_target" ] || require_agent_pane "$named_target"
 me="$(agent_get "$self" @agent)"
 if [ -z "$named_target" ] && [ -n "$me" ] && ! is_target "$target" && [ -n "${TMUX:-}" ]; then
-  if agents_core wrapped "${MAILBOX%/mailbox}/registry" "$target"; then
+  if agents_core direct-target "${MAILBOX%/mailbox}/registry" "$target"; then
     export TMUX_PANE="$self"
     send_direct "$me"
   fi

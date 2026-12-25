@@ -442,6 +442,10 @@ def retain_message(directory: Path, token: str, text: bytes) -> None:
         stream.write(text)
 
 
+def message_target(record: Record, target: str) -> bool:
+    return bool(record['name'] == target or record['address'] == 'mailbox:' + target)
+
+
 def main(action: str, *args: str) -> None:
     os.umask(0o077)
     if action == 'retain':
@@ -451,11 +455,15 @@ def main(action: str, *args: str) -> None:
             sys.exit(f'cannot save message: {exc.strerror}')
     elif action == 'delivered':
         acknowledge(Path(args[0]), Path(args[1]), *args[2:])
-    elif action == 'wrapped':
+    elif action in ('wrapped', 'direct-target'):
         root = Path(args[0]) if args[0] else state_root() / 'registry'
         with locked(root / '.lock'):
-            sys.exit(0 if any(r['address'].startswith('unix:') and r['name'] == args[1]
-                              for r in registrations(root, {})) else 1)
+            for r in registrations(root, {}):
+                if action == 'direct-target' and message_target(r, args[1]):
+                    return
+                if action == 'wrapped' and r['address'].startswith('unix:') and r['name'] == args[1]:
+                    return
+            sys.exit(1)
     elif action == 'names':
         registry_cli(state_root() / 'registry', action)
     elif action == 'publish':

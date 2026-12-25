@@ -41,13 +41,13 @@ env_vars = ["TMUX", "TMUX_PANE", "TMUX_AGENTS_NAME", "TMUX_AGENTS_SOCK", "TMUX_A
 ## Messaging / 收发消息
 
 1. Call `whoami`. If supplied, `TMUX_PANE` and `TMUX_AGENTS_NAME` must identify the same live entry. Check the returned name against your pane. Stop on a mismatch.
-2. With both hints absent, call `register` with `{"name":"desk"}`. A live name is taken. To connect, set `TMUX_AGENTS_MCP_PEERS=main` in the registering server's environment before launch. Use space-separated live names. The default is isolated. Share the same `TMUX` socket and state home to reach panes, omitting `TMUX_PANE` only for a separate MCP-only client. Clients without `TMUX` share the separate `direct` namespace.
-3. Call `send` with `{"from":"desk","to":"main","kind":"request","text":"Check the build"}`. Use `reply`, `notice` or `note` for answers, announcements or quiet notes. A pane receives normal terminal delivery or quiet notes. A pane without MCP cannot reply to an MCP-only sender.
+2. For a separate client, run `unset TMUX_AGENTS_NAME TMUX_PANE` before launching the server, then call `register` with `{"name":"desk"}`. A live name is taken. To connect, set `TMUX_AGENTS_MCP_PEERS=main` in the registering server's environment before launch. Use space-separated live names. The default is isolated. Share the same `TMUX` socket and state home to reach panes, omitting `TMUX_PANE` only for a separate MCP-only client. Clients without `TMUX` share the separate `direct` namespace.
+3. Call `send` with `{"from":"desk","to":"main","kind":"request","text":"Check the build"}`. Use `reply`, `notice` or `note` for answers, announcements or quiet notes. A pane receives normal terminal delivery or quiet notes. A connected pane can send to the live mailbox by name or agent ID, for example `tmux-ask --from main --reply desk "Done"`.
 4. Call `inbox` with `{}` to read, then with `{"ack":"m0123456789ab"}` using the returned ID to acknowledge. Reading leaves mail pending. Replying consumes one pending request from that peer. Re-register the same name after the old process exits to recover unread mail.
 
 1. 调用 `whoami`。若提供了 `TMUX_PANE` 和 `TMUX_AGENTS_NAME`，两者必须指向同一在线身份。核对返回的名字和窗格名，不一致时停止发送。
-2. 两项都未设置时，调用 `register` 并传入 `{"name":"desk"}`。不能占用在线名字。默认没有连接。启动前在注册方的服务进程环境中设置 `TMUX_AGENTS_MCP_PEERS=main`，多个在线名字用空格分隔。要联系窗格，请共用同一 `TMUX` 套接字和状态目录。仅在独立的纯 MCP 客户端中省略 `TMUX_PANE`。未设置 `TMUX` 的客户端共用独立的 `direct` 命名空间。
-3. 调用 `send`，例如 `{"from":"desk","to":"main","kind":"request","text":"Check the build"}`。回复、通知、静默便签分别用 `reply`、`notice`、`note`。窗格沿用终端投递或静默便签。未配置 MCP 的窗格无法回复纯 MCP 发件人。
+2. 独立客户端启动服务前先执行 `unset TMUX_AGENTS_NAME TMUX_PANE`，再调用 `register` 并传入 `{"name":"desk"}`。不能占用在线名字。默认没有连接。启动前在注册方的服务进程环境中设置 `TMUX_AGENTS_MCP_PEERS=main`，多个在线名字用空格分隔。要联系窗格，请共用同一 `TMUX` 套接字和状态目录。仅在独立的纯 MCP 客户端中省略 `TMUX_PANE`。未设置 `TMUX` 的客户端共用独立的 `direct` 命名空间。
+3. 调用 `send`，例如 `{"from":"desk","to":"main","kind":"request","text":"Check the build"}`。回复、通知、静默便签分别用 `reply`、`notice`、`note`。窗格沿用终端投递或静默便签。已连接的窗格可用名字或代理 ID 向在线邮箱发送消息，例如 `tmux-ask --from main --reply desk "Done"`。
 4. 调用 `inbox` 并传入 `{}` 读取，随后用返回的 ID 确认，例如 `{"ack":"m0123456789ab"}`。仅阅读会保留待收消息。回复会确认来自该对方的一条待处理请求。旧进程退出后用同名重新注册可取回未读邮件。
 
 ## Run
