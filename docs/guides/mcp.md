@@ -76,6 +76,10 @@ From helper, run `tmux-peek desk 40` for the last 40 logical lines or `tmux-agen
 
 在 helper 中运行 `tmux-peek desk 40` 可查看最近 40 个逻辑行，运行 `tmux-agents status desk` 可预览末尾五行。包装器在内存中保留 500 行历史，peek 会拼接自动折行。调整窗口大小不会重排已有文本。同步输出期间，预览最多等待一秒。
 
+The tmux picker includes wrappers across windows. Use `tmux-peers` to see configured connections from either side. For `claude` and `codex`, the wrapper estimates working or idle from visible spinner text. Custom prompts and UI changes can affect detection.
+
+tmux 的选择器会在各窗口列出包装代理。连接双方都可以用 `tmux-peers` 查看已配置的连接。包装器根据屏幕上的忙碌提示判断 `claude` 和 `codex` 是否正在工作。自定义提示符或界面变化可能影响判断。
+
 On each launch of an executable named `claude` or `codex`, the first paste waits for an empty prompt, including after restart. Dim suggestions are allowed. Resolve folder trust yourself. Later messages and custom executables use the idle check alone.
 
 可执行文件名为 `claude` 或 `codex` 时，每次启动或重启后的首次粘贴都会等到提示符处没有输入。暗显的建议不算输入。请自行处理目录信任确认。后续消息和自定义可执行文件只检查键盘是否闲置。

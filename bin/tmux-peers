@@ -17,52 +17,61 @@ done
 # Hook refresh keeps its existing identity-independent path.
 if [ "$refresh" = 1 ]; then require_tmux; refresh_labels; exit 0; fi
 
-if [ "$me" = 1 ] && [ -z "$FROM_PANE" ]; then
-  trusted_pane || die 'untrusted pane: pass --from ME'
-fi
-require_tmux
-ensure_agent_ids
-self="$(self_pane)"
-name="$(pane_name "$self")"
+if [ -n "${TMUX_AGENTS_SOCK:-}" ]; then
+  output="$(agents_core wrapper-peers "" "$FROM_PANE" "$ids" "$me")"
+  printf '%s\n' "${output%%$'\n'*}"
+  [ "$me" = 0 ] || exit 0
+  peers='' extra=''
+  case "$output" in *$'\n'*) extra="${output#*$'\n'}" ;; esac
+else
+  if [ "$me" = 1 ] && [ -z "$FROM_PANE" ]; then
+    trusted_pane || die 'untrusted pane: pass --from ME'
+  fi
+  require_tmux
+  ensure_agent_ids
+  self="$(self_pane)"
+  name="$(pane_name "$self")"
 
-if [ "$(tmux show-option -pqv -t "$self" @shell)" = 1 ]; then
-  printf '%s\n' "${name:-$self}"
-  exit 0
-fi
-
-if [ -z "$name" ]; then
-  if trusted_pane; then
-    name="$(auto_name "$self")" || die "couldn't give pane $self a name"
-  else
-    echo "This pane ($self) has no name and no connections."
-    echo "Ask the user to run tmux-connect (or prefix + A) to connect it."
+  if [ "$(tmux show-option -pqv -t "$self" @shell)" = 1 ]; then
+    printf '%s\n' "${name:-$self}"
     exit 0
   fi
-fi
 
-if [ "$me" = 1 ]; then printf '%s\n' "$name"; exit 0; fi
+  if [ -z "$name" ]; then
+    if trusted_pane; then
+      name="$(auto_name "$self")" || die "couldn't give pane $self a name"
+    else
+      echo "This pane ($self) has no name and no connections."
+      echo "Ask the user to run tmux-connect (or prefix + A) to connect it."
+      exit 0
+    fi
+  fi
 
-if [ "$ids" = 1 ]; then echo "you: $name ($self) ID $(pane_agent_id "$self")"
-else echo "you: $name ($self)"; fi
-if [ -z "$FROM_PANE" ] && [ -z "${TMUX_AGENTS_PINNED:-}" ] && [ -z "${CLAUDECODE:-}" ]; then
-  echo "warning: this comes from \$TMUX_PANE, which isn't pinned. Inside Codex it may be another agent's pane; don't assume this is you."
+  if [ "$me" = 1 ]; then printf '%s\n' "$name"; exit 0; fi
+
+  if [ "$ids" = 1 ]; then echo "you: $name ($self) ID $(pane_agent_id "$self")"
+  else echo "you: $name ($self)"; fi
+  if [ -z "$FROM_PANE" ] && [ -z "${TMUX_AGENTS_PINNED:-}" ] && [ -z "${CLAUDECODE:-}" ]; then
+    echo "warning: this comes from \$TMUX_PANE, which isn't pinned. Inside Codex it may be another agent's pane; don't assume this is you."
+  fi
+  peers="$(get_peers "$self")"
+  closed="$(closed_names "$self")"
+  if [ -n "$closed" ]; then
+    # Closed records keep their history, but a connected replacement owns the label.
+    peer_labels="$(for peer in $peers; do pane_name "$peer"; done)"
+    labels=""
+    for aid in $closed; do
+      label="$(agent_name_by_id "$aid")"
+      [ -n "$label" ] || label='unknown agent'
+      case $'\n'"$peer_labels"$'\n' in *$'\n'"$label"$'\n'*) continue ;; esac
+      [ "$ids" != 1 ] || label="$label [$aid]"
+      labels="${labels:+$labels, }$label"
+    done
+    [ -z "$labels" ] || echo "closed by user: $labels (reopen only if the user asks: tmux-spawn --resume NAME)"
+  fi
+  extra="$(agents_core wrapper-peers "$self" "" "$ids" 0)"
 fi
-peers="$(get_peers "$self")"
-closed="$(closed_names "$self")"
-if [ -n "$closed" ]; then
-  # Closed records keep their history, but a connected replacement owns the label.
-  peer_labels="$(for peer in $peers; do pane_name "$peer"; done)"
-  labels=""
-  for aid in $closed; do
-    label="$(agent_name_by_id "$aid")"
-    [ -n "$label" ] || label='unknown agent'
-    case $'\n'"$peer_labels"$'\n' in *$'\n'"$label"$'\n'*) continue ;; esac
-    [ "$ids" != 1 ] || label="$label [$aid]"
-    labels="${labels:+$labels, }$label"
-  done
-  [ -z "$labels" ] || echo "closed by user: $labels (reopen only if the user asks: tmux-spawn --resume NAME)"
-fi
-if [ -z "$peers" ]; then
+if [ -z "$peers$extra" ]; then
   echo "peers: none"
   exit 0
 fi
@@ -74,4 +83,5 @@ fi
     [ "$ids" != 1 ] || printf '%s\t' "$(pane_agent_id "$peer")"
     printf '%s\t%s\t%s\t%s\n' "$(pane_name "$peer")" "$peer" "$(pane_agent_command "$peer")" "$(pane_location "$peer")"
   done
+  [ -z "$extra" ] || printf '%s\n' "$extra"
 } | column -t -s "$(printf '\t')"

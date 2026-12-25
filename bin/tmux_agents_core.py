@@ -378,7 +378,7 @@ def registry_rows(root: Path, action: str, projection: str) -> tuple[Rows, dict[
                     view = ['-'] * len(projection.split('\t'))
                     view[:4] = ['P', aid, r['name'], '0']
                     view[7:11] = ['direct', '-', clean(r['cwd']), 'direct']
-                    view[14], view[23], view[28] = aid, '0', '80'
+                    view[14], view[23], view[28] = aid, '0', '80' if action == 'board' else '0'
                     rows.append((aid, r, '\t'.join(view)))
     return rows, records
 
@@ -391,6 +391,8 @@ def projected_rows(root: Path, action: str, projection: str) -> Iterator[list[st
             for idx, key in COLUMNS.items():
                 fallback = '0' if idx in (21, 22) else '-' if idx < 15 else ''
                 view[idx] = live.get(key) or fallback
+            if live.get('address', '').startswith('unix:') and live.get('kind') in ('claude', 'codex'):
+                view[22] = '1'
             if action == 'board':
                 view[29:31] = [live['role'], live['mission']]
         yield view
@@ -446,6 +448,36 @@ def message_target(record: Record, target: str) -> bool:
     return bool(record['name'] == target or record['address'] == 'mailbox:' + target)
 
 
+def wrapper_peers(pane: str, sender: str, ids: str, only_me: str) -> None:
+    root = state_root() / 'registry'
+    with locked(root / '.lock'):
+        panes = snapshot(root, held=True)[1] if os.getenv('TMUX') else {}
+        live = registrations(root, panes)
+    if pane:
+        me = panes.get(pane)
+        if not me:
+            return
+    else:
+        address = 'unix:' + os.environ['TMUX_AGENTS_SOCK']
+        me = next((r for r in live if r['address'] == address
+                   and r['name'] == os.getenv('TMUX_AGENTS_NAME')), None)
+        if not me or sender and sender != me['name']:
+            sys.exit('invalid wrapper identity')
+        if only_me == '1':
+            print(me['name'])
+            return
+        print(f"you: {me['name']} (direct)" + (" ID " + me['agent_id'] if ids == '1' else ''))
+    for peer in live:
+        address = peer['address']
+        if pane and not address.startswith('unix:'):
+            continue
+        if me['agent_id'] not in peer['peers'] and peer['agent_id'] not in me['peers']:
+            continue
+        target = address[5:] if address.startswith('tmux:') else '-'
+        fields = [peer['agent_id']] if ids == '1' else []
+        print(*fields, peer['name'], target, clean(peer['kind']), address.split(':')[0], sep='\t')
+
+
 def main(action: str, *args: str) -> None:
     os.umask(0o077)
     if action == 'retain':
@@ -455,6 +487,8 @@ def main(action: str, *args: str) -> None:
             sys.exit(f'cannot save message: {exc.strerror}')
     elif action == 'delivered':
         acknowledge(Path(args[0]), Path(args[1]), *args[2:])
+    elif action == 'wrapper-peers':
+        wrapper_peers(*args)
     elif action in ('wrapped', 'direct-target'):
         root = Path(args[0]) if args[0] else state_root() / 'registry'
         with locked(root / '.lock'):

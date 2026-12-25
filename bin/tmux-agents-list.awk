@@ -234,7 +234,8 @@ END {
     namewidth=26; statuswidth=6
     for (i=1;i<=np;i++) {
         p=order[i]
-        if (!((name[p]!="-" && (mode=="all" || parent[p]!="-" || isshell[p] || (dead[p]!=1 && global_attention(p)))) || waiting[p]!="-")) continue
+        direct=(p ~ /^a[0-9a-f]+$/)
+        if (!direct && !((name[p]!="-" && (mode=="all" || parent[p]!="-" || isshell[p] || (dead[p]!=1 && global_attention(p)))) || waiting[p]!="-")) continue
         status=live_status(p)
         section=index(session[p],prefix)==1 ? substr(session[p],length(prefix)+1) : project[path[p]]
         rowproject=section
@@ -250,7 +251,7 @@ END {
             section="needs you"
         } else {
             if (mode!="all" && ismember[p] && index(session[p],prefix)!=1) continue
-            if (scope!="all" && !inwindow[p]) continue
+            if (!direct && scope!="all" && !inwindow[p]) continue
         }
         ownername=(parent[p] in name) && name[parent[p]]!="-" ? name[parent[p]] : "-"
         work=worked[p]

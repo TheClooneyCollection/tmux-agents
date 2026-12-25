@@ -48,13 +48,13 @@ while True:
 
 
 class Relay(unittest.TestCase):
-    def start(self, name, peers=''):
+    def start(self, name, peers='', stub=None):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)
         env = dict(os.environ, TMUX_AGENTS_NAME=name, TMUX_AGENTS_MCP_PEERS=peers,
                    TMUX_ASK_ENTER_DELAY='0.15', TMUX_ASK_IDLE_SECS='0.5')
-        child = subprocess.Popen([CLI, 'run', sys.executable, '-c', STUB],
+        child = subprocess.Popen([CLI, 'run', *([stub] if stub else []), sys.executable, '-c', STUB],
                                  stdin=slave, stdout=slave, env=env)
         def stop():
             if child.poll() is None:
@@ -85,6 +85,67 @@ class Relay(unittest.TestCase):
                 mock.patch.object(os, 'read', return_value=b'prefix'):
             with self.assertRaisesRegex(AssertionError, "80.*prefix"):
                 self.until(0, b'prefix', b'80')
+
+    def test_pane_discovery(self):
+        tmux = ['tmux', '-L', f'run-test-{os.getpid()}']
+        subprocess.check_call([*tmux, '-f', '/dev/null', 'new-session', '-d', 'cat'])
+        self.addCleanup(subprocess.run, [*tmux, 'kill-server'])
+        subprocess.check_call([*tmux, 'has-session'])
+        path = subprocess.check_output([*tmux, 'display-message', '-p', '#{socket_path}']).decode().strip()
+        self.assertTrue(path and not path.endswith('/default'))
+        subprocess.check_call([*tmux, 'set', '-g', 'default-shell', '/bin/sh'])
+        subprocess.check_call([*tmux, 'set', '-p', '-t', '%0', '@agent', 'host'])
+        subprocess.check_call([*tmux, 'set', '-p', '-t', '%0', '@agent_id', 'a000000000001'])
+        with mock.patch.dict(os.environ, TMUX=path+',1,0', TMUX_PANE='%0'):
+            _, _, _, sock, _ = self.start('wrapped', 'host')
+            for cmd in ([CLI, '--list'], [BIN / 'tmux-peers', '--from', 'host', '--ids']):
+                with self.subTest(cmd=cmd):
+                    output = subprocess.check_output(cmd)
+                    self.assertIn(b'wrapped', output)
+                    self.assertIn(sock.stem.encode(), output)
+
+    def test_direct_peers(self):
+        *_, first = self.start('first')
+        *_, second = self.start('second', 'first')
+        for env, peer in ((first, 'second'), (second, 'first')):
+            self.assertIn(peer.encode(), subprocess.check_output([BIN / 'tmux-peers'], env=env))
+
+    def test_connection_hint(self):
+        self.start('alone')
+        *_, env = self.start('other')
+        for cmd in ([CLI, 'status'], [BIN / 'tmux-peek']):
+            with self.subTest(cmd=cmd):
+                result = subprocess.run([*cmd, 'alone'], env=env, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b'TMUX_AGENTS_MCP_PEERS', result.stderr)
+
+    def test_peek_blank_rows(self):
+        _, fd, *_ = self.start('blank')
+        *_, env = self.start('reader', 'blank')
+        data = '\r\nfirst\r\nlast\r\n  \r\n⠀\r\n'.encode()
+        os.write(fd, data)
+        self.until(fd, data)
+        self.assertEqual(subprocess.check_output([BIN / 'tmux-peek', 'blank', '2'], env=env),
+                         b'first\nlast\n')
+
+    def test_spinner(self):
+        for kind, marker in [('claude', '✻ Thinking… (3s · ↓ 28 tokens)'),
+                             ('codex', '• Working (3s • esc to interrupt)')]:
+            with self.subTest(kind=kind):
+                stub = core.state_root() / kind
+                stub.parent.mkdir(parents=True, exist_ok=True)
+                stub.write_text('#!/bin/sh\nexec "$@"\n')
+                stub.chmod(0o700)
+                _, fd, _, sock, _ = self.start(kind, stub=stub)
+                record = core.state_root() / 'registry' / (sock.stem + '.json')
+                for state, line in [('working', marker), ('idle', 'ready')]:
+                    data = ('\033[2J\033[H' + line).encode()
+                    os.write(fd, data)
+                    self.until(fd, data)
+                    deadline = time.monotonic() + 2
+                    while core.read_record(record)['state'] != state and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertEqual(core.read_record(record)['state'], state)
 
     def test_relay(self):
         child, fd, slave, sock, _ = self.start('receiver')

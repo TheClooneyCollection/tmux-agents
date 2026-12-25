@@ -1,6 +1,7 @@
 """Foreground pseudo-terminal relay. Socket clients wake delivery, read a snapshot or attach."""
 import errno
 import fcntl
+import json
 import os
 from pathlib import Path
 import pty
@@ -224,12 +225,17 @@ def relay(pid, master, listener, root, agent, events):
     os.set_blocking(master, False)
     resize(master, terminal)
 
-    def mail(ack=None):
+    def mail(ack=None, state=None):
         registry = root / 'registry'
         with core.locked(registry / '.lock'):
             live = core.read_record(registry / (agent['agent_id'] + '.json'))
             if live.get('pid') != os.getpid() or live.get('address') != agent['address']:
                 raise ValueError('wrapper registration changed')
+            if state is not None:
+                live.update(state=state, state_since=str(int(time.time())))
+                core.replace(registry / (agent['agent_id'] + '.json'), json.dumps(live).encode())
+                agent['state'] = state
+                return
             return core.pending(root, live, ack)
 
     while True:
@@ -308,6 +314,10 @@ def relay(pid, master, listener, root, agent, events):
             streams.broadcast(data)
             answered = interactive or (streams.owner_tty and streams.pending.get(streams.owner) is not None)
             (replies if current else outgoing).extend(terminal.observe(data, answered))
+            if agent['kind'] in ('claude', 'codex'):
+                state = 'working' if terminal.working(agent['kind']) else 'idle'
+                if state != agent['state']:
+                    mail(state=state)
             if waiting_prompt:
                 check = True
         if owner is not None and streams.owner is None:

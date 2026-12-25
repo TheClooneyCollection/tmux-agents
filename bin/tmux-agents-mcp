@@ -197,7 +197,7 @@ def screen(mode, sender, peer, lines):
         target = unique(r for r in live if r['name'] == (peer or me['name']))
         if (target != me and target['agent_id'] not in me['peers']
                 and me['agent_id'] not in target['peers']):
-            raise ValueError('not connected')
+            raise ValueError('not connected. Set TMUX_AGENTS_MCP_PEERS to the live peer name before starting the wrapper.')
     if mode == 'status':
         print(f"{'peer' if peer else 'you'}: {target['name']} kind={target['kind']} state={target['state']}")
     if target['address'].startswith('tmux:'):
@@ -218,7 +218,7 @@ def screen(mode, sender, peer, lines):
     if not data:
         raise ValueError('snapshot unavailable')
     rows = data.decode().split('\n')
-    while rows and not rows[-1].strip():
+    while rows and not rows[-1].replace('\u2800', '').replace('\u200b', '').strip():
         rows.pop()
     if int(lines):
         for row in rows[-int(lines):]:

@@ -345,6 +345,12 @@ class Terminal:
                 '2. Back to Agent Command Center'))
         return False
 
+    def working(self, kind: str) -> bool:
+        text = self.screen(join=True)
+        if kind == 'claude':
+            return bool(re.search(r'(?m)^\s*[·✢✳✶✻✽*]\s+[^\n]+(?:…|\.\.\.)', text))
+        return kind == 'codex' and bool(re.search(r'(?im)^\s*[•●]\s+.*esc to interrupt', text))
+
     def ready(self, kind: str) -> bool:
         glyph = {'claude': '❯', 'codex': '›'}.get(kind)
         return not glyph or (not self.trust_dialog(kind) and self.prompt(glyph))

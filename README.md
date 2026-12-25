@@ -80,7 +80,7 @@ When I leave my desk, the read-only web board lets me check progress on my phone
 
 The following three commands are experimental. They have been tested with stub agents and their behaviour may change.
 
-- [Push delivery, peek and status outside tmux with `tmux-agents run AGENT [ARGS...]`](docs/guides/mcp.md#run).
+- [Push delivery, peers, peek and status outside tmux with `tmux-agents run AGENT [ARGS...]`](docs/guides/mcp.md#run).
 - [Watch a running wrapper or take control with `tmux-agents attach [--input] NAME`](docs/guides/mcp.md#attach).
 - [MCP setup](docs/guides/mcp.md): Claude Code and Codex.
 

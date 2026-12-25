@@ -80,7 +80,7 @@ cd tmux-agents
 
 以下三个命令处于实验阶段，仅用模拟代理测试过，行为可能变化。
 
-- [用 `tmux-agents run AGENT [ARGS...]` 在 tmux 外接收推送、查看屏幕和状态](docs/guides/mcp.md#run)。
+- [用 `tmux-agents run AGENT [ARGS...]` 在 tmux 外接收推送、查看连接、屏幕和状态](docs/guides/mcp.md#run)。
 - [用 `tmux-agents attach [--input] NAME` 旁观或接管运行中的代理](docs/guides/mcp.md#attach)。
 - [MCP 配置](docs/guides/mcp.md)：适用于 Claude Code 和 Codex。
 
