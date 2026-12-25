@@ -69,7 +69,18 @@ else
     done
     [ -z "$labels" ] || echo "closed by user: $labels (reopen only if the user asks: tmux-spawn --resume NAME)"
   fi
-  extra="$(agents_core wrapper-peers "$self" "" "$ids" 0)"
+  # Skip Python for pane and mailbox records. Registry writes are atomic.
+  extra=''
+  socket_path="${TMUX%%,*}"
+  address_pattern='"address"[[:space:]]*:[[:space:]]*"unix:'
+  for record in "${XDG_STATE_HOME:-$HOME/.local/state}/tmux-agents/${socket_path##*/}/registry"/a????????????.json; do
+    [ -f "$record" ] || continue
+    contents="$(<"$record")" || continue
+    if [[ "$contents" =~ $address_pattern ]]; then
+      extra="$(agents_core wrapper-peers "$self" "" "$ids" 0)"
+      break
+    fi
+  done
 fi
 if [ -z "$peers$extra" ]; then
   echo "peers: none"

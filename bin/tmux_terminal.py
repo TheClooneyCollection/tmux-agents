@@ -348,7 +348,9 @@ class Terminal:
     def working(self, kind: str) -> bool:
         text = self.screen(join=True)
         if kind == 'claude':
-            return bool(re.search(r'(?m)^\s*[·✢✳✶✻✽*]\s+[^\n]+(?:…|\.\.\.)', text))
+            return bool(re.search(
+                r'(?im)^[ \t]*[·✢✳✶✻✽*][ \t]+[^\n]+(?:…|\.\.\.)[ \t]+'
+                r'\((?:\d+[hms]\b|esc to interrupt\b)[^\n]*\)[ \t]*$', text))
         return kind == 'codex' and bool(re.search(r'(?im)^\s*[•●]\s+.*esc to interrupt', text))
 
     def ready(self, kind: str) -> bool:

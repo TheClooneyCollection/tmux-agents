@@ -97,6 +97,9 @@ class Relay(unittest.TestCase):
         subprocess.check_call([*tmux, 'set', '-p', '-t', '%0', '@agent', 'host'])
         subprocess.check_call([*tmux, 'set', '-p', '-t', '%0', '@agent_id', 'a000000000001'])
         with mock.patch.dict(os.environ, TMUX=path+',1,0', TMUX_PANE='%0'):
+            trace = subprocess.run(['/bin/bash', '-x', BIN / 'tmux-peers', '--from', 'host'],
+                                   capture_output=True, check=True)
+            self.assertNotIn(b'agents_core wrapper-peers', trace.stderr)
             _, _, _, sock, _ = self.start('wrapped', 'host')
             for cmd in ([CLI, '--list'], [BIN / 'tmux-peers', '--from', 'host', '--ids']):
                 with self.subTest(cmd=cmd):
@@ -127,6 +130,13 @@ class Relay(unittest.TestCase):
         self.until(fd, data)
         self.assertEqual(subprocess.check_output([BIN / 'tmux-peek', 'blank', '2'], env=env),
                          b'first\nlast\n')
+
+    def test_ordinary_output(self):
+        for line in ('* Loading data...', '· Loading data…'):
+            with self.subTest(line=line):
+                terminal = Terminal()
+                terminal.observe(line.encode(), False)
+                self.assertFalse(terminal.working('claude'))
 
     def test_spinner(self):
         for kind, marker in [('claude', '✻ Thinking… (3s · ↓ 28 tokens)'),
