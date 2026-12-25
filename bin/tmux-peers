@@ -69,14 +69,15 @@ else
     done
     [ -z "$labels" ] || echo "closed by user: $labels (reopen only if the user asks: tmux-spawn --resume NAME)"
   fi
-  # Skip Python for pane and mailbox records. Registry writes are atomic.
+  # Skip Python unless a wrapper is marked live. Registry writes are atomic.
   extra=''
   socket_path="${TMUX%%,*}"
   address_pattern='"address"[[:space:]]*:[[:space:]]*"unix:'
+  alive_pattern='"alive"[[:space:]]*:[[:space:]]*true'
   for record in "${XDG_STATE_HOME:-$HOME/.local/state}/tmux-agents/${socket_path##*/}/registry"/a????????????.json; do
     [ -f "$record" ] || continue
-    contents="$(<"$record")" || continue
-    if [[ "$contents" =~ $address_pattern ]]; then
+    { contents="$(<"$record")"; } 2>/dev/null || continue
+    if [[ "$contents" =~ $address_pattern && "$contents" =~ $alive_pattern ]]; then
       extra="$(agents_core wrapper-peers "$self" "" "$ids" 0)"
       break
     fi

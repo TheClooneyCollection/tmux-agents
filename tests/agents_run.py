@@ -97,15 +97,26 @@ class Relay(unittest.TestCase):
         subprocess.check_call([*tmux, 'set', '-p', '-t', '%0', '@agent', 'host'])
         subprocess.check_call([*tmux, 'set', '-p', '-t', '%0', '@agent_id', 'a000000000001'])
         with mock.patch.dict(os.environ, TMUX=path+',1,0', TMUX_PANE='%0'):
-            trace = subprocess.run(['/bin/bash', '-x', BIN / 'tmux-peers', '--from', 'host'],
-                                   capture_output=True, check=True)
-            self.assertNotIn(b'agents_core wrapper-peers', trace.stderr)
-            _, _, _, sock, _ = self.start('wrapped', 'host')
+            def starts_discovery():
+                trace = subprocess.run(['/bin/bash', '-x', BIN / 'tmux-peers', '--from', 'host'],
+                                       capture_output=True, check=True)
+                return b'agents_core wrapper-peers' in trace.stderr
+
+            self.assertFalse(starts_discovery())
+            child, _, _, sock, _ = self.start('wrapped', 'host')
+            self.assertTrue(starts_discovery())
             for cmd in ([CLI, '--list'], [BIN / 'tmux-peers', '--from', 'host', '--ids']):
                 with self.subTest(cmd=cmd):
                     output = subprocess.check_output(cmd)
                     self.assertIn(b'wrapped', output)
                     self.assertIn(sock.stem.encode(), output)
+
+            child.terminate()
+            child.wait(4)
+            record = core.read_record(core.state_root() / 'registry' / (sock.stem + '.json'))
+            self.assertFalse(record['alive'])
+            self.assertTrue(record['address'].startswith('unix:'))
+            self.assertFalse(starts_discovery())
 
     def test_direct_peers(self):
         *_, first = self.start('first')
