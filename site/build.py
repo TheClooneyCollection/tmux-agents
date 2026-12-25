@@ -303,7 +303,7 @@ def release_version():
             cwd=REPO, text=True, stderr=subprocess.DEVNULL,
         ).strip()
     except (OSError, subprocess.CalledProcessError):
-        return "v2.9.0"
+        return "v3.0.0"
 
 
 VERSION = release_version()

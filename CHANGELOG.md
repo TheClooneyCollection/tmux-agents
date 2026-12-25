@@ -2,7 +2,24 @@
 
 ## Unreleased
 
-- Store tmux-ask messages in persistent per-agent mailboxes and import queued messages from the old temporary directory. Delivered messages stay in `cur/`.
+## v3.0.0 (2026-12-25)
+
+### Highlights
+
+`tmux-agents mcp`, `tmux-agents run` and `tmux-agents attach` are **experimental**. They have been tested with stub agents and their behaviour may change.
+
+- A shared Python core gives tmux panes, foreground agents and MCP clients one agent registry and persistent per-agent mailboxes.
+- Run an agent outside tmux with `tmux-agents run`. A built-in terminal emulator tracks the screen for previews, status and message delivery.
+- Watch a wrapped agent with `tmux-agents attach NAME`, or add `--input` to type into its terminal.
+- Use the [MCP server](docs/guides/mcp.md) to send messages and check the inbox on demand.
+- Python now handles mission records and dispatch, configuration parsing, the terminal and web board model, agent list snapshots and `tmux-ask` message processing.
+
+### Changes in behaviour / upgrade notes
+
+- The terminal board now opens on running work in the current project. Press `c` in watch mode or pass `--current-all` for the previous full view. Press `p` to return to running work. JSON and web views still default to the full project.
+- Put Python 3.9 or later on `PATH` as `python3` before upgrading. Perl is no longer required. The internal Perl scripts and `tmux-agents-records.awk` have been removed.
+- The agent list keeps records with a non-numeric `closed=` value.
+- `tmux-ask` imports queued messages from the old temporary directory. Delivered messages remain in the mailbox's `cur/` directory.
 
 ## v2.11.0 (2026-12-21)
 

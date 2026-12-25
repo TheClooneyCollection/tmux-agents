@@ -239,6 +239,7 @@ if __name__ == '__main__':
         sys.exit()
     if len(sys.argv) > 1:
         print('usage: tmux-agents mcp (JSON-RPC over stdio)', file=sys.stderr)
+        print('Experimental: tested with stub agents; behaviour may change.', file=sys.stderr)
         sys.exit(0 if sys.argv[1:] == ['--help'] else 2)
     os.umask(0o077)
     server = Server()

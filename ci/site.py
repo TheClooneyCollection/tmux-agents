@@ -65,10 +65,10 @@ def check_release_builds():
         git("init", "-q")
         git("-c", "user.name=Site test", "-c", "user.email=site@example.invalid",
             "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "fixture")
-        build("v2.9.0")  # A checkout without tags remains buildable.
+        build("v3.0.0")  # A checkout without tags remains buildable.
         git("tag", "v9.8.7")
         build("v9.8.7")
-        build("v2.9.0", {**os.environ, "PATH": ""})  # Source archive without Git.
+        build("v3.0.0", {**os.environ, "PATH": ""})  # Source archive without Git.
 
 
 def check():

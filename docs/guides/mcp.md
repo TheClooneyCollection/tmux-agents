@@ -1,5 +1,8 @@
 # MCP for Claude Code and Codex / MCP 配置
 
+> Experimental: tested with stub agents; behaviour may change.
+> 实验性功能，仅用模拟代理测试过，行为可能变化。
+
 Run `tmux-agents mcp` with Python 3.9+ on PATH. The client starts one stdio process per session. It only responds to calls. MCP-only sessions must poll for mail.
 
 确保 PATH 中有 Python 3.9 或更高版本。客户端为每个会话启动一个 `tmux-agents mcp` 标准输入输出进程。服务只响应调用，纯 MCP 会话需轮询收件箱。
@@ -49,6 +52,9 @@ env_vars = ["TMUX", "TMUX_PANE", "TMUX_AGENTS_NAME", "TMUX_AGENTS_SOCK", "TMUX_A
 
 ## Run
 
+> Experimental: tested with stub agents; behaviour may change.
+> 实验性功能，仅用模拟代理测试过，行为可能变化。
+
 Use `tmux-agents run AGENT [ARGS...]` in the foreground for push delivery. In two terminals outside tmux, start the first command before the second. Replace the executable names as needed.
 
 在 tmux 外打开两个终端，依次运行下面两条命令。按需替换可执行文件名。`tmux-agents run AGENT [ARGS...]` 在前台运行，负责推送消息。
@@ -75,6 +81,9 @@ On each launch of an executable named `claude` or `codex`, the first paste waits
 可执行文件名为 `claude` 或 `codex` 时，每次启动或重启后的首次粘贴都会等到提示符处没有输入。暗显的建议不算输入。请自行处理目录信任确认。后续消息和自定义可执行文件只检查键盘是否闲置。
 
 ## Attach
+
+> Experimental: tested with stub agents; behaviour may change.
+> 实验性功能，仅用模拟代理测试过，行为可能变化。
 
 In another terminal under the same user and namespace, watch a trusted `run` session by name. You see the current screen (text, dim styling and cursor), then live terminal output. Press Ctrl-] to disconnect and leave the wrapper running.
 

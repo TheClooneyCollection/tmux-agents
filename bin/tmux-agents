@@ -24,6 +24,7 @@ Bound to prefix + a.
 
 Commands: run AGENT [ARGS...], attach [--input] NAME, list, mcp (stdio), status, resume, role ROLE [--from ME], ci [--watch] [REF], open NAME [--from ME], board [--current-all|--running|--projects] [--all] [--watch [SECS]], start AGENT, start chain, chain-config, chain-profile, chain (project picker),
           main-sequence (configured project session group), mission (project records).
+mcp, run, attach: Experimental: tested with stub agents; behaviour may change.
 Run tmux-agents COMMAND --help for its flags.
 
   enter   open it: hidden agents in a popup (prefix + d closes), others jump

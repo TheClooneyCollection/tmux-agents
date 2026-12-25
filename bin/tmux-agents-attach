@@ -69,7 +69,8 @@ def relay(conn, control, events):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog='tmux-agents attach')
+    parser = argparse.ArgumentParser(prog='tmux-agents attach',
+                                     description='Experimental: tested with stub agents; behaviour may change.')
     parser.add_argument('--input', action='store_true', help='take keyboard and resize control')
     parser.add_argument('name', metavar='NAME')
     args = parser.parse_args()
