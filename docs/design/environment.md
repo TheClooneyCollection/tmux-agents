@@ -25,19 +25,22 @@ Prefix allow rules may still prompt for sandbox escapes ([openai/codex#15298](ht
 
 ## Codex runs commands in a shared daemon
 
-Codex runs shell commands in a shared app-server daemon, one per `CODEX_HOME`, which keeps the environment of the pane it was started from. The main Codex daemon has no `TMUX_PANE` at all. So `$TMUX_PANE` inside a Codex command can be another agent's pane:
+Codex sessions sharing a home can run commands through the same app-server. In past incidents a child acted as its parent, an independent agent messaged a peer under another name, and a stale depth defeated the spawn limit. A daemon started outside tmux may have no pane at all. Treat its inherited environment as unrelated to the calling session.
 
-- A Codex sub agent ran `tmux-ask` with its parent's `TMUX_PANE`, so it acted as its parent and got "not connected". `ps eww` showed the TUI with `%40` and the daemon with `%36`.
-- A top-level Codex started without pins ran `tmux-peers`, saw its parent's identity, asked the user to confirm that name, got a "yes", and messaged another project's agent as someone else.
-- `TMUX_AGENTS_DEPTH` had the same problem, which silently broke the depth limit for Codex.
+Managed launches use four per-session [shell policy settings](https://developers.openai.com/codex/config-reference). They can share the daemon without sharing these values.
 
-The fixes:
+| Setting | Reason |
+| --- | --- |
+| `TMUX` | Select the socket before looking up a pane. Pane numbers can repeat on different servers. |
+| `TMUX_PANE` | Identify the live caller for tmux itself and for commands that accept an implicit sender. |
+| `TMUX_AGENTS_PINNED=1` | Distinguish a deliberately selected pane from a daemon default, even when both have a name. |
+| `TMUX_AGENTS_CODEX_HOMES` | Keep account selection local to the launch while allowing a caller to override the map for one invocation. An unconditional record lookup would discard that override. |
 
-- **`--from` identity in every message** (see [protocol](state-and-protocol.md#design-decisions)).
-- **`shell_environment_policy.set` pins** (`TMUX_PANE`, `TMUX`, `TMUX_AGENTS_PINNED=1`) for every Codex started in tmux. `tmux-agents start` and `tmux-spawn --run` share launch setup for these pins (plus `TMUX_AGENTS_DEPTH`), profile selection and turn hooks. The optional `codex` wrappers in `integrations/` add identity pins only (via `__codex_tmux_pins`) for direct shell invocation, without turn tracking.
-- **No guessing.** The skill no longer lets an unpinned Codex pick a name from `tmux-peers` or have the user confirm one, and `tmux-peers` prints a warning when neither `--from`, `TMUX_AGENTS_PINNED` nor `CLAUDECODE` is set.
+The registry and mailbox can route a known sender. They cannot establish which session sent the first command. The pane's `@agent_id` selects its session record. Spawn reads recorded depth and kind. The launcher stores role overrides in `codex_preferences` on that record. Spawn and role lookup restore only fixed role keys, preserving missing versus empty arguments. In a managed Codex command this replaces inherited role variables, including inline assignments. Use explicit role flags to override a selection. Named profiles still select future launches through the chain root.
 
-Verified live: a Codex on a second account, restarted through the wrapper, saw `TMUX_AGENTS_PINNED=1` and `you: codex-~-1 (%48)` while sharing the daemon started from `%36`.
+**Why a bootstrap is still needed.** Local Codex CLI 0.179.0 exposes a thread identifier matching rollout metadata. New launches learn that ID from turn-end notify, after the first commands. The CLI help marks `-c` deprecated but still accepts dotted TOML overrides. Process ancestry leads to the shared daemon, and several agents can use the same working directory. A bare agent ID lacks the socket and cannot direct raw tmux commands. Explicit `--from` supports older clients but supplies a label alone. It cannot prove which pane issued a command. See the [sharing decision](../decisions/2026-12-26-shared-codex.md).
+
+The optional fish and sh wrappers support direct Codex invocations with no managed record. They still pin kind alongside the server, pane and trust marker. Unpinned Codex needs a verified `--from`. Without it or a trusted marker, `tmux-peers` warns against adopting the displayed name.
 
 ## Top-level launch and tracking
 
@@ -47,9 +50,11 @@ Verified live: a Codex on a second account, restarted through the wrapper, saw `
 
 `start chain` runs main in the current interactive shell pane in the requested directory (default `$PWD`). `--new-window`, a window name or a target creates a separate window; outside tmux the project session is created or reused. The resolved main receives the chain request as its initial prompt through the shared launcher; the skill creates the members without a timed message delivery. All seven roles are resolved and validated before pane or window state changes. The prompt contains a snapshot of role values and sources: CLI choices are explicit, while environment, option and default choices remain subject to applicable instruction-file preferences.
 
-The launcher forwards explicitly supplied role environment overrides and the resolved profile mapping into the new main. The shared builder exports that profile-map snapshot to launched agents so their later helpers and queries use the same accounts. Codex shell policy pins keep them isolated from another session's shared daemon environment; absent role overrides are pinned empty so option/default lookup still works. Resolved role option/default values must not become environment overrides. No role setting uses the legacy tmux global-environment fallback reserved for Codex-home mapping. Internal launch markers are consumed at the launch boundary, not inherited as a helper's chain identity. Cross-window arguments are shell-quoted, and Codex policy values are encoded safely for TOML/JSON.
+The launcher forwards explicitly supplied role environment overrides and the resolved profile mapping into the new main. The shared builder exports that profile-map snapshot to launched agents so their later helpers and queries use the same accounts. The role snapshot preserves option and default lookup for absent overrides. Resolved role option/default values must not become environment overrides. No role setting uses the legacy tmux global-environment fallback reserved for Codex-home mapping. Internal launch markers are consumed at the launch boundary, not inherited as a helper's chain identity. Cross-window arguments are shell-quoted, and Codex policy values are encoded safely for TOML/JSON.
 
 `chain-config` uses the same resolver without list initialization or identity mutation. The CLI never parses instruction files; the skill passes any applicable role preference as an explicit override. See [the role decision](../decisions/2026-10-13-configurable-chain-roles.md).
+
+Outside tmux, the launcher strips inherited identity markers before opening a new window. The shared builder clears `CLAUDECODE` before starting either client. Claude hooks carry an explicit pane. A spawned plain Codex clears the server's `CODEX_HOME`, while a configured profile selects its own. Returning shells restore the pre-launch environment, including unset and empty values.
 
 Codex main retains identity pins and a stable agent ID for notify even when the initial prompt has no message header. Notify handles turn completion; it does not provide Claude's turn-start hook. Main reports progress at the start of each new user task, and an ended turn shows idle or done even while background work continues. Main keeps agent permission defaults; member auto permissions still follow `sub_auto`.
 

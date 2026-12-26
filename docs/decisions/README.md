@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-12-26 | [Share a Codex daemon across tmux agents](2026-12-26-shared-codex.md) |
 | 2026-12-26 | [Show agents without missions in every web layout](2026-12-26-web-board-agents.md) |
 | 2026-12-24 | [Start the terminal board with active work in this project](2026-12-24-board-default.md) |
 | 2026-12-21 | [Agents beyond tmux](2026-12-21-agents-beyond-tmux.md) |

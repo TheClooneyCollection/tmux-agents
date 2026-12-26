@@ -8,9 +8,10 @@ User settings below also have `@tmux_agents_*` options; environment overrides wi
 
 ## Spawning
 
-1. **Refuse if too deep.** For ordinary sub agents, `TMUX_AGENTS_DEPTH` (unset means 0) must be below `TMUX_AGENTS_MAX_DEPTH` (default 2). An ordinary child gets the caller's depth + 1 through the window or split command's `-e`, so a top-level agent can spawn children, and they can spawn grandchildren, which can't spawn further.
+1. **Refuse if too deep.** The caller’s recorded depth must be below `TMUX_AGENTS_MAX_DEPTH` (default 2). A pinned caller cannot switch records with `--from`. A pinned child with a parent and missing depth fails closed. Unrecorded shells fall back to `TMUX_AGENTS_DEPTH` (default 0). An ordinary child gets the caller's depth + 1 through the window or split command's `-e`, so a top-level agent can spawn children, and they can spawn grandchildren, which can't spawn further.
 2. **Pick the agent kind.** An explicit `claude`, `codex` or Codex profile wins. Profiles are extra Codex accounts in `TMUX_AGENTS_CODEX_HOMES` (`name=CODEX_HOME ...`). Otherwise, in order:
-   - `TMUX_AGENTS_KIND`, pinned by `tmux-agents start`, `tmux-spawn` and the Codex wrappers, since Codex runs commands without its own `CODEX_HOME`;
+   - the caller's recorded kind, including the exact Codex profile;
+   - `TMUX_AGENTS_KIND` for unrecorded callers such as direct Codex wrappers;
    - `CLAUDECODE` means claude;
    - a `CODEX_HOME` listed as a profile means that profile;
    - the caller pane's `pane_current_command`.
@@ -25,7 +26,7 @@ What `--run` sets up (hooks, pins and profile setup are shared with `tmux-agents
 - **Tracking.** Start/spawn mark `@tracked=1` before launch. The first turn-start, turn-end or notify report also marks a pane tracked. Without tracking, rows show `-`, omit worked time and do not infer needs-you; messaging still works.
 
 - **Auto mode.** With `@tmux_agents_sub_auto` / `TMUX_AGENTS_SUB_AUTO` on (the default), new and resumed sub agents, including members, start with `--permission-mode auto` (Claude) or `-c approvals_reviewer="auto_review"` (Codex). With it off, these flags are omitted and agent defaults apply. `tmux-agents start` always keeps agent defaults. Before this, a spawned Codex on a second account fell back to its config default (`user`) and asked about every command, while its parent had been switched to auto review by hand.
-- **Codex identity pins.** For Codex (any profile), `--run` passes `-c shell_environment_policy.set.{TMUX_PANE,TMUX,TMUX_AGENTS_DEPTH}` with the new pane's values, so commands the sub agent runs through Codex's shared daemon see its own identity and depth. `codex sandbox` confirmed the override is applied. See [environment](environment.md#codex-runs-commands-in-a-shared-daemon).
+- **Codex identity pins.** The command policy supplies the server, trusted pane and account map. The pane selects the agent record for depth, kind and chain preferences, even on the first turn. See [environment](environment.md#codex-runs-commands-in-a-shared-daemon).
 - **PATH.** `--run` puts the scripts' own directory first on `PATH`, because the tmux server's environment may predate the user's PATH setup.
 - **Profiles.** For a profile it exports that profile's `CODEX_HOME`, and the resolved profile map crosses the new-window boundary as `TMUX_SPAWN_CODEX_HOMES`, consumed by `--run`.
 
