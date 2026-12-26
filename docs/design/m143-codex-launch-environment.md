@@ -70,6 +70,16 @@ The branch's offline suites used stub agents and private sockets. [Launcher test
 
 The stubs apply the policy themselves. They cannot establish how a real shared daemon selects policy. Historical incident reports and local metadata observations are separate from branch validation. The live re-check at `cb57482` never ran. No single-ID implementation was validated. A live comparison would need to establish that clients actually share the same server, then compare first commands, interleaved commands, resumes and an unwrapped caller.
 
+## Live test (2026-12-26, Codex CLI 0.179.0)
+
+**Result: the premise did not hold, so the per-thread question is still open.** Two managed Codex clients (`tmux-agents start codex -- -c model_reasoning_effort=low`) and one unwrapped client (`command codex -c model_reasoning_effort=low`) were started in three windows on the default `CODEX_HOME`. No command was run in any of them.
+
+- Each client was its own `codex` process (three distinct PIDs). Each had its own children (`node_repl`, `node`). No separate `codex app-server` process appeared for them. The only `app-server` processes belonged to the desktop app, which is another client with its own parent.
+- `~/.codex/app-server-daemon/daemon.pid` named a PID from days earlier that was no longer running. `codex app-server daemon version` failed with no control socket, and no `codex-daemon` socket directory existed.
+- `codex --help` describes `--no-daemon` as "Run without the shared background server, even if it is already running". So the TUI uses a shared server only when one is running, and nothing starts it by default here.
+
+Conclusion: on this machine a plain TUI start does not create or join a shared daemon, so commands inherit the environment of their own TUI process. The old incidents most likely came from a daemon started earlier (the desktop app or `codex app-server daemon start`). The per-thread question needs a run where the daemon is started first (`codex app-server daemon start`) and the clients attach to it. That was outside the approved test, so it was not run.
+
 ## Independent recommendation
 
 Written from a separate read of the branch at `5e8e44b`, the installed Codex CLI 0.179.0 help and its generated protocol schema. Nothing here was run against a real agent.
