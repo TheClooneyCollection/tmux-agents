@@ -2,6 +2,7 @@
 # Upgrade old ledger state on writer/install paths, never display/tool paths.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-state-migration-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-state-migration.XXXXXX")"
@@ -9,7 +10,6 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-state-migration.XXXXXX")"
 # shellcheck disable=SC2329
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
-unset TMUX TMUX_PANE CLAUDECODE CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
 export XDG_STATE_HOME="$tmp/state" TMUX_ASK_ENTER_DELAY=0
 mkdir -p "$tmp/home/bin"
 tmux -L "$sock" -f /dev/null new-session -d -s test cat

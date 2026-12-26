@@ -2,6 +2,7 @@
 # Shared bounded text-file reader and actionable tmux connection failures.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-message-file-shared-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-message-file-shared.XXXXXX")"
@@ -9,7 +10,6 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-message-file-shared.XXXXXX")"
 # shellcheck disable=SC2329
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
-unset TMUX TMUX_PANE
 export XDG_STATE_HOME="$tmp/state"
 tmux -L "$sock" -f /dev/null new-session -d -s work -c "$tmp" cat </dev/null
 tmux -L "$sock" has-session || { echo 'ABORT: private test server unavailable'; exit 1; }

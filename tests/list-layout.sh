@@ -2,10 +2,10 @@
 # Fixed display-cell columns, project labels, time formats, search and preview.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-list-layout-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-list-layout.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$tmp/state"
 . "$here/tests/helpers/cleanup.sh"
 # Invoked by EXIT.

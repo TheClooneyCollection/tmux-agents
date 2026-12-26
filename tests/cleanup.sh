@@ -2,13 +2,13 @@
 # EXIT cleanup reaps direct jobs and server workers before deleting their queue.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 sock="tmux-agents-cleanup-test-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-cleanup-test.XXXXXX")"
 queue="/tmp/tmux-agents-$(id -u)/queue/$sock"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
-unset TMUX TMUX_PANE
 # Start explicitly with /bin/sh; never load the user's shell configuration.
 tmux -L "$sock" -f /dev/null new-session -d -s work /bin/sh
 tmux -L "$sock" set -g default-shell /bin/sh

@@ -2,6 +2,7 @@
 # Orientation is read-only; handoff and note bodies are opt-in, peers use live state.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 sock="tmux-status-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-status.XXXXXX")"
 . "$here/tests/helpers/cleanup.sh"
@@ -9,7 +10,6 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-status.XXXXXX")"
 # shellcheck disable=SC2329
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
-unset TMUX TMUX_PANE CLAUDECODE
 export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_ID=a000000000001
 # Isolate every inherited chain row and account mapping from the calling agent.
 for key in $(env | sed -n 's/^\(TMUX_AGENTS_CHAIN_[A-Z_]*\)=.*/\1/p'); do unset "$key"; done

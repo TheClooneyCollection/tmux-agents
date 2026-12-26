@@ -2,6 +2,7 @@
 # Name format, mission, depth and profile checks on an isolated server with stub agents.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 . "$here/tests/helpers/spawn-names.sh"
 # Both option values, environment overrides and the unset-option default.
 tmux set -g @tmux_agents_name_format exact

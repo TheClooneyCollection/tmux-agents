@@ -3,6 +3,7 @@
 # Stub tmux and renderer isolate the shell/renderer environment contract.
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-board-watch.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"

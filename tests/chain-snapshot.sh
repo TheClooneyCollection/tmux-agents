@@ -2,6 +2,7 @@
 # Chain role choices and args stay fixed across launches and helper spawns.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-chain-snapshot-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-chain-snapshot.XXXXXX")"
@@ -33,7 +34,6 @@ exec cat >>"$SPAWN_ARGS_LOG/${TMUX_PANE#%}.input"
 STUB
   chmod +x "$tmp/bin/$kind"
 done
-unset TMUX TMUX_PANE CLAUDECODE CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
 for env_role in MAIN DESIGNER SECONDARY WORKER REVIEWER RUNNER RESEARCHER; do
   unset "TMUX_AGENTS_CHAIN_$env_role" "TMUX_AGENTS_CHAIN_${env_role}_ARGS"
 done

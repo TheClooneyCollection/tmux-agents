@@ -2,6 +2,7 @@
 # Subtree dismissal and authorization, using only an isolated tmux server.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-dismiss-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-dismiss.XXXXXX")"
@@ -10,7 +11,6 @@ for a in claude codex; do
   printf '#!/bin/sh\necho "FAKE %s $*"\nexec cat\n' "$a" >"$tmp/bin/$a"
   chmod +x "$tmp/bin/$a"
 done
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
 export XDG_STATE_HOME="$tmp/state" TMUX_ASK_ENTER_DELAY=0 TMUX_SPAWN_BIN="$tmp/bin"
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 160 -y 40 -c "$tmp" cat
 tmux -L "$sock" has-session 2>/dev/null || { echo 'ABORT: test server not up'; exit 1; }

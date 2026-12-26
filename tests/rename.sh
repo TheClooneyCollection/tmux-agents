@@ -3,10 +3,10 @@
 # All panes are stubs on an isolated server; run with </dev/null.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-rename-test-$$"
 state_dir="$(mktemp -d "${TMPDIR:-/tmp}/tmux-rename-test.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED TMUX_AGENTS_NAME_FORMAT
 export XDG_STATE_HOME="$state_dir" TMUX_ASK_ENTER_DELAY=0 TMUX_ASK_COPY_IDLE_SECS=0
 mailbox="$XDG_STATE_HOME/tmux-agents/$sock/mailbox"
 Q="/tmp/tmux-agents-$(id -u)/queue/$sock"

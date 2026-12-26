@@ -2,8 +2,8 @@
 # tmux-ask --message-file interface tests on an isolated server.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"; B="$here/bin"
+. "$here/tests/helpers/environment.sh"
 sock="ask-file-$$"; tmp="$(mktemp -d "${TMPDIR:-/tmp}/ask-file.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$tmp/state" TMUX_ASK_ENTER_DELAY=0
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }

@@ -2,10 +2,10 @@
 # Layout activation warns about broken skills in current/configured agent homes.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-skill-links-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-skill-links.XXXXXX")"
-unset TMUX TMUX_PANE TMUX_AGENTS_LIST_CLIENT TMUX_AGENTS_CODEX_HOMES
 export HOME="$tmp/home" CODEX_HOME="$tmp/current" XDG_STATE_HOME="$tmp/state"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }

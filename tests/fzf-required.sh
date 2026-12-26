@@ -2,12 +2,12 @@
 # Missing fzf: nonfatal install, automated errors, and a real persistent popup.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 sock="tmux-fzf-required-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-fzf-required.XXXXXX")"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
-unset TMUX TMUX_PANE TMUX_AGENTS_CODEX_HOMES
 mkdir -p "$tmp/path" "$tmp/home/.codex" "$tmp/stubs"
 # An allowlist, not /usr/bin or a prepended stub: system fzf is truly invisible.
 for cmd in bash dirname basename mkdir ln cp rm date awk git stat sort tr sed cat tmux id od cut wc head tail mktemp perl column find grep; do

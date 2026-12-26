@@ -2,10 +2,10 @@
 # Durable queue regression tests; all tmux operations use an isolated server.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-ask-test-$$"
 state_dir="$(mktemp -d "${TMPDIR:-/tmp}/tmux-ask-test.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$state_dir" TMUX_ASK_ENTER_DELAY=0 TMUX_ASK_QUEUE_SECS=1 TMUX_ASK_COPY_IDLE_SECS=0
 locks="/tmp/tmux-agents-$(id -u)/queue/$sock"
 legacy="/tmp/tmux-agents-$(id -u)/queue/100-$$-99.undelivered"

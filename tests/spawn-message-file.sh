@@ -2,6 +2,7 @@
 # tmux-spawn brief sources, conflicts and --message-file on an isolated server.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-spawn-message-file-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-spawn-message-file.XXXXXX")"
@@ -14,7 +15,6 @@ exec cat
 STUB
 cp "$tmp/bin/codex" "$tmp/bin/claude"
 chmod +x "$tmp/bin/codex" "$tmp/bin/claude"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" TMUX_ASK_ENTER_DELAY=0
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 160 -y 50 -c "$tmp" cat </dev/null
 tmux -L "$sock" has-session || { echo 'ABORT: private test server unavailable'; exit 1; }

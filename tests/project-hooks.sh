@@ -2,10 +2,10 @@
 # Project hooks are global, so a user's own global hooks still fire in project sessions.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
+. "$root/tests/helpers/environment.sh"
 sock="tmux-project-hooks-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-project-hooks.XXXXXX")"
 tmp="$(cd "$tmp" && pwd -P)"
-unset TMUX TMUX_PANE
 . "$root/tests/helpers/cleanup.sh"
 # shellcheck disable=SC2329
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }

@@ -3,8 +3,8 @@
 # one pane lookup, without loading libraries or parsing JSON on the fast path.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"; B="$here/bin"
+. "$here/tests/helpers/environment.sh"
 sock="notes-count-$$"; tmp="$(mktemp -d "${TMPDIR:-/tmp}/notes-count.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_NOTES_DIGEST_SECS=0
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }

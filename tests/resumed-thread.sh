@@ -4,6 +4,7 @@
 # shellcheck disable=SC2016
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-resumed-thread-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-resumed-thread.XXXXXX")"

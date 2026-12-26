@@ -2,9 +2,9 @@
 # Live nearest working descendants, member traversal, focus and own-state counts.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 sock="tmux-live-waiting-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-live-waiting.XXXXXX")"
-unset TMUX TMUX_PANE TMUX_AGENTS_LIST_CLIENT
 export XDG_STATE_HOME="$tmp/state"
 . "$here/tests/helpers/cleanup.sh"
 # shellcheck disable=SC2329

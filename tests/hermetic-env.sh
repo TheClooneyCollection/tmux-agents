@@ -2,6 +2,7 @@
 # CI and individual suite entry points isolate caller identity and runtime overrides.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/hermetic-env.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/runner/ci" "$tmp/runner/tests/helpers"

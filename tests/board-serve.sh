@@ -2,6 +2,7 @@
 # Loopback HTTP lifecycle without DNS, read-only routes, history and startup diagnostics.
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-board-serve.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/tmux-agents" "$tmp/state/tmux-agents/missions/tmux-agents"

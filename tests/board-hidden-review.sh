@@ -6,7 +6,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-board-hidden-review.XXXXXX")"
 sock="tmux-board-hidden-review-$$"
 BOARD_REAL_TMUX="$(command -v tmux)"
 export BOARD_REAL_TMUX
-unset TMUX TMUX_PANE
+. "$here/tests/helpers/environment.sh"
 export XDG_STATE_HOME="$tmp/state"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }

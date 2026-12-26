@@ -3,6 +3,7 @@
 # RETRY_ISOLATION_BIN may select an old/frozen bin directory for red/green checks.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-retry-isolation.XXXXXX")"
 sock_a="tmux-retry-isolation-a-$$"
 sock_b="tmux-retry-isolation-b-$$"

@@ -7,7 +7,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-install.XXXXXX")"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
-unset TMUX TMUX_PANE TMUX_AGENTS_CODEX_HOMES
+. "$here/tests/helpers/environment.sh"
 export HOME="$tmp/home" CODEX_HOME="$tmp/home/selected home" BIN_DIR="$tmp/home/bin"
 export XDG_STATE_HOME="$tmp/state"
 mkdir -p "$HOME/.codex" "$CODEX_HOME" "$tmp/stubs"

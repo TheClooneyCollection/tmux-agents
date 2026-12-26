@@ -2,6 +2,7 @@
 # Stable identities across name reuse, rename, dismissal and reopening.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-lifecycle-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-spawn-names.XXXXXX")"
@@ -17,7 +18,6 @@ for a in claude codex; do
   printf '#!/bin/sh\nprintf "STUB READY %s FORMAT=%%s HOME=%%s HOMES=%%s\\n" "${TMUX_AGENTS_NAME_FORMAT-unset}" "${CODEX_HOME-unset}" "${TMUX_AGENTS_CODEX_HOMES-unset}"\nexec cat\n' "$a" >"$tmp/bin/$a"
   chmod +x "$tmp/bin/$a"
 done
-unset TMUX TMUX_PANE CLAUDECODE CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_NAME_FORMAT
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" TMUX_ASK_ENTER_DELAY=0
 export TMUX_AGENTS_CODEX_HOMES="extra=$tmp/codex-home"
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 180 -y 50 -c "$tmp/project" cat

@@ -2,6 +2,7 @@
 # Agent CLI arguments survive spawn, tmux shell parsing and resume.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-spawn-args-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-spawn-args.XXXXXX")"
@@ -22,7 +23,6 @@ exec cat >>"$SPAWN_ARGS_LOG/${TMUX_PANE#%}.input"
 STUB
   chmod +x "$tmp/bin/$kind"
 done
-unset TMUX TMUX_PANE CLAUDECODE CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" SPAWN_ARGS_LOG="$tmp/args"
 export TMUX_AGENTS_SUB_EXIT=keep TMUX_ASK_ENTER_DELAY=0
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 180 -y 60 -c "$tmp/project" cat

@@ -2,6 +2,7 @@
 # Trusted panes infer the mission author; explicit authors remain filesystem-only.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-mission-from.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/project"
@@ -16,7 +17,6 @@ esac
 STUB
 chmod +x "$tmp/bin/tmux"
 export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" TMUX="$tmp/test,1,0" TMUX_PANE=%0
-unset CLAUDECODE TMUX_AGENTS_PINNED
 cd "$tmp/project"
 run() { "$here/bin/tmux-agents" mission "$@"; }
 if run add Refused > "$tmp/out" 2> "$tmp/err"; then exit 1; fi

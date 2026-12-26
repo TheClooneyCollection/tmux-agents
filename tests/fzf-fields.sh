@@ -2,9 +2,9 @@
 # Real fzf matching uses only name/project, with horizontal scrolling disabled.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 sock="tmux-fzf-fields-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-fzf-fields.XXXXXX")"
-unset TMUX TMUX_PANE
 export XDG_STATE_HOME="$tmp/state"
 # shellcheck source=tests/helpers/cleanup.sh
 . "$here/tests/helpers/cleanup.sh"

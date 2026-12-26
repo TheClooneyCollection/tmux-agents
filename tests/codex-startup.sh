@@ -3,6 +3,7 @@
 # normal startup, and identity-safe cleanup. Only stub agents/private socket.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-codex-startup-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-codex-startup.XXXXXX")"
@@ -63,7 +64,6 @@ for line in sys.stdin:
     print("\033[2J\033[HREADY\n❯ ", end="", flush=True)
 STUB
 chmod +x "$tmp/bin/codex" "$tmp/bin/claude"
-unset TMUX TMUX_PANE CLAUDECODE CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_CODEX_HOMES
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" TMUX_ASK_ENTER_DELAY=0
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 180 -y 50 -c "$tmp/project" 'stty -echo; exec cat'
 tmux -L "$sock" has-session || exit 1

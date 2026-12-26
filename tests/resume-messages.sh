@@ -4,6 +4,7 @@
 # queue/ledger observations and final artifacts outside the disposable test state.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="${RESUME_MESSAGES_BIN:-$here/bin}"
 trace_dir="${RESUME_MESSAGES_TRACE_DIR:-}"
 trace_pid=""
@@ -38,7 +39,6 @@ exec cat >>"$RESUME_MESSAGES_LOG"
 STUB
 cp "$tmp/bin/claude" "$tmp/bin/codex"
 chmod +x "$tmp/bin/claude" "$tmp/bin/codex"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin"
 export RESUME_MESSAGES_LOG="$tmp/received"
 export TMUX_ASK_ENTER_DELAY=0 TMUX_ASK_COPY_IDLE_SECS=0 TMUX_ASK_QUEUE_SECS=1800

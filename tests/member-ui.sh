@@ -2,10 +2,10 @@
 # Member visibility, attention, helper counts and closed labels on a private server.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-member-ui-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-member-ui.XXXXXX")"
-unset TMUX TMUX_PANE TMUX_AGENTS_LIST_CLIENT
 export XDG_STATE_HOME="$tmp/state"
 . "$here/tests/helpers/cleanup.sh"
 # shellcheck disable=SC2329

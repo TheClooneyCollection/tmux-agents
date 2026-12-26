@@ -2,10 +2,10 @@
 # Read-only chain role resolution, precedence, validation and unavailable sockets.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-chain-config-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-chain-config.XXXXXX")"
-unset TMUX TMUX_PANE TMUX_AGENTS_PINNED CLAUDECODE TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER TMUX_AGENTS_CODEX_HOMES
 # Isolate every inherited chain row and account mapping from the calling agent.
 for key in $(env | sed -n 's/^\(TMUX_AGENTS_CHAIN_[A-Z_]*\)=.*/\1/p'); do unset "$key"; done
 unset TMUX_AGENTS_CODEX_HOMES

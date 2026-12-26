@@ -2,10 +2,10 @@
 # Receiver-aware request instructions, with isolated tmux.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-request-reply-mode-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-request-reply-mode.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_CODEX_HOMES="codex-2nd=$tmp/codex-home"
 export TMUX_ASK_ENTER_DELAY=0 TMUX_ASK_COPY_IDLE_SECS=0
 . "$here/tests/helpers/cleanup.sh"

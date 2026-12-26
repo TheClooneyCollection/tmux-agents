@@ -3,6 +3,7 @@
 # Arbitrary external agents: validation, adapter priority and safe bare launch.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-other-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-other.XXXXXX")"
@@ -24,7 +25,6 @@ STUB
   chmod +x "$tmp/bin/$command"
 done
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/not-executable"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
 unset TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER
 export PATH="$tmp/bin:$PATH" TMUX_SPAWN_BIN="$tmp/bin" TEST_LOG="$tmp"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"

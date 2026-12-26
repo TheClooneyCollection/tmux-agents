@@ -2,13 +2,13 @@
 # Identity-keyed list ancestry, hidden picker keys, exact resume and peers IDs.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-list-ids.XXXXXX")"
 sock="tmux-list-ids-$$"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
-unset TMUX TMUX_PANE CLAUDECODE CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_DEPTH TMUX_AGENTS_LIST_CLIENT
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/stubs" TMUX_ASK_ENTER_DELAY=0
 mkdir -p "$tmp/stubs" "$tmp/ui"
 for kind in claude codex; do

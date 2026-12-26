@@ -3,6 +3,7 @@
 # Fake agent processes are symlinks to perl, never real Claude/Codex binaries.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agent-command-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agent-command.XXXXXX")"
@@ -23,7 +24,6 @@ wait "$child"
 printf 'COMMAND STUB EXITED\n'
 while IFS= read -r line; do :; done
 STUB
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin space" TMUX_ASK_ENTER_DELAY=0
 export TMUX_AGENTS_CODEX_HOMES="account=$tmp/home"
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 180 -y 50 cat

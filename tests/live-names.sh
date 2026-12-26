@@ -2,10 +2,10 @@
 # Public commands still address live labels after legacy migration and rename.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 state="$(mktemp -d "${TMPDIR:-/tmp}/live-names.XXXXXX")"
 sock="live-names-$$"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$state/state" TMUX_ASK_ENTER_DELAY=0 TMUX_ASK_IDLE_SECS=0
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$state"; }

@@ -2,10 +2,10 @@
 # Command rows, persistence, scope, batched reads and dual shortcut migration.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-test-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-test.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED
 unset TMUX_AGENTS_SHELL_KEY TMUX_AGENTS_COMMAND_KEY
 export XDG_STATE_HOME="$tmp/state"
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 160 -y 60 -c "$tmp" cat

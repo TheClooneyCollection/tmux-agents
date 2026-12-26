@@ -2,10 +2,10 @@
 # Receiver attention, list pinning and chip state on a private tmux server.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-msg-waiting-ui-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-msg-waiting-ui.XXXXXX")"
-unset TMUX TMUX_PANE TMUX_AGENTS_LIST_CLIENT
 export XDG_STATE_HOME="$tmp/state"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }

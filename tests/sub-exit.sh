@@ -3,6 +3,7 @@
 # Visible exit shells, retained hidden/dead panes, settings and identity cleanup.
 set -euE
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-sub-exit-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-sub-exit.XXXXXX")"
@@ -11,7 +12,6 @@ for a in claude codex; do
   printf '#!/bin/sh\necho "FAKE %s"\nexec cat\n' "$a" > "$tmp/bin/$a"
   chmod +x "$tmp/bin/$a"
 done
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_SUB_EXIT
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" TMUX_ASK_ENTER_DELAY=0
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 180 -y 70 -c "$tmp" cat
 tmux -L "$sock" has-session || { echo 'ABORT: test server not up'; exit 1; }

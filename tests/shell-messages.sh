@@ -2,10 +2,10 @@
 # Shell message boundaries: direct, reply, stale queued identity and retry.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-shell-messages-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/shell-messages.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$tmp/state" TMUX_ASK_ENTER_DELAY=0
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }

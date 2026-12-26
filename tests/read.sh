@@ -2,10 +2,10 @@
 # Retained message IDs, pointer delivery, exact bodies, retention and offline reads.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-read-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-read.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$tmp/state" TMUX_ASK_ENTER_DELAY=0
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }

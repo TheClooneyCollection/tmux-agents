@@ -2,6 +2,7 @@
 # Existing named agents claim their own role without changing assigned roles or active work.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 sock="tmux-role-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-role.XXXXXX")"
 . "$here/tests/helpers/cleanup.sh"
@@ -9,7 +10,6 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-role.XXXXXX")"
 # shellcheck disable=SC2329
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
-unset TMUX TMUX_PANE CLAUDECODE
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_ID=a000000000001

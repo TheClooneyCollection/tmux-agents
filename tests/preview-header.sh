@@ -2,9 +2,9 @@
 # Real fzf preview follow keeps a seven-line fixed header over long captures.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 sock="tmux-preview-header-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-preview-header.XXXXXX")"
-unset TMUX TMUX_PANE
 export XDG_STATE_HOME="$tmp/state"
 # shellcheck source=tests/helpers/cleanup.sh
 . "$here/tests/helpers/cleanup.sh"

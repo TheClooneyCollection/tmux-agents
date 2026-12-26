@@ -2,6 +2,7 @@
 # Live autosave, role-aware restart, group isolation and startup services.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-restore-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-project-launchers.XXXXXX")"
@@ -28,7 +29,6 @@ cat > "$TEST_LOG/choices"
 grep -F -m 1 -- "$filter" "$TEST_LOG/choices"
 STUB
 chmod +x "$tmp/bin/fzf"
-unset TMUX TMUX_PANE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH CLAUDECODE
 unset TMUX_MAIN_SEQUENCE_SESSION TMUX_MAIN_SEQUENCE_CONFIG TMUX_MAIN_SEQUENCE_AGENT TMUX_CHAIN_SCAN_ROOT
 unset TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_STATE_HOME="$tmp/state"

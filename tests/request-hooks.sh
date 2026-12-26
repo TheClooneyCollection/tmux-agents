@@ -3,9 +3,9 @@
 # Claude 2.1.310 private hook probe confirmed queued prompts submit on processing.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 sock="tmux-turn-hooks-$$"
 state_dir="$(mktemp -d "${TMPDIR:-/tmp}/tmux-turn-hooks.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED
 export TMUX_AGENTS_NOTES_DIGEST_SECS=0
 export XDG_STATE_HOME="$state_dir/state" TMUX_ASK_ENTER_DELAY=0 TMUX_ASK_IDLE_SECS=0
 B="$state_dir/bin"; cp -R "$here/bin" "$B"

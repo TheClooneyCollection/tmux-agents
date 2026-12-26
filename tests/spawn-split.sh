@@ -2,6 +2,7 @@
 # Visible splits, ownership and hidden resume, on an isolated tmux server.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-test-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-test.XXXXXX")"
@@ -13,7 +14,6 @@ for a in claude codex; do
   chmod +x "$tmp/bin/$a"
 done
 unset TMUX_AGENTS_SUB_EXIT
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
 export XDG_STATE_HOME="$tmp/state" TMUX_ASK_ENTER_DELAY=0 TMUX_SPAWN_BIN="$tmp/bin"
 export TMUX_AGENTS_CODEX_HOMES="extra=$tmp/codex-home"
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 160 -y 60 -c "$tmp" cat

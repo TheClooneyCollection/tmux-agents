@@ -19,7 +19,8 @@ class Guards(unittest.TestCase):
                      "echo ${a,,}", "cmd &>>log", "tmux kill-server",
                      "x=$(tmux display)", "tmux -L default ls", "TMUX= tmux ls"):
             self.assertTrue(list(violations(path, line)), line)
-        setup = """tmux -L test new-session -d
+        setup = """. "$here/tests/helpers/environment.sh"
+tmux -L test new-session -d
 S="$(tmux -L test display -p '#{socket_path}')"
 case "$S" in ''|*/default) exit 1 ;; esac
 export TMUX="$S,1,0"
@@ -29,9 +30,19 @@ tmux ls
         self.assertTrue(list(violations(path, setup + "unset TMUX\ntmux ls")))
         self.assertTrue(list(violations(path, setup.replace("*/default", "foo"))))
 
+    def test_identity_isolation(self):
+        path = Path("tests/example.sh")
+        helper = '. "$here/tests/helpers/environment.sh"\n'
+        for start in ('export TMUX_PANE=%0\n', 'export TMUX=test,1,0\n',
+                      'tmux -L test new-session -d\n', '"$real_tmux" -L test new-session -d\n',
+                      '. "$here/tests/helpers/spawn-names.sh"\n'):
+            self.assertTrue(list(violations(path, 'unset TMUX TMUX_PANE TMUX_AGENTS_PINNED\n' + start)))
+            self.assertTrue(list(violations(path, start + helper)))
+            self.assertFalse(list(violations(path, helper + start)))
+
     def test_config_isolation(self):
         path = Path("tests/example.sh")
-        server = 'tmux -L test new-session -d\n'
+        server = '. "$here/tests/helpers/environment.sh"\ntmux -L test new-session -d\n'
         home = 'export HOME="$tmp/home"\n'
         config = 'export XDG_CONFIG_HOME="$tmp/config"\n'
         helper = '. "$here/tests/helpers/chain-environment.sh"\n'

@@ -2,7 +2,7 @@
 # Exercise the importable Python core and the Bash API on a private server.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-unset TMUX TMUX_PANE
+. "$here/tests/helpers/environment.sh"
 tmp="$(mktemp -d)"
 sock="agents-core-$$"
 export XDG_STATE_HOME="$tmp"

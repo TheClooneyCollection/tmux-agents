@@ -2,12 +2,12 @@
 # Plain shell ownership, cwd, popup dispatch, identity exclusion and cleanup.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-shell-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-shell.XXXXXX")"
 real_tmux="$(command -v tmux)"
 mkdir -p "$tmp/bin" "$tmp/project dir"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin"
 for a in claude codex; do
   printf '#!/bin/sh\necho "FAKE %s"\nexec cat\n' "$a" >"$tmp/bin/$a"

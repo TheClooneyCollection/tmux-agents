@@ -2,10 +2,10 @@
 # Quiet note summaries and independent idle digests, with cat stand-ins only.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-notes-hooks-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-notes-hooks.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$tmp/state" TMUX_ASK_ENTER_DELAY=0 TMUX_ASK_IDLE_SECS=0 TMUX_AGENTS_NOTES_DIGEST_SECS=0
 . "$here/tests/helpers/cleanup.sh"
 # shellcheck disable=SC2329

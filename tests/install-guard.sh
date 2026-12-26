@@ -7,7 +7,7 @@ sock="tmux-install-guard-$$"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
-unset TMUX TMUX_PANE
+. "$here/tests/helpers/environment.sh"
 export XDG_STATE_HOME="$tmp/state"
 mkdir -p "$tmp/home/.codex" "$tmp/outside/codex" "$tmp/outside/extra" "$tmp/outside/bin" "$tmp/stubs" "$tmp/copy"
 printf 'keep me\n' > "$tmp/outside/codex/sentinel"

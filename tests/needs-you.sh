@@ -8,11 +8,11 @@
 #   tests/needs-you.sh
 set -u
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-test-$$"
 state_dir="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-test.XXXXXX")"
 
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED
 export TMUX_AGENTS_NOTES_DIGEST_SECS=0
 export XDG_STATE_HOME="$state_dir" TMUX_ASK_ENTER_DELAY=0
 

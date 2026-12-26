@@ -3,10 +3,10 @@
 # Optional SHELL_PERF_BASE chooses the pre-change ref (default 4ca5879).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 sock="tmux-agents-shell-perf-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-shell-perf.XXXXXX")"
 real_tmux="$(command -v tmux)"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED
 mkdir -p "$tmp/wrappers" "$tmp/baseline/bin" "$tmp/project"
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/wrappers"
 for agent in claude codex; do

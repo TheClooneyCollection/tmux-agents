@@ -4,12 +4,12 @@
 # shellcheck disable=SC2016
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-open.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
 export OPEN_TEST_ROOT="$tmp" TMUX_AGENTS_PREFIX=agents
 export PATH="$tmp/bin:$PATH"
-unset TMUX_PANE TMUX_AGENTS_PINNED CLAUDECODE
 export XDG_STATE_HOME="$tmp/state" TMUX="$tmp/socket-open-$$,1,0"
 cat >"$tmp/bin/tmux" <<'STUB'
 #!/usr/bin/env bash

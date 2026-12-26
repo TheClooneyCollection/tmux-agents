@@ -2,9 +2,9 @@
 # Installed background hooks discard stdout/stderr, even when a command fails.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
+. "$root/tests/helpers/environment.sh"
 sock="tmux-hook-output-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-hook-output.XXXXXX")"
-unset TMUX TMUX_PANE
 export XDG_STATE_HOME="$tmp/state"
 . "$root/tests/helpers/cleanup.sh"
 # shellcheck disable=SC2329

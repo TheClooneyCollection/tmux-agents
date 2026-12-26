@@ -2,6 +2,7 @@
 # Naming and resume checks on an isolated server with stub agents.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 . "$here/tests/helpers/spawn-names.sh"
 expect_spawn claude-project-review claude claude --name review
 expect_spawn codex-project-build codex codex --name build

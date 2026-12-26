@@ -2,6 +2,7 @@
 # Process-budget regression; optional --before SCRIPT compares identical snapshots.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 before=""
 panes=50
 if [ "${1:-}" = --small ]; then panes=2; shift; fi
@@ -10,7 +11,6 @@ if [ "${1:-}" = --before ]; then before="$2"; shift 2; fi
 sock="tmux-list-budget-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-list-budget.XXXXXX")"
 tmp="$(cd "$tmp" && pwd -P)"
-unset TMUX TMUX_PANE TMUX_AGENTS_LIST_CLIENT
 export XDG_STATE_HOME="$tmp/state"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }

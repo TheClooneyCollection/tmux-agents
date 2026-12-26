@@ -2,10 +2,10 @@
 # Settings precedence, safe cached decoding, and list/chip/preview consumers.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-settings-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-settings.XXXXXX")"
-unset TMUX TMUX_PANE TMUX_AGENTS_LIST_CLIENT
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 export XDG_STATE_HOME="$tmp/state"

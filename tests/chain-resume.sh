@@ -2,6 +2,7 @@
 # Chain main conversation resume, ordered Claude /rc, profiles and fresh fallback.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-chain-resume-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-chain-resume.XXXXXX")"
@@ -45,7 +46,6 @@ done
 STUB
   chmod +x "$tmp/bin/$kind"
 done
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
 for env_role in MAIN DESIGNER SECONDARY WORKER REVIEWER RUNNER RESEARCHER; do
   unset "TMUX_AGENTS_CHAIN_$env_role" "TMUX_AGENTS_CHAIN_${env_role}_ARGS"
 done

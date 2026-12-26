@@ -20,6 +20,7 @@ CONFIG_CALL = re.compile(
 
 def violations(path, source):
     suite = path.parent == Path("tests") and path.suffix == ".sh"
+    check_identity = suite
     config_exports = set()
     check_config = suite and any(CONFIG_CALL.search(line) for line in source.splitlines()
                                  if not line.lstrip().startswith("#"))
@@ -35,6 +36,15 @@ def violations(path, source):
             yield number, "requires Bash newer than 3.2"
         if not suite:
             continue
+        # A direct suite run bypasses ci/suites.sh. Clear caller pins and
+        # thread markers before the private server can inherit them.
+        if check_identity:
+            if re.fullmatch(r'\. "\$(?:here|root)/tests/helpers/(?:chain-)?environment.sh"', line):
+                check_identity = False
+            elif (re.search(r'\s-L\s.*\bnew-session\b|\bTMUX(?:_PANE)?=', line)
+                  or line == '. "$here/tests/helpers/spawn-names.sh"'):
+                yield number, "source tests/helpers/environment.sh before setting up test panes"
+                check_identity = False
         # The first server inherits the driver's config, including HOME fallbacks.
         if check_config:
             if line == '. "$here/tests/helpers/chain-environment.sh"':

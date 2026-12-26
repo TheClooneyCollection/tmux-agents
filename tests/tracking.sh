@@ -2,10 +2,10 @@
 # Hook opt-in, untracked legacy state, request/retry semantics and UI consistency.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-tracking-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-tracking.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$tmp/state" TMUX_ASK_ENTER_DELAY=0
 . "$here/tests/helpers/cleanup.sh"
 # Invoked by EXIT.

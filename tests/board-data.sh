@@ -2,6 +2,7 @@
 # Board dossier contract: mission metadata, history crew, local Git cache and caps.
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 PYTHONPATH="$here/bin" python3 "$here/tests/board_model.py"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-board-data.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT

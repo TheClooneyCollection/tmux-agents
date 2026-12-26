@@ -2,6 +2,7 @@
 # Actual returned split/chain shells preserve environment; agents retain launch pins.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-exit-env-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-exit-env.XXXXXX")"
@@ -26,7 +27,6 @@ exec cat
 STUB
   chmod +x "$tmp/bin/$a"
 done
-unset TMUX TMUX_PANE
 for key in $exit_env_keys; do unset "$key"; done
 export TMUX_AGENTS_SUB_AUTO=on
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"

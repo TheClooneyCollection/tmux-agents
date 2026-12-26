@@ -2,6 +2,7 @@
 # Role claims recover missing kinds from process ancestry without replacing saved identity.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 sock="tmux-role-kind-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-role-kind.XXXXXX")"
 . "$here/tests/helpers/cleanup.sh"
@@ -9,7 +10,6 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-role-kind.XXXXXX")"
 # shellcheck disable=SC2329
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
-unset TMUX TMUX_PANE CLAUDECODE
 export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_ID=a000000000001
 mkdir -p "$tmp/bin" "$tmp/project"
 for agent in claude codex; do

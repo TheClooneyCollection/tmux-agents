@@ -2,6 +2,7 @@
 # Exercise MCP on a private server with cat as both agents.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 unset TMUX_AGENTS_ID TMUX_AGENTS_MCP_DISPATCH TMUX TMUX_PANE TMUX_AGENTS_NAME TMUX_AGENTS_MCP_PEERS
 tmp="$(mktemp -d)"
 sock="agents-mcp-$$"

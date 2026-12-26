@@ -4,6 +4,7 @@
 # shellcheck disable=SC2016
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-launcher-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-launcher.XXXXXX")"
@@ -32,7 +33,6 @@ while IFS= read -r line; do [ "$line" != exit ] || exit 7; done
 STUB
   chmod +x "$tmp/bin/$a"
 done
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_ID TMUX_AGENTS_DEPTH
 unset TMUX_AGENTS_NAME_FORMAT TMUX_START_NAME_EXACT TMUX_START_CHAIN_WORK
 unset TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"

@@ -3,10 +3,10 @@
 # Uses stub agents on an isolated tmux socket, including grouped sessions.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-connect-list-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-connect-list.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED
 export XDG_STATE_HOME="$tmp/state" TMUX_ASK_ENTER_DELAY=0
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/claude" <<'STUB'

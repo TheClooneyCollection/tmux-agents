@@ -3,10 +3,10 @@
 # All processes and records belong to a private tmux server; no live agents run.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-work-checkpoints-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-work-checkpoints.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" TMUX_ASK_ENTER_DELAY=0
 . "$here/tests/helpers/cleanup.sh"
 # Invoked by EXIT.

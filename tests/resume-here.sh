@@ -3,6 +3,7 @@
 # shellcheck disable=SC2016,SC2329
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 B="$here/bin"
 sock="tmux-agents-resume-here-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-resume-here.XXXXXX")"
@@ -14,7 +15,6 @@ printf '%s\0' "$@" >"$RESUME_HERE_LOG/$TMUX_PANE.args"
 while IFS= read -r line; do [ "$line" != STOP ] || exit 9; done
 STUB
 chmod +x "$tmp/bin/claude"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" RESUME_HERE_LOG="$tmp"
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 160 -y 50 -c "$tmp/project" cat
 tmux -L "$sock" has-session || { echo 'ABORT: test server not up'; exit 1; }

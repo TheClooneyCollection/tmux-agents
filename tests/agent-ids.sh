@@ -3,10 +3,10 @@
 # server and queue only; no actual legacy queue is ever inspected or changed.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 tmp_root="$(mktemp -d "${TMPDIR:-/tmp}/agent-ids.XXXXXX")"
 test_sock="agent-ids-test-$$"
 other_sock="agent-ids-other-test-$$"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED
 . "$here/tests/helpers/cleanup.sh"
 cleanup() {
   cleanup_test_server "$test_sock" || return
