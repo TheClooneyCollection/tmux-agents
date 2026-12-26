@@ -78,7 +78,7 @@ Resolve the folder trust prompt interactively first. For headless runs that cann
 
 ## Board and missions / 看板与任务
 
-In a pane, the server checks `TMUX_AGENTS_ID` against the live pane on every call. With `TMUX_PANE` set, a missing or mismatched ID blocks even read-only calls. On `untrusted_pane`, check the active Codex home and table heading or Claude’s ID forwarding, then relaunch in a fresh pane. A name alone cannot claim a pane. Outside tmux, a wrapper uses its registered name and Unix socket.
+In a pane, the server checks `TMUX_AGENTS_ID` against the live pane on every call. With `TMUX_PANE` set, a missing or mismatched ID blocks even read-only calls. On `untrusted_pane`, check the active Codex home and table heading or Claude's ID forwarding, then relaunch in a fresh pane. A name alone cannot claim a pane. Outside tmux, a wrapper uses its registered name and Unix socket.
 
 在窗格中，每次调用都会核对 `TMUX_AGENTS_ID` 与当前窗格身份。设置了 `TMUX_PANE` 时，ID 缺失或不匹配会导致只读调用也被拒绝。遇到 `untrusted_pane` 时，核对当前 Codex 主目录和表头，或检查 Claude 是否传递了 ID，再从新窗格启动。仅凭名字无法绑定窗格。tmux 外的包装器使用注册名和 Unix 套接字。
 

@@ -83,7 +83,8 @@ with client() as anon:
 
 for aid in ('', 'a000000000002'):
     with client(TMUX_PANE='%0', TMUX_AGENTS_ID=aid) as bad:
-        bad('whoami', 'untrusted_pane')
+        hint = bad('whoami', 'untrusted_pane')['hint']
+        assert 'tmux-agents start claude|codex' in hint, hint
         bad('board', 'untrusted_pane', project=project)
         bad('mission', 'untrusted_pane', project=project, id='M1')
         bad('agent_status', 'untrusted_pane', name='main')
@@ -98,6 +99,12 @@ with client(**pane, TMUX_AGENTS_MCP_DISPATCH='1') as main:
         row = main('agent_status')['agents'][0]
         assert row['kind'] == kind, row
     record.unlink()
+    for prefix in ('claude', 'codex'):
+        name = f'{prefix}-child'
+        subprocess.check_call(['tmux', 'set', '-p', '-t', '%1', '@agent', name])
+        row = main('agent_status', name=name)['agents'][0]
+        assert row['kind'] == prefix, row
+    subprocess.check_call(['tmux', 'set', '-p', '-t', '%1', '@agent', 'child'])
     main('agent_status', 'invalid_arguments', lines=21)
     main('agent_status', 'invalid_arguments', lines=True)
     main('mission_add', 'invalid_arguments', title='bad', status='unknown')
