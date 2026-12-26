@@ -71,3 +71,44 @@ The branch's offline suites used stub agents and private sockets. [Launcher test
 The stubs apply the policy themselves. They cannot establish how a real shared daemon selects policy. Historical incident reports and local metadata observations are separate from branch validation. The live re-check at `cb57482` never ran. No single-ID implementation was validated. A live comparison would need to establish that clients actually share the same server, then compare first commands, interleaved commands, resumes and an unwrapped caller.
 
 ## Independent recommendation
+
+Written from a separate read of the branch at `5e8e44b`, the installed Codex CLI 0.179.0 help and its generated protocol schema. Nothing here was run against a real agent.
+
+**The pin count is the wrong axis.** On a shared daemon a command sees three things: the daemon's starting environment, the thread's own `shell_environment_policy`, and the `CODEX_THREAD_ID` Codex sets itself. Four pins and one pin both ride on the second. If the daemon applies policy per thread, both work. If it does not, both fail the same way. The single-ID proposal therefore adds no safety on the daemon. It only moves three values into lookups, and it loses the socket that the lookup itself needs.
+
+### What each source can do
+
+| Source | Works on a shared daemon? | Notes |
+| --- | --- | --- |
+| Process ancestry, tty | No | Commands descend from the daemon, not the TUI. They have no pane tty. |
+| Working directory | No | Several agents share one directory. |
+| Per-command env from the client | No | `command/exec` accepts `env`, but only for commands a client issues. Model tool calls take the thread policy. The TUI has no flag for it. |
+| A PATH shim or helper handshake | No | The helper runs in the same command environment and learns nothing new. The per-agent socket checks the user, not the agent. A handshake secret would itself have to be pinned. |
+| Explicit `--from` | Label only | Useful for unwrapped callers. It proves nothing. |
+| Thread policy pins | Yes, if policy is per thread | `thread/start`, `thread/resume` and `thread/fork` carry a `config` object. Live behaviour with two clients is unproven. |
+| `CODEX_THREAD_ID` | Yes | Set by Codex per thread, so a foreign baseline cannot supply the right one. It needs a thread-to-agent binding, and a new thread is unknown until bound. |
+| `sessionStart` hook from session flags | Maybe | The schema lists the event and a `sessionFlags` source. Hooks need persisted trust or a bypass flag, and the payload is not documented locally. It also arrives through per-thread config. |
+| Thread `environments` | Not now | Selects an exec-server per thread. The related features are under development, and one exec-server per agent gives up the shared daemon. |
+| `codex --no-daemon` | Sidesteps the problem | The process environment becomes the identity, as with Claude. Cost and feature loss are unknown. |
+| `codex queue --thread` | Delivery only | A mailbox keyed by thread can deliver to a thread. It cannot say who sent a command. |
+
+### Recommendation
+
+Keep the per-thread policy as the bootstrap. Change what the trust pin says: replace `TMUX_AGENTS_PINNED=1` with `TMUX_AGENTS_ID`, and verify it instead of believing it.
+
+- **Pins.** `TMUX` and `TMUX_PANE` stay as the locator. State roots are chosen by socket name, pane IDs repeat across servers, and raw tmux needs both. `TMUX_AGENTS_ID` replaces the boolean marker. `TMUX_AGENTS_CODEX_HOMES` stays until per-call remapping has an explicit flag, because an inline value and a foreign baseline look the same without a pin.
+- **Verification.** A caller is trusted when the pane at `TMUX_PANE` on `TMUX` carries an `@agent_id` equal to `TMUX_AGENTS_ID`. This is the lookup helpers already make. It catches a recycled pane, a pane reused by another agent, and a marker leaked into a daemon without its ID. A bare `1` catches none of these.
+- **Thread cross-check.** Record `CODEX_THREAD_ID` on the agent's record at its first verified command and again at notify, which already carries the agent ID and thread ID. A later command whose ID matches but whose thread does not loses its implicit sender and is told to pass `--from`. This turns a silent wrong identity into a visible failure. New threads in one TUI and Codex's own sub-threads will also mismatch, so treat this step as conditional on the live test.
+- **Everything else from the record.** Depth, kind and role preferences already come from the record on this branch. Keep that.
+- **Claude.** Export the same `TMUX_AGENTS_ID` in Claude's process and run the same verification. It replaces `CLAUDECODE` as the trust signal, which only says that some Claude is running. Strip the ID wherever the marker is stripped today: before the Codex TUI starts, at outside launches and in returned shells. Claude needs no thread check.
+- **Direct wrappers.** Keep accepting the old marker for one deprecation window. Later the wrappers can allocate a pane ID before launch.
+
+**Spoofing.** Any same-user process can set these values inline or read the records. Agent IDs are public. No scheme here authenticates against that, and a secret token would be readable too. The aim is failing closed on accidents: inherited, stale or recycled values. Say so in the decision record and do not build authentication.
+
+### Next steps
+
+1. Run the live comparison first. It needs the user's approval because it uses real agents. Two managed clients and one unwrapped client on one confirmed daemon PID. Print `TMUX_PANE`, the trust pin and `CODEX_THREAD_ID` from first, interleaved and resumed commands, then after a new thread in the same TUI.
+2. If policy is per thread, add the ID pin and verification behind the existing `trusted_pane` check. Extend the launcher tests with a recycled pane and a marker without an ID.
+3. Decide the thread cross-check from what step 1 shows about new threads and sub-threads.
+4. Add an explicit homes override flag, then drop that pin. Three pins remain: socket, pane and ID.
+5. If policy is not per thread, no pin design is safe. Evaluate `--no-daemon` for managed launches and a `sessionStart` binding before any further pin work.
