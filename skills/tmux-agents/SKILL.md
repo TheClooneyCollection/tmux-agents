@@ -9,7 +9,7 @@ Run `tmux-agents status` first to orient: identity, peers, roles, missions, unre
 
 ## Your name
 
-Claude and pinned Codex (`TMUX_AGENTS_PINNED=1`) omit `--from` for messaging, peers, spawn, reports, missions and opening agents. Examples below assume a trusted pane. `tmux-peers --me` prints only your name.
+Managed Claude and pinned Codex (when `TMUX_AGENTS_ID` matches the pane’s `@agent_id`) omit `--from` for messaging, peers, spawn, reports, missions and opening agents. Examples below assume a trusted pane. `tmux-peers --me` prints only your name.
 
 Unpinned Codex must pass `--from <your actual name>`: its shared command process can point at another pane. A received `[request from X to Y via tmux-ask]` identifies you as Y. If your identity is unknown, ask for the name on your pane border or a restart through `tmux-agents start codex`; do not adopt an identity from an untrusted tool process. Other executables have no guaranteed identity pinning.
 

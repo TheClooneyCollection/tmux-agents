@@ -1,6 +1,14 @@
 # Codex launch environment and shared daemon identity
 
-**Design review at `cb57482`.** The [current design](environment.md#codex-runs-commands-in-a-shared-daemon) uses four Codex shell policy settings. The single-ID design below is an open proposal. No implementation or live validation of that proposal is included.
+## Adopted design (2026-12-26)
+
+Keep the socket, pane and account map. Replace the boolean with a verified ID as recorded in the [decision](../decisions/2026-12-26-shared-codex.md). Claude exports its own ID. Both direct wrappers obtain a stable ID before launching Codex. Older clients need `--from ME` or a restart. No legacy trust window or thread binding was added.
+
+[Wrapper tests](../../tests/pane-pins.sh) exercise reuse, recycled panes and leaked markers. [Launch tests](../../tests/launcher.sh) replay policy over a foreign environment and check nested Claude identity. These are stub checks. The live observations below leave shared-daemon policy isolation unresolved.
+
+## Original investigation
+
+**Design review at `cb57482`.** The [launch design](environment.md#codex-runs-commands-in-a-shared-daemon) uses four Codex shell policy settings. The single-ID design below is an open proposal. No implementation or live validation of that proposal is included.
 
 ## The problem
 
@@ -132,7 +140,7 @@ Keep the per-thread policy as the bootstrap. Change what the trust pin says: rep
 
 **Spoofing.** Any same-user process can set these values inline or read the records. Agent IDs are public. No scheme here authenticates against that, and a secret token would be readable too. The aim is failing closed on accidents: inherited, stale or recycled values. Say so in the decision record and do not build authentication.
 
-### Next steps
+### Proposed next steps before the decision
 
 1. Run the live comparison first. It needs the user's approval because it uses real agents. Two managed clients and one unwrapped client on one confirmed daemon PID. Print `TMUX_PANE`, the trust pin and `CODEX_THREAD_ID` from first, interleaved and resumed commands, then after a new thread in the same TUI.
 2. If policy is per thread, add the ID pin and verification behind the existing `trusted_pane` check. Extend the launcher tests with a recycled pane and a marker without an ID.

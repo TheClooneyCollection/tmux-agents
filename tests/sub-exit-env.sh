@@ -6,12 +6,12 @@ B="$here/bin"
 sock="tmux-agents-exit-env-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-exit-env.XXXXXX")"
 mkdir -p "$tmp/bin" "$tmp/profile"
-exit_env_keys='CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER TMUX_AGENTS_CODEX_HOMES CLAUDECODE TMUX_SPAWN_BIN TMUX_AGENTS_SUB_AUTO'
+exit_env_keys='CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_ID TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER TMUX_AGENTS_CODEX_HOMES CLAUDECODE TMUX_SPAWN_BIN TMUX_AGENTS_SUB_AUTO'
 cat > "$tmp/dump" <<'PERL'
 use strict;
 use warnings;
 open my $out, '>', $ARGV[0] or die $!;
-for my $key (qw(CODEX_HOME PATH TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER TMUX_AGENTS_CODEX_HOMES CLAUDECODE TMUX_SPAWN_BIN TMUX_AGENTS_SUB_AUTO)) {
+for my $key (qw(CODEX_HOME PATH TMUX_AGENTS_KIND TMUX_AGENTS_ID TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER TMUX_AGENTS_CODEX_HOMES CLAUDECODE TMUX_SPAWN_BIN TMUX_AGENTS_SUB_AUTO)) {
     print $out "$key:", exists $ENV{$key} ? "set:$ENV{$key}" : 'unset', "\n";
 }
 close $out or die $!;
@@ -88,7 +88,7 @@ for state in unset set empty; do
     check "$mode $state agent launch PATH" path_matches "$tmp/bin:$B:$base_path" "$agent_dump"
     aid="$(pane_agent_id "$pane")"
     check "$mode $state agent depth" test "$(record_get "$aid" depth)" = "$depth"
-    check "$mode $state agent identity pin" grep -Fq 'shell_environment_policy.set.TMUX_AGENTS_PINNED="1"' "$tmp/args-${pane#%}"
+    check "$mode $state agent identity pin" grep -Fq "shell_environment_policy.set.TMUX_AGENTS_ID=\"$aid\"" "$tmp/args-${pane#%}"
     check "$mode $state agent kind" test "$(record_get "$aid" kind)" = profile
     for key in turn_began last_delivered; do
       tmux set -p -t "$pane" "@$key" stale

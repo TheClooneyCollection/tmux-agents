@@ -29,7 +29,7 @@ for agent in claude codex; do
 printf 'FAKE %s\n' "${0##*/}"
 printf '%s\0' "$@" > "$TEST_LOG/$TMUX_PANE.args"
 printf '%s\n' "${CODEX_HOME:-}" > "$TEST_LOG/$TMUX_PANE.home"
-printf '%s\n' "${CLAUDECODE-unset}" "${TMUX_AGENTS_PINNED-unset}" "${TMUX_AGENTS_DEPTH-unset}" "${TMUX_AGENTS_KIND-unset}" > "$TEST_LOG/$TMUX_PANE.identity"
+printf '%s\n' "${CLAUDECODE-unset}" "${TMUX_AGENTS_PINNED-unset}" "${TMUX_AGENTS_ID-unset}" "${TMUX_AGENTS_DEPTH-unset}" "${TMUX_AGENTS_KIND-unset}" > "$TEST_LOG/$TMUX_PANE.identity"
 printf '%s\n' "${0##*/}" > "$TEST_LOG/$TMUX_PANE.ready"
 exec cat
 STUB
@@ -110,18 +110,18 @@ print('ok    no server: chain creates one project session, starts main and print
 
 # Reuse the same session, keep its existing work and focus the new team window.
 second_result = start('chain', '--main', 'claude', extra={
-    'CLAUDECODE': 'parent-claude', 'TMUX_AGENTS_PINNED': 'parent-pin',
+    'CLAUDECODE': 'parent-claude', 'TMUX_AGENTS_ID': 'a000000000001', 'TMUX_AGENTS_PINNED': 'parent-pin',
     'TMUX_AGENTS_DEPTH': 'parent-depth', 'TMUX_AGENTS_KIND': 'parent-kind'})
 second = ready('=' + session, 'claude')
 assert first != second
 assert second_result.stdout == second + '\n'
-assert (tmp / (second + '.identity')).read_text().splitlines() == ['unset', '1', '0', 'claude']
+assert (tmp / (second + '.identity')).read_text().splitlines() == ['unset', 'unset', tmux('display', '-p', '-t', second, '#{@agent_id}'), '0', 'claude']
 assert tmux('display', '-p', '-t', second, '#{window_active}') == '1'
 command = tmux('display', '-p', '-t', second, '#{pane_start_command}')
 words = shlex.split(command)
 if len(words) == 1:
     words = shlex.split(words[0])
-for marker in ("CLAUDECODE", "TMUX_AGENTS_PINNED", "TMUX_AGENTS_DEPTH", "TMUX_AGENTS_KIND"):
+for marker in ("CLAUDECODE", "TMUX_AGENTS_ID", "TMUX_AGENTS_PINNED", "TMUX_AGENTS_DEPTH", "TMUX_AGENTS_KIND"):
     assert any(pair == ("-u", marker) for pair in zip(words, words[1:])), command
 assert not any(value in command for value in ['parent-claude', 'parent-pin', 'parent-depth', 'parent-kind'])
 assert set(tmux('list-panes', '-s', '-t', '=' + session, '-F', '#{pane_id}').splitlines()) == {first, second}

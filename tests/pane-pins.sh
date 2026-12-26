@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Direct wrappers and stale agent identity, isolated from the user's server.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-pane-pins.XXXXXX")"
+sock="tmux-pane-pins-$$"
+export XDG_STATE_HOME="$tmp/state" PATH="$tmp:$here/bin:$PATH" PIN_TEST="$tmp"
+cat > "$tmp/codex" <<'STUB'
+#!/bin/sh
+[ -z "${TMUX_AGENTS_ID:-}${CLAUDECODE:-}${TMUX_AGENTS_PINNED:-}" ] || exit 1
+printf '%s\n' "$@" > "$PIN_TEST/args"
+STUB
+chmod +x "$tmp/codex"
+tmux -L "$sock" -f /dev/null new-session -d -s work cat
+tmux -L "$sock" has-session
+S="$(tmux -L "$sock" display -p '#{socket_path}')"
+case "$S" in ''|*/default) exit 1 ;; esac
+export TMUX="$S,1,0" TMUX_PANE=%0 TMUX_AGENTS_CODEX_HOMES="work=$tmp/with spaces"
+. "$here/tests/helpers/cleanup.sh"
+cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
+trap cleanup EXIT
+tmux set -g default-shell /bin/sh
+cd "$here"
+aid=''
+for shell in bash zsh fish; do
+  command -v "$shell" >/dev/null || continue
+  if [ "$shell" = fish ]; then
+    fish --no-config -c 'source integrations/fish/functions/__codex_tmux_pins.fish; source integrations/fish/functions/codex.fish; codex "two words"'
+  else
+    "$shell" -fc '. integrations/sh/codex.sh; codex "two words"'
+  fi
+  [ -n "$aid" ] || aid="$(tmux show -pqv -t %0 @agent_id)"
+  [ -n "$aid" ]
+  grep -Fxq "shell_environment_policy.set.TMUX_AGENTS_ID=\"$aid\"" "$tmp/args"
+  grep -Fxq "shell_environment_policy.set.TMUX_AGENTS_CODEX_HOMES=\"$TMUX_AGENTS_CODEX_HOMES\"" "$tmp/args"
+  grep -Fxq 'two words' "$tmp/args"
+  echo "ok $shell wrapper pins $aid"
+done
+tmux set -p -t %0 @agent original
+export TMUX_AGENTS_ID="$aid"
+[ "$(tmux-peers --me)" = original ]
+tmux set -p -t %0 @agent replacement
+tmux set -p -t %0 @agent_id a123456789abc
+reject() {
+  if "$@" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+  grep -q 'pass --from' "$tmp/err"
+}
+reject tmux-peers --me
+reject tmux-agent-report stale
+tmux-peers > "$tmp/peers"
+grep -q '^warning:' "$tmp/peers"
+[ "$(tmux-peers --from replacement --me)" = replacement ]
+unset TMUX_AGENTS_ID
+TMUX_AGENTS_PINNED=1 reject tmux-peers --me
+CLAUDECODE=1 reject tmux-peers --me
+CODEX_THREAD_ID=unwrapped reject tmux-agent-report unwrapped
+echo 'ok recycled pane, explicit sender and leaked markers'

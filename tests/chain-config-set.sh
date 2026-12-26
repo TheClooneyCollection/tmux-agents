@@ -247,7 +247,8 @@ for target in catalog-helper no-such-main; do
   if profile use B --from "$target" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
   [ ! -s "$tmp/out" ]
 done
-if TMUX_AGENTS_PINNED=1 TMUX_PANE=%1 profile use B --from catalog-main > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+tmux set -p -t %1 @agent_id a000000000002
+if TMUX_AGENTS_ID=a000000000002 TMUX_PANE=%1 profile use B --from catalog-main > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
 tmux set-option -pu -t %0 @role
 if profile use B --from catalog-main > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
 tmux set-option -p -t %0 @role main

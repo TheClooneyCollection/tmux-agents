@@ -89,7 +89,7 @@ check_scrolled() {
 tmux set -p -t %0 @agent main
 . "$B/lib.sh"
 ensure_agent_ids "$tmp/empty-queue"
-CLAUDECODE=1 TMUX_PANE=%0 "$B/tmux-spawn" --exact --name secondary "assist" </dev/null >/dev/null
+CLAUDECODE=1 TMUX_AGENTS_ID="$(pane_agent_id %0)" TMUX_PANE=%0 "$B/tmux-spawn" --exact --name secondary "assist" </dev/null >/dev/null
 coord="$(pane_of secondary)"
 wait_ready "$coord" claude || { bad "secondary stub not ready"; exit 1; }
 check_scrolled "$coord" claude || { bad "secondary scroll regression not exercised"; exit 1; }

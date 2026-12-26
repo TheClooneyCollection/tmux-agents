@@ -18,7 +18,7 @@ printf '%s\n' "${CODEX_HOME:-}" > "$TEST_LOG/$TMUX_PANE.home"
 python3 - "$TEST_LOG/$TMUX_PANE.env" <<'ENV'
 import json, os, sys
 with open(sys.argv[1] + ".daemon", "w") as f:
-    json.dump({k: os.environ[k] for k in ("TMUX_PANE", "TMUX_AGENTS_PINNED", "TMUX_AGENTS_DEPTH",
+    json.dump({k: os.environ[k] for k in ("TMUX_PANE", "TMUX_AGENTS_ID", "TMUX_AGENTS_PINNED", "TMUX_AGENTS_DEPTH",
                                           "TMUX_AGENTS_KIND") if k in os.environ}, f)
 keys = ['TMUX_AGENTS_CHAIN_MAIN', 'TMUX_AGENTS_CHAIN_SECONDARY', 'TMUX_AGENTS_CHAIN_WORKER', 'TMUX_AGENTS_CODEX_HOMES']
 with open(sys.argv[1], 'w') as f:
@@ -32,7 +32,7 @@ while IFS= read -r line; do [ "$line" != exit ] || exit 7; done
 STUB
   chmod +x "$tmp/bin/$a"
 done
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH
+unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_KIND TMUX_AGENTS_ID TMUX_AGENTS_DEPTH
 unset TMUX_AGENTS_NAME_FORMAT TMUX_START_NAME_EXACT TMUX_START_CHAIN_WORK
 unset TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
@@ -96,7 +96,7 @@ check 'matching Claude prefix is kept' "$B/tmux-rename" --from "$claude_name" "$
 check 'Claude prefix is not doubled' test "$(pane_name "$new")" = "$claude_name"
 check 'suggested name uses recorded Claude kind' test "$(suggest_name "$new")" = "claude-${tmp##*/}-1"
 tmux set-option -pu -t "$new" @agent
-check 'self lookup auto-names recorded wrapper pane' test "$(FROM_PANE=not-yet-named TMUX_PANE="$new" TMUX_AGENTS_PINNED=1 self_pane)" = "$new"
+check 'self lookup auto-names recorded wrapper pane' test "$(FROM_PANE=not-yet-named TMUX_PANE="$new" TMUX_AGENTS_ID="$(pane_agent_id "$new")" self_pane)" = "$new"
 check 'self lookup preserves Claude prefix' test "$(pane_name "$new")" = "claude-${tmp##*/}-1"
 # Invalid/stale records use the same current-command fallback as no record.
 for stale_kind in missing-agent-xyz codex-removed ''; do
@@ -118,7 +118,7 @@ check 'notice turn ends idle' test "$(info "$new" state)" = idle
 printf '%s\n' '{"prompt":"perform the task"}' | "$B/tmux-agent-report" --pane "$new" --turn-start
 check 'real turn-start wakes idle launcher' test "$(info "$new" state)" = working
 check 'real turn-start starts clock' test -n "$(info "$new" turn_start)"
-TMUX_PANE="$new" TMUX_AGENTS_PINNED=1 "$B/tmux-agents" status > "$tmp/hooked-status"
+TMUX_PANE="$new" TMUX_AGENTS_ID="$(pane_agent_id "$new")" "$B/tmux-agents" status > "$tmp/hooked-status"
 "$B/tmux-agent-report" --from "$(pane_name "$new")" --needs-you 'Await answer' > "$tmp/hooked-report" 2> "$tmp/hooked-warning"
 check 'launcher status has no hook warning' test "$(grep -c 'WARNING: launch hooks not verified' "$tmp/hooked-status")" = 0
 check 'launcher needs-you has no hook warning' test "$(grep -c 'WARNING: launch hooks not verified' "$tmp/hooked-warning")" = 0
@@ -162,7 +162,7 @@ check 'top-level Codex picker hint omits unknown session id' test \
   'Resume this session with: tmux-agents start codex --name codex-test --exact -- resume'
 cmd="$(python3 - "$B/tmux-agents-start" <<'PYARGV'
 import shlex, sys
-print(shlex.join(['env', 'TMUX_AGENTS_PINNED=1', 'TMUX_AGENTS_DEPTH=7', 'TMUX_AGENTS_KIND=foreign',
+print(shlex.join(['env', 'TMUX_AGENTS_ID=1', 'TMUX_AGENTS_DEPTH=7', 'TMUX_AGENTS_KIND=foreign',
                   sys.argv[1], 'extra', '--name', 'profile', '--',
                   '--resume', 'thread with spaces']))
 PYARGV
@@ -207,14 +207,14 @@ from pathlib import Path
 bin_dir, root, parent, name, child = sys.argv[1:]
 for pane, expected in [(parent, name), (child, "pin-child")]:
     args = (Path(root) / (pane + ".args")).read_bytes().split(b"\0")
-    env = dict(os.environ, TMUX_PANE="%0", TMUX="/missing,0,0", TMUX_AGENTS_DEPTH="0", TMUX_AGENTS_PINNED="",
+    env = dict(os.environ, TMUX_PANE="%0", TMUX="/missing,0,0", TMUX_AGENTS_DEPTH="0", TMUX_AGENTS_ID="",
                TMUX_AGENTS_KIND="claude", CODEX_HOME="/foreign")
     for arg in args:
         if arg.startswith(b"shell_environment_policy.set."):
             key, value = arg.decode().split("=", 1)
             env[key.split(".")[-1]] = json.loads(value)
     assert env["TMUX"].split(",")[0] == os.environ["TMUX"].split(",")[0]
-    assert env["TMUX_AGENTS_PINNED"] == "1"
+    assert env["TMUX_AGENTS_ID"] == (Path(root) / (pane + ".init")).read_text().split()[1]
     assert subprocess.check_output([bin_dir + "/tmux-peers", "--me"], env=env, text=True).strip() == expected
     if pane == parent:
         subprocess.run([bin_dir + "/tmux-spawn", "--plain", "--exact", "--name", "kind-child"],
@@ -248,18 +248,19 @@ DAEMON
 nested="$(find_pane nested)"
 wait_file "$tmp/$nested.init"
 check 'spawn clears inherited CLAUDECODE' test "$(cat "$tmp/$nested.claudecode")" = unset
+check 'nested Claude exports its own ID' test "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["TMUX_AGENTS_ID"])' "$tmp/$nested.env.daemon")" = "$(pane_agent_id "$nested")"
 tmux set-environment -gu CLAUDECODE
 "$B/tmux-dismiss" --from pin-child nested >/dev/null
 # Reusing a Codex record for Claude must erase its old preference snapshot.
 child_id="$(pane_agent_id "$child")"
 check 'child has Codex preferences' test -n "$(record_get "$child_id" codex_preferences)"
-( here="$B"; export TMUX_PANE="$child"; build_agent_command claude spawn )
+( here="$B"; TMUX_PANE="$child" build_agent_command claude spawn )
 check 'Claude relaunch clears Codex preferences' test -z "$(record_get "$child_id" codex_preferences)"
 record_set "$child_id" codex_preferences ""
-check 'missing snapshot discards foreign role and args' test "$(TMUX_PANE="$child" TMUX_AGENTS_PINNED=1 \
+check 'missing snapshot discards foreign role and args' test "$(TMUX_PANE="$child" TMUX_AGENTS_ID="$child_id" \
   TMUX_AGENTS_CHAIN_WORKER=claude TMUX_AGENTS_CHAIN_WORKER_ARGS=foreign "$B/tmux-agents" chain-config worker --args)" = "$(TMUX_PANE="$child" "$B/tmux-agents" chain-config worker --args)"
 record_set "$(pane_agent_id "$child")" depth ""
-if TMUX_PANE="$child" TMUX_AGENTS_PINNED=1 TMUX_AGENTS_DEPTH=0 "$B/tmux-spawn" codex --name missing-depth </dev/null 2>"$tmp/depth-error"; then
+if TMUX_PANE="$child" TMUX_AGENTS_ID="$child_id" TMUX_AGENTS_DEPTH=0 "$B/tmux-spawn" codex --name missing-depth </dev/null 2>"$tmp/depth-error"; then
   check 'missing depth cannot bypass limit' false
 fi
 check 'missing depth fails closed for pinned child' grep -Fq 'cannot verify' "$tmp/depth-error"
@@ -375,7 +376,7 @@ for pane, main, secondary, worker, homes in [
         if arg.startswith(b'shell_environment_policy.set.'):
             key,value=arg.decode().split('=',1)
             pins[key.removeprefix('shell_environment_policy.set.')]=json.loads(value)
-    assert set(pins) == {"TMUX", "TMUX_PANE", "TMUX_AGENTS_PINNED", "TMUX_AGENTS_CODEX_HOMES"}, pins
+    assert set(pins) == {"TMUX", "TMUX_PANE", "TMUX_AGENTS_ID", "TMUX_AGENTS_CODEX_HOMES"}, pins
     assert pins["TMUX_AGENTS_CODEX_HOMES"] == homes
     daemon = dict(os.environ, TMUX_PANE="%0", TMUX_AGENTS_CHAIN_WORKER="foreign",
                   TMUX_AGENTS_CHAIN_WORKER_ARGS="foreign", TMUX_AGENTS_CODEX_HOMES="foreign=/missing")
@@ -434,9 +435,9 @@ check 'failed encoder reports cause' grep -Fq 'cannot encode Codex environment' 
 (
   here="$B"
   resolve_codex_homes codex_homes
-  build_agent_command claude spawn session-test
+  TMUX_PANE="$chain_a" build_agent_command claude spawn session-test
   printf '%s\0' "${agent_command[@]}" > "$tmp/spawn-claude.args"
-  build_agent_command codex spawn thread-test resume
+  TMUX_PANE="$chain_a" build_agent_command codex spawn thread-test resume
   printf '%s\0' "${agent_command[@]}" > "$tmp/spawn-codex.args"
 )
 python3 - "$tmp" <<'PYTEST'

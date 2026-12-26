@@ -10,7 +10,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-role-kind.XXXXXX")"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 unset TMUX TMUX_PANE CLAUDECODE
-export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_PINNED=1
+export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_ID=a000000000001
 mkdir -p "$tmp/bin" "$tmp/project"
 for agent in claude codex; do
   printf '#!/bin/sh\necho stub-agent\nexec cat\n' > "$tmp/bin/$agent"
@@ -34,6 +34,7 @@ wait_marker() {
   echo "stub marker missing in $pane" >&2; cat "$tmp/screen" >&2; return 1
 }
 wait_marker %0
+tmux set -p -t %0 @agent_id a000000000001
 tmux set-option -p -t %0 @agent tmux-project-old
 tmux split-window -d -t %0 "$tmp/bin/codex"
 wait_marker %1

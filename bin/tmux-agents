@@ -7,6 +7,19 @@ case "${1:-}" in
   attach|run|list|mcp|board|--list|--status|--chip) require_python3 ;;
 esac
 case "${1:-}" in
+  --codex-pins)
+    [ -n "${TMUX:-}" ] || exit 1
+    require_tmux
+    [[ ${TMUX_PANE:-} =~ ^%[0-9]+$ ]] || exit 1
+    aid="$(ensure_agent_id "$TMUX_PANE")"
+    resolve_codex_homes codex_homes
+    python3 -S -c '
+import json, sys
+for key, value in zip(("TMUX", "TMUX_PANE", "TMUX_AGENTS_ID", "TMUX_AGENTS_CODEX_HOMES", "TMUX_AGENTS_KIND"), sys.argv[1:]):
+    print("-c")
+    print(f"shell_environment_policy.set.{key}={json.dumps(value)}")
+' "$TMUX" "$TMUX_PANE" "$aid" "$codex_homes" "${2:-codex}"
+    exit ;;
   attach) shift; exec python3 -S "$here/tmux-agents-attach" "$@" ;;
   run) shift; exec python3 -S "$here/tmux-agents-run" "$@" ;;
   list) exec python3 -S "$here/tmux_agents_core.py" names ;;

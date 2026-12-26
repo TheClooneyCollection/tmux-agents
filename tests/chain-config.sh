@@ -46,8 +46,9 @@ tmux -L "$sock" has-session || { echo 'ABORT: test server unavailable'; exit 1; 
 S="$(tmux -L "$sock" display -p '#{socket_path}')"
 case "$S" in ''|*/default) echo 'ABORT: unsafe socket'; exit 1 ;; esac
 export TMUX="$S,1,0" TMUX_PANE=%0
-check 'unnamed pinned pane keeps standalone defaults' test "$(TMUX_AGENTS_PINNED=1 query worker)" = codex
-if TMUX_AGENTS_PINNED=1 query --from %0 worker >"$tmp/out" 2>"$tmp/err"; then check 'explicit unnamed caller is rejected' false; fi
+tmux set -p -t %0 @agent_id a000000000001
+check 'unnamed pinned pane keeps standalone defaults' test "$(TMUX_AGENTS_ID=a000000000001 query worker)" = codex
+if TMUX_AGENTS_ID=a000000000001 query --from %0 worker >"$tmp/out" 2>"$tmp/err"; then check 'explicit unnamed caller is rejected' false; fi
 before="$(tmux list-panes -a -F '#{pane_id} #{@agent} #{@agent_id} #{@tracked}')"
 for role in main interface worker; do
   case "$role" in main) role_env=TMUX_AGENTS_CHAIN_MAIN; default=claude ;; interface) role_env=TMUX_AGENTS_CHAIN_SECONDARY; default=claude ;; worker) role_env=TMUX_AGENTS_CHAIN_WORKER; default=codex ;; esac
@@ -165,7 +166,7 @@ for role in "${CHAIN_ROLES[@]}"; do printf -v "chain_${role}_source" %s profile:
 new_blob="$(_chain_profile_encode)"
 chain_profile_publish a000000000001 "$new_blob"
 check 'existing interface sees switched future rows' test "$(query --from renamed-interface worker --args)" = $'worker\tclaude\t--model next'
-if TMUX_AGENTS_PINNED=1 query --from renamed-interface worker >"$tmp/out" 2>"$tmp/err"; then check 'trusted query cannot impersonate another pane' false; fi
+if TMUX_AGENTS_ID=a000000000001 query --from renamed-interface worker >"$tmp/out" 2>"$tmp/err"; then check 'trusted query cannot impersonate another pane' false; fi
 check 'trusted impersonation rejected without output' test ! -s "$tmp/out"
 record_set a000000000002 chain_root a000000000099
 check 'mismatched saved root cannot join named chain' test "$(query --from renamed-interface worker --sources)" = $'worker\tcodex\tdefault'

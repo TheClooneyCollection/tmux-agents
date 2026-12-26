@@ -11,15 +11,19 @@
 
 __codex_tmux_pins() {
   [ -n "${TMUX_PANE:-}" ] || return 0
-  printf '%s\n' \
-    -c "shell_environment_policy.set.TMUX_PANE=\"$TMUX_PANE\"" \
-    -c "shell_environment_policy.set.TMUX=\"$TMUX\"" \
-    -c 'shell_environment_policy.set.TMUX_AGENTS_PINNED="1"' \
-    -c "shell_environment_policy.set.TMUX_AGENTS_KIND=\"${1:-codex}\""
+  command tmux-agents --codex-pins "${1:-codex}"
 }
 
-codex() {
+codex() (
+  unset TMUX_AGENTS_ID TMUX_AGENTS_PINNED CLAUDECODE
   local IFS='
 '
-  command codex $(__codex_tmux_pins codex) "$@"
-}
+  local pins arg
+  pins="$(__codex_tmux_pins codex)" || return 1
+  local -a args
+  args=()
+  if [ -n "$pins" ]; then
+    while IFS= read -r arg; do args+=("$arg"); done <<< "$pins"
+  fi
+  command codex ${args[@]+"${args[@]}"} "$@"
+)

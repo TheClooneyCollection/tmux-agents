@@ -29,7 +29,7 @@ else
   fi
   require_tmux
   ensure_agent_ids
-  self="$(self_pane)"
+  self="$(self_pane locator)"
   name="$(pane_name "$self")"
 
   if [ "$(tmux show-option -pqv -t "$self" @shell)" = 1 ]; then
@@ -51,8 +51,8 @@ else
 
   if [ "$ids" = 1 ]; then echo "you: $name ($self) ID $(pane_agent_id "$self")"
   else echo "you: $name ($self)"; fi
-  if [ -z "$FROM_PANE" ] && [ -z "${TMUX_AGENTS_PINNED:-}" ] && [ -z "${CLAUDECODE:-}" ]; then
-    echo "warning: this comes from \$TMUX_PANE, which isn't pinned. Inside Codex it may be another agent's pane; don't assume this is you."
+  if [ -z "$FROM_PANE" ] && ! trusted_pane; then
+    echo "warning: this comes from \$TMUX_PANE, which isn't pinned. Verify the name and pass --from ME."
   fi
   peers="$(get_peers "$self")"
   closed="$(closed_names "$self")"

@@ -10,7 +10,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-status.XXXXXX")"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 unset TMUX TMUX_PANE CLAUDECODE
-export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_PINNED=1
+export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_ID=a000000000001
 # Isolate every inherited chain row and account mapping from the calling agent.
 for key in $(env | sed -n 's/^\(TMUX_AGENTS_CHAIN_[A-Z_]*\)=.*/\1/p'); do unset "$key"; done
 unset TMUX_AGENTS_CODEX_HOMES
@@ -127,10 +127,10 @@ run --notes > "$tmp/out"
 grep -q 'PRIVATE NOTE BODY' "$tmp/out"
 run > "$tmp/out"
 if grep -q 'notes:' "$tmp/out"; then exit 1; fi
-if TMUX_AGENTS_PINNED='' run > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
-TMUX_AGENTS_PINNED='' run --from claude-project-main > "$tmp/out"
+if TMUX_AGENTS_ID='' run > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+TMUX_AGENTS_ID='' run --from claude-project-main > "$tmp/out"
 [ "$("$here/bin/tmux-peers" --me)" = claude-project-main ]
-if TMUX_AGENTS_PINNED='' "$here/bin/tmux-peers" --me > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+if TMUX_AGENTS_ID='' "$here/bin/tmux-peers" --me > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
 if run unknown > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
 if run --missions invalid > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
 # Track handoff deliberately to verify the warning while preserving opt-in body.

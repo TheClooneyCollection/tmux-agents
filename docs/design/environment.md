@@ -27,22 +27,24 @@ Prefix allow rules may still prompt for sandbox escapes ([openai/codex#15298](ht
 
 Codex sessions sharing a home can run commands through the same app-server. In past incidents a child acted as its parent, an independent agent messaged a peer under another name, and a stale depth defeated the spawn limit. A daemon started outside tmux may have no pane at all. Treat its inherited environment as unrelated to the calling session.
 
-Managed launches use four per-session [shell policy settings](https://developers.openai.com/codex/config-reference). They can share the daemon without sharing these values.
+Managed launches use four per-session [shell policy settings](https://developers.openai.com/codex/config-reference). Isolation on a shared daemon depends on per-thread policy delivery. The [live tests](m143-codex-launch-environment.md) did not establish that the clients shared a daemon.
 
 | Setting | Reason |
 | --- | --- |
 | `TMUX` | Select the socket before looking up a pane. Pane numbers can repeat on different servers. |
 | `TMUX_PANE` | Identify the live caller for tmux itself and for commands that accept an implicit sender. |
-| `TMUX_AGENTS_PINNED=1` | Distinguish a deliberately selected pane from a daemon default, even when both have a name. |
+| `TMUX_AGENTS_ID` | Match the live pane’s `@agent_id` on that socket before inferring a sender. |
 | `TMUX_AGENTS_CODEX_HOMES` | Keep account selection local to the launch while allowing a caller to override the map for one invocation. An unconditional record lookup would discard that override. |
 
-The launcher removes the trust marker, depth and kind from the Codex process environment before starting the TUI. A daemon started there cannot pass those values to an unwrapped client. A pinned Codex with a valid ID and no saved role snapshot clears inherited role keys. Launching Claude clears any old Codex snapshot on the reused record.
+The launcher removes the agent ID, depth and kind from the Codex process environment before starting the TUI. A daemon started there cannot pass those values to an unwrapped client. A pinned Codex with a valid ID and no saved role snapshot clears inherited role keys. Launching Claude clears any old Codex snapshot on the reused record.
 
 The registry and mailbox can route a known sender. They cannot establish which session sent the first command. The pane's `@agent_id` selects its session record. Spawn reads recorded depth and kind. The launcher stores role overrides in `codex_preferences` on that record. Spawn and role lookup restore only fixed role keys, preserving missing versus empty arguments. In a managed Codex command this replaces inherited role variables, including inline assignments. Use explicit role flags to override a selection. Named profiles still select future launches through the chain root.
 
 **Why a bootstrap is still needed.** Local Codex CLI 0.179.0 exposes a thread identifier matching rollout metadata. New launches learn that ID from turn-end notify, after the first commands. The CLI help marks `-c` deprecated but still accepts dotted TOML overrides. Process ancestry leads to the shared daemon, and several agents can use the same working directory. A bare agent ID lacks the socket and cannot direct raw tmux commands. Explicit `--from` supports older clients but supplies a label alone. It cannot prove which pane issued a command. See the [sharing decision](../decisions/2026-12-26-shared-codex.md).
 
-The optional fish and sh wrappers support direct Codex invocations with no managed record. They still pin kind alongside the server, pane and trust marker. Unpinned Codex needs a verified `--from`. Without it or a trusted marker, `tmux-peers` warns against adopting the displayed name.
+The sh and fish wrappers call `tmux-agents --codex-pins` to reuse or allocate a pane ID, even before naming. They also pin kind for standalone callers without a recorded profile.
+
+Claude exports its own `TMUX_AGENTS_ID` after clearing inherited markers. A missing or mismatched ID, `CLAUDECODE` alone or the legacy `TMUX_AGENTS_PINNED=1` cannot identify an agent. Pass `--from ME` with a known name or relaunch. A plain `tmux-peers` listing warns about an unverified name. Ordinary shell commands can still target their local pane.
 
 ## Top-level launch and tracking
 

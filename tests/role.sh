@@ -12,7 +12,7 @@ trap cleanup EXIT
 unset TMUX TMUX_PANE CLAUDECODE
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME"
-export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_PINNED=1
+export XDG_STATE_HOME="$tmp/state" TMUX_AGENTS_ID=a000000000001
 mkdir -p "$tmp/bin" "$tmp/project"
 for agent in claude codex; do
   printf '#!/bin/sh\necho stub-agent\nexec cat\n' > "$tmp/bin/$agent"
@@ -38,9 +38,11 @@ wait_marker() {
   echo "stub marker missing in $pane" >&2; cat "$tmp/screen" >&2; return 1
 }
 wait_marker %0
+tmux set -p -t %0 @agent_id a000000000001
 tmux set-option -p -t %0 @agent claude-project-old
 tmux split-window -d -t %0 "$tmp/bin/codex"
 wait_marker %1
+tmux set -p -t %1 @agent_id a000000000002
 tmux set-option -p -t %1 @agent codex-project-peer
 cd "$tmp/project"
 run() { "$here/bin/tmux-agents" role "$@"; }
@@ -61,9 +63,9 @@ reject main extra
 reject main --force
 reject main --from
 reject
-[ -z "$(tmux show-option -pqv -t %0 @agent_id)" ]
+[ "$(tmux show-option -pqv -t %0 @agent_id)" = "$TMUX_AGENTS_ID" ]
 [ -z "$(tmux show-option -pqv -t %1 @role)" ]
-TMUX_AGENTS_PINNED='' reject main
+TMUX_AGENTS_ID='' reject main
 status > "$tmp/status"
 grep -q 'role=none' "$tmp/status"
 grep -q '^no role claimed; run: tmux-agents role main --from claude-project-old$' "$tmp/status"
@@ -72,13 +74,13 @@ tmux set-option -p -t %0 @peers %1
 status codex-project-peer > "$tmp/status"
 if grep -q 'no role claimed' "$tmp/status"; then exit 1; fi
 tmux set-option -p -t %1 @parent %0
-TMUX_PANE=%1 status > "$tmp/status"
+TMUX_AGENTS_ID=a000000000002 TMUX_PANE=%1 status > "$tmp/status"
 if grep -q 'no role claimed' "$tmp/status"; then exit 1; fi
 for role in main worker; do
-  TMUX_PANE=%1 reject "$role"
+  TMUX_AGENTS_ID=a000000000002 TMUX_PANE=%1 reject "$role"
   grep -q 'spawned helpers keep their assigned role' "$tmp/err"
 done
-[ -z "$(tmux show-option -pqv -t %1 @agent_id)" ]
+[ "$(tmux show-option -pqv -t %1 @agent_id)" = a000000000002 ]
 [ -z "$(tmux show-option -pqv -t %1 @tracked)" ]
 tmux set-option -pu -t %1 @parent
 # Failed identity or accounting initialization must not enable tracking.
@@ -93,7 +95,9 @@ done
 exec "$ROLE_REAL_TMUX" "$@"
 STUB
 chmod +x "$tmp/failbin/tmux"
-ROLE_FAIL_OPTION=@agent_id PATH="$tmp/failbin:$PATH" reject main
+tmux set -pu -t %0 @agent_id
+TMUX_AGENTS_ID='' ROLE_FAIL_OPTION=@agent_id PATH="$tmp/failbin:$PATH" reject main --from claude-project-old
+tmux set -p -t %0 @agent_id "$TMUX_AGENTS_ID"
 grep -q 'could not initialize agent identity' "$tmp/err"
 [ -z "$(tmux show-option -pqv -t %0 @tracked)" ]
 [ -z "$(tmux show-option -pqv -t %0 @role)" ]
@@ -118,7 +122,7 @@ tmux set-option -p -t %0 @attention_since 123
 tmux set-option -p -t %0 @worked 42
 tmux show-options -p -t %0 > "$tmp/before"
 run main > /dev/null
-TMUX_AGENTS_PINNED='' run main --from claude-project-old > /dev/null
+TMUX_AGENTS_ID='' run main --from claude-project-old > /dev/null
 reject worker
 grep -q "already has role 'main'" "$tmp/err"
 tmux show-options -p -t %0 > "$tmp/after"
@@ -126,27 +130,29 @@ cmp "$tmp/before" "$tmp/after"
 # The legacy alias is canonicalized, and missing identity alone preserves state.
 tmux set-option -p -t %1 @tracked 1
 tmux set-option -p -t %1 @state working
-TMUX_PANE=%1 run secondary > "$tmp/out"
+tmux set -pu -t %1 @agent_id
+TMUX_AGENTS_ID='' TMUX_PANE=%1 run secondary --from codex-project-peer > "$tmp/out"
 [ "$(tmux show-option -pqv -t %1 @role)" = interface ]
 [ "$(tmux show-option -pqv -t %1 @state)" = working ]
-[ -n "$(tmux show-option -pqv -t %1 @agent_id)" ]
-TMUX_PANE=%1 run secondary > /dev/null
-TMUX_PANE=%1 reject main
+peer_id="$(tmux show-option -pqv -t %1 @agent_id)"
+[ -n "$peer_id" ]
+TMUX_AGENTS_ID="$peer_id" TMUX_PANE=%1 run secondary > /dev/null
+TMUX_AGENTS_ID="$peer_id" TMUX_PANE=%1 reject main
 # Every documented role is accepted on an unassigned pane.
 for role in designer worker reviewer runner researcher; do
   tmux set-option -pu -t %1 @role
-  TMUX_PANE=%1 run "$role" > /dev/null
+  TMUX_AGENTS_ID="$peer_id" TMUX_PANE=%1 run "$role" > /dev/null
   [ "$(tmux show-option -pqv -t %1 @role)" = "$role" ]
 done
 # Unnamed callers are never auto-named; shell and exited panes cannot claim.
 tmux set-option -pu -t %1 @role
 tmux set-option -pu -t %1 @agent
-TMUX_PANE=%1 reject main
-TMUX_PANE=%1 reject main --from unknown
+TMUX_AGENTS_ID="$peer_id" TMUX_PANE=%1 reject main
+TMUX_AGENTS_ID="$peer_id" TMUX_PANE=%1 reject main --from unknown
 [ -z "$(tmux show-option -pqv -t %1 @agent)" ]
 tmux set-option -p -t %1 @agent codex-project-peer
 tmux set-option -p -t %1 @shell 1
-TMUX_PANE=%1 reject main
+TMUX_AGENTS_ID="$peer_id" TMUX_PANE=%1 reject main
 tmux set-option -pu -t %1 @shell
 tmux set-option -w -t %1 remain-on-exit on
 tmux send-keys -t %1 C-d
@@ -155,7 +161,7 @@ for ((attempt=0; attempt<100; attempt++)); do
   sleep 0.05
 done
 [ "$(tmux display-message -p -t %1 '#{pane_dead}')" = 1 ]
-TMUX_PANE=%1 reject main
+TMUX_AGENTS_ID="$peer_id" TMUX_PANE=%1 reject main
 [ -z "$(tmux show-option -pqv -t %1 @role)" ]
 "$here/bin/tmux-agents" --help > "$tmp/help"
 grep -q 'role ROLE' "$tmp/help"

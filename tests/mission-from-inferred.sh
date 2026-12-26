@@ -10,7 +10,7 @@ cat > "$tmp/bin/tmux" <<'STUB'
 case "$1" in
   list-sessions) exit 0 ;;
   list-panes) printf '%%0\n' ;;
-  display-message) printf 'trusted-worker\n' ;;
+  display-message) if [ "$5" = '#{@agent_id}' ]; then echo a000000000001; exit; fi; printf 'trusted-worker\n' ;;
   *) echo "unexpected tmux call: $*" >&2; exit 1 ;;
 esac
 STUB
@@ -21,8 +21,8 @@ cd "$tmp/project"
 run() { "$here/bin/tmux-agents" mission "$@"; }
 if run add Refused > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
 grep -q 'pass --from' "$tmp/err"
-[ "$(TMUX_AGENTS_PINNED=1 run add Trusted)" = M1 ]
-[ "$(CLAUDECODE=1 run add Claude)" = M2 ]
+[ "$(TMUX_AGENTS_ID=a000000000001 run add Trusted)" = M1 ]
+[ "$(CLAUDECODE=1 TMUX_AGENTS_ID=a000000000001 run add Claude)" = M2 ]
 run show M1 --from explicit > "$tmp/out"
 grep -qx owner=trusted-worker "$tmp/out"
 [ "$(run add Explicit --from named)" = M3 ]

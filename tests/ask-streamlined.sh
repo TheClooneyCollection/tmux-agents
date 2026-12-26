@@ -3,7 +3,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"; B="$here/bin"
 sock="ask-streamlined-$$"; tmp="$(mktemp -d "${TMPDIR:-/tmp}/ask-streamlined.XXXXXX")"
-unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED
+unset TMUX TMUX_PANE CLAUDECODE TMUX_AGENTS_PINNED TMUX_AGENTS_ID TMUX_AGENTS_DEPTH
 export XDG_STATE_HOME="$tmp/state" TMUX_ASK_ENTER_DELAY=0 TMUX_AGENTS_NOTES_DIGEST_SECS=0
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }

@@ -322,6 +322,12 @@ find_pane() {
 # Codex runs commands in a shared app-server daemon whose TMUX_PANE is the
 # pane it started in, so agents pass --from with their own name.
 self_pane() {
+  # Ordinary terminal commands can still target their local pane. Agent
+  # commands need a verified binding or an explicit sender.
+  if [ -z "${FROM_PANE:-}" ] && [ "${1:-}" != locator ] &&
+     [ -n "${TMUX_AGENTS_ID-}${TMUX_AGENTS_PINNED-}${CLAUDECODE-}${CODEX_THREAD_ID-}" ]; then
+    trusted_pane || die 'untrusted pane: pass --from ME'
+  fi
   local pane="${FROM_PANE:-${TMUX_PANE:-}}" mine
   [ -n "$pane" ] || die "not inside a tmux pane (pass --from <your name>)"
   case "$pane" in
@@ -347,11 +353,11 @@ self_pane() {
   printf '%s\n' "$pane"
 }
 
-# $TMUX_PANE is this agent's own pane: Claude runs commands in its own
-# process, and pinned Codex (tmux-spawn or the fish wrappers) has it set
-# per session. Unpinned Codex may see another pane's.
+# Reject stale pane numbers and inherited markers before inferring a sender.
 trusted_pane() {
-  [ -n "${CLAUDECODE:-}" ] || [ -n "${TMUX_AGENTS_PINNED:-}" ]
+  [ -n "${TMUX:-}" ] && [ -n "${TMUX%%,*}" ] && [[ ${TMUX_PANE:-} =~ ^%[0-9]+$ ]] || return 1
+  valid_agent_id "${TMUX_AGENTS_ID:-}" || return 1
+  [ "$(pane_agent_id "$TMUX_PANE")" = "$TMUX_AGENTS_ID" ]
 }
 
 # Give unnamed pane $1 a generated name (<command>-<dir>-<N>) and print it.
@@ -1630,12 +1636,11 @@ chain_roles_print() {
 # Read once, before role resolution can override individual rows. Only
 # Codex commands need this isolation. Claude runs with its own role environment.
 load_codex_preferences() {
-  [ "${TMUX_AGENTS_PINNED:-}" = 1 ] && [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] || return 0
+  trusted_pane || return 0
   [ "${_codex_preferences_loaded:-}" != 1 ] || return 0
   _codex_preferences_loaded=1
   local aid snapshot role key value i=0 keys=() values=()
-  aid="$(pane_agent_id "$TMUX_PANE")" || return 0
-  valid_agent_id "$aid" || return 0
+  aid="$TMUX_AGENTS_ID"
   snapshot="$(record_get "$aid" codex_preferences)"
   if [ -z "$snapshot" ]; then
     [ "$(record_get "$aid" kind)" != claude ] || return 0
@@ -1759,7 +1764,7 @@ codex_profile_for_home() {
 # absence, and the exact PATH instead of maintaining a separate unset list.
 launch_env_snapshot() {
   launch_env_names=(PATH CODEX_HOME CLAUDECODE TMUX_SPAWN_BIN TMUX_AGENTS_SUB_AUTO TMUX_AGENTS_KIND
-    TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_CODEX_HOMES)
+    TMUX_AGENTS_ID TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_CODEX_HOMES)
   local role
   for role in "${CHAIN_ENV_ROLES[@]}"; do
     launch_env_names+=("TMUX_AGENTS_CHAIN_$role" "TMUX_AGENTS_CHAIN_${role}_ARGS")
@@ -1836,7 +1841,7 @@ build_agent_command() {
     [ "$mode" != resume ] || die "cannot resume '$agent': no conversation adapter"
     agent_command=("$(agent_executable "$agent")") || die "unknown agent '$agent': not an executable on PATH"
     export TMUX_AGENTS_KIND="$agent"
-    unset TMUX_AGENTS_PINNED CLAUDECODE
+    unset TMUX_AGENTS_ID TMUX_AGENTS_PINNED CLAUDECODE
     return 0
   fi
   # Codex runs commands in a shared app-server daemon that keeps the env of
@@ -1862,7 +1867,7 @@ build_agent_command() {
     settings_get sub_auto TMUX_AGENTS_SUB_AUTO @tmux_agents_sub_auto on
   fi
   # A new process must not inherit a parent Claude session marker.
-  unset CLAUDECODE
+  unset CLAUDECODE TMUX_AGENTS_PINNED TMUX_AGENTS_ID
   # A new Claude gets the session id we recorded; --resume reopens one.
   case "$agent" in
     claude)
@@ -1870,7 +1875,10 @@ build_agent_command() {
       local claude_launch_record_id
       if [ -n "${TMUX_PANE:-}" ]; then
         claude_launch_record_id="$(pane_agent_id "$TMUX_PANE")"
-        if valid_agent_id "$claude_launch_record_id"; then record_set "$claude_launch_record_id" codex_preferences ""; fi
+        if valid_agent_id "$claude_launch_record_id"; then
+          export TMUX_AGENTS_ID="$claude_launch_record_id"
+          record_set "$claude_launch_record_id" codex_preferences ""
+        fi
       fi
       # Permission hooks feed the chip: an agent waiting for approval can't
       # report anything itself. Claude runs hooks in its own process, so its
@@ -1906,19 +1914,15 @@ for key, raw in zip(("TMUX_PANE", "TMUX", "TMUX_AGENTS_CODEX_HOMES"), sys.argv[1
 ' "${TMUX_PANE:-}" "${TMUX:-}" "$TMUX_AGENTS_CODEX_HOMES" \
         "${preferences[@]}")" || die "cannot encode Codex environment"
       snapshot="${pins%%$'\n'*}"
-      if valid_agent_id "$notify_id"; then
-        record_set "$notify_id" codex_preferences "$snapshot" || die "cannot save Codex launch preferences"
-      fi
-      codex_env=(-c 'shell_environment_policy.set.TMUX_AGENTS_PINNED="1"')
+      valid_agent_id "$notify_id" || die "cannot verify Codex launch identity"
+      record_set "$notify_id" codex_preferences "$snapshot" || die "cannot save Codex launch preferences"
+      codex_env=(-c "shell_environment_policy.set.TMUX_AGENTS_ID=\"$notify_id\"")
       while IFS= read -r pin; do
         codex_env+=(-c "$pin")
       done <<< "${pins#*$'\n'}"
       # Codex says when a turn ends through notify (not a hook, so no trust
       # prompt); tmux-agent-report finds the pane from the turn's messages.
-      codex_notify=(-c "notify=[\"$here/tmux-agent-report\",\"--codex-notify\"]")
-      if [ -n "$notify_id" ]; then
-        codex_notify=(-c "notify=[\"$here/tmux-agent-report\",\"--agent-id\",\"$notify_id\",\"--codex-notify\"]")
-      fi
+      codex_notify=(-c "notify=[\"$here/tmux-agent-report\",\"--agent-id\",\"$notify_id\",\"--codex-notify\"]")
       # The TUI can start a daemon shared by unwrapped callers. Only the
       # per-session policy may mark its commands as pinned.
       unset TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_KIND

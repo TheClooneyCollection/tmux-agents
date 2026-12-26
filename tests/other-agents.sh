@@ -14,7 +14,7 @@ python3 - "$TEST_LOG/$TMUX_PANE.json" "${0##*/}" "$@" <<'PY'
 import json, os, sys
 with open(sys.argv[1], 'w') as f:
     json.dump(dict(command=sys.argv[2], args=sys.argv[3:],
-                   home=os.getenv('CODEX_HOME'), pin=os.getenv('TMUX_AGENTS_PINNED'),
+                   home=os.getenv('CODEX_HOME'), pin=os.getenv('TMUX_AGENTS_ID'),
                    claude=os.getenv('CLAUDECODE')), f)
 PY
 printf 'FAKE %s\n' "${0##*/}"
@@ -49,7 +49,8 @@ export PATH="$tmp/caller-bin:$PATH"
 resolve_codex_homes codex_homes
 set_name %0 main
 ensure_agent_id %0 >/dev/null
-export TMUX_PANE=%0 TMUX_AGENTS_PINNED=1
+TMUX_AGENTS_ID="$(pane_agent_id %0)"
+export TMUX_PANE=%0 TMUX_AGENTS_ID
 fail=0
 check() { local label="$1"; shift; if "$@"; then echo "ok $label"; else echo "FAIL $label"; fail=1; fi; }
 wait_ready() { local i; for ((i=0;i<100;i++)); do [ ! -s "$tmp/$1.ready" ] || return 0; sleep .05; done; return 1; }
@@ -81,7 +82,7 @@ for role in main secondary worker; do
   check "option $role" test "$("$B/tmux-agents" chain-config "$role")" = other-agent
   tmux set -gu "@tmux_agents_chain_$role"
 done
-check 'env role' test "$(TMUX_AGENTS_CHAIN_WORKER=other-agent "$B/tmux-agents" chain-config worker)" = other-agent
+check 'env role' test "$(TMUX_AGENTS_ID='' TMUX_AGENTS_CHAIN_WORKER=other-agent "$B/tmux-agents" chain-config worker)" = other-agent
 check 'query never executes' test ! -f "$tmp/%0.ready"
 for bad in missing-agent-xyz not-executable 'bad;command'; do
   check "start rejects $bad" reject "$B/tmux-agents" start "$bad"

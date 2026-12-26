@@ -36,6 +36,7 @@ case "$1" in
   display-message)
     if [ "$2" = -c ]; then printf '%s\n' "$*" >>"$OPEN_TEST_ROOT/actions"; exit 0; fi
     case "$5" in
+      '#{@agent_id}') echo a000000000001 ;;
       '#{@agent}') echo target ;;
       '#{pane_dead}') echo "${OPEN_DEAD:-0}" ;;
       '#{session_id}') echo '$1' ;;
@@ -125,8 +126,8 @@ if OPEN_FAIL=1 run target --from caller >"$tmp/out" 2>"$tmp/err"; then exit 1; f
 if OPEN_FAIL=1 OPEN_SESSION=agents-project run target --from caller >"$tmp/out" 2>"$tmp/err"; then exit 1; fi
 [ ! -s "$tmp/out" ]
 echo 'ok failed switch or popup scheduling does not report success'
-[ "$(TMUX_AGENTS_PINNED=1 TMUX_PANE=%1 run target)" = 'opened target' ]
-[ "$(CLAUDECODE=1 TMUX_PANE=%1 run target)" = 'opened target' ]
+[ "$(TMUX_AGENTS_ID=a000000000001 TMUX_PANE=%1 run target)" = 'opened target' ]
+[ "$(CLAUDECODE=1 TMUX_AGENTS_ID=a000000000001 TMUX_PANE=%1 run target)" = 'opened target' ]
 TMUX_PANE=%1 reject target
 run --help | grep -F 'open NAME [--from ME]'
 echo 'PASS: open'

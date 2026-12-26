@@ -280,22 +280,22 @@ if [ "$new_window" = 1 ]; then
     window_args+=(-d)
     case "$target" in *:*) ;; *) target="$target:" ;; esac
   else
-    pane="$(self_pane)"
+    pane="$(self_pane locator)"
     target="$(tmux display -p -t "$pane" '#{session_id}'):"
   fi
   # tmux executes its command through a shell; quote each argument once.
   # env applies forwarded overrides only to the child launcher. Its exports
-  # (including PINNED and profile PATH) cannot reach this outer shell, which
+  # (including the agent ID and profile PATH) cannot reach this outer shell, which
   # retains the pane's original environment when it execs the default shell.
   if [ "$outside" = 1 ]; then
     caller_env=("CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "HOME=$HOME" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}")
     for i in "${!launch_env_names[@]}"; do
-      case "${launch_env_names[$i]}" in CLAUDECODE|TMUX_AGENTS_PINNED|TMUX_AGENTS_DEPTH|TMUX_AGENTS_KIND) continue ;; esac
+      case "${launch_env_names[$i]}" in CLAUDECODE|TMUX_AGENTS_ID|TMUX_AGENTS_PINNED|TMUX_AGENTS_DEPTH|TMUX_AGENTS_KIND) continue ;; esac
       if [ "${launch_env_present[$i]}" = 1 ]; then
         caller_env+=("${launch_env_names[$i]}=${launch_env_values[$i]}")
       fi
     done
-    args=(env -u CLAUDECODE -u TMUX_AGENTS_PINNED -u TMUX_AGENTS_DEPTH -u TMUX_AGENTS_KIND "${caller_env[@]}" "${args[@]}")
+    args=(env -u CLAUDECODE -u TMUX_AGENTS_ID -u TMUX_AGENTS_PINNED -u TMUX_AGENTS_DEPTH -u TMUX_AGENTS_KIND "${caller_env[@]}" "${args[@]}")
   fi
   command=""
   quote_escape="'\\''"
@@ -373,7 +373,7 @@ if [ "$chain_current" = 1 ]; then
   verify_chain_terminal
   existing_name=""
 else
-  pane="$(self_pane)"
+  pane="$(self_pane locator)"
   existing_name="$(pane_name "$pane")"
 fi
 if [ -n "$existing_name" ]; then
@@ -397,7 +397,7 @@ if [ "$chain_current" != 1 ]; then
   ensure_agent_ids
   migrate_turn_state
 fi
-export TMUX_AGENTS_DEPTH=0 TMUX_AGENTS_KIND="$kind" TMUX_AGENTS_PINNED=1
+export TMUX_AGENTS_DEPTH=0 TMUX_AGENTS_KIND="$kind"
 agent_id="${chain_attempt_id:-$(new_agent_id)}"
 # Only clean our identity: a replacement must never be erased by an old exit.
 # shellcheck disable=SC2329

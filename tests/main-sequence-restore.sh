@@ -131,7 +131,7 @@ absent() { ! contains "$1"; }
     printf -v "chain_${role}_source" %s profile:future-codex
   done
   chain_profile_publish "$root_id" "$(_chain_profile_encode)"
-  export TMUX_PANE="$root_pane" TMUX_AGENTS_PINNED=1
+  export TMUX_PANE="$root_pane" TMUX_AGENTS_ID="$root_id"
   [ "$("$B/tmux-agents" chain-config main)" = codex ]
   # Capture the launcher command without launching its board or agent process.
   # Child chain-config commands still use the real private tmux socket.

@@ -12,7 +12,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-missing-role.XXXXXX")"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 . "$here/tests/helpers/chain-environment.sh"
-export TMUX_AGENTS_PINNED=1
+unset TMUX_AGENTS_ID
 mkdir -p "$tmp/bin"
 for agent in claude codex; do
   printf '#!/bin/sh\necho ROLE-STUB\nprintf "%%s\\n" "$@" > "$ROLE_TEST_LOG/$TMUX_PANE.args"\nexec cat\n' > "$tmp/bin/$agent"

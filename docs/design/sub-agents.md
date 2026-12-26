@@ -12,7 +12,7 @@ User settings below also have `@tmux_agents_*` options; environment overrides wi
 2. **Pick the agent kind.** An explicit `claude`, `codex` or Codex profile wins. Profiles are extra Codex accounts in `TMUX_AGENTS_CODEX_HOMES` (`name=CODEX_HOME ...`). Otherwise, in order:
    - the caller's recorded kind, including the exact Codex profile;
    - `TMUX_AGENTS_KIND` for unrecorded callers such as direct Codex wrappers;
-   - `CLAUDECODE` means claude;
+   - `CLAUDECODE` suggests Claude only as a fallback for kind, never as proof of pane identity;
    - a `CODEX_HOME` listed as a profile means that profile;
    - the caller pane's `pane_current_command`.
 3. **Name the caller** with `suggest_name` if it has no name, so the child can reply.
@@ -26,7 +26,7 @@ What `--run` sets up (hooks, pins and profile setup are shared with `tmux-agents
 - **Tracking.** Start/spawn mark `@tracked=1` before launch. The first turn-start, turn-end or notify report also marks a pane tracked. Without tracking, rows show `-`, omit worked time and do not infer needs-you; messaging still works.
 
 - **Auto mode.** With `@tmux_agents_sub_auto` / `TMUX_AGENTS_SUB_AUTO` on (the default), new and resumed sub agents, including members, start with `--permission-mode auto` (Claude) or `-c approvals_reviewer="auto_review"` (Codex). With it off, these flags are omitted and agent defaults apply. `tmux-agents start` always keeps agent defaults. Before this, a spawned Codex on a second account fell back to its config default (`user`) and asked about every command, while its parent had been switched to auto review by hand.
-- **Codex identity pins.** The command policy supplies the server, trusted pane and account map. The pane selects the agent record for depth, kind and chain preferences, even on the first turn. See [environment](environment.md#codex-runs-commands-in-a-shared-daemon).
+- **Agent identity.** Codex command policy supplies the socket, pane, agent ID and account map. Claude exports the child’s own ID. Both require a match with `@agent_id` at the selected socket and pane for implicit identity. The pane selects the agent record for depth, kind and chain preferences, even on the first turn. See [environment](environment.md#codex-runs-commands-in-a-shared-daemon).
 - **PATH.** `--run` puts the scripts' own directory first on `PATH`, because the tmux server's environment may predate the user's PATH setup.
 - **Profiles.** For a profile it exports that profile's `CODEX_HOME`, and the resolved profile map crosses the new-window boundary as `TMUX_SPAWN_CODEX_HOMES`, consumed by `--run`.
 
