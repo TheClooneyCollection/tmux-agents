@@ -57,10 +57,13 @@ system preference. Body text has at least 7:1 contrast in both themes.
 ## Layouts and dossiers
 
 Every layout starts with **Needs you**, counting missions and unattached agents
-that need input. **Live agents** shows unattached agents and their children with
+that need input or permission. An agent already requesting attention through a
+mission appears only once in the summary, under that mission. **Live agents** shows unattached agents and their children with
 status, even in projects that have never created a mission. Running shows only
 working agents and those with needs you, permission or message waiting status
 in this list. Agent-only projects skip the mission lanes and timeline.
+When all missions are earlier completions, use **+N earlier done** to reveal
+them. Lanes and Timeline stay hidden until a mission is visible.
 Lanes group active/design missions under
 Running, plan-ready/ready-to-push under Ready for you, and today's completions
 under Done today, shown as a compact checklist. List keeps one dense mission row

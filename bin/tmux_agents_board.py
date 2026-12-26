@@ -236,6 +236,16 @@ def mission_needs(m: Record, project: Record) -> bool:
             or any(a.get('status') == 'needs you' for a in crew))
 
 
+def attention_count(project: Record) -> int:
+    missions = [m for m in project['missions'] if mission_needs(m, project)]
+    # Pinned agents can appear in crew through log authorship alone.
+    covered = {a['name'] for m in missions for a in (m.get('crew') or [])
+               if a.get('name') and a.get('status') == 'needs you'}
+    return len(missions) + sum(
+        a.get('status') in ('needs you', 'permission') and not a.get('board_mission')
+        and a.get('name') not in covered for a in flatten(project.get('agents', [])))
+
+
 def web_view(view: str, name: str, values: list[Record], taken: float, stale: bool) -> Record:
     """Build a requested scope without mutating shared cache entries."""
     projects, current = values[0], values[1]
@@ -251,9 +261,7 @@ def web_view(view: str, name: str, values: list[Record], taken: float, stale: bo
     data['start_project'] = next((p['project'] for p in current['projects']), '')
     data['project_index'] = [dict(project=p['project'],
         active=sum(m.get('status') != 'done' for m in p['missions']),
-        needs_you=sum(mission_needs(m, p) for m in p['missions']) +
-        sum(a.get('status') == 'needs you' and not a.get('board_mission')
-            for a in flatten(p.get('agents', []))))
+        needs_you=attention_count(p))
         for p in projects['projects'] if p['missions'] or p.get('agents')]
     data['projects_without_missions'] = len(projects['projects']) - len(data['project_index'])
     if view == 'project':

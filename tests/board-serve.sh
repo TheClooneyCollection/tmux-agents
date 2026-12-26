@@ -398,15 +398,15 @@ const indexed={...fixture,start_project:project.project,project_index:[{project:
 responseData=indexed;await refresh();
 const beforePicker=location.href;scopes[0].events.click();assert.equal(location.href,beforePicker);assert.equal(scopes[0].attrs['aria-expanded'],'true');
 const picker=elements.get('picker'),rows=()=>all(picker).filter(e=>e.attrs.role==='option');
-assert.deepEqual(rows().map(e=>e.dataset.project),['aaa',project.project,'zzz']);assert(!all(picker).some(e=>e.type==='search'));assert(texts(picker).includes('2 projects without missions not listed'));assert(texts(picker).includes('Board started here'));
+assert.deepEqual(rows().map(e=>e.dataset.project),['aaa',project.project,'zzz']);assert(!all(picker).some(e=>e.type==='search'));assert(texts(picker).includes('2 empty projects not listed'));assert(texts(picker).includes('Board started here'));
 // An open picker refreshes counts, order and footer while retaining its focused project.
 const focusedProject=document.activeElement.dataset.project;
 const pickerBody=all(picker).find(e=>e.className==='pbody');if(pickerBody)pickerBody.scrollTop=48;
 responseData={...indexed,project_index:indexed.project_index.map(p=>({...p,needs_you:0})),projects_without_missions:1};await poll();
 assert.equal(scopes[0].attrs['aria-expanded'],'true');assert.equal(document.activeElement.dataset.project,focusedProject);
 assert.deepEqual(rows().map(e=>e.dataset.project),['zzz','aaa',project.project]);
-assert(!texts(picker).includes('1 needs you'));assert(texts(picker).includes('1 project without missions not listed'));
-assert(!texts(picker).includes('2 projects without missions not listed'));
+assert(!texts(picker).includes('1 needs you'));assert(texts(picker).includes('1 empty project not listed'));
+assert(!texts(picker).includes('2 empty projects not listed'));
 assert.equal(all(picker).find(e=>e.className==='pbody').scrollTop,48);
 responseData={...indexed,project_index:[...indexed.project_index,...Array.from({length:6},(_,i)=>({project:'Extra '+i,active:0,needs_you:0}))]};await poll();
 assert(all(picker).some(e=>e.type==='search'));assert.equal(document.activeElement.dataset.project,focusedProject);
@@ -427,7 +427,7 @@ responseData={...indexed,project_index:[{project:'Project 2',active:1,needs_you:
 assert.equal(all(picker).find(e=>e.type==='search'),inputBeforePoll);assert.equal(document.activeElement,filter);
 assert.equal(filter.value,'PROJECT 2');assert.equal(filter.selectionStart,2);assert.equal(filter.selectionEnd,6);
 assert.deepEqual(rows().map(e=>e.dataset.project),['Project 2']);assert(texts(picker).includes('1 active'));assert(texts(picker).includes('1 needs you'));
-assert(!texts(picker).some(t=>t.includes('without missions not listed')));
+assert(!texts(picker).some(t=>t.includes('empty projects not listed')));
 responseData={...responseData,project_index:[{project:'Project 3',active:2,needs_you:0}]};await poll();
 assert.equal(document.activeElement,filter);assert(texts(picker).includes('No project matches “PROJECT 2”'));
 filter.value='Project 3';filter.events.input();assert.deepEqual(rows().map(e=>e.dataset.project),['Project 3']);
@@ -657,11 +657,11 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
    assert not any(name in path for path in opened_paths),(name,opened_paths)
   # Counts agree with the page: explicit attention, decisions and nested crew.
   saved_data=json.loads(json.dumps(doc_data))
-  doc_data['projects']=[dict(project='counts',missions=[dict(id='M1',status='done',needs_you=True),dict(id='M2',status='needs-decision'),dict(id='M3',status='active',crew=[dict(status='needs you')]),dict(id='M4',status='active')],agents=[dict(children=[dict(board_mission='M4',status='needs you')])]),dict(project='solo',missions=[],agents=[dict(children=[dict(status='needs you')])]),dict(project='empty',missions=[])]
+  doc_data['projects']=[dict(project='counts',missions=[dict(id='M1',status='done',needs_you=True),dict(id='M2',status='needs-decision'),dict(id='M3',status='active',crew=[dict(name='main',status='needs you')]),dict(id='M4',status='active')],agents=[dict(name='main',status='needs you',children=[dict(board_mission='M4',status='needs you')])]),dict(project='solo',missions=[],agents=[dict(name='main',status='permission',children=[dict(name='helper',status='needs you')])]),dict(project='empty',missions=[])]
   stub.write_text('#!/usr/bin/env python3\nimport sys\nprint('+repr(json.dumps(doc_data))+' if "--projects" in sys.argv else '+repr(json.dumps(dict(projects=[])))+')\n')
   for view in ('current','running','projects','project'):
    with urlopen(doc_base+'/board.json?'+urlencode(dict(view=view,project='counts'))) as response: data=json.load(response)
-   assert data['start_project']=='' and data['project_index']==[dict(project='counts',active=3,needs_you=4),dict(project='solo',active=0,needs_you=1)],data
+   assert data['start_project']=='' and data['project_index']==[dict(project='counts',active=3,needs_you=4),dict(project='solo',active=0,needs_you=2)],data
    assert data['projects_without_missions']==1,data
   # A start project without a mission directory is absent from --projects; current keeps its own board.
   solo=dict(projects=[dict(project='solo',missions=[],agents=[])])

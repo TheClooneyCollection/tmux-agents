@@ -16,14 +16,19 @@ const agent=(name,status,children=[])=>({name,status,children,kind:'stub',model:
 const solo={project:'Alpha',missions:[],agents:[{...agent('alpha-main','needs you'),role:'main'},
  agent('ad-hoc','idle',[agent('helper','working'),agent('review','permission'),agent('mail','message waiting')])]};
 const quiet={project:'Beta',missions:[],agents:[agent('quiet','idle')]};
-const mixed={project:'Gamma',missions:[{id:'M1',title:'Build',status:'active',updated:1}],agents:[agent('free','working')]};
+const author={...agent('gamma-main','needs you'),role:'main'};
+const mixed={project:'Gamma',missions:[{id:'M1',title:'Build',status:'active',updated:1,crew:[author]}],agents:[author,agent('free','working')]};
 const errors=[];
 for(view of ['running','project','all'])for(mode of ['lanes','list','timeline']){
  render({view,projects:view==='project'?[solo]:[solo,quiet,mixed]});
  const text=board.innerText;
  function check(ok,label){if(!ok)errors.push(view+' '+mode+' '+label);}
- check(innerWidth===390,'width');
- check(text.includes('Needs you · 1')&&text.includes('Alpha / alpha-main'),'attention');
+ check(innerWidth===390&&document.documentElement.scrollWidth<=390,'width '+document.documentElement.scrollWidth);
+ const summary=board.querySelector('.needs-block')?.innerText||'';
+ check(summary.includes(view==='project'?'Needs you · 2':'Needs you · 3'),'attention count');
+ check(summary.includes('Alpha / alpha-main')&&summary.includes('Alpha / review'),'permission and needs you');
+ check(!summary.includes('Gamma / gamma-main')&&!board.querySelector('div.ask-button'),'no duplicate or fake button');
+ if(view!=='project')check(summary.includes('Gamma / M1'),'mission covers main');
  check(!board.querySelector('.project-head')?.parentElement.querySelector('.lanes,.timeline,.empty'),'empty layout');
  for(const value of ['alpha-main','needs you','helper','working','permission','message waiting'])check(text.includes(value),value);
  check(text.includes('ad-hoc')===(view!=='running'),'idle parent');
