@@ -355,6 +355,8 @@ tmux set-option -p -t "$mission_interface" @parent %0
 # membership log. Keep it held through the warning log's real retry timeout.
 export SPAWN_REAL_PYTHON
 SPAWN_REAL_PYTHON="$(command -v python3)"
+# The child also uses Python to encode Codex settings after adding the stub PATH.
+tmux set-environment -g SPAWN_REAL_PYTHON "$SPAWN_REAL_PYTHON"
 cat >"$tmp/bin/python3" <<'STUB'
 #!/bin/sh
 case "$2:$3" in
