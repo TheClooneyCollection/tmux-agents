@@ -80,6 +80,23 @@ The stubs apply the policy themselves. They cannot establish how a real shared d
 
 Conclusion: on this machine a plain TUI start does not create or join a shared daemon, so commands inherit the environment of their own TUI process. The old incidents most likely came from a daemon started earlier (the desktop app or `codex app-server daemon start`). The per-thread question needs a run where the daemon is started first (`codex app-server daemon start`) and the clients attach to it. That was outside the approved test, so it was not run.
 
+### Second attempt (2026-12-26, daemon started first)
+
+**Result: still no attach.** With a shared daemon confirmed running, the clients still did not use it, so the per-thread question remains unanswered and the daemon cannot be the cause of identity drift on this setup.
+
+- `codex app-server daemon start` started PID 66944 (`codex app-server --remote-control --listen unix://`, parent 1, from the managed 0.180.0 package) plus an updater loop, PID 67040. Confirmed by `daemon.pid`, `ps`, and `codex app-server daemon version` (`status: running`, `appServerVersion` 0.180.0, `cliVersion` 0.179.0, socket `~/.codex/app-server-control/app-server-control.sock`).
+- Two managed clients (`tmux-agents start codex -- -c model_reasoning_effort=low`, PIDs 86459 and 86480) and one unwrapped `command codex -c model_reasoning_effort=low` (PID 72780) were started in three windows. Each is its own `codex` process with its own `node_repl` and `node` children. The daemon had no children at any point.
+- One command in the unwrapped client (the only one run; `ps` was blocked by the sandbox) printed `CODEX_THREAD_ID`, and its helper `codex-code-mode` appeared under PID 72780, not under the daemon. Commands therefore run in the TUI's own process tree, so they inherit the TUI environment and cannot be affected by a daemon's environment. Per the brief the interleaved, resume and `/new` cases were not run.
+- The daemon was stopped by PID and all test windows were closed. No test `app-server` remained; the two left are the desktop app's.
+
+Notes for the design: the TUI's internal client is an in-process app-server (socketpairs), and a plain TUI does not use the control socket even when the daemon is running. The shared-daemon incidents in the history table came from clients that did attach (the desktop app or `remote-control`, which the daemon runs with), not from the CLI TUI.
+
+### Daemon history (Part A)
+
+- The repo has no commit that turned the daemon off. The only flag is Codex's own `--no-daemon` ("run without the shared background server, even if it is already running"). Git history only records the daemon as a hazard: `6ffe0f3` and `5b7c3e3` (2026-09-30) describe a shared per-`CODEX_HOME` app-server keeping the starting pane's environment, found when a sub agent ran as its parent. `5bff1c7` and later added the pins.
+- `~/.codex/config.toml` and `~/.codex-2nd/config.toml` have no daemon or app-server setting. `~/.codex/app-server-daemon/settings.json` only sets `remoteControlEnabled`.
+- Daemon logs: `daemon.stderr.log.previous` shows repeated `thread-store conflict: thread ... already has an active writer` and `Failed to create session` on 2026-12-20 19:34 (several threads, seconds apart), plus 401 token expiry and connection errors. The last daemon before this test was PID 99200, started 2026-12-23 02:42 and gone since. The updater log shows scheduled 0.180.0 fetches until 2026-12-24 16:42. Nothing there says it was turned off on purpose: it most likely stopped on its own or with a reboot, and was not restarted. The likely trigger for "Codex/tmux problems" is the active-writer conflict when more than one client opened the same thread.
+
 ## Independent recommendation
 
 Written from a separate read of the branch at `5e8e44b`, the installed Codex CLI 0.179.0 help and its generated protocol schema. Nothing here was run against a real agent.
