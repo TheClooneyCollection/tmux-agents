@@ -9,6 +9,7 @@ export XDG_STATE_HOME="$tmp/state" PATH="$tmp:$here/bin:$PATH" PIN_TEST="$tmp"
 cat > "$tmp/codex" <<'STUB'
 #!/bin/sh
 [ -z "${TMUX_AGENTS_ID:-}${CLAUDECODE:-}${TMUX_AGENTS_PINNED:-}" ] || exit 1
+printf '%s\n' "${CODEX_HOME:-}" > "$PIN_TEST/home"
 printf '%s\n' "$@" > "$PIN_TEST/args"
 STUB
 chmod +x "$tmp/codex"
@@ -22,21 +23,38 @@ cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 tmux set -g default-shell /bin/sh
 cd "$here"
-aid=''
-for shell in bash zsh fish; do
-  command -v "$shell" >/dev/null || continue
+run_wrapper() {
   if [ "$shell" = fish ]; then
     fish --no-config -c 'source integrations/fish/functions/__codex_tmux_pins.fish; source integrations/fish/functions/codex.fish; codex "two words"'
   else
     "$shell" -fc '. integrations/sh/codex.sh; codex "two words"'
   fi
+}
+aid=''
+export TMUX_AGENTS_ID=a000000000099 CLAUDECODE=1 TMUX_AGENTS_PINNED=1
+for shell in bash zsh fish; do
+  command -v "$shell" >/dev/null || continue
+  run_wrapper
   [ -n "$aid" ] || aid="$(tmux show -pqv -t %0 @agent_id)"
   [ -n "$aid" ]
   grep -Fxq "shell_environment_policy.set.TMUX_AGENTS_ID=\"$aid\"" "$tmp/args"
   grep -Fxq "shell_environment_policy.set.TMUX_AGENTS_CODEX_HOMES=\"$TMUX_AGENTS_CODEX_HOMES\"" "$tmp/args"
   grep -Fxq 'two words' "$tmp/args"
   echo "ok $shell wrapper pins $aid"
+  tmux set -p -t %0 @shell 1
+  run_wrapper 2>"$tmp/warning"
+  grep -q 'unpinned' "$tmp/warning"
+  [ "$(cat "$tmp/args")" = 'two words' ]
+  if [ "$shell" != fish ]; then
+    CODEX_HOME="$tmp/.codex-work" "$shell" -fc '. integrations/sh/codex.sh; __codex_tmux_launch work "profile task"' 2>"$tmp/warning"
+    grep -q 'unpinned' "$tmp/warning"
+    [ "$(cat "$tmp/args")" = 'profile task' ]
+    [ "$(cat "$tmp/home")" = "$tmp/.codex-work" ]
+  fi
+  tmux set -pu -t %0 @shell
+  echo "ok $shell warns and launches without pins in a shell pane"
 done
+unset CLAUDECODE TMUX_AGENTS_PINNED
 tmux set -p -t %0 @agent original
 export TMUX_AGENTS_ID="$aid"
 [ "$(tmux-peers --me)" = original ]
@@ -54,5 +72,8 @@ grep -q '^warning:' "$tmp/peers"
 unset TMUX_AGENTS_ID
 TMUX_AGENTS_PINNED=1 reject tmux-peers --me
 CLAUDECODE=1 reject tmux-peers --me
+grep -q 'tmux-agents start claude' "$tmp/err"
+CLAUDECODE=1 reject tmux-connect --list
+grep -q 'restart' "$tmp/err"
 CODEX_THREAD_ID=unwrapped reject tmux-agent-report unwrapped
 echo 'ok recycled pane, explicit sender and leaked markers'

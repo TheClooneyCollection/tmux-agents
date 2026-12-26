@@ -512,7 +512,7 @@ def parse(words: Sequence[str]) -> tuple[str, dict[str, str], list[str], list[tu
 def run(*words: str) -> None:
     command, options, args, edits, docs = parse(words)
     author = options.get('--from') or shell("""
-        trusted_pane || die 'untrusted pane: pass --from ME'
+        require_trusted_pane
         require_tmux
         FROM_PANE=''
         from="$(pane_name "$(self_pane)")"

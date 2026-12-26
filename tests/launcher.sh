@@ -226,6 +226,12 @@ assert result.returncode and "depth limit" in result.stderr, result
 result = subprocess.run([bin_dir + "/tmux-spawn", "codex", "--from", name],
                         env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
 assert result.returncode and "pinned pane" in result.stderr, result
+# Legacy or stale pins cannot authorize a shallower caller via explicit --from.
+del env["TMUX_AGENTS_ID"]
+for claim in ({"TMUX_AGENTS_PINNED": "1"}, {"TMUX_AGENTS_ID": "a000000000099"}):
+    result = subprocess.run([bin_dir + "/tmux-spawn", "codex", "--from", name],
+                            env=dict(env, **claim), stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    assert result.returncode and "pinned pane" in result.stderr, result
 PINS
 kind_child="$(find_pane kind-child)"
 wait_file "$tmp/$kind_child.init"
@@ -264,6 +270,12 @@ if TMUX_PANE="$child" TMUX_AGENTS_ID="$child_id" TMUX_AGENTS_DEPTH=0 "$B/tmux-sp
   check 'missing depth cannot bypass limit' false
 fi
 check 'missing depth fails closed for pinned child' grep -Fq 'cannot verify' "$tmp/depth-error"
+for claim in TMUX_AGENTS_PINNED=1 TMUX_AGENTS_ID=a000000000099; do
+  if env "$claim" TMUX_PANE="$child" TMUX_AGENTS_DEPTH=0 "$B/tmux-spawn" codex --from pin-child --name missing-depth </dev/null 2>"$tmp/depth-error"; then
+    check "$claim cannot borrow daemon depth" false
+  fi
+  check "$claim refuses missing child depth" grep -Fq 'cannot verify' "$tmp/depth-error"
+done
 "$B/tmux-dismiss" --from "$profile_name" pin-child >/dev/null
 python3 - "$tmp/$pane.args" "$pane" <<'PY'
 import sys,json

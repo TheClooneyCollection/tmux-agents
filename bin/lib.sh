@@ -326,7 +326,7 @@ self_pane() {
   # commands need a verified binding or an explicit sender.
   if [ -z "${FROM_PANE:-}" ] && [ "${1:-}" != locator ] &&
      [ -n "${TMUX_AGENTS_ID-}${TMUX_AGENTS_PINNED-}${CLAUDECODE-}${CODEX_THREAD_ID-}" ]; then
-    trusted_pane || die 'untrusted pane: pass --from ME'
+    require_trusted_pane
   fi
   local pane="${FROM_PANE:-${TMUX_PANE:-}}" mine
   [ -n "$pane" ] || die "not inside a tmux pane (pass --from <your name>)"
@@ -358,6 +358,10 @@ trusted_pane() {
   [ -n "${TMUX:-}" ] && [ -n "${TMUX%%,*}" ] && [[ ${TMUX_PANE:-} =~ ^%[0-9]+$ ]] || return 1
   valid_agent_id "${TMUX_AGENTS_ID:-}" || return 1
   [ "$(pane_agent_id "$TMUX_PANE")" = "$TMUX_AGENTS_ID" ]
+}
+
+require_trusted_pane() {
+  trusted_pane || die "untrusted pane: pass --from ${1:-ME} or restart via tmux-agents start claude or tmux-agents start codex. Pre-upgrade clients need a restart for implicit identity."
 }
 
 # Give unnamed pane $1 a generated name (<command>-<dir>-<N>) and print it.

@@ -42,9 +42,11 @@ The registry and mailbox can route a known sender. They cannot establish which s
 
 **Why a bootstrap is still needed.** Local Codex CLI 0.179.0 exposes a thread identifier matching rollout metadata. New launches learn that ID from turn-end notify, after the first commands. The CLI help marks `-c` deprecated but still accepts dotted TOML overrides. Process ancestry leads to the shared daemon, and several agents can use the same working directory. A bare agent ID lacks the socket and cannot direct raw tmux commands. Explicit `--from` supports older clients but supplies a label alone. It cannot prove which pane issued a command. See the [sharing decision](../decisions/2026-12-26-shared-codex.md).
 
-The sh and fish wrappers call `tmux-agents --codex-pins` to reuse or allocate a pane ID, even before naming. They also pin kind for standalone callers without a recorded profile.
+The sh and fish wrappers call `tmux-agents --codex-pins` to reuse or allocate a pane ID, even before naming. They also pin kind for standalone callers without a recorded profile. If pinning fails, for example in a persistent shell pane, the wrappers warn and start Codex unpinned. Use `--from ME` in that session.
 
 Claude exports its own `TMUX_AGENTS_ID` after clearing inherited markers. A missing or mismatched ID, `CLAUDECODE` alone or the legacy `TMUX_AGENTS_PINNED=1` cannot identify an agent. Pass `--from ME` with a known name or relaunch. A plain `tmux-peers` listing warns about an unverified name. Ordinary shell commands can still target their local pane.
+
+**Residual risk.** An unwrapped `command codex` or `codex exec` launched from managed Claude can inherit Claude’s entire `TMUX`, `TMUX_PANE` and `TMUX_AGENTS_ID` binding. If that process starts a shared daemon, another unwrapped client can inherit the same matching values and be mistaken for Claude while the pane is live. The check detects a mismatched ID or a lone legacy marker. It cannot distinguish a complete live binding from the original caller.
 
 ## Top-level launch and tracking
 

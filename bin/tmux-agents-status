@@ -19,7 +19,7 @@ done
 if [ -n "${TMUX_AGENTS_SOCK:-}" ]; then
   exec python3 -S "$here/tmux-agents-mcp" --screen status "$FROM_PANE" "$peer" 5
 fi
-[ -n "$FROM_PANE" ] || trusted_pane || die 'untrusted pane: pass --from ME'
+[ -n "$FROM_PANE" ] || require_trusted_pane
 require_tmux
 # Empty fields are deliberate: awk preserves them, unlike read with tab IFS.
 snapshot="$(tmux list-panes -a -F '#{pane_id}	#{@agent}	#{@role}	#{@parent}	#{pane_current_command}	#{@state}	#{@state_since}	#{@perm_since}	#{@msg_waiting_since}	#{pane_dead}	#{@tracked}	#{@shell}	#{@peers}	#{@agent_id}	#{pane_current_path}	#{session_name}:#{window_index}.#{pane_index}	#{@activity}	#{@launch_hooks}')"

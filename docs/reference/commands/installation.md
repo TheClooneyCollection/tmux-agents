@@ -30,7 +30,7 @@ For an unknown executable, a task supplied to `tmux-spawn` is **not sent**. The 
 
 See the [manual first-task recipe](../../guides/agents.md#sending-the-first-task).
 
-Add `--from ME` for unpinned Codex or an unknown executable whose identity is not pinned. Put the goal, paths and constraints directly in the body; add `--summary TEXT` for a large report to retain its full body and deliver a `tmux-read` pointer. Do not assume that the other agent can load an installed skill. The envelope supplies the sender, receiver and reply command; that agent needs shell access and permission to execute it. Unknown executables use explicit `--from` for replies and later commands.
+Add `--from ME` for unmanaged Claude, unpinned Codex or an executable without identity pins. Agents already running when you upgrade to ID verification lose implicit identity until restarted. Use `tmux-agents start claude` or `tmux-agents start codex` to launch a managed client. Put the goal, paths and constraints directly in the body; add `--summary TEXT` for a large report to retain its full body and deliver a `tmux-read` pointer. Do not assume that the other agent can load an installed skill. The envelope supplies the sender, receiver and reply command; that agent needs shell access and permission to execute it. Unknown executables use explicit `--from` for replies and later commands.
 
 Normal queue rules still apply after you send: `queued` means the message is retained, so do not send it again. That differs from a spawn task reported as not sent. Use `tmux-ask --pending` to inspect undelivered messages. Closing an unsupported conversation does not make it resumable; a new launch is a new conversation.
 

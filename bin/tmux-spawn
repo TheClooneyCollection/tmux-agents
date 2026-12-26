@@ -673,15 +673,16 @@ if [ -n "$split_target" ]; then
   require_agent_pane "$split_pane"
 fi
 
-# A daemon's inherited depth can belong to a different agent. A pinned
-# caller must not switch to a shallower record by supplying --from.
-if trusted_pane && [ "$self" != "${TMUX_PANE:-}" ]; then
+# Even stale IDs and pre-upgrade markers restrict depth. They never grant
+# implicit identity, but --from must not switch to a shallower record.
+pin_claim="${TMUX_AGENTS_PINNED:-}${TMUX_AGENTS_ID:-}"
+if [ -n "$pin_claim" ] && [ "$self" != "${TMUX_PANE:-}" ]; then
   die "--from does not match the pinned pane"
 fi
 caller_id="$(pane_agent_id "$self")"
 depth=""
 if valid_agent_id "$caller_id"; then depth="$(record_get "$caller_id" depth)"; fi
-if [ -z "$depth" ] && [ -n "$(tmux show-options -pqv -t "$self" @parent)" ] && trusted_pane; then
+if [ -z "$depth" ] && [ -n "$(tmux show-options -pqv -t "$self" @parent)" ] && [ -n "$pin_claim" ]; then
   die "cannot verify pinned sub agent depth"
 fi
 depth="${depth:-${TMUX_AGENTS_DEPTH:-0}}"

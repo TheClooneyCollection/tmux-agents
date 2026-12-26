@@ -25,7 +25,7 @@ if [ -n "${TMUX_AGENTS_SOCK:-}" ]; then
   case "$output" in *$'\n'*) extra="${output#*$'\n'}" ;; esac
 else
   if [ "$me" = 1 ] && [ -z "$FROM_PANE" ]; then
-    trusted_pane || die 'untrusted pane: pass --from ME'
+    require_trusted_pane
   fi
   require_tmux
   ensure_agent_ids

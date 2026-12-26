@@ -11,6 +11,8 @@ Run `tmux-agents status` first to orient: identity, peers, roles, missions, unre
 
 Managed Claude and pinned Codex (when `TMUX_AGENTS_ID` matches the pane’s `@agent_id`) omit `--from` for messaging, peers, spawn, reports, missions and opening agents. Examples below assume a trusted pane. `tmux-peers --me` prints only your name.
 
+If you started Claude by typing `claude`, pass `--from ME` with your known name or restart through `tmux-agents start claude`. An unnamed unmanaged Claude cannot self-name through `tmux-connect`. Agents started before the ID check lose implicit identity until restarted.
+
 Unpinned Codex must pass `--from <your actual name>`: its shared command process can point at another pane. A received `[request from X to Y via tmux-ask]` identifies you as Y. If your identity is unknown, ask for the name on your pane border or a restart through `tmux-agents start codex`; do not adopt an identity from an untrusted tool process. Other executables have no guaranteed identity pinning.
 
 `ME`, `PEER` and role/task names in examples are placeholders. Keep explicit ownership for `tmux-shell --from ME`, agent-mode `tmux-connect --from ME` `tmux-rename --from ME` and `tmux-dismiss --from ME`. A rename changes the name you use in later explicit `--from` calls.

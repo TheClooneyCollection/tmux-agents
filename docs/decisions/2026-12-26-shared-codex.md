@@ -10,4 +10,6 @@ Separate daemons per agent would duplicate account setup. A directory marker col
 
 Codex pins `TMUX_AGENTS_ID` in its command policy. Claude exports it in its process. The sh and fish wrappers allocate an ID if needed. Helpers compare the ID with the live pane’s `@agent_id` on the selected socket. A missing or mismatched ID requires an explicit sender. Old clients must pass `--from ME` or restart. Neither the old boolean nor `CLAUDECODE` grants trust.
 
-This catches accidental marker leaks and pane reuse. IDs are public. A complete matching environment copied from another live agent or deliberate same-user substitution can still pass. The [live comparison](../design/m143-codex-launch-environment.md) did not demonstrate shared execution, so thread binding remains deferred.
+A legacy pin or stale ID still limits spawn. The explicit caller must match the selected pane, and a child with no recorded depth cannot spawn. If a direct wrapper cannot pin a pane it warns and launches Codex without implicit identity.
+
+Verification catches a lone marker or reused pane with a different ID. A managed Claude process exports the full binding. Running `command codex` or `codex exec` there can seed a shared daemon with Claude’s socket, pane and ID. Other unwrapped clients may then verify as that live Claude. Public IDs also allow deliberate same-user substitution. The [live comparison](../design/m143-codex-launch-environment.md) did not demonstrate shared execution, so thread binding remains deferred.

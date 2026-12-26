@@ -36,7 +36,7 @@ if [ "$#" -gt 0 ]; then
   [ "$#" = 2 ] && [ "$1" = --from ] && [ -n "$2" ] || die 'use requires NAME [--from MAIN]'
   FROM_PANE="$2"
 fi
-[ -n "$FROM_PANE" ] || trusted_pane || die 'untrusted pane: pass --from MAIN'
+[ -n "$FROM_PANE" ] || require_trusted_pane MAIN
 require_tmux
 if [ -n "$FROM_PANE" ]; then
   case "$FROM_PANE" in %*) ;; *) [ -n "$(find_pane "$FROM_PANE")" ] || die "no agent named '$FROM_PANE'" ;; esac

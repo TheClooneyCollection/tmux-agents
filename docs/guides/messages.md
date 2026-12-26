@@ -16,7 +16,7 @@ tmux-ask --from ME --note PEER 'Parser checks passed'
 tmux-notes --from ME
 ```
 
-Replace `ME` and `PEER` with full agent names. Claude and pinned Codex can usually omit `--from`; unpinned Codex supplies it. Connections link pairs: connecting A to B and B to C does not connect A to C.
+Replace `ME` and `PEER` with full agent names. Managed Claude and pinned Codex can omit `--from` when the agent ID matches their pane. If you typed `claude` directly or use unpinned Codex, pass `--from ME`. Agents started before the ID check need an explicit name until restarted. For an unnamed Claude pane, restart with `tmux-agents start claude` before connecting. Connections link pairs: connecting A to B and B to C does not connect A to C.
 
 ## How messages flow
 

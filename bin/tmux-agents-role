@@ -9,7 +9,7 @@ count=${#parsed[@]}
 [ "$count" -gt 0 ] && [ "${parsed[count-1]}" = ok ] || exit 1
 if [ "${parsed[0]}" = help ]; then echo 'usage: tmux-agents role ROLE [--from ME]'; exit 0; fi
 role="${parsed[1]}" FROM_PANE="${parsed[2]}"
-[ -n "$FROM_PANE" ] || trusted_pane || die 'untrusted pane: pass --from ME'
+[ -n "$FROM_PANE" ] || require_trusted_pane
 require_tmux
 # Reject unknown names before self_pane can auto-name an unnamed caller.
 if [ -n "$FROM_PANE" ]; then

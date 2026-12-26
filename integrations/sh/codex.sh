@@ -4,9 +4,7 @@
 # whichever pane started it. For an extra account (a TMUX_AGENTS_CODEX_HOMES
 # profile such as work=$HOME/.codex-work), define one like:
 #   codex-work() {
-#     local IFS='
-# '
-#     CODEX_HOME="$HOME/.codex-work" command codex $(__codex_tmux_pins work) "$@"
+#     CODEX_HOME="$HOME/.codex-work" __codex_tmux_launch work "$@"
 #   }
 
 __codex_tmux_pins() {
@@ -14,12 +12,14 @@ __codex_tmux_pins() {
   command tmux-agents --codex-pins "${1:-codex}"
 }
 
-codex() (
+__codex_tmux_launch() (
   unset TMUX_AGENTS_ID TMUX_AGENTS_PINNED CLAUDECODE
-  local IFS='
-'
-  local pins arg
-  pins="$(__codex_tmux_pins codex)" || return 1
+  local kind="$1" pins arg
+  shift
+  if ! pins="$(__codex_tmux_pins "$kind")"; then
+    printf '%s\n' 'tmux-agents: cannot pin this pane, launching Codex unpinned. Pass --from ME.' >&2
+    pins=''
+  fi
   local -a args
   args=()
   if [ -n "$pins" ]; then
@@ -27,3 +27,7 @@ codex() (
   fi
   command codex ${args[@]+"${args[@]}"} "$@"
 )
+
+codex() {
+  __codex_tmux_launch codex "$@"
+}
