@@ -65,8 +65,12 @@ Add this table to [Codex configuration](https://developers.openai.com/codex/mcp/
 [mcp_servers.tmux-agents]
 command = "tmux-agents"
 args = ["mcp"]
-env_vars = ["TMUX", "TMUX_PANE", "TMUX_AGENTS_ID", "TMUX_AGENTS_NAME", "TMUX_AGENTS_SOCK", "TMUX_AGENTS_MCP_PEERS", "TMUX_AGENTS_MCP_DISPATCH", "XDG_STATE_HOME"]
+env_vars = ["TMUX_AGENTS_NAME", "TMUX_AGENTS_SOCK", "TMUX_AGENTS_MCP_PEERS", "TMUX_AGENTS_MCP_DISPATCH", "XDG_STATE_HOME"]
 ```
+
+Keep the exact `[mcp_servers.tmux-agents]` heading in your active Codex home `config.toml`. Managed launches and shell wrappers pin `TMUX`, `TMUX_PANE` and `TMUX_AGENTS_ID` directly in this server's env. On `untrusted_pane` check the heading and active home, then relaunch in a fresh pane.
+
+在当前 Codex 主目录的 `config.toml` 中保留 `[mcp_servers.tmux-agents]` 表头。托管启动和 shell 包装器直接为该服务设置 `TMUX`、`TMUX_PANE` 和 `TMUX_AGENTS_ID`。遇到 `untrusted_pane` 时核对表头和主目录，再从新窗格启动。
 
 Resolve the folder trust prompt interactively first. For headless runs that cannot answer tool prompts, set `default_tools_approval_mode = "approve"` under `[mcp_servers.tmux-agents]` only if you trust all enabled tools, including writes. To limit access, use [per-tool approval settings](https://developers.openai.com/codex/config-reference/) instead.
 
