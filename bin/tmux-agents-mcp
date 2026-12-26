@@ -44,9 +44,7 @@ def tool(name, description, required='', optional='', fields='', read=False):
         elif key == 'since':
             spec['pattern'] = '^[0-9]{1,8}[mh]$'
         props[key] = spec
-    annotations = dict(readOnlyHint=read)
-    if not read:
-        annotations.update(destructiveHint=False, idempotentHint=False)
+    annotations = dict(readOnlyHint=read, destructiveHint=False, idempotentHint=read)
     types = dict(peers='array', messages='array', projects='array', sent='boolean', agents='array')
     output = {key: dict(type=types.get(key, 'string')) for key in fields.split()}
     return dict(name=name, description=description, annotations=annotations,
@@ -66,7 +64,7 @@ TOOLS = {t['name']: t for t in [
     tool('mission', 'Show a mission and recent log. ' + PROJECT, 'id', 'project log', 'text', True),
     tool('agent_status', 'Read agent states. Positive lines preview self or a connected peer.',
          '', 'name lines', 'agents', True),
-    tool('notes', 'Read quiet notes and mark read unless keep_unread.', '', 'since keep_unread', 'text', True),
+    tool('notes', 'Read quiet notes and mark read unless keep_unread.', '', 'since keep_unread', 'text'),
     tool('mission_add', 'Create a mission. ' + PROJECT, 'title', 'project goal owner status docs', 'id'),
     tool('mission_set', 'Edit a mission. ' + PROJECT, 'id', 'project status owner title goal docs remove_docs', 'text'),
     tool('mission_log', 'Append a log entry. ' + PROJECT, 'id text', 'project kind', 'text'),
@@ -135,6 +133,18 @@ def project_call(method, args, me):
         # The CLI helper limit query must never fall back to the default server.
         command = ['env', 'TMUX=' + str(core.state_root() / 'no-socket') + ',0,0', *command]
     output = run(command, cwd)
+    if action == 'set':
+        changes = []
+        for key in ('status', 'owner', 'title', 'goal', 'docs', 'remove_docs'):
+            if key in args:
+                value = args[key]
+                changes.append(f"{key}={','.join(value) if isinstance(value, list) else value}")
+        output = f"{args['id']} updated {' '.join(changes)}".rstrip()
+    elif action == 'log':
+        # A decision can also change status. Keep the CLI transition.
+        output = f"{args['id']} logged {args.get('kind', 'progress')}" + (f" ({output.strip()})" if output.strip() else '')
+    elif action == 'done':
+        output = f"{args['id']} status=done"
     return {'id': output.strip()} if action == 'add' else {'text': output}
 
 
@@ -381,6 +391,20 @@ def screen(mode, sender, peer, lines):
         print(row)
 
 
+def pane_kind(target):
+    aid = target['agent_id']
+    if core.ID.fullmatch(aid):
+        try:
+            lines = (core.state_root() / 'sessions' / aid).read_text(errors='replace').splitlines()
+        except FileNotFoundError:
+            lines = []
+        for line in reversed(lines):
+            if line.startswith('kind=') and line[5:]:
+                return line[5:]
+    prefix = target['name'].partition('-')[0]
+    return prefix if prefix in ('claude', 'codex') else target['kind']
+
+
 def status(me, live, args):
     lines = args.get('lines', 0)
     name = args.get('name') or (me['name'] if me else None)
@@ -389,6 +413,8 @@ def status(me, live, args):
     for target in targets:
         row = {key: target.get(key, '') for key in
                ('name', 'kind', 'state', 'state_since', 'role', 'mission', 'msg_waiting_since')}
+        if target['address'].startswith('tmux:'):
+            row['kind'] = pane_kind(target)
         if lines:
             if target != me and target['agent_id'] not in me['peers'] and me['agent_id'] not in target['peers']:
                 raise ToolError('not_connected', 'not connected', 'Connect the agents first.')

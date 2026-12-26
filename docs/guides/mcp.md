@@ -51,6 +51,10 @@ claude mcp add --transport stdio --scope project tmux-agents -- tmux-agents mcp
 }
 ```
 
+On first launch, review the folder trust prompt first. Claude Code then asks you to approve the new MCP server from `.mcp.json`. The default, **Continue without**, skips it. Review the command and approve the server if you trust it, then check `/mcp`.
+
+首次启动时，先确认是否信任项目目录。Claude Code 随后会询问是否批准 `.mcp.json` 中的新 MCP 服务。默认选项 **Continue without** 会跳过该服务。核对命令，确认可信后批准，再用 `/mcp` 检查。
+
 ## Codex
 
 Add this table to [Codex configuration](https://developers.openai.com/codex/mcp/) in `~/.codex/config.toml`. Verify the identity before sending, especially with a shared app server.
@@ -64,19 +68,27 @@ args = ["mcp"]
 env_vars = ["TMUX", "TMUX_PANE", "TMUX_AGENTS_ID", "TMUX_AGENTS_NAME", "TMUX_AGENTS_SOCK", "TMUX_AGENTS_MCP_PEERS", "TMUX_AGENTS_MCP_DISPATCH", "XDG_STATE_HOME"]
 ```
 
+Resolve the folder trust prompt interactively first. For headless runs that cannot answer tool prompts, set `default_tools_approval_mode = "approve"` under `[mcp_servers.tmux-agents]` only if you trust all enabled tools, including writes. To limit access, use [per-tool approval settings](https://developers.openai.com/codex/config-reference/) instead.
+
+首次运行时先交互确认目录信任。无界面运行无法回应工具授权提示。仅在信任所有已启用工具（包括写操作）时，才在 `[mcp_servers.tmux-agents]` 下设置 `default_tools_approval_mode = "approve"`。如需限制权限，请[逐个配置工具授权](https://developers.openai.com/codex/config-reference/)。
+
 ## Board and missions / 看板与任务
 
-In a pane, the server checks `TMUX_AGENTS_ID` against the live pane on every call. Restart through `tmux-agents start claude` or `tmux-agents start codex` after an `untrusted_pane` error. A name alone cannot claim a pane. Outside tmux, a wrapper uses its registered name and Unix socket.
+In a pane, the server checks `TMUX_AGENTS_ID` against the live pane on every call. With `TMUX_PANE` set, a missing or mismatched ID blocks even read-only calls. Restart through `tmux-agents start claude` or `tmux-agents start codex` after an `untrusted_pane` error. A name alone cannot claim a pane. Outside tmux, a wrapper uses its registered name and Unix socket.
 
-在窗格中，每次调用都会核对 `TMUX_AGENTS_ID` 与当前窗格身份。遇到 `untrusted_pane` 时，用 `tmux-agents start claude` 或 `tmux-agents start codex` 重启。仅凭名字无法绑定窗格。tmux 外的包装器使用注册名和 Unix 套接字。
+在窗格中，每次调用都会核对 `TMUX_AGENTS_ID` 与当前窗格身份。设置了 `TMUX_PANE` 时，ID 缺失或不匹配会导致只读调用也被拒绝。遇到 `untrusted_pane` 时，用 `tmux-agents start claude` 或 `tmux-agents start codex` 重启。仅凭名字无法绑定窗格。tmux 外的包装器使用注册名和 Unix 套接字。
 
-- Anyone can call `board` with `{"project":"/path/to/repo","all":true}`, `mission` with `{"project":"/path/to/repo","id":"M1","log":5}` or `agent_status` with `{"name":"main"}`. All board and mission tools use the pane directory by default. Without a pane, supply a project directory on every call.
+- With neither `TMUX_PANE` nor `TMUX_AGENTS_NAME` set, anonymous clients can call `board` with `{"project":"/path/to/repo","all":true}`, `mission` with `{"project":"/path/to/repo","id":"M1","log":5}` or `agent_status` with `{"name":"main"}`. All board and mission tools use the pane directory by default. Without a pane, supply a project directory on every call.
 - A bound caller can preview its own or a connected peer's screen with `agent_status` and `lines` from 1 to 20. Zero skips the preview. Read `notes` with `{"since":"2h","keep_unread":true}` to preserve the cursor. By default reading marks notes read.
 - Use `mission_add`, `mission_set`, `mission_log` and `mission_done` as the bound author. Review changes in the client approval prompt. Only set `TMUX_AGENTS_MCP_DISPATCH=1` before launch if you want `mission_send` to dispatch work, which can start panes and branches.
 
-- 无需登录即可用 `board` 查看看板、用 `mission` 查看任务和日志、用 `agent_status` 查看状态。参数示例见上文。看板和所有任务工具默认使用窗格当前目录。没有绑定窗格时，每次都要用 `project` 指定项目目录。
+- 未设置 `TMUX_PANE` 和 `TMUX_AGENTS_NAME` 时，匿名客户端可用 `board` 查看看板、用 `mission` 查看任务和日志、用 `agent_status` 查看状态。参数示例见上文。看板和所有任务工具默认使用窗格当前目录。没有绑定窗格时，每次都要用 `project` 指定项目目录。
 - 绑定身份后，`agent_status` 的 `lines` 设为 1 至 20 可预览自己或已连接对方的屏幕，设为 0 跳过预览。读取 `notes` 默认标记已读。传入 `{"since":"2h","keep_unread":true}` 可查看最近两小时的便签并保留未读状态。
 - `mission_add`、`mission_set`、`mission_log` 和 `mission_done` 均以绑定身份写入，请在客户端确认操作。派发可能启动窗格并建立分支。如需启用 `mission_send`，启动服务前设置 `TMUX_AGENTS_MCP_DISPATCH=1`。
+
+Only `whoami`, `board`, `mission` and `agent_status` are marked read-only. `notes` can mark notes read and `inbox` can acknowledge mail. On success, `mission_set`, `mission_log` and `mission_done` return a one-line confirmation in `text`, also available in `structuredContent` on supported clients.
+
+只有 `whoami`、`board`、`mission` 和 `agent_status` 标为只读。`notes` 可将便签标为已读，`inbox` 可确认收件。`mission_set`、`mission_log` 和 `mission_done` 成功后会在 `text` 中返回一行确认信息，支持 `structuredContent` 的客户端也可从中读取同一信息。
 
 ## Messaging / 收发消息
 

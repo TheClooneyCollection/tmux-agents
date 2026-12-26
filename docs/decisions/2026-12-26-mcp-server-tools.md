@@ -10,7 +10,9 @@
 
 The four existing tools keep their names, arguments and success output.
 
-New read tools carry `readOnlyHint: true`:
+M148: every tool declares all three hints. Only `whoami`, `board`, `mission` and `agent_status` are read-only and idempotent. All tools set `destructiveHint: false`. Treat `notes` and `inbox` as writes because they can advance the read cursor or acknowledge mail. Registration and sending also change state.
+
+Query tools:
 
 | Tool | Arguments | Same as |
 | --- | --- | --- |
@@ -32,6 +34,8 @@ New write tools carry `readOnlyHint: false`, `destructiveHint: false` and `idemp
 `mission_send` starts agent panes and branches. The server lists it only when its environment sets `TMUX_AGENTS_MCP_DISPATCH=1`. Otherwise `tools/list` omits it and a call returns `refused`.
 
 Each tool calls the same Python or shell code as its CLI command, so validation, locks, status rules, helper limits and auto-logging stay in one place. Values in an enum (`status`, `kind`) use the CLI's lists.
+
+Successful `mission_set`, `mission_log` and `mission_done` return a one-line confirmation in the JSON `text` field. Pane status prefers the saved session kind, then a recognized agent name prefix, then the current command, as in CLI status.
 
 ### Confirmation
 

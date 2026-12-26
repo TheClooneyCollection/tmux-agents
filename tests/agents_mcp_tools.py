@@ -11,7 +11,7 @@ cli = Path(__file__).resolve().parents[1] / 'bin' / 'tmux-agents'
 project = os.getcwd()
 pane = dict(TMUX_PANE='%0', TMUX_AGENTS_ID='a000000000001')
 writes = {'mission_add', 'mission_set', 'mission_log', 'mission_done'}
-reads = {'board', 'mission', 'agent_status', 'notes'}
+reads = {'board', 'mission', 'agent_status', 'whoami'}
 
 
 @contextmanager
@@ -30,13 +30,12 @@ def client(version='2025-06-18', **env):
         assert info['protocolVersion'] == version and info['serverInfo']['version'] not in ('1', 'unknown'), info
         tools = {t['name']: t for t in rpc('tools/list')['tools']}
         dispatch = {'mission_send'} if env.get('TMUX_AGENTS_MCP_DISPATCH') == '1' else set()
-        assert set(tools) == reads | writes | dispatch | {'whoami', 'register', 'send', 'inbox'}
+        assert set(tools) == reads | writes | dispatch | {'notes', 'register', 'send', 'inbox'}
         for name, t in tools.items():
             assert ('outputSchema' in t) == modern
-            if name in reads:
-                assert t['annotations']['readOnlyHint']
-            if name in writes | dispatch:
-                assert t['annotations'] == dict(readOnlyHint=False, destructiveHint=False, idempotentHint=False)
+            read = name in reads
+            assert t['annotations'] == dict(readOnlyHint=read, destructiveHint=False,
+                                            idempotentHint=read), (name, t['annotations'])
 
         def call(tool, error='', **args):
             result = rpc('tools/call', name=tool, arguments=args)
@@ -85,18 +84,31 @@ with client() as anon:
 for aid in ('', 'a000000000002'):
     with client(TMUX_PANE='%0', TMUX_AGENTS_ID=aid) as bad:
         bad('whoami', 'untrusted_pane')
+        bad('board', 'untrusted_pane', project=project)
+        bad('mission', 'untrusted_pane', project=project, id='M1')
+        bad('agent_status', 'untrusted_pane', name='main')
 with client(**pane, TMUX_AGENTS_NAME='child') as wrong:
     wrong('board', 'ambiguous_identity')
 with client(**pane, TMUX_AGENTS_MCP_DISPATCH='1') as main:
+    sessions = root / 'sessions'
+    sessions.mkdir(exist_ok=True)
+    record = sessions / pane['TMUX_AGENTS_ID']
+    for kind in ('claude', 'custom-profile'):
+        record.write_text(f'kind={kind}\n')
+        row = main('agent_status')['agents'][0]
+        assert row['kind'] == kind, row
+    record.unlink()
     main('agent_status', 'invalid_arguments', lines=21)
     main('agent_status', 'invalid_arguments', lines=True)
     main('mission_add', 'invalid_arguments', title='bad', status='unknown')
     main('mission_log', 'invalid_arguments', id='M1', text='bad', **{'from': 'child'})
     main('mission', 'not_found', id='M999')
-    main('mission_log', id='M1', text='--from child', kind='decision')
+    logged = main('mission_log', id='M1', text='--from child', kind='decision')
+    assert logged['text'] == 'M1 logged decision', logged
     assert 'main\tdecision\t--from child' in main('mission', id='M1')['text']
     mid = main('mission_add', title='Test', docs=['README.md'])['id']
-    main('mission_set', id=mid, owner='child', status='active', remove_docs=['README.md'], goal='Work')
+    edited = main('mission_set', id=mid, owner='child', status='active', remove_docs=['README.md'], goal='Work')
+    assert edited['text'] == f'{mid} updated status=active owner=child goal=Work remove_docs=README.md', edited
     subprocess.check_call(['tmux', 'set', '-p', '-t', '%1', '@role', 'interface'])
     guard = next((root.parent / 'missions').glob('*/M1.mission')).parent / f'.send-{mid}.lock'
     guard.mkdir()
@@ -110,7 +122,7 @@ with client(**pane, TMUX_AGENTS_MCP_DISPATCH='1') as main:
         child('send', **{'from': 'child', 'to': 'main', 'text': 'quiet', 'kind': 'note'})
     assert 'quiet' in main('notes', since='1h', keep_unread=True)['text']
     assert 'quiet' in main('notes')['text'] and 'quiet' not in main('notes')['text']
-    main('mission_done', id=mid, text='finished')
+    assert main('mission_done', id=mid, text='finished')['text'] == f'{mid} status=done'
     subprocess.check_call(['tmux', 'set', '-p', '-t', '%0', '@agent_id', 'a000000000003'])
     main('mission_add', 'untrusted_pane', title='stale')
 
