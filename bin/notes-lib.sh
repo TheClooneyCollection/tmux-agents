@@ -147,3 +147,12 @@ notes_start_digest() {
   [ -n "$pane" ] || return 0
   "$here/tmux-agents-notes-digest.sh" --start "$1" >/dev/null 2>&1 || true
 }
+
+notes_since() {
+  local duration amount scale
+  duration="$1"; amount="${duration%?}"
+  case "$amount" in ''|*[!0-9]*) die 'invalid --since duration' ;; esac
+  [ "${#amount}" -le 8 ] || die 'invalid --since duration'
+  case "$duration" in *m) scale=60 ;; *h) scale=3600 ;; *) die 'invalid --since duration' ;; esac
+  echo $(( $(date +%s) - 10#$amount * scale ))
+}

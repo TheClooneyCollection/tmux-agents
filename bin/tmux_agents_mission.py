@@ -12,6 +12,8 @@ from typing import Iterator, NoReturn, Sequence
 
 from tmux_agents_core import TemporaryRecordError, clean, locked, replace
 
+LOG_KINDS = ('spawn', 'status', 'report', 'request', 'note', 'progress', 'decision', 'decision-request', 'needs-decision', 'handoff', 'done')
+STATUSES = ('design', 'plan-ready', 'active', 'needs-decision', 'ready-to-push', 'done')
 HERE = Path(__file__).parent
 Edits = Sequence[tuple[str, str]]
 ID = re.compile(r'M([1-9][0-9]*)(?:-([1-9][0-9]*))?')
@@ -473,8 +475,7 @@ def parse(words: Sequence[str]) -> tuple[str, dict[str, str], list[str], list[tu
         fail('--notice requires --notify')
     if command == 'set' and '--notify' in options and '--status' not in options:
         fail('--notify requires --status')
-    if options['--kind'] not in ('spawn', 'status', 'report', 'request', 'note', 'progress',
-                                 'decision', 'decision-request', 'needs-decision', 'handoff', 'done'):
+    if options['--kind'] not in LOG_KINDS:
         fail('unknown log kind')
     if not re.fullmatch('[0-9]+', options['--log']):
         fail('--log must be a nonnegative integer')
@@ -486,8 +487,7 @@ def parse(words: Sequence[str]) -> tuple[str, dict[str, str], list[str], list[tu
             if not path.is_dir():
                 sys.exit(f'worktree directory not found: {path}')
             edits[i] = (key, valid(str(path.resolve()), '--worktree'))
-        if key == 'status' and val not in ('design', 'plan-ready', 'active', 'needs-decision',
-                                           'ready-to-push', 'done'):
+        if key == 'status' and val not in STATUSES:
             fail('unknown mission status')
     if len(args) != arity[command] and not (command == 'send' and len(args) == 1):
         fail('wrong number of mission arguments')

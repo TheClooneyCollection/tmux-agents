@@ -82,7 +82,7 @@ The following three commands are experimental. They have been tested with stub a
 
 - [Push delivery, peers, peek and status outside tmux with `tmux-agents run AGENT [ARGS...]`](docs/guides/mcp.md#run).
 - [Watch a running wrapper or take control with `tmux-agents attach [--input] NAME`](docs/guides/mcp.md#attach).
-- [MCP setup](docs/guides/mcp.md): Claude Code and Codex.
+- [MCP setup](docs/guides/mcp.md) for Claude Desktop, Claude Code and Codex.
 
 - [Guide](docs/guide.md): missions, messages, navigation and commands.
 - [Configuration](docs/reference/configuration/README.md): shortcuts, roles and Codex accounts.

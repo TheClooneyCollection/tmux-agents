@@ -40,7 +40,7 @@ def client(**env):
         assert raw('[]')['error']['code'] == -32600
         assert rpc('initialize', protocolVersion='2025-06-18')['result']['capabilities'] == {'tools': {}}
         print('{"jsonrpc":"2.0","method":"notifications/initialized"}', file=p.stdin)
-        assert {t['name'] for t in rpc('tools/list')['result']['tools']} == {'send','register','inbox','whoami'}
+        assert {t['name'] for t in rpc('tools/list')['result']['tools']} >= {'send', 'register', 'inbox', 'whoami'}
         assert rpc('unknown')['error']['code'] == -32601
         assert rpc('tools/call', name='bad')['error']['code'] == -32602
         try:
@@ -66,7 +66,10 @@ with client(TMUX_PANE='%0', TMUX_AGENTS_NAME='child') as wrong:
 with client(TMUX_AGENTS_NAME='missing') as stale:
     stale('whoami', True)
     stale('register', True, name='unused')
-with client(TMUX_PANE='%0') as main, client(TMUX_AGENTS_NAME='child') as child:
+with client(TMUX_AGENTS_NAME='child') as impostor:
+    impostor('whoami', True)
+with client(TMUX_PANE='%0', TMUX_AGENTS_ID='a000000000001') as main, client(
+        TMUX_PANE='%1', TMUX_AGENTS_ID='a000000000002', TMUX_AGENTS_NAME='child') as child:
     assert main('whoami')['name'] == 'main'
     assert child('whoami')['address'] == 'tmux:%1'
     mid = send(main, 'main', 'child', 'pane-only', 'notice')['id']

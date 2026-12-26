@@ -1,4 +1,4 @@
-# MCP for Claude Code and Codex / MCP 配置
+# MCP for Claude Desktop, Claude Code and Codex / MCP 配置
 
 > Experimental: tested with stub agents; behaviour may change.
 > 实验性功能，仅用模拟代理测试过，行为可能变化。
@@ -6,6 +6,32 @@
 Run `tmux-agents mcp` with Python 3.9+ on PATH. The client starts one stdio process per session. It only responds to calls. MCP-only sessions must poll for mail.
 
 确保 PATH 中有 Python 3.9 或更高版本。客户端为每个会话启动一个 `tmux-agents mcp` 标准输入输出进程。服务只响应调用，纯 MCP 会话需轮询收件箱。
+
+## Claude Desktop
+
+Merge this entry into `claude_desktop_config.json` and restart Desktop. Replace the absolute command path, socket and peer name. Desktop has a short PATH, so include the directories containing tmux and Python. Get the socket inside the target session with `tmux display-message -p '#{socket_path}'`. Omit TMUX and the peer list for an isolated client.
+
+将以下配置合并到 `claude_desktop_config.json` 后重启 Desktop。替换命令的绝对路径、套接字路径和对方名字。Desktop 的 PATH 较短，请包含 tmux 和 Python 所在的目录。在目标会话中运行 `tmux display-message -p '#{socket_path}'` 可查套接字路径。独立使用时可省略 TMUX 和连接名单。
+
+```json
+{
+  "mcpServers": {
+    "tmux-agents": {
+      "command": "/Users/me/.local/bin/tmux-agents",
+      "args": ["mcp"],
+      "env": {
+        "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+        "TMUX": "/path/to/socket,0,0",
+        "TMUX_AGENTS_MCP_PEERS": "main"
+      }
+    }
+  }
+}
+```
+
+Call `register` with `{"name":"desk"}` before notes, mail or writes. Desktop only pulls messages. Poll `inbox` for replies.
+
+读便签、收发消息或写任务前，先调用 `register` 并传入 `{"name":"desk"}`。Desktop 只支持主动拉取，请轮询 `inbox` 查看回复。
 
 ## Claude Code
 
@@ -35,8 +61,22 @@ Add this table to [Codex configuration](https://developers.openai.com/codex/mcp/
 [mcp_servers.tmux-agents]
 command = "tmux-agents"
 args = ["mcp"]
-env_vars = ["TMUX", "TMUX_PANE", "TMUX_AGENTS_NAME", "TMUX_AGENTS_SOCK", "TMUX_AGENTS_MCP_PEERS", "XDG_STATE_HOME"]
+env_vars = ["TMUX", "TMUX_PANE", "TMUX_AGENTS_ID", "TMUX_AGENTS_NAME", "TMUX_AGENTS_SOCK", "TMUX_AGENTS_MCP_PEERS", "TMUX_AGENTS_MCP_DISPATCH", "XDG_STATE_HOME"]
 ```
+
+## Board and missions / 看板与任务
+
+In a pane, the server checks `TMUX_AGENTS_ID` against the live pane on every call. Restart through `tmux-agents start claude` or `tmux-agents start codex` after an `untrusted_pane` error. A name alone cannot claim a pane. Outside tmux, a wrapper uses its registered name and Unix socket.
+
+在窗格中，每次调用都会核对 `TMUX_AGENTS_ID` 与当前窗格身份。遇到 `untrusted_pane` 时，用 `tmux-agents start claude` 或 `tmux-agents start codex` 重启。仅凭名字无法绑定窗格。tmux 外的包装器使用注册名和 Unix 套接字。
+
+- Anyone can call `board` with `{"project":"/path/to/repo","all":true}`, `mission` with `{"project":"/path/to/repo","id":"M1","log":5}` or `agent_status` with `{"name":"main"}`. All board and mission tools use the pane directory by default. Without a pane, supply a project directory on every call.
+- A bound caller can preview its own or a connected peer's screen with `agent_status` and `lines` from 1 to 20. Zero skips the preview. Read `notes` with `{"since":"2h","keep_unread":true}` to preserve the cursor. By default reading marks notes read.
+- Use `mission_add`, `mission_set`, `mission_log` and `mission_done` as the bound author. Review changes in the client approval prompt. Only set `TMUX_AGENTS_MCP_DISPATCH=1` before launch if you want `mission_send` to dispatch work, which can start panes and branches.
+
+- 无需登录即可用 `board` 查看看板、用 `mission` 查看任务和日志、用 `agent_status` 查看状态。参数示例见上文。看板和所有任务工具默认使用窗格当前目录。没有绑定窗格时，每次都要用 `project` 指定项目目录。
+- 绑定身份后，`agent_status` 的 `lines` 设为 1 至 20 可预览自己或已连接对方的屏幕，设为 0 跳过预览。读取 `notes` 默认标记已读。传入 `{"since":"2h","keep_unread":true}` 可查看最近两小时的便签并保留未读状态。
+- `mission_add`、`mission_set`、`mission_log` 和 `mission_done` 均以绑定身份写入，请在客户端确认操作。派发可能启动窗格并建立分支。如需启用 `mission_send`，启动服务前设置 `TMUX_AGENTS_MCP_DISPATCH=1`。
 
 ## Messaging / 收发消息
 

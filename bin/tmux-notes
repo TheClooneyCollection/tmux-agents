@@ -43,11 +43,7 @@ while [ "$#" -gt 0 ]; do
     --count) mode=count; shift ;;
     --since)
       [ "$#" -ge 2 ] || die '--since needs a duration such as 10m or 2h'
-      duration="$2"; amount="${duration%?}"
-      case "$amount" in ''|*[!0-9]*) die 'invalid --since duration' ;; esac
-      [ "${#amount}" -le 8 ] || die 'invalid --since duration'
-      case "$duration" in *m) scale=60 ;; *h) scale=3600 ;; *) die 'invalid --since duration' ;; esac
-      after=$(( $(date +%s) - 10#$amount * scale )); shift 2 ;;
+      after="$(notes_since "$2")"; shift 2 ;;
     -h|--help)
       echo 'usage: tmux-notes [--from ME] [--all] [--since 10m|2h] [--keep-unread] [--count]'
       exit 0 ;;
