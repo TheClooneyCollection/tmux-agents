@@ -132,6 +132,10 @@ def project_call(method, args, me):
     if not os.getenv('TMUX'):
         # The CLI helper limit query must never fall back to the default server.
         command = ['env', 'TMUX=' + str(core.state_root() / 'no-socket') + ',0,0', *command]
+    elif action == 'send':
+        # Mission dispatch invokes tmux-ask and tmux-spawn by name.
+        path = os.pathsep.join([str(HERE), *os.get_exec_path()])
+        command = ['env', 'PATH=' + path, *command]
     output = run(command, cwd)
     if action == 'set':
         changes = []

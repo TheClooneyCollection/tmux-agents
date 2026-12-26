@@ -12,6 +12,10 @@ for agent in claude codex; do
   printf '#!/bin/sh\necho STUB\nexec cat\n' >"$TMUX_SPAWN_BIN/$agent"
   chmod +x "$TMUX_SPAWN_BIN/$agent"
 done
+# A desktop MCP client may see a different installation on PATH.
+printf '#!/bin/sh\nexit 91\n' >"$tmp/tmux-ask"
+chmod +x "$tmp/tmux-ask"
+export PATH="$tmp:$PATH"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
