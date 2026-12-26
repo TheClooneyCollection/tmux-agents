@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The web board shows agents without missions in every layout and counts their requests in Needs you. Running skips idle agents and empty mission lanes.
+
 ## v3.0.1 (2026-12-26)
 
 `tmux-agents mcp`, `tmux-agents run` and `tmux-agents attach` remain **experimental**.

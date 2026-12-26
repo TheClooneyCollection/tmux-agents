@@ -7,9 +7,9 @@
 `127.0.0.1`, and defaults to port `8765`; port `0` chooses a free port and prints
 its URL. Scope controls select a project, Running or All projects independently
 of the **List**, **Lanes** and **Timeline** layout control. The project button opens
-an anchored picker (also on phones), listing projects with missions by needs-you
+an anchored picker (also on phones), listing projects with missions or agents by needs-you
 count, active count, then name. It marks where the board started and offers a
-filter when more than eight projects have missions. Empty and unknown projects
+filter when more than eight projects are listed. Empty and unknown projects
 have distinct messages with shortcuts to select another scope.
 
 ## Snapshot cache
@@ -44,8 +44,8 @@ Only user layout changes update the saved layout preference.
 ## Project selection
 
 Every JSON snapshot includes `start_project`, `project_index` entries with
-`project`, `active` and `needs_you` counts for projects with missions, and
-`projects_without_missions` for the picker footnote. Project requests select an
+`project`, `active` and `needs_you` counts for projects with missions or agents, and
+`projects_without_missions` for the number of omitted empty projects. Project requests select an
 exact known name from the full snapshot; names never become paths or subprocess
 arguments. Names must be nonempty, at most 200 characters and contain no control
 characters (otherwise HTTP 400). Unknown well-formed names return an empty list
@@ -56,7 +56,12 @@ system preference. Body text has at least 7:1 contrast in both themes.
 
 ## Layouts and dossiers
 
-Every layout starts with **Needs you**. Lanes group active/design missions under
+Every layout starts with **Needs you**, counting missions and unattached agents
+that need input. **Live agents** shows unattached agents and their children with
+status, even in projects that have never created a mission. Running shows only
+working agents and those with needs you, permission or message waiting status
+in this list. Agent-only projects skip the mission lanes and timeline.
+Lanes group active/design missions under
 Running, plan-ready/ready-to-push under Ready for you, and today's completions
 under Done today, shown as a compact checklist. List keeps one dense mission row
 with a status rail, status chip, named role avatars, single-line latest report

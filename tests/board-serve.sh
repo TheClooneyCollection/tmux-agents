@@ -657,11 +657,11 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
    assert not any(name in path for path in opened_paths),(name,opened_paths)
   # Counts agree with the page: explicit attention, decisions and nested crew.
   saved_data=json.loads(json.dumps(doc_data))
-  doc_data['projects']=[dict(project='counts',missions=[dict(id='M1',status='done',needs_you=True),dict(id='M2',status='needs-decision'),dict(id='M3',status='active',crew=[dict(status='needs you')]),dict(id='M4',status='active')],agents=[dict(children=[dict(board_mission='M4',status='needs you')])]),dict(project='empty',missions=[])]
+  doc_data['projects']=[dict(project='counts',missions=[dict(id='M1',status='done',needs_you=True),dict(id='M2',status='needs-decision'),dict(id='M3',status='active',crew=[dict(status='needs you')]),dict(id='M4',status='active')],agents=[dict(children=[dict(board_mission='M4',status='needs you')])]),dict(project='solo',missions=[],agents=[dict(children=[dict(status='needs you')])]),dict(project='empty',missions=[])]
   stub.write_text('#!/usr/bin/env python3\nimport sys\nprint('+repr(json.dumps(doc_data))+' if "--projects" in sys.argv else '+repr(json.dumps(dict(projects=[])))+')\n')
   for view in ('current','running','projects','project'):
    with urlopen(doc_base+'/board.json?'+urlencode(dict(view=view,project='counts'))) as response: data=json.load(response)
-   assert data['start_project']=='' and data['project_index']==[dict(project='counts',active=3,needs_you=4)],data
+   assert data['start_project']=='' and data['project_index']==[dict(project='counts',active=3,needs_you=4),dict(project='solo',active=0,needs_you=1)],data
    assert data['projects_without_missions']==1,data
   # A start project without a mission directory is absent from --projects; current keeps its own board.
   solo=dict(projects=[dict(project='solo',missions=[],agents=[])])

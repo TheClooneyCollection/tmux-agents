@@ -222,11 +222,13 @@ def walk(pane: str, agents: dict[str, Agent]) -> Iterator[str]:
         pane = agents[pane]['parent']
 
 
+def flatten(agents: list[Record]) -> Iterator[Record]:
+    for agent in agents:
+        yield agent
+        yield from flatten(agent.get('children', []))
+
+
 def mission_needs(m: Record, project: Record) -> bool:
-    def flatten(agents: list[Record]) -> Iterator[Record]:
-        for agent in agents:
-            yield agent
-            yield from flatten(agent.get('children', []))
     crew = m.get('crew')
     if not isinstance(crew, list):
         crew = [a for a in flatten(project.get('agents', [])) if a.get('board_mission') == m.get('id')]
@@ -249,9 +251,11 @@ def web_view(view: str, name: str, values: list[Record], taken: float, stale: bo
     data['start_project'] = next((p['project'] for p in current['projects']), '')
     data['project_index'] = [dict(project=p['project'],
         active=sum(m.get('status') != 'done' for m in p['missions']),
-        needs_you=sum(mission_needs(m, p) for m in p['missions']))
-        for p in projects['projects'] if p['missions']]
-    data['projects_without_missions'] = sum(not p['missions'] for p in projects['projects'])
+        needs_you=sum(mission_needs(m, p) for m in p['missions']) +
+        sum(a.get('status') == 'needs you' and not a.get('board_mission')
+            for a in flatten(p.get('agents', []))))
+        for p in projects['projects'] if p['missions'] or p.get('agents')]
+    data['projects_without_missions'] = len(projects['projects']) - len(data['project_index'])
     if view == 'project':
         data['view'] = view
         data['projects'] = [p for p in projects['projects'] if p['project'] == name]
@@ -565,6 +569,17 @@ def main() -> None:
     dirs = [current] if view in ('current', 'current-running') else [p for p in files(current.parent)
                                                if not p.name.startswith('.') and p.is_dir()]
     boards = [b for d in dirs if (b := snapshot.board(d, current.name, detailed))]
+    # A live project may never have created a mission directory. Keep pane
+    # labels out of filesystem lookups when adding these JSON-only boards.
+    if detailed and view in ('projects', 'running'):
+        # Children working in another directory already appear under their
+        # parent. Only roots establish a project without mission records.
+        roots = {p for p in snapshot.visible if snapshot.agents[p]['parent'] not in snapshot.visible}
+        missing = {snapshot.agents[p]['project'] for p in roots} - {d.name for d in dirs}
+        for name in sorted(missing):
+            included = {p for p in snapshot.visible if name in snapshot.placement[p]}
+            agents = snapshot.forest(included, {}, dict.fromkeys(included, ''), set(), {})
+            boards.append(dict(project=name, repo='', missions=[], agents=agents))
     selected = selection(boards)
     if detailed:
         output = json.dumps(dict(view=view, projects=boards), ensure_ascii=False, sort_keys=True, separators=(',', ':'))

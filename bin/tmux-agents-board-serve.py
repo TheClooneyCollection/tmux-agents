@@ -143,7 +143,31 @@ function card(m,p){
 function doneToday(m){const today=new Date();today.setHours(0,0,0,0);return m.status==='done'&&Number(m.done_time||m.updated)*1000>=today.getTime();}
 function selectedMissions(p){return p.missions.filter(m=>m.status!=='done'||document.querySelector('#all').checked||earlierProjects.has(p.project)||doneToday(m));}
 function missionList(ms,p){const list=node('div');for(const m of ms.filter(m=>m.status!=='done'))list.append(card(m,p));const today=ms.filter(doneToday);if(today.length){const rows=node('div');for(const m of today)rows.append(card(m,p));const group=fold('done:'+p.project,`Done today · ${today.length}`,rows);group.className='done-fold';list.append(group);}for(const m of ms.filter(m=>m.status==='done'&&!doneToday(m)))list.append(card(m,p));return list;}
-function attention(projects){const rows=projects.flatMap(p=>p.missions.filter(m=>needs(m,p)).map(m=>[p,m]));if(!rows.length)return node('div','Needs you · All clear','needs-clear');const block=node('section',undefined,'needs-block');block.append(node('h2',`Needs you · ${rows.length}`));for(const [p,m] of rows){const b=opener(p,m,undefined,'ask-button');b.append(node('span',`${p.project} / ${m.id} · ${m.title}`),node('strong',m.ask||'A decision is needed. Open the dossier for context.'));block.append(b);}return block;}
+function unassigned(items){
+ return items.flatMap(a=>{
+  if(a.board_mission)return [];
+  const children=unassigned(a.children||[]);
+  if(view==='running'&&!['working','needs you','permission','message waiting'].includes(a.status))return children;
+  return [{...a,children}];
+ });
+}
+function attention(projects){
+ const rows=[];
+ for(const p of projects){
+  for(const m of p.missions.filter(m=>needs(m,p))){
+   const b=opener(p,m,undefined,'ask-button');
+   b.append(node('span',`${p.project} / ${m.id} · ${m.title}`),node('strong',m.ask||'A decision is needed. Open the dossier for context.'));
+   rows.push(b);
+  }
+  for(const a of flatten(p.unassigned).filter(a=>a.status==='needs you')){
+   const row=node('div',undefined,'ask-button');
+   row.append(node('span',`${p.project} / ${a.name}`),node('strong',a.activity&&a.activity!=='-'?a.activity:'Needs you'));
+   rows.push(row);
+  }
+ }
+ if(!rows.length)return node('div','Needs you · All clear','needs-clear');
+ const block=node('section',undefined,'needs-block');block.append(node('h2',`Needs you · ${rows.length}`),...rows);return block;
+}
 function timeline(ms,p){
  const box=node('div',undefined,'timeline'),rows=new Map();
  for(const m of ms)for(const a of visibleCrew(m,p)){if(!rows.has(a.name))rows.set(a.name,[]);rows.get(a.name).push({m,a});}
@@ -159,14 +183,17 @@ function timeline(ms,p){
  if(!rows.size)box.append(node('p','No participant activity in this scope.','empty'));box.append(node('p','Last hour · Bars: first to latest activity · Hatched end: working · Diamonds: decisions · Dots: reports · Rings: needs you','timeline-legend'));return box;
 }
 function render(data){
- const content=document.createDocumentFragment();if(view==='project'&&!data.projects.some(p=>p.missions.length)){content.append(projectEmpty(data.known!==false));board.replaceChildren(content);return;}content.append(attention(data.projects));let first=true;
- for(const p of data.projects){if(!first)content.append(node('hr'));first=false;const section=node('section'),ms=selectedMissions(p),heading=node('div',undefined,'project-head');heading.append(node('h2',p.project),node('span',`${ms.length} missions`,'meta'));section.append(heading);
-  if(mode==='lanes'){const lanes=node('div',undefined,'lanes');for(const [id,title,test] of [['needs','Needs you',m=>needs(m,p)],['running','Running',m=>!needs(m,p)&&['active','design'].includes(m.status)],['ready','Ready for you',m=>!needs(m,p)&&['plan-ready','ready-to-push'].includes(m.status)],['done',document.querySelector('#all').checked?'Done':'Done today',m=>!needs(m,p)&&m.status==='done']]){const lane=node('div',undefined,'lane lane-'+id),items=ms.filter(test);if(!items.length)lane.className+=' lane-empty';lane.append(node('h3',`${title} · ${items.length}`));for(const m of items)lane.append(card(m,p));if(!items.length)lane.append(node('p',id==='needs'?'Nothing needs you right now':'Nothing here','empty'));lanes.append(lane);}section.append(lanes);}
-  else{if(mode==='timeline')section.append(timeline(ms,p));section.append(missionList(ms,p));}
-  const earlier=p.missions.filter(m=>m.status==='done'&&!doneToday(m)).length;if(earlier&&!document.querySelector('#all').checked){const toggle=node('button',`${earlierProjects.has(p.project)?'−':'+'} ${earlier} earlier done`,'earlier-toggle');toggle.addEventListener('click',()=>{if(earlierProjects.has(p.project))earlierProjects.delete(p.project);else earlierProjects.add(p.project);redraw();});section.append(toggle);}if(!p.missions.length)section.append(node('p','No missions in this view.','empty'));
-  const unattached=(p.agents||[]).filter(a=>!a.board_mission);if(unattached.length){section.append(node('h3','Live agents'),agents(unattached));}content.append(section);
+ const projects=data.projects.map(p=>({...p,unassigned:unassigned(p.agents||[])}))
+  .filter(p=>view!=='running'||p.missions.length||p.unassigned.length);
+ const content=document.createDocumentFragment();if(view==='project'&&!projects.some(p=>p.missions.length||p.unassigned.length)){content.append(projectEmpty(data.known!==false));board.replaceChildren(content);return;}content.append(attention(projects));let first=true;
+ for(const p of projects){if(!first)content.append(node('hr'));first=false;const section=node('section'),ms=selectedMissions(p),heading=node('div',undefined,'project-head');heading.append(node('h2',p.project),node('span',`${ms.length} missions`,'meta'));section.append(heading);
+  if(p.unassigned.length)section.append(node('h3','Live agents'),agents(p.unassigned));
+  if(ms.length&&mode==='lanes'){const lanes=node('div',undefined,'lanes');for(const [id,title,test] of [['needs','Needs you',m=>needs(m,p)],['running','Running',m=>!needs(m,p)&&['active','design'].includes(m.status)],['ready','Ready for you',m=>!needs(m,p)&&['plan-ready','ready-to-push'].includes(m.status)],['done',document.querySelector('#all').checked?'Done':'Done today',m=>!needs(m,p)&&m.status==='done']]){const lane=node('div',undefined,'lane lane-'+id),items=ms.filter(test);if(!items.length)lane.className+=' lane-empty';lane.append(node('h3',`${title} · ${items.length}`));for(const m of items)lane.append(card(m,p));if(!items.length)lane.append(node('p',id==='needs'?'Nothing needs you right now':'Nothing here','empty'));lanes.append(lane);}section.append(lanes);}
+  else if(ms.length){if(mode==='timeline')section.append(timeline(ms,p));section.append(missionList(ms,p));}
+  const earlier=p.missions.filter(m=>m.status==='done'&&!doneToday(m)).length;if(earlier&&!document.querySelector('#all').checked){const toggle=node('button',`${earlierProjects.has(p.project)?'−':'+'} ${earlier} earlier done`,'earlier-toggle');toggle.addEventListener('click',()=>{if(earlierProjects.has(p.project))earlierProjects.delete(p.project);else earlierProjects.add(p.project);redraw();});section.append(toggle);}if(!p.missions.length&&!p.unassigned.length)section.append(node('p','No missions in this view.','empty'));
+  content.append(section);
  }
- if(!data.projects.length)content.append(node('p',data.view==='running'?'Nothing running right now':'No project records yet','empty'));board.replaceChildren(content);
+ if(!projects.length)content.append(node('p',data.view==='running'?'Nothing running right now':'No project records yet','empty'));board.replaceChildren(content);
 }
 function dossierContent(p,m){
  const box=node('div');const title=node('h2',m.title);title.id='dossier-title';box.append(title,node('span',`${p.project} / ${m.id}`,'meta'));

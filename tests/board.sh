@@ -482,6 +482,10 @@ import json, subprocess, sys
 from pathlib import Path
 cli, tmp = sys.argv[1], Path(sys.argv[2])
 root=tmp/'state/tmux-agents/missions'
+for scope in ('--projects','--running'):
+ data=json.loads(subprocess.check_output([cli,'board','--json',scope]))
+ solo=next(p for p in data['projects'] if p['project']=='other')
+ assert not solo['missions'] and solo['agents'][0]['name']=='codex-other-outside',solo
 other=root/'other'; other.mkdir()
 (other/'M1.mission').write_text('id=M1\ntitle=Other <task> 汉字\nowner=codex-other-outside\nstatus=active\ncreated=1\nupdated=2\n')
 (root/'project/M3.log').write_text('1\tauthor\tprogress\tFirst history\n2\tauthor\tdecision\tLatest 汉字\n')
