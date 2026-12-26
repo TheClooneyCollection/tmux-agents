@@ -1628,7 +1628,7 @@ chain_roles_print() {
 }
 
 # Read once, before role resolution can override individual rows. Only
-# managed Codex panes have this snapshot. Raw wrappers keep their own env.
+# Codex commands need this isolation. Claude runs with its own role environment.
 load_codex_preferences() {
   [ "${TMUX_AGENTS_PINNED:-}" = 1 ] && [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] || return 0
   [ "${_codex_preferences_loaded:-}" != 1 ] || return 0
@@ -1637,7 +1637,14 @@ load_codex_preferences() {
   aid="$(pane_agent_id "$TMUX_PANE")" || return 0
   valid_agent_id "$aid" || return 0
   snapshot="$(record_get "$aid" codex_preferences)"
-  [ -n "$snapshot" ] || return 0
+  if [ -z "$snapshot" ]; then
+    [ "$(record_get "$aid" kind)" != claude ] || return 0
+    # A pinned legacy Codex must not borrow a shared daemon's role rows.
+    for role in "${CHAIN_ENV_ROLES[@]}"; do
+      unset "TMUX_AGENTS_CHAIN_$role" "TMUX_AGENTS_CHAIN_${role}_ARGS"
+    done
+    return 0
+  fi
   for role in "${CHAIN_ENV_ROLES[@]}"; do
     keys+=("TMUX_AGENTS_CHAIN_$role" "TMUX_AGENTS_CHAIN_${role}_ARGS")
   done
@@ -1859,6 +1866,12 @@ build_agent_command() {
   # A new Claude gets the session id we recorded; --resume reopens one.
   case "$agent" in
     claude)
+      # A resumed record may previously have launched Codex.
+      local claude_id
+      if [ -n "${TMUX_PANE:-}" ]; then
+        claude_id="$(pane_agent_id "$TMUX_PANE")"
+        if valid_agent_id "$claude_id"; then record_set "$claude_id" codex_preferences ""; fi
+      fi
       # Permission hooks feed the chip: an agent waiting for approval can't
       # report anything itself. Claude runs hooks in its own process, so its
       # commands can carry the pane id. Any tool event proves a permission
@@ -1906,6 +1919,9 @@ for key, raw in zip(("TMUX_PANE", "TMUX", "TMUX_AGENTS_CODEX_HOMES"), sys.argv[1
       if [ -n "$notify_id" ]; then
         codex_notify=(-c "notify=[\"$here/tmux-agent-report\",\"--agent-id\",\"$notify_id\",\"--codex-notify\"]")
       fi
+      # The TUI can start a daemon shared by unwrapped callers. Only the
+      # per-session policy may mark its commands as pinned.
+      unset TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_KIND
       agent_command=(codex)
       [ "$mode" != resume ] || agent_command+=(resume)
       [ "$sub_auto" != on ] || agent_command+=(-c 'approvals_reviewer="auto_review"')

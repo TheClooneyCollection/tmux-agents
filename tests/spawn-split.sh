@@ -9,7 +9,7 @@ mkdir -p "$tmp/bin"
 for a in claude codex; do
   # Expanded by the child shell, Perl, or generated script, not this shell.
   # shellcheck disable=SC2016
-  printf '#!/bin/sh\necho "FAKE %s $*"\necho "DEPTH=$TMUX_AGENTS_DEPTH HOMES=$TMUX_AGENTS_CODEX_HOMES"\nexec cat\n' "$a" > "$tmp/bin/$a"
+  printf '#!/bin/sh\necho "FAKE %s $*"\necho "DEPTH=${TMUX_AGENTS_DEPTH-unset} HOMES=$TMUX_AGENTS_CODEX_HOMES"\nexec cat\n' "$a" > "$tmp/bin/$a"
   chmod +x "$tmp/bin/$a"
 done
 unset TMUX_AGENTS_SUB_EXIT
@@ -79,10 +79,10 @@ check 'record keeps secondary as owner' grep -qx "parent=$(info "$secondary" @ag
 # Wait for the stub's startup output without depending on a fixed startup delay.
 for ((i=0; i<50; i++)); do
   tmux capture-pane -p -J -t "$worker" -S -100 >"$tmp/screen"
-  if grep -q 'DEPTH=1 HOMES=' "$tmp/screen"; then break; fi
+  if grep -q 'DEPTH=unset HOMES=' "$tmp/screen"; then break; fi
   sleep 0.1
 done
-check 'depth and profiles reach the split process' grep -q "DEPTH=1 HOMES=extra=$tmp/codex-home" "$tmp/screen"
+check 'Codex split gets profiles without daemon depth' grep -q "DEPTH=unset HOMES=extra=$tmp/codex-home" "$tmp/screen"
 check 'split uses the caller directory' test "$(info "$worker" pane_current_path)" = "$(info %0 pane_current_path)"
 check 'worker starts without a task' test "$(grep -c 'build the parser\|\[request from' "$tmp/screen" || true)" = 0
 "$B/tmux-agents" --list | tr '\0' '\n' >"$tmp/list"

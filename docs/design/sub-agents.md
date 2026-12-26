@@ -8,7 +8,7 @@ User settings below also have `@tmux_agents_*` options; environment overrides wi
 
 ## Spawning
 
-1. **Refuse if too deep.** The caller’s recorded depth must be below `TMUX_AGENTS_MAX_DEPTH` (default 2). A pinned caller cannot switch records with `--from`. A pinned child with a parent and missing depth fails closed. Unrecorded shells fall back to `TMUX_AGENTS_DEPTH` (default 0). An ordinary child gets the caller's depth + 1 through the window or split command's `-e`, so a top-level agent can spawn children, and they can spawn grandchildren, which can't spawn further.
+1. **Refuse if too deep.** The caller's recorded depth must be below `TMUX_AGENTS_MAX_DEPTH` (default 2). A pinned caller cannot switch records with `--from`. A pinned child with a parent and missing depth fails closed. Unrecorded shells and legacy records without a parent marker or saved depth fall back to `TMUX_AGENTS_DEPTH` (default 0), which can belong to a different daemon client. An ordinary child gets the caller's depth + 1 through the window or split command's `-e`, so a top-level agent can spawn children, and they can spawn grandchildren, which can't spawn further.
 2. **Pick the agent kind.** An explicit `claude`, `codex` or Codex profile wins. Profiles are extra Codex accounts in `TMUX_AGENTS_CODEX_HOMES` (`name=CODEX_HOME ...`). Otherwise, in order:
    - the caller's recorded kind, including the exact Codex profile;
    - `TMUX_AGENTS_KIND` for unrecorded callers such as direct Codex wrappers;

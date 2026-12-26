@@ -42,6 +42,7 @@ trap cleanup EXIT
 python3 - "$here" "$tmp" <<'PY'
 import os
 import pty
+import shlex
 import shutil
 from pathlib import Path
 import subprocess
@@ -117,6 +118,11 @@ assert second_result.stdout == second + '\n'
 assert (tmp / (second + '.identity')).read_text().splitlines() == ['unset', '1', '0', 'claude']
 assert tmux('display', '-p', '-t', second, '#{window_active}') == '1'
 command = tmux('display', '-p', '-t', second, '#{pane_start_command}')
+words = shlex.split(command)
+if len(words) == 1:
+    words = shlex.split(words[0])
+for marker in ("CLAUDECODE", "TMUX_AGENTS_PINNED", "TMUX_AGENTS_DEPTH", "TMUX_AGENTS_KIND"):
+    assert any(pair == ("-u", marker) for pair in zip(words, words[1:])), command
 assert not any(value in command for value in ['parent-claude', 'parent-pin', 'parent-depth', 'parent-kind'])
 assert set(tmux('list-panes', '-s', '-t', '=' + session, '-F', '#{pane_id}').splitlines()) == {first, second}
 print('ok    existing project session is reused with a fresh focused window')
