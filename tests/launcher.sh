@@ -11,6 +11,7 @@ mkdir -p "$tmp/bin"
 for a in claude codex; do
   cat > "$tmp/bin/$a" <<'STUB'
 #!/usr/bin/env bash
+printf '%s\n' "${CLAUDECODE-unset}" > "$TEST_LOG/$TMUX_PANE.claudecode"
 printf 'FAKE %s\n' "${0##*/}"
 printf '%s\0' "$@" > "$TEST_LOG/$TMUX_PANE.args"
 printf '%s\n' "${CODEX_HOME:-}" > "$TEST_LOG/$TMUX_PANE.home"
@@ -55,13 +56,14 @@ info() { tmux display -p -t "$1" "#{@$2}"; }
 # The test server uses /bin/sh (dash on Linux), so Bash %q is not portable.
 cmd="$(python3 - "$B/tmux-agents-start" <<'PYARGV'
 import shlex, sys
-print(shlex.join(['env', 'TMUX_AGENTS_NAME_FORMAT=exact', sys.argv[1],
+print(shlex.join(['env', 'CLAUDECODE=parent', 'TMUX_AGENTS_NAME_FORMAT=exact', sys.argv[1],
                   'claude', '--name', 'exactness', '--', 'space here', '',
                   'quote" $value; *', 'line\nbreak']))
 PYARGV
 )"
 new="$(tmux new-window -d -P -F '#{pane_id}' -c "$tmp" "$cmd; echo SHELL_RETURN; exec cat")"
 wait_file "$tmp/$new.init"
+check 'nested Claude starts without parent marker' test "$(cat "$tmp/$new.claudecode")" = unset
 check 'current pane preserves genuine user name-format environment' test "$(cat "$tmp/$new.name-format")" = exact
 check 'current pane has no internal name marker' test "$(cat "$tmp/$new.name-marker")" = unset
 check 'stub reports its marker' bash -c 'tmux capture-pane -p -t "$1" | grep -q "FAKE claude"' _ "$new"
@@ -191,6 +193,38 @@ tmux set-option -gu @tmux_agents_codex_homes
 check 'profile CODEX_HOME' test "$(cat "$tmp/$pane.home")" = "$tmp/profile"
 check 'profile independent parent' test -z "$(info "$pane" parent)"
 check 'profile independent peers' test -z "$(info "$pane" peers)"
+# Replay the stub's policy over an unrelated command process.
+"$B/tmux-spawn" codex --from "$profile_name" --exact --name pin-child </dev/null >/dev/null
+child="$(find_pane pin-child)"
+wait_file "$tmp/$child.init"
+python3 - "$B" "$tmp" "$pane" "$profile_name" "$child" <<'PINS'
+import json, os, subprocess, sys
+from pathlib import Path
+bin_dir, root, parent, name, child = sys.argv[1:]
+for pane, expected in [(parent, name), (child, "pin-child")]:
+    args = (Path(root) / (pane + ".args")).read_bytes().split(b"\0")
+    env = dict(os.environ, TMUX_PANE="%0", TMUX="/missing,0,0", TMUX_AGENTS_DEPTH="0", TMUX_AGENTS_PINNED="")
+    for arg in args:
+        if arg.startswith(b"shell_environment_policy.set."):
+            key, value = arg.decode().split("=", 1)
+            env[key.split(".")[-1]] = json.loads(value)
+    assert env["TMUX"].split(",")[0] == os.environ["TMUX"].split(",")[0]
+    assert env["TMUX_AGENTS_PINNED"] == "1"
+    assert subprocess.check_output([bin_dir + "/tmux-peers", "--me"], env=env, text=True).strip() == expected
+env["TMUX_AGENTS_MAX_DEPTH"] = "1"
+result = subprocess.run([bin_dir + "/tmux-spawn", "codex", "--name", "blocked"],
+                        env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+assert result.returncode and "depth limit" in result.stderr, result
+result = subprocess.run([bin_dir + "/tmux-spawn", "codex", "--from", name],
+                        env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+assert result.returncode and "pinned pane" in result.stderr, result
+PINS
+record_set "$(pane_agent_id "$child")" depth ""
+if TMUX_PANE="$child" TMUX_AGENTS_PINNED=1 TMUX_AGENTS_DEPTH=0 "$B/tmux-spawn" codex --name missing-depth </dev/null 2>"$tmp/depth-error"; then
+  check 'missing depth cannot bypass limit' false
+fi
+check 'missing depth fails closed for pinned child' grep -Fq 'cannot verify' "$tmp/depth-error"
+"$B/tmux-dismiss" --from "$profile_name" pin-child >/dev/null
 python3 - "$tmp/$pane.args" "$pane" <<'PY'
 import sys,json
 args=open(sys.argv[1],'rb').read().split(b'\0')[:-1]
@@ -201,7 +235,7 @@ assert notify[2].startswith('a') and len(notify[2])==13
 assert not any(b'approvals_reviewer' in a for a in args)
 assert any(b'notify=[' in a for a in args)
 assert ('shell_environment_policy.set.TMUX_PANE="'+sys.argv[2]+'"').encode() in args
-assert b'shell_environment_policy.set.TMUX_AGENTS_KIND="extra"' in args
+assert sum(a.startswith(b"shell_environment_policy.set.") for a in args) == 4
 assert args[-2:]==[b'--resume',b'thread with spaces']
 PY
 check 'Codex pins, notify, passthrough and default approvals' test "$?" = 0
@@ -284,8 +318,8 @@ for chain_codex in "$chain_a" "$chain_b"; do
   check 'Codex main starts clock' test -n "$(info "$chain_codex" turn_start)"
 done
 check 'profile main retains quoted CODEX_HOME' test "$(cat "$tmp/$chain_a.home")" = "$home_a"
-python3 - "$tmp" "$chain_a" "$chain_b" "$map_a" "$map_b" <<'PYTEST'
-import json, subprocess, sys
+python3 - "$tmp" "$chain_a" "$chain_b" "$map_a" "$map_b" "$B" <<'PYTEST'
+import json, os, subprocess, sys
 from pathlib import Path
 root=Path(sys.argv[1])
 for pane, main, secondary, worker, homes in [
@@ -302,8 +336,14 @@ for pane, main, secondary, worker, homes in [
         if arg.startswith(b'shell_environment_policy.set.'):
             key,value=arg.decode().split('=',1)
             pins[key.removeprefix('shell_environment_policy.set.')]=json.loads(value)
-    for key,value in expected.items():
-        assert pins.get(key)==value, (pane,key,pins.get(key),value)
+    assert set(pins) == {"TMUX", "TMUX_PANE", "TMUX_AGENTS_PINNED", "TMUX_AGENTS_CODEX_HOMES"}, pins
+    assert pins["TMUX_AGENTS_CODEX_HOMES"] == homes
+    daemon = dict(os.environ, TMUX_PANE="%0", TMUX_AGENTS_CHAIN_WORKER="foreign",
+                  TMUX_AGENTS_CHAIN_WORKER_ARGS="foreign", TMUX_AGENTS_CODEX_HOMES="foreign=/missing")
+    daemon.update(pins)
+    actual = subprocess.check_output([sys.argv[6]+"/tmux-agents", "chain-config", "worker"],
+                                     env=daemon, text=True).strip()
+    assert actual == worker, (actual, worker)
     assert not any(b'approvals_reviewer' in a for a in args)
     prompt=args[-1].decode().lower()
     assert all(role in prompt for role in ['main', 'designer', 'interface', 'worker', 'reviewer', 'runner', 'researcher'])
@@ -341,6 +381,11 @@ check 'exited chain clears role from returned shell' test -z "$(info "$chain_b" 
 tmux set -gu @tmux_agents_chain_worker
 tmux set-environment -gu TMUX_AGENTS_CHAIN_WORKER
 tmux set-environment -g TMUX_AGENTS_CODEX_HOMES "$TMUX_AGENTS_CODEX_HOMES"
+# A failed encoder must never produce an unpinned launch.
+if (here="$B"; python3() { return 1; }; build_agent_command codex start) 2>"$tmp/encoder-error"; then
+  check 'failed encoder stops launch' false
+fi
+check 'failed encoder reports cause' grep -Fq 'cannot encode Codex environment' "$tmp/encoder-error"
 # Shared builder keeps spawn auto mode and resume semantics.
 (
   here="$B"
@@ -365,7 +410,7 @@ check 'shared builder preserves spawn auto and resume' test "$?" = 0
 # Agent arguments after -- remain opaque, including removed launcher options.
 cmd="$(python3 - "$B/tmux-agents-start" <<'PYARGV'
 import shlex, sys
-print(shlex.join(['env', 'TMUX_AGENTS_NAME_FORMAT=exact', sys.argv[1],
+print(shlex.join(['env', 'CLAUDECODE=parent', 'TMUX_AGENTS_NAME_FORMAT=exact', sys.argv[1],
                   'codex', '--name', 'literal-label', '--',
                   "quote' and $d; *", '', 'two\nlines', '--split', 'below']))
 PYARGV

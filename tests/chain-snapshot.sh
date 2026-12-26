@@ -178,20 +178,15 @@ retained="$(pane_of codex-project-retained)"
 check 'helper follows launch snapshot' wait_ready "$retained"
 check 'helper retains launch args' suffix_is "$retained" --model snapshot-reviewer
 check 'helper resolution reports chain' grep -Fxq 'role=reviewer agent=codex args="--model snapshot-reviewer" source=chain' "$tmp/spawn"
-python3 - "$(args_file "$retained")" <<'CHECK'
-import json, pathlib, sys
-args=pathlib.Path(sys.argv[1]).read_bytes().split(b'\0')[:-1]
-pins={}
-for arg in args:
-    if arg.startswith(b'shell_environment_policy.set.'):
-        key,value=arg.decode().split('=',1)
-        pins[key.removeprefix('shell_environment_policy.set.')]=json.loads(value)
+python3 - "$(record_get "$(pane_agent_id "$retained")" codex_preferences)" <<'CHECK'
+import json, sys
+pins=json.loads(sys.argv[1])
 for role in ['MAIN','DESIGNER','SECONDARY','WORKER','REVIEWER','RUNNER','RESEARCHER']:
     assert 'TMUX_AGENTS_CHAIN_'+role in pins, (role,pins)
     assert 'TMUX_AGENTS_CHAIN_'+role+'_ARGS' in pins, (role,pins)
 assert pins['TMUX_AGENTS_CHAIN_REVIEWER_ARGS']=='--model snapshot-reviewer', pins
 CHECK
-check 'Codex pins every role and args' test "$?" = 0
+check 'Codex records every role and args' test "$?" = 0
 
 # Returned shells restore presence and literal values for all added env keys.
 export TMUX_AGENTS_CHAIN_DESIGNER_ARGS=''
@@ -369,12 +364,13 @@ for row in main designer interface worker reviewer runner researcher; do
   check "B $row agent forwarded" grep -Fxq "$env_key=extra" "$SPAWN_ARGS_LOG/${second#%}.env"
   check "B $row args forwarded including empty" grep -Fxq "${env_key}_ARGS=$expected" "$SPAWN_ARGS_LOG/${second#%}.env"
 done
-check 'B mapping and empty argv reach Codex pins' python3 - "$(args_file "$second")" "$tmp/account-b" <<'PYTEST'
-import json, pathlib, sys
-args = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[:-1]
-pins = dict(a.decode().split("=", 1) for a in args if a.startswith(b"shell_environment_policy.set."))
-assert json.loads(pins["shell_environment_policy.set.TMUX_AGENTS_CHAIN_RUNNER_ARGS"]) == "", pins
-assert json.loads(pins["shell_environment_policy.set.TMUX_AGENTS_CODEX_HOMES"]) == "extra=" + sys.argv[2], pins
+check 'B mapping and empty argv reach Codex record' python3 - "$(record_get "$second_id" codex_preferences)" "$tmp/account-b" "$(args_file "$second")" <<'PYTEST'
+import json, sys
+prefs = json.loads(sys.argv[1])
+assert prefs["TMUX_AGENTS_CHAIN_RUNNER_ARGS"] == "", prefs
+with open(sys.argv[3], "rb") as f:
+    args = f.read().split(b"\0")
+assert ("shell_environment_policy.set.TMUX_AGENTS_CODEX_HOMES=" + json.dumps("extra=" + sys.argv[2])).encode() in args
 PYTEST
 # Explicitly selecting the current row can use its newly frozen account mapping.
 for position in leading after-role; do

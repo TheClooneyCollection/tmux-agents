@@ -1562,6 +1562,7 @@ chain_options_parse() {
 
 # Resolve all roles, or the supplied roles, before printing any results.
 chain_roles_resolve() {
+  load_codex_preferences
   local role value source env_key args_key override default args default_args
   resolve_codex_homes codex_homes
   if [ "$#" = 0 ] || { [ "$#" = 1 ] && [ -z "$1" ]; }; then set -- "${CHAIN_ROLES[@]}"; fi
@@ -1623,6 +1624,37 @@ chain_roles_print() {
       if [ "$sources" = 1 ]; then printf '\t%s' "${!source}"; fi
       printf '\n'
     fi
+  done
+}
+
+# Read once, before role resolution can override individual rows. Only
+# managed Codex panes have this snapshot. Raw wrappers keep their own env.
+load_codex_preferences() {
+  [ "${TMUX_AGENTS_PINNED:-}" = 1 ] && [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] || return 0
+  [ "${_codex_preferences_loaded:-}" != 1 ] || return 0
+  _codex_preferences_loaded=1
+  local aid snapshot role key value i=0 keys=() values=()
+  aid="$(pane_agent_id "$TMUX_PANE")" || return 0
+  valid_agent_id "$aid" || return 0
+  snapshot="$(record_get "$aid" codex_preferences)"
+  [ -n "$snapshot" ] || return 0
+  for role in "${CHAIN_ENV_ROLES[@]}"; do
+    keys+=("TMUX_AGENTS_CHAIN_$role" "TMUX_AGENTS_CHAIN_${role}_ARGS")
+  done
+  # Only export fixed keys. Distinguish absent arguments from explicit empty.
+  while IFS= read -r -d '' value; do values+=("$value"); done < <(
+    python3 -S -c '
+import json, sys
+prefs = json.loads(sys.argv[1])
+for key in sys.argv[2:]:
+    sys.stdout.write(("=" + prefs[key] if key in prefs else "") + "\0")
+' "$snapshot" "${keys[@]}"
+  )
+  [ "${#values[@]}" = "${#keys[@]}" ] || die "invalid Codex launch preferences"
+  for key in "${keys[@]}"; do
+    value="${values[$i]}"
+    if [ -n "$value" ]; then export "$key=${value#=}"; else unset "$key"; fi
+    i=$((i + 1))
   done
 }
 
@@ -1802,58 +1834,40 @@ build_agent_command() {
   fi
   # Codex runs commands in a shared app-server daemon that keeps the env of
   # whichever pane started it; pin this pane's identity for its commands.
-  # Pin absent overrides too: a shared daemon must not lend another chain
-  # its preferences. Do not promote role option/default values into env.
+  # Snapshot explicit overrides without promoting option/default values.
   local role key
-  local chain_pins=()
+  local preferences=()
   for role in "${CHAIN_ENV_ROLES[@]}"; do
     key="TMUX_AGENTS_CHAIN_$role"
     export "$key=${!key:-}"
-    chain_pins+=("$key" "${!key}")
+    preferences+=("$key" "${!key}")
     key="${key}_ARGS"
     # Preserve absence: a role-only override still resolves option/default args.
     if [ "${!key+x}" = x ]; then
       export "${key?}"
-      chain_pins+=("$key" "${!key}")
+      preferences+=("$key" "${!key}")
     fi
   done
   export TMUX_AGENTS_CODEX_HOMES="${codex_homes:-}"
-  local pin
-  while IFS= read -r -d '' pin; do
-    codex_env+=(-c "$pin")
-  done < <(/usr/bin/perl -MJSON::PP -MEncode -e '
-    while (@ARGV) {
-      my ($key, $value) = splice(@ARGV, 0, 2);
-      print "shell_environment_policy.set.$key=", encode_json(Encode::decode("UTF-8", $value)), "\0";
-    }
-  ' TMUX_PANE "${TMUX_PANE:-}" TMUX "${TMUX:-}" \
-    TMUX_AGENTS_DEPTH "${TMUX_AGENTS_DEPTH:-0}" TMUX_AGENTS_PINNED 1 \
-    TMUX_AGENTS_KIND "$agent" "${chain_pins[@]}" \
-    TMUX_AGENTS_CODEX_HOMES "$TMUX_AGENTS_CODEX_HOMES")
   # Only sub agents consume the auto-mode preference; top-level starts keep
   # agent defaults. Read here so tmux options also resolve inside the child.
   if [ "$launch_mode" = spawn ]; then
     settings_get sub_auto TMUX_AGENTS_SUB_AUTO @tmux_agents_sub_auto on
   fi
-  # Permission hooks feed the chip: an agent waiting for approval can't
-  # report anything itself. Claude runs hooks in its own process, so its
-  # commands can carry the pane id. Any tool event proves a permission
-  # dialog closed (a denial fires no PostToolUse); StopFailure replaces Stop
-  # when an API error ends the turn. An MCP elicitation dialog asks the user
-  # like AskUserQuestion; ElicitationResult or its completion notice clears
-  # it. Each notification has one type, so its matcher groups never race.
-  report="'$here/tmux-agent-report' --pane '${TMUX_PANE:-}'"
-  claude_hooks="$(printf '{"hooks":{"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"%s --perm on"}]},{"matcher":"elicitation_dialog|elicitation_url_dialog","hooks":[{"type":"command","command":"%s --asking"}]},{"matcher":"elicitation_complete|elicitation_response","hooks":[{"type":"command","command":"%s --tool-end"}]}],"ElicitationResult":[{"hooks":[{"type":"command","command":"%s --tool-end"}]}],"PreToolUse":[{"hooks":[{"type":"command","command":"%s --tool-start"}]}],"PostToolUse":[{"hooks":[{"type":"command","command":"%s --tool-end"}]}],"PostToolUseFailure":[{"hooks":[{"type":"command","command":"%s --tool-end"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"%s --turn-start"}]}],"Stop":[{"hooks":[{"type":"command","command":"%s --turn-end"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"%s --turn-end"}]}]}}' "$report" "$report" "$report" "$report" "$report" "$report" "$report" "$report" "$report" "$report")"
-  # Codex says when a turn ends through notify (not a hook, so no trust
-  # prompt); tmux-agent-report finds the pane from the turn's messages.
-  codex_notify=(-c "notify=[\"$here/tmux-agent-report\",\"--codex-notify\"]")
-  notify_id="$(pane_agent_id "${TMUX_PANE:-}")"
-  if [ -n "$notify_id" ]; then
-    codex_notify=(-c "notify=[\"$here/tmux-agent-report\",\"--agent-id\",\"$notify_id\",\"--codex-notify\"]")
-  fi
+  # A new process must not inherit a parent Claude session marker.
+  unset CLAUDECODE
   # A new Claude gets the session id we recorded; --resume reopens one.
   case "$agent" in
     claude)
+      # Permission hooks feed the chip: an agent waiting for approval can't
+      # report anything itself. Claude runs hooks in its own process, so its
+      # commands can carry the pane id. Any tool event proves a permission
+      # dialog closed (a denial fires no PostToolUse); StopFailure replaces Stop
+      # when an API error ends the turn. An MCP elicitation dialog asks the user
+      # like AskUserQuestion; ElicitationResult or its completion notice clears
+      # it. Each notification has one type, so its matcher groups never race.
+      report="'$here/tmux-agent-report' --pane '${TMUX_PANE:-}'"
+      claude_hooks="$(printf '{"hooks":{"Notification":[{"matcher":"permission_prompt","hooks":[{"type":"command","command":"%s --perm on"}]},{"matcher":"elicitation_dialog|elicitation_url_dialog","hooks":[{"type":"command","command":"%s --asking"}]},{"matcher":"elicitation_complete|elicitation_response","hooks":[{"type":"command","command":"%s --tool-end"}]}],"ElicitationResult":[{"hooks":[{"type":"command","command":"%s --tool-end"}]}],"PreToolUse":[{"hooks":[{"type":"command","command":"%s --tool-start"}]}],"PostToolUse":[{"hooks":[{"type":"command","command":"%s --tool-end"}]}],"PostToolUseFailure":[{"hooks":[{"type":"command","command":"%s --tool-end"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"%s --turn-start"}]}],"Stop":[{"hooks":[{"type":"command","command":"%s --turn-end"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"%s --turn-end"}]}]}}' "$report" "$report" "$report" "$report" "$report" "$report" "$report" "$report" "$report" "$report")"
       agent_command=(claude)
       [ "$sub_auto" != on ] || agent_command+=(--permission-mode auto)
       agent_command+=(--settings "$claude_hooks")
@@ -1864,6 +1878,33 @@ build_agent_command() {
       if [ "$agent" != codex ]; then
         home="$(codex_home_for "$agent")" || die "unknown agent '$agent' (claude, codex, or a TMUX_AGENTS_CODEX_HOMES profile)"
         export CODEX_HOME="$home"
+      fi
+      # JSON strings are single-line TOML basic strings. Check the encoder
+      # before launching: process substitution would hide a failed encoder.
+      notify_id="$(pane_agent_id "${TMUX_PANE:-}")"
+      local pins pin snapshot
+      pins="$(python3 -S -c '
+import json, sys
+args = sys.argv[4:]
+print(json.dumps(dict(zip(args[::2], args[1::2]))))
+for key, raw in zip(("TMUX_PANE", "TMUX", "TMUX_AGENTS_CODEX_HOMES"), sys.argv[1:4]):
+    value = json.dumps(raw, ensure_ascii=False).replace(chr(127), r"\u007f")
+    print(f"shell_environment_policy.set.{key}={value}")
+' "${TMUX_PANE:-}" "${TMUX:-}" "$TMUX_AGENTS_CODEX_HOMES" \
+        "${preferences[@]}")" || die "cannot encode Codex environment"
+      snapshot="${pins%%$'\n'*}"
+      if valid_agent_id "$notify_id"; then
+        record_set "$notify_id" codex_preferences "$snapshot" || die "cannot save Codex launch preferences"
+      fi
+      codex_env=(-c 'shell_environment_policy.set.TMUX_AGENTS_PINNED="1"')
+      while IFS= read -r pin; do
+        codex_env+=(-c "$pin")
+      done <<< "${pins#*$'\n'}"
+      # Codex says when a turn ends through notify (not a hook, so no trust
+      # prompt); tmux-agent-report finds the pane from the turn's messages.
+      codex_notify=(-c "notify=[\"$here/tmux-agent-report\",\"--codex-notify\"]")
+      if [ -n "$notify_id" ]; then
+        codex_notify=(-c "notify=[\"$here/tmux-agent-report\",\"--agent-id\",\"$notify_id\",\"--codex-notify\"]")
       fi
       agent_command=(codex)
       [ "$mode" != resume ] || agent_command+=(resume)

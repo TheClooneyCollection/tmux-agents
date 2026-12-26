@@ -86,9 +86,10 @@ for state in unset set empty; do
     agent_dump="$tmp/agent-${pane#%}"
     check "$mode $state agent profile" grep -Fxq "CODEX_HOME:set:$tmp/profile" "$agent_dump"
     check "$mode $state agent launch PATH" path_matches "$tmp/bin:$B:$base_path" "$agent_dump"
-    check "$mode $state agent depth pin" grep -Fq "shell_environment_policy.set.TMUX_AGENTS_DEPTH=\"$depth\"" "$tmp/args-${pane#%}"
+    aid="$(pane_agent_id "$pane")"
+    check "$mode $state agent depth" test "$(record_get "$aid" depth)" = "$depth"
     check "$mode $state agent identity pin" grep -Fq 'shell_environment_policy.set.TMUX_AGENTS_PINNED="1"' "$tmp/args-${pane#%}"
-    check "$mode $state agent kind pin" grep -Fq 'shell_environment_policy.set.TMUX_AGENTS_KIND="profile"' "$tmp/args-${pane#%}"
+    check "$mode $state agent kind" test "$(record_get "$aid" kind)" = profile
     for key in turn_began last_delivered; do
       tmux set -p -t "$pane" "@$key" stale
     done
