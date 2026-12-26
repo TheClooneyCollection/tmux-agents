@@ -1867,10 +1867,10 @@ build_agent_command() {
   case "$agent" in
     claude)
       # A resumed record may previously have launched Codex.
-      local claude_id
+      local claude_launch_record_id
       if [ -n "${TMUX_PANE:-}" ]; then
-        claude_id="$(pane_agent_id "$TMUX_PANE")"
-        if valid_agent_id "$claude_id"; then record_set "$claude_id" codex_preferences ""; fi
+        claude_launch_record_id="$(pane_agent_id "$TMUX_PANE")"
+        if valid_agent_id "$claude_launch_record_id"; then record_set "$claude_launch_record_id" codex_preferences ""; fi
       fi
       # Permission hooks feed the chip: an agent waiting for approval can't
       # report anything itself. Claude runs hooks in its own process, so its
