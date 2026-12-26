@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v3.0.1 (2026-12-26)
+
+`tmux-agents mcp`, `tmux-agents run` and `tmux-agents attach` remain **experimental**.
+
+- Live wrapped agents now appear in `tmux-agents --list`, `tmux-peers` and snapshots. Offline wrappers are skipped.
+- Wrapped Claude and Codex agents now show when they are working. Claude output that resembles a status line no longer triggers a false working state.
+- `tmux-ask` delivers messages from panes to MCP-only agents through their mailboxes. Errors explain missing connections and how to identify the sender.
+- `tmux-peek` trims blank rows from wrapped agent previews.
+- `tmux-peers` runs faster by skipping Python when no live wrapper is present.
+
 ## v3.0.0 (2026-12-25)
 
 ### Highlights
