@@ -294,7 +294,8 @@ def deliver(*args: str) -> bool:
     try:
         with defer_signals():
             return subprocess.run(args, stdout=sys.stderr).returncode == 0
-    except OSError:
+    except OSError as e:
+        print(f'tmux-agents-mission: {args[0]}: {e}', file=sys.stderr)
         return False
 
 

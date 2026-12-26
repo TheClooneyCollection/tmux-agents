@@ -1,4 +1,5 @@
 """Mission transitions and compatibility with shell directory locks."""
+import io
 import os
 import signal
 import subprocess
@@ -18,6 +19,12 @@ class MissionState(unittest.TestCase):
         self.path = self.root / 'M1.mission'
         self.log = self.path.with_suffix('.log')
         self.path.write_bytes(b'id=M1\nstatus=needs-decision\nfuture=a=\\b\xff\nupdated=1\n')
+
+    def test_delivery_reports_launch_error(self) -> None:
+        with patch('subprocess.run', side_effect=FileNotFoundError('missing helper')), \
+                patch('sys.stderr', new_callable=io.StringIO) as stderr:
+            self.assertFalse(mission.deliver('tmux-ask', 'brief'))
+        self.assertEqual(stderr.getvalue(), 'tmux-agents-mission: tmux-ask: missing helper\n')
 
     def test_unclassified_document_is_rejected(self) -> None:
         with patch('tmux_agents_board_git.document', return_value=None), \
