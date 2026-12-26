@@ -19,6 +19,7 @@ for key, value in zip(("TMUX", "TMUX_PANE", "TMUX_AGENTS_ID", "TMUX_AGENTS_CODEX
     print("-c")
     print(f"shell_environment_policy.set.{key}={json.dumps(value)}")
 ' "$TMUX" "$TMUX_PANE" "$aid" "$codex_homes" "${2:-codex}"
+    codex_mcp_pins "$aid"
     exit ;;
   attach) shift; exec python3 -S "$here/tmux-agents-attach" "$@" ;;
   run) shift; exec python3 -S "$here/tmux-agents-run" "$@" ;;

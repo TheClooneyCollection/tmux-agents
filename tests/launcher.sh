@@ -55,6 +55,13 @@ fail=0
 check() { local label="$1"; shift; if "$@"; then echo "ok    $label"; else echo "FAIL  $label"; fail=1; fi; }
 wait_file() { local i; for ((i=0;i<100;i++)); do [ ! -s "$1" ] || return 0; sleep .05; done; return 1; }
 info() { tmux display -p -t "$1" "#{@$2}"; }
+tmux set -p -t %0 @agent_id a000000000088
+if TMUX_PANE=%0 "$B/tmux-agents-start" codex </dev/null 2>"$tmp/claim-error"; then
+  check 'start refuses a conflicting pane ID' false
+fi
+check 'start explains a conflicting pane ID' grep -q 'identity.*%0' "$tmp/claim-error"
+check 'start preserves the previous ID' test "$(pane_agent_id %0)" = a000000000088
+tmux set -pu -t %0 @agent_id
 # Current-pane invocation returns to its calling shell even on agent failure.
 # The test server uses /bin/sh (dash on Linux), so Bash %q is not portable.
 cmd="$(python3 - "$B/tmux-agents-start" <<'PYARGV'
@@ -160,6 +167,10 @@ check 'top-level Claude prints an exact resume command' bash -c 'tmux capture-pa
 check 'top-level Codex picker hint omits unknown session id' test \
   "$(print_top_level_resume_hint codex codex-test '')" = \
   'Resume this session with: tmux-agents start codex --name codex-test --exact -- resume'
+for config in "$tmp/profile" "$HOME/.codex"; do
+  mkdir -p "$config"
+  printf '%s\n' '[mcp_servers.tmux-agents]' 'command = "tmux-agents"' 'args = ["mcp"]' > "$config/config.toml"
+done
 cmd="$(python3 - "$B/tmux-agents-start" <<'PYARGV'
 import shlex, sys
 print(shlex.join(['env', 'TMUX_AGENTS_ID=1', 'TMUX_AGENTS_DEPTH=7', 'TMUX_AGENTS_KIND=foreign',
@@ -213,6 +224,13 @@ for pane, expected in [(parent, name), (child, "pin-child")]:
         if arg.startswith(b"shell_environment_policy.set."):
             key, value = arg.decode().split("=", 1)
             env[key.split(".")[-1]] = json.loads(value)
+    mcp = {}
+    for i, arg in enumerate(args):
+        if arg.startswith(b"mcp_servers.tmux-agents.env."):
+            assert args[i-1] == b"-c"
+            key, value = arg.decode().split("=", 1)
+            mcp[key.split(".")[-1]] = json.loads(value)
+    assert mcp == {k: env[k] for k in ("TMUX", "TMUX_PANE", "TMUX_AGENTS_ID")}, mcp
     assert env["TMUX"].split(",")[0] == os.environ["TMUX"].split(",")[0]
     assert env["TMUX_AGENTS_ID"] == (Path(root) / (pane + ".init")).read_text().split()[1]
     assert subprocess.check_output([bin_dir + "/tmux-peers", "--me"], env=env, text=True).strip() == expected

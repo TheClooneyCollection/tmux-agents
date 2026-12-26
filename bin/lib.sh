@@ -1829,6 +1829,20 @@ claude_trust_dialog() {
   [[ "$1" = *'Accessing workspace:'* && "$1" = *'Yes, I trust this folder'* ]]
 }
 
+# A partial mcp_servers override would create an invalid server for users
+# without the guide's table. Pin the whole binding only for that stdio server.
+codex_mcp_pins() {
+  local config="${CODEX_HOME:-$HOME/.codex}/config.toml"
+  [ -f "$config" ] && grep -Eq '^[[:space:]]*\[mcp_servers\.tmux-agents\][[:space:]]*(#.*)?$' "$config" || return 0
+  python3 -S -c '
+import json, sys
+for key, raw in zip(("TMUX", "TMUX_PANE", "TMUX_AGENTS_ID"), sys.argv[1:]):
+    value = json.dumps(raw, ensure_ascii=False).replace(chr(127), r"\u007f")
+    print("-c")
+    print(f"mcp_servers.tmux-agents.env.{key}={value}")
+' "$TMUX" "$TMUX_PANE" "$1"
+}
+
 # build_agent_command KIND spawn|start [SESSION_ID] [new|resume].
 # Publishes agent_command and the child PATH/CODEX_HOME environment.
 build_agent_command() {
@@ -1924,6 +1938,10 @@ for key, raw in zip(("TMUX_PANE", "TMUX", "TMUX_AGENTS_CODEX_HOMES"), sys.argv[1
       while IFS= read -r pin; do
         codex_env+=(-c "$pin")
       done <<< "${pins#*$'\n'}"
+      pins="$(codex_mcp_pins "$notify_id")" || die "cannot encode Codex MCP environment"
+      if [ -n "$pins" ]; then
+        while IFS= read -r pin; do codex_env+=("$pin"); done <<< "$pins"
+      fi
       # Codex says when a turn ends through notify (not a hook, so no trust
       # prompt); tmux-agent-report finds the pane from the turn's messages.
       codex_notify=(-c "notify=[\"$here/tmux-agent-report\",\"--agent-id\",\"$notify_id\",\"--codex-notify\"]")

@@ -198,7 +198,7 @@ class Server:
             current = panes.get(self.pane, {}).get('agent_id')
             if not current or current != os.getenv('TMUX_AGENTS_ID') or (self.bound and current != self.bound):
                 raise ToolError('untrusted_pane', 'untrusted pane',
-                                'Restart via tmux-agents start claude or tmux-agents start codex; ' + REGISTER_HINT)
+                                'Check [mcp_servers.tmux-agents] in the active Codex config.toml or Claude ID forwarding, then relaunch in a fresh pane; ' + REGISTER_HINT)
         return panes
 
     def call(self, method, args):

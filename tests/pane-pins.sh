@@ -30,13 +30,20 @@ run_wrapper() {
     "$shell" -fc '. integrations/sh/codex.sh; codex "two words"'
   fi
 }
+export CODEX_HOME="$tmp/codex-home"
+mkdir -p "$CODEX_HOME"
 aid=''
 export TMUX_AGENTS_ID=a000000000099 CLAUDECODE=1 TMUX_AGENTS_PINNED=1
 for shell in bash zsh fish; do
   command -v "$shell" >/dev/null || continue
+  printf '%s\n' '[mcp_servers.other]' 'command = "other"' > "$CODEX_HOME/config.toml"
+  run_wrapper
+  if grep -q '^mcp_servers' "$tmp/args"; then exit 1; fi
+  printf '%s\n' '[mcp_servers.tmux-agents]' 'command = "tmux-agents"' >> "$CODEX_HOME/config.toml"
   run_wrapper
   [ -n "$aid" ] || aid="$(tmux show -pqv -t %0 @agent_id)"
   [ -n "$aid" ]
+  grep -Fxq "mcp_servers.tmux-agents.env.TMUX_AGENTS_ID=\"$aid\"" "$tmp/args"
   grep -Fxq "shell_environment_policy.set.TMUX_AGENTS_ID=\"$aid\"" "$tmp/args"
   grep -Fxq "shell_environment_policy.set.TMUX_AGENTS_CODEX_HOMES=\"$TMUX_AGENTS_CODEX_HOMES\"" "$tmp/args"
   grep -Fxq 'two words' "$tmp/args"

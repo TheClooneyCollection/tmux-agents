@@ -78,9 +78,9 @@ Resolve the folder trust prompt interactively first. For headless runs that cann
 
 ## Board and missions / 看板与任务
 
-In a pane, the server checks `TMUX_AGENTS_ID` against the live pane on every call. With `TMUX_PANE` set, a missing or mismatched ID blocks even read-only calls. Restart through `tmux-agents start claude` or `tmux-agents start codex` after an `untrusted_pane` error. A name alone cannot claim a pane. Outside tmux, a wrapper uses its registered name and Unix socket.
+In a pane, the server checks `TMUX_AGENTS_ID` against the live pane on every call. With `TMUX_PANE` set, a missing or mismatched ID blocks even read-only calls. On `untrusted_pane`, check the active Codex home and table heading or Claude’s ID forwarding, then relaunch in a fresh pane. A name alone cannot claim a pane. Outside tmux, a wrapper uses its registered name and Unix socket.
 
-在窗格中，每次调用都会核对 `TMUX_AGENTS_ID` 与当前窗格身份。设置了 `TMUX_PANE` 时，ID 缺失或不匹配会导致只读调用也被拒绝。遇到 `untrusted_pane` 时，用 `tmux-agents start claude` 或 `tmux-agents start codex` 重启。仅凭名字无法绑定窗格。tmux 外的包装器使用注册名和 Unix 套接字。
+在窗格中，每次调用都会核对 `TMUX_AGENTS_ID` 与当前窗格身份。设置了 `TMUX_PANE` 时，ID 缺失或不匹配会导致只读调用也被拒绝。遇到 `untrusted_pane` 时，核对当前 Codex 主目录和表头，或检查 Claude 是否传递了 ID，再从新窗格启动。仅凭名字无法绑定窗格。tmux 外的包装器使用注册名和 Unix 套接字。
 
 - With neither `TMUX_PANE` nor `TMUX_AGENTS_NAME` set, anonymous clients can call `board` with `{"project":"/path/to/repo","all":true}`, `mission` with `{"project":"/path/to/repo","id":"M1","log":5}` or `agent_status` with `{"name":"main"}`. All board and mission tools use the pane directory by default. Without a pane, supply a project directory on every call.
 - A bound caller can preview its own or a connected peer's screen with `agent_status` and `lines` from 1 to 20. Zero skips the preview. Read `notes` with `{"since":"2h","keep_unread":true}` to preserve the cursor. By default reading marks notes read.

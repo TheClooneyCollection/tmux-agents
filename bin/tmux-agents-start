@@ -398,7 +398,7 @@ if [ "$chain_current" != 1 ]; then
   migrate_turn_state
 fi
 export TMUX_AGENTS_DEPTH=0 TMUX_AGENTS_KIND="$kind"
-agent_id="${chain_attempt_id:-$(new_agent_id)}"
+agent_id="${chain_attempt_id:-$(new_agent_id)}" || die "cannot allocate agent identity for pane $pane"
 # Only clean our identity: a replacement must never be erased by an old exit.
 # shellcheck disable=SC2329
 finish() {
@@ -447,7 +447,8 @@ if [ "$chain_current" = 1 ]; then
   ensure_agent_ids
   migrate_turn_state
 fi
-ensure_agent_id "$pane" "$agent_id" >/dev/null
+ensure_agent_id "$pane" "$agent_id" >/dev/null ||
+  die "cannot claim agent identity for pane $pane; run start from a fresh pane"
 if [ -n "$existing_name" ]; then
   name="$existing_name"
 elif [ -n "$name" ]; then
