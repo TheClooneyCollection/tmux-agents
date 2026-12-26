@@ -6,7 +6,7 @@ B="$here/bin"
 sock="tmux-agents-exit-env-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-exit-env.XXXXXX")"
 mkdir -p "$tmp/bin" "$tmp/profile"
-keys='CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER TMUX_AGENTS_CODEX_HOMES CLAUDECODE TMUX_SPAWN_BIN TMUX_AGENTS_SUB_AUTO'
+exit_env_keys='CODEX_HOME TMUX_AGENTS_KIND TMUX_AGENTS_PINNED TMUX_AGENTS_DEPTH TMUX_AGENTS_CHAIN_MAIN TMUX_AGENTS_CHAIN_SECONDARY TMUX_AGENTS_CHAIN_WORKER TMUX_AGENTS_CODEX_HOMES CLAUDECODE TMUX_SPAWN_BIN TMUX_AGENTS_SUB_AUTO'
 cat > "$tmp/dump" <<'PERL'
 use strict;
 use warnings;
@@ -27,7 +27,7 @@ STUB
   chmod +x "$tmp/bin/$a"
 done
 unset TMUX TMUX_PANE
-for key in $keys; do unset "$key"; done
+for key in $exit_env_keys; do unset "$key"; done
 export TMUX_AGENTS_SUB_AUTO=on
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME"
@@ -66,7 +66,7 @@ started() { tmux capture-pane -p -t "$1" | grep -q "FAKE $2"; }
 # shellcheck disable=SC2329
 cleared() { [ -z "$(tmux show-options -pqv -t "$1" @agent_id)" ]; }
 for state in unset set empty; do
-  for key in $keys; do
+  for key in $exit_env_keys; do
     case "$state" in
       unset) tmux set-environment -gu "$key" ;;
       set) tmux set-environment -g "$key" "original $key ' value" ;;
@@ -103,7 +103,7 @@ for state in unset set empty; do
       check "$mode $state returned shell clears @$key" test -z "$(tmux show-options -pqv -t "$pane" "@$key")"
     done
     check "$mode $state exact returned PATH" path_matches "$base_path" "$returned"
-    for key in $keys; do
+    for key in $exit_env_keys; do
       expected="$key:unset"
       case "$state" in
         set) expected="$key:set:original $key ' value" ;;
