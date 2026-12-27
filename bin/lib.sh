@@ -843,6 +843,10 @@ _ensure_agent_id_locked() {
     aid="$requested"
   elif ! valid_agent_id "$aid"; then
     aid="$(new_agent_id)" || return 1
+    # Only mark IDs allocated here, never ones a wrapper found in use.
+    if [ "${3:-}" = wrapper ]; then
+      tmux set-option -p -t "$pane" @codex_wrapper_id "$aid" || return 1
+    fi
   fi
   tmux set-option -p -t "$pane" @agent_id "$aid" || return 1
   printf '%s\n' "$aid"
@@ -861,8 +865,8 @@ ensure_agent_id() {
   fi
   # Expanded by the child shell, Perl, or generated script, not this shell.
   # shellcheck disable=SC2016
-  agent_identity_lock exclusive /bin/bash -c '. "$1"; _ensure_agent_id_locked "$2" "$3"' \
-    identity "${BASH_SOURCE[0]}" "$1" "${2:-}"
+  agent_identity_lock exclusive /bin/bash -c '. "$1"; _ensure_agent_id_locked "$2" "$3" "$4"' \
+    identity "${BASH_SOURCE[0]}" "$1" "${2:-}" "${3:-}"
 }
 
 agent_name_by_id() {
@@ -1276,7 +1280,7 @@ clear_agent() {
       tmux set-option -pu -t "$other" @parent
     fi
   done
-  for key in agent agent_id tracked launch_hooks parent orphan_of member role mission peers peer_names closed state state_since worked last_turn turns turn_start turn_work turn_active started perm_since codex_startup_wait msg_waiting_since work_closed work_restored activity attention_since explicit_needs_you asking codex_thread resume_shell notes_idle_since notes_digest_at notes_digest_sent_at turn_began last_delivered last_requester; do
+  for key in agent agent_id codex_wrapper_id tracked launch_hooks parent orphan_of member role mission peers peer_names closed state state_since worked last_turn turns turn_start turn_work turn_active started perm_since codex_startup_wait msg_waiting_since work_closed work_restored activity attention_since explicit_needs_you asking codex_thread resume_shell notes_idle_since notes_digest_at notes_digest_sent_at turn_began last_delivered last_requester; do
     case "$key" in agent|peers|peer_names) [ "$keep_connections" != 1 ] || continue ;; esac
     tmux set-option -pu -t "$pane" "@$key" 2>/dev/null || true
   done

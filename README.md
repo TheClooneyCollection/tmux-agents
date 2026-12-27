@@ -56,6 +56,8 @@ Follow the installer's printed steps to configure tmux, PATH and Claude permissi
 3. Give the main a goal, such as “add parser tests and arrange a review”. Watch it open missions and spawn helpers on the board.
 4. Press `prefix + a` to preview a helper, or open it to give direction.
 
+After quitting `codex` launched through the sh or fish wrapper, run `tmux-agents start codex` from the same pane’s shell. If the wrapper ID is still unnamed and unclaimed, the new session gets a fresh ID.
+
 ## How I use it
 
 ### One main, several missions

@@ -376,6 +376,21 @@ else
   pane="$(self_pane locator)"
   existing_name="$(pane_name "$pane")"
 fi
+wrapper_id=""
+if [ "$chain_current" != 1 ] && [ -z "$existing_name" ]; then
+  wrapper_id="$(pane_agent_id "$pane")"
+  if [ -n "$wrapper_id" ]; then
+    valid_agent_id "$wrapper_id" &&
+      [ "$(tmux show -pqv -t "$pane" @codex_wrapper_id)" = "$wrapper_id" ] &&
+      [ -t 0 ] && [ "$(tty)" = "$(tmux display -p -t "$pane" '#{pane_tty}')" ] &&
+      [ -z "${CODEX_THREAD_ID:-}${CLAUDECODE:-}${TMUX_AGENTS_ID:-}" ] ||
+      die "cannot claim agent identity for pane $pane; run start from a fresh pane"
+    # A suspended or background wrapper can still own this terminal.
+    if pane_agent_command "$pane" --detect >/dev/null; then
+      die "cannot claim agent identity for pane $pane; run start from a fresh pane"
+    fi
+  fi
+fi
 if [ -n "$existing_name" ]; then
   # Gate before migration or cleanup: a daemon's pinned pane is not its tty.
   stdin_tty="$(tty 2>/dev/null || true)"
@@ -446,6 +461,16 @@ if [ "$chain_current" = 1 ]; then
   [ "$(pane_agent_id "$pane")" = "$agent_id" ] || die 'pane was claimed during chain startup; use --new-window'
   ensure_agent_ids
   migrate_turn_state
+elif [ -n "$wrapper_id" ]; then
+  # Rotate the pin only while the pane still has the same wrapper identity.
+  owners="$(tmux list-panes -a -F '#{pane_id}' -f "#{==:#{@agent_id},$wrapper_id}")"
+  if [ "$owners" = "$pane" ] && [ ! -e "$(sessions_dir)/$wrapper_id" ]; then
+    tmux if-shell -F -t "$pane" \
+      "#{==:#{@agent_id}:#{@codex_wrapper_id}:#{@agent}#{@tracked}#{@shell}#{@launch_hooks}#{@parent}#{@role}#{@state},$wrapper_id:$wrapper_id:}" \
+      "set-option -p -t $pane @agent_id $agent_id ; set-option -pu -t $pane @codex_wrapper_id"
+  fi
+  [ "$(pane_agent_id "$pane")" = "$agent_id" ] ||
+    die "cannot claim agent identity for pane $pane; run start from a fresh pane"
 fi
 ensure_agent_id "$pane" "$agent_id" >/dev/null ||
   die "cannot claim agent identity for pane $pane; run start from a fresh pane"

@@ -234,4 +234,45 @@ tmux send-keys -t "$pane" Enter
 wait_file "$tmp/$pane.ready"
 check 'fresh unnamed pane launches normally' test "$(info "$pane" agent):$(info "$pane" tracked):$(info "$pane" state)" = fresh-label:1:idle
 check 'fresh Claude stub marker' bash -c 'tmux capture-pane -p -t "$1" | grep -q "FAKE claude"' _ "$pane"
+# Both wrappers allocate through --codex-pins. Reuse the other shell.
+pane="$other"
+TMUX_PANE="$pane" "$B/tmux-agents" --codex-pins codex >/dev/null
+wrapper_id="$(pane_agent_id "$pane")"
+valid_agent_id "$wrapper_id"
+if TMUX_PANE="$pane" "$B/tmux-agents-start" codex </dev/null >"$tmp/error" 2>&1; then
+  echo 'FAIL wrapper takeover without tty'; fail=1
+fi
+check 'no tty preserves wrapper ID' test "$(pane_agent_id "$pane")" = "$wrapper_id"
+tmux set -p -t "$pane" @tracked 1
+refused_start 'tracked wrapper' 'fresh pane'
+tmux set -pu -t "$pane" @tracked
+record_set "$wrapper_id" name live-owner
+refused_start 'named record' 'fresh pane'
+rm "$(sessions_dir)/$wrapper_id"
+owner="$(tmux new-window -d -P -F '#{pane_id}' cat)"
+tmux set -p -t "$owner" @agent_id "$wrapper_id" \; set -p -t "$owner" @agent live-owner
+refused_start 'another live owner' 'fresh pane'
+tmux kill-pane -t "$owner"
+# A background process can outlive the shell command without a named record.
+mkdir "$tmp/processes"
+cat > "$tmp/processes/ps" <<'STUB'
+#!/bin/sh
+case "$*" in
+  '-axo pid=,ppid=,comm=')
+    root="$(tmux display -p -t "$TMUX_PANE" '#{pane_pid}')"
+    echo "$root 1 sh"
+    echo "91003 $root codex" ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/processes/ps"
+tmux send-keys -t "$pane" -l 'export PATH="$PWD/processes:$PATH"'
+tmux send-keys -t "$pane" Enter
+refused_start 'running wrapper' 'fresh pane'
+rm "$tmp/processes/ps"
+tmux send-keys -t "$pane" -l "$(quote_command "$B/tmux-agents-start" codex --name managed --exact)"
+tmux send-keys -t "$pane" Enter
+wait_file "$tmp/$pane.ready" || { tmux capture-pane -p -t "$pane"; exit 1; }
+check 'start takes over wrapper pane' test "$(info "$pane" agent):$(info "$pane" tracked)" = managed:1
+check 'old wrapper pin expires' test "$(pane_agent_id "$pane")" != "$wrapper_id"
 exit "$fail"

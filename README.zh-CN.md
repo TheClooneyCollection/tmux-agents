@@ -56,6 +56,8 @@ cd tmux-agents
 3. 给 main 一个目标，例如“补充 parser 测试并安排 review”，看它在看板上创建任务、派出助手。
 4. 按 `prefix + a` 预览助手，也可以打开它的 pane 给它指示。
 
+退出通过 sh 或 fish 包装器启动的 `codex` 后，可以在同一 pane 的 shell 里运行 `tmux-agents start codex`。如果包装器分配的 ID 仍未命名且无人占用，新会话会获得新的 ID。
+
 ## 我的日常用法
 
 ### 一个 main，多项任务

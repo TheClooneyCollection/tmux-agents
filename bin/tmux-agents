@@ -11,7 +11,7 @@ case "${1:-}" in
     [ -n "${TMUX:-}" ] || exit 1
     require_tmux
     [[ ${TMUX_PANE:-} =~ ^%[0-9]+$ ]] || exit 1
-    aid="$(ensure_agent_id "$TMUX_PANE")"
+    aid="$(ensure_agent_id "$TMUX_PANE" "" wrapper)"
     resolve_codex_homes codex_homes
     python3 -S -c '
 import json, sys
