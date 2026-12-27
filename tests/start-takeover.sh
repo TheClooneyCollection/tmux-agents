@@ -243,6 +243,11 @@ if TMUX_PANE="$pane" "$B/tmux-agents-start" codex </dev/null >"$tmp/error" 2>&1;
   echo 'FAIL wrapper takeover without tty'; fail=1
 fi
 check 'no tty preserves wrapper ID' test "$(pane_agent_id "$pane")" = "$wrapper_id"
+tmux set -pu -t "$pane" @codex_wrapper_id
+refused_start 'unnamed non-wrapper ID' 'fresh pane'
+tmux set -p -t "$pane" @codex_wrapper_id "$(new_agent_id)"
+refused_start 'mismatched wrapper ID' 'fresh pane'
+tmux set -p -t "$pane" @codex_wrapper_id "$wrapper_id"
 tmux set -p -t "$pane" @tracked 1
 refused_start 'tracked wrapper' 'fresh pane'
 tmux set -pu -t "$pane" @tracked
@@ -269,6 +274,8 @@ chmod +x "$tmp/processes/ps"
 tmux send-keys -t "$pane" -l 'export PATH="$PWD/processes:$PATH"'
 tmux send-keys -t "$pane" Enter
 refused_start 'running wrapper' 'fresh pane'
+printf '#!/bin/sh\nexit 1\n' > "$tmp/processes/ps"
+refused_start 'failed process lookup' 'fresh pane'
 rm "$tmp/processes/ps"
 tmux send-keys -t "$pane" -l "$(quote_command "$B/tmux-agents-start" codex --name managed --exact)"
 tmux send-keys -t "$pane" Enter

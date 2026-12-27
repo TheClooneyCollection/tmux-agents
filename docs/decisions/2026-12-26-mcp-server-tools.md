@@ -44,6 +44,7 @@ Tool annotations plus the client's own approval prompts. The server adds no conf
 ### Identity
 
 - **Pane binding.** When `TMUX_PANE` is set, the server requires `TMUX_AGENTS_ID` to equal that pane's live `@agent_id` on the selected socket, the same check as `trusted_pane` in the CLI (M143). A missing or mismatched ID is refused with `untrusted_pane` and a hint to restart via `tmux-agents start claude|codex`. The pane must still match `TMUX_AGENTS_NAME` when both are set.
+- **Unnamed panes.** A shell wrapper pins an ID without claiming a name. After ID verification, an unnamed pane gets `unnamed_pane` and a managed launch hint. MCP never chooses a name on first use.
 - **Wrappers.** `TMUX_AGENTS_NAME` alone binds only a `unix:` wrapper, as now.
 - **Register.** `register` stays limited to clients with neither variable set, and still refuses live names.
 - **Authors.** Every write and `send` acts as the bound name. `send` keeps its `from` argument, which must equal the bound name. Mission writes have no author argument. Nothing lets an MCP caller act as another agent.

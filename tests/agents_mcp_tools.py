@@ -88,6 +88,15 @@ for aid in ('', 'a000000000002'):
         bad('board', 'untrusted_pane', project=project)
         bad('mission', 'untrusted_pane', project=project, id='M1')
         bad('agent_status', 'untrusted_pane', name='main')
+wrapper = subprocess.check_output(['tmux', 'new-window', '-dP', '-F', '#{pane_id}', 'cat'], text=True).strip()
+subprocess.run([cli, '--codex-pins', 'codex'], env=dict(os.environ, TMUX_PANE=wrapper),
+               stdout=subprocess.DEVNULL, check=True)
+pin = subprocess.check_output(['tmux', 'show', '-pqv', '-t', wrapper, '@agent_id'], text=True).strip()
+with client(TMUX_PANE=wrapper, TMUX_AGENTS_ID=pin) as unnamed:
+    for tool in ('whoami', 'board'):
+        hint = unnamed(tool, 'unnamed_pane')['hint']
+        assert 'tmux-agents start codex' in hint, hint
+subprocess.run(['tmux', 'kill-pane', '-t', wrapper], check=True)
 with client(**pane, TMUX_AGENTS_NAME='child') as wrong:
     wrong('board', 'ambiguous_identity')
 with client(**pane, TMUX_AGENTS_MCP_DISPATCH='1') as main:

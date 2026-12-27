@@ -176,7 +176,7 @@ pane_command() {
 # This is for peers/connect, not the budgeted tmux-agents list build.
 pane_agent_command() {
   local snapshot id pid dead tracked shell raw kind executable processes codex_homes
-  snapshot="$(tmux display-message -p -t "$1" '#{@agent_id}|#{pane_pid}|#{pane_dead}|#{@tracked}|#{@shell}|#{pane_current_command}')" || return 1
+  snapshot="$(tmux display-message -p -t "$1" '#{@agent_id}|#{pane_pid}|#{pane_dead}|#{@tracked}|#{@shell}|#{pane_current_command}')" || return 2
   IFS='|' read -r id pid dead tracked shell raw <<< "$snapshot"
   # --detect is only for explicit role claims with no recorded kind. It returns
   # kind|pid, so the caller may inspect that process's resume arguments.
@@ -203,7 +203,8 @@ pane_agent_command() {
     esac
   fi
   if [ "$dead" != 1 ]; then
-    processes="$(ps -axo pid=,ppid=,comm=)" || return 1
+    # In detect mode, 1 means no match and 2 means inspection failed.
+    processes="$(ps -axo pid=,ppid=,comm=)" || return 2
     match="$(printf '%s\n' "$processes" | awk -v root="$pid" -v executable="$executable" -v candidates="$candidates" '
       { parent[$1]=$2; command[$1]=$0
         sub(/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+/, "", command[$1])
@@ -227,7 +228,7 @@ pane_agent_command() {
           }
         }
         if (best_depth >= 0) print command[best_pid] "|" best_pid
-      }')"
+      }')" || return 2
     if [ -n "$match" ]; then
       if [ "$detect" = --detect ]; then
         if [ "${match%%|*}" = codex ]; then

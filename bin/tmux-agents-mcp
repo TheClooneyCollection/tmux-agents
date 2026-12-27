@@ -204,6 +204,9 @@ class Server:
                 raise ToolError('untrusted_pane', 'untrusted pane',
                                 'Check [mcp_servers.tmux-agents] in the active Codex config.toml or Claude ID forwarding, then '
                                 'relaunch with tmux-agents start claude|codex in a fresh pane; ' + REGISTER_HINT)
+            if not panes[self.pane]['name']:
+                raise ToolError('unnamed_pane', 'This pane has no registered agent name.',
+                                'Quit the wrapper and run tmux-agents start codex from the pane shell.')
         return panes
 
     def call(self, method, args):

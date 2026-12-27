@@ -386,7 +386,9 @@ if [ "$chain_current" != 1 ] && [ -z "$existing_name" ]; then
       [ -z "${CODEX_THREAD_ID:-}${CLAUDECODE:-}${TMUX_AGENTS_ID:-}" ] ||
       die "cannot claim agent identity for pane $pane; run start from a fresh pane"
     # A suspended or background wrapper can still own this terminal.
-    if pane_agent_command "$pane" --detect >/dev/null; then
+    detect_status=0
+    pane_agent_command "$pane" --detect >/dev/null || detect_status=$?
+    if [ "$detect_status" != 1 ]; then
       die "cannot claim agent identity for pane $pane; run start from a fresh pane"
     fi
   fi
