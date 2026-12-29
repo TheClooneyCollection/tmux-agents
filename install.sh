@@ -211,6 +211,10 @@ link "$here/bin/tmux_agents_board.py" "$bin_dir/tmux_agents_board.py"
 link "$here/bin/tmux_agents_board_git.py" "$bin_dir/tmux_agents_board_git.py"
 link "$here/bin/tmux_terminal.py" "$bin_dir/tmux_terminal.py"
 link "$here/bin/impl.sh" "$bin_dir/impl.sh"
+rust_bin="$here/rust/target/release/tmux-agents-rs"
+if [ -f "$rust_bin" ] && [ -x "$rust_bin" ]; then
+  link "$rust_bin" "$bin_dir/tmux-agents-rs"
+fi
 link "$here/bin/lib.sh" "$bin_dir/lib.sh"
 link "$here/bin/turn-state.sh" "$bin_dir/turn-state.sh"
 link "$here/bin/notes-lib.sh" "$bin_dir/notes-lib.sh"

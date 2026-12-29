@@ -173,9 +173,22 @@ check 'existing absolute skill reported kept' contains "$tmp/internal-output" "k
 check 'wrong HOME-internal link replaced with relative target' test "$(readlink "$internal_home/.codex/skills/tmux-agents-setup")" = ../../.local/share/tmux-agents/skills/tmux-agents-setup
 check 'repaired relative skill resolves' test "$internal_home/.codex/skills/tmux-agents-setup" -ef "$checkout/skills/tmux-agents-setup"
 check 'target outside HOME stays absolute' test "$(readlink "$HOME/.codex/skills/tmux-agents")" = "$here/skills/tmux-agents"
+# The copied checkout has no build, even when the source tree has one.
+rust_bin="$checkout/rust/target/release/tmux-agents-rs"
+check 'absent Rust build leaves no link' test ! -L "$internal_home/tmux-agents-rs"
+check 'absent Rust build is silent' test -z "$(grep -F tmux-agents-rs "$tmp/internal-output")"
+mkdir -p "${rust_bin%/*}"
+printf '#!/bin/sh\nexit 1\n' >"$rust_bin"
+chmod +x "$rust_bin"
+preview="$tmp/preview"
+BIN_DIR="$tmp/external-bin" /bin/bash "$checkout/install.sh" --home "$preview" --dry-run >"$tmp/preview-output" 2>&1
+check 'dry run lists Rust link' contains "$tmp/preview-output" "$preview/.local/bin/tmux-agents-rs"
+check 'dry run leaves preview home absent' test ! -e "$preview"
 # An inherited bin outside HOME is ignored by sandbox installation.
 HOME="$internal_home" CODEX_HOME="$internal_home/.codex" BIN_DIR="$tmp/external-bin" \
   /bin/bash "$checkout/install.sh" --home "$internal_home" >"$tmp/internal-output" 2>&1
+check 'sandbox links Rust executable' test -L "$internal_home/.local/bin/tmux-agents-rs"
+check 'Rust link resolves to local build' test "$internal_home/.local/bin/tmux-agents-rs" -ef "$rust_bin"
 check 'outside bin ignored' test ! -e "$tmp/external-bin"
 # Direct calls must not print, must keep settings cache, and work without tmux.
 . "$here/bin/lib.sh"
