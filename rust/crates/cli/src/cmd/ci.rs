@@ -1,6 +1,168 @@
 use crate::units::Outcome;
-use std::ffi::OsString;
+use std::{
+    ffi::OsString,
+    process::{Command, ExitCode, Stdio},
+};
 
-pub fn run(_args: &[OsString]) -> Outcome {
-    None
+pub fn run(args: &[OsString]) -> Outcome {
+    let mut watch = false;
+    let mut reference = "";
+    for arg in args {
+        match arg.to_str()? {
+            "--watch" => watch = true,
+            "-h" | "--help" => {
+                println!("usage: tmux-agents ci [--watch] [REF]");
+                return Some(ExitCode::SUCCESS);
+            }
+            s if s.starts_with('-') => return error(&format!("unknown option: {s}")),
+            _ if !reference.is_empty() => return error("expected one REF"),
+            s => reference = s,
+        }
+    }
+    match check(
+        if reference.is_empty() {
+            "HEAD"
+        } else {
+            reference
+        },
+        watch,
+    ) {
+        Ok(code) => Some(code.into()),
+        Err(msg) => error(msg),
+    }
+}
+fn error(msg: &str) -> Outcome {
+    eprintln!("tmux-agents-ci: {msg}");
+    Some(ExitCode::FAILURE)
+}
+type Result<T> = std::result::Result<T, &'static str>;
+fn capture(bin: &str, args: &[&str], error: &'static str) -> Result<String> {
+    let out = Command::new(bin)
+        .args(args)
+        .stdin(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|e| {
+            if bin == "gh" && e.kind() == std::io::ErrorKind::NotFound {
+                "gh is required"
+            } else {
+                error
+            }
+        })?;
+    if !out.status.success() {
+        return Err(error);
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .trim_end_matches('\n')
+        .to_owned())
+}
+fn split(s: &str) -> (&str, &str) {
+    s.split_once('\t').unwrap_or((s, s))
+}
+#[derive(Default)]
+struct Summary<'a> {
+    failure: Option<&'a str>,
+    pending: bool,
+    passing: usize,
+}
+impl<'a> Summary<'a> {
+    fn row(&mut self, row: &'a str, watch: bool) -> Result<()> {
+        let (id, rest) = split(row);
+        let (mut state, rest) = split(rest);
+        let (mut result, name) = split(rest);
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("invalid CI run ID");
+        }
+        let view;
+        if watch && state != "completed" {
+            let _ = Command::new("gh")
+                .args(["run", "watch", id, "--exit-status"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            view = capture(
+                "gh",
+                &[
+                    "run",
+                    "view",
+                    id,
+                    "--json",
+                    "status,conclusion",
+                    "--jq",
+                    "[.status,.conclusion] | @tsv",
+                ],
+                "cannot read CI result",
+            )?;
+            (state, result) = split(&view);
+        }
+        if state != "completed" {
+            self.pending = true;
+            result = "pending"
+        } else if matches!(result, "success" | "skipped" | "neutral") {
+            if self.passing >= 5 {
+                return Ok(());
+            }
+            self.passing += 1;
+        } else {
+            self.failure.get_or_insert(id);
+        }
+        println!("{name}: {result} ({id})");
+        Ok(())
+    }
+}
+fn check(reference: &str, watch: bool) -> Result<u8> {
+    let commit = capture(
+        "git",
+        &["rev-parse", "--verify", &format!("{reference}^{{commit}}")],
+        "cannot resolve commit",
+    )?;
+    let runs = capture(
+        "gh",
+        &[
+            "run",
+            "list",
+            "--commit",
+            &commit,
+            "--limit",
+            "100",
+            "--json",
+            "databaseId,status,conclusion,name",
+            "--jq",
+            ".[] | [.databaseId,.status,.conclusion,.name] | @tsv",
+        ],
+        "cannot list CI runs",
+    )?;
+    if runs.is_empty() {
+        println!("CI pending: no runs for {commit}");
+        return Ok(2);
+    }
+    let mut summary = Summary::default();
+    for row in runs.split('\n') {
+        summary.row(row, watch)?
+    }
+    if let Some(id) = summary.failure {
+        println!("CI failed");
+        failure_log(id);
+        Ok(1)
+    } else if summary.pending {
+        println!("CI pending");
+        Ok(2)
+    } else {
+        println!("CI passed");
+        Ok(0)
+    }
+}
+
+fn failure_log(id: &str) {
+    if let Ok(mut child) = Command::new("gh")
+        .args(["run", "view", id, "--log-failed"])
+        .stdout(Stdio::piped())
+        .spawn()
+    {
+        let _ = Command::new("tail")
+            .args(["-n", "14"])
+            .stdin(child.stdout.take().unwrap())
+            .status();
+        let _ = child.wait();
+    }
 }
