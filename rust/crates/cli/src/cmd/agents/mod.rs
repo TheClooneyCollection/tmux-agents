@@ -8,8 +8,9 @@ pub fn run(args: &[OsString]) -> Outcome {
     match args.first().and_then(|s| s.to_str()) {
         None
         | Some(
-            "--initial-list" | "--list" | "--view" | "--preview-loop" | "--preview-info"
-            | "--command-info" | "--closed-info" | "--dismiss" | "--toggle" | "--toggle-scope",
+            "--client" | "--select" | "--scope" | "--mode" | "--initial-list" | "--list" | "--view"
+            | "--preview-loop" | "--preview-info" | "--command-info" | "--closed-info"
+            | "--dismiss" | "--toggle" | "--toggle-scope",
         ) => picker::run(args),
         _ => chip::run(args),
     }

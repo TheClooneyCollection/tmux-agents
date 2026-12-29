@@ -81,3 +81,17 @@ The picker still falls back to Bash at T77. Separate default
 `tests/list-budget.sh` runs measured 18.0 ms to fzf in Bash and 22.8 ms
 through the Rust switch (21.2 and 30.6 ms with `--select`). T78 owns
 the picker and the remaining startup comparison.
+
+## T78 picker
+
+On 2026-12-29, separate Bash and Rust runs of `tests/list-budget.sh`
+used 50 panes, 100 records and three paths on private tmux servers.
+Times are medians of three opens in milliseconds, measured from launch.
+
+| Open | Bash to fzf | Rust to fzf | Bash to first rows | Rust to first rows |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 17.5 | 13.3 | 149.0 | 51.2 |
+| With `--select` | 20.6 | 13.6 | 154.2 | 52.9 |
+
+Both Rust paths used two counted tools through fzf startup and one
+pane snapshot per list build. All 70 Rust budget checks passed.

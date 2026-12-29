@@ -1,0 +1,139 @@
+use super::*;
+use std::os::unix::process::CommandExt;
+
+pub(super) fn valid(id: &str) -> Result<()> {
+    if ta_core::ids::valid_agent_id(id) {
+        Ok(())
+    } else {
+        Err(Error::Die(format!("invalid agent id: {id}")))
+    }
+}
+
+pub(super) fn dismiss(target: &str) -> Result<()> {
+    HOST.call("require_tmux", &[])?;
+    if let Some(id) = target.strip_prefix("closed:") {
+        valid(id)?;
+        let dir = PathBuf::from(HOST.call("sessions_dir", &[])?);
+        for file in [dir.join(id), dir.join(format!(".record-{id}.lock"))] {
+            if let Err(e) = fs::remove_file(&file) {
+                if e.kind() != io::ErrorKind::NotFound {
+                    eprintln!("rm: {}: {e}", file.display());
+                    return Err(Error::Fail);
+                }
+            }
+        }
+        return Ok(());
+    }
+    let id = if let Some(id) = target.strip_prefix("command:") {
+        id.into()
+    } else {
+        let id = tm(&["show-options", "-pqv", "-t", target, "@shell_command_id"])?;
+        if id.is_empty() {
+            return check(Command::new(format!("{}/tmux-dismiss", here())).arg(name(target)?));
+        }
+        id
+    };
+    check(Command::new(format!("{}/tmux-shell", here())).args(["--clear-command", &id]))
+}
+
+fn name(pane: &str) -> Result<String> {
+    tm(&["display-message", "-p", "-t", pane, "#{@agent}"])
+}
+
+fn reopen(args: &[&str]) -> Result<()> {
+    crate::trace::record("agents", true);
+    let _ = Command::new(format!("{}/tmux-agents", here()))
+        .args(args)
+        .exec();
+    Err(Error::Fail)
+}
+
+pub(super) fn attach(args: &[&str]) -> Result<()> {
+    let arg = |i: usize, d| args.get(i).copied().filter(|v| !v.is_empty()).unwrap_or(d);
+    let p = arg(0, "");
+    let win = tm(&["display-message", "-p", "-t", p, "#{window_id}"])?;
+    let selected = name(p)?;
+    let session = tm(&["display-message", "-p", "-t", p, "#{session_name}"])?;
+    let socket = var("TMUX");
+    check(Command::new("tmux").env_remove("TMUX").args([
+        "-S",
+        socket.split(',').next().unwrap_or(""),
+        "attach-session",
+        "-t",
+        &format!("={session}"),
+        ";",
+        "select-window",
+        "-t",
+        &win,
+    ]))?;
+    reopen(&[
+        "--client",
+        arg(1, ""),
+        "--select",
+        &selected,
+        "--scope",
+        arg(2, "window"),
+        "--mode",
+        arg(3, "sub"),
+    ])
+}
+
+fn resume(id: &str, client: &str) -> Result<String> {
+    let out = Command::new("/bin/bash")
+        .args([
+            "-c",
+            r#"exec "$0" --resume-id "$1" 2>&1"#,
+            &format!("{}/tmux-spawn", here()),
+            id,
+        ])
+        .output()
+        .map_err(|_| Error::Fail)?;
+    if !out.status.success() {
+        tm(&[
+            "display-message",
+            "-c",
+            client,
+            "-d",
+            "6000",
+            String::from_utf8_lossy(&out.stdout).trim_end_matches('\n'),
+        ])?;
+        return Err(Error::Fail);
+    }
+    HOST.call(r#"find_pane_by_id "$1""#, &[id])
+}
+
+pub(super) fn accept(client: &str, key: &str, target: &str, view: View) -> Result<()> {
+    if target.starts_with("command:") {
+        preview::command(target)?;
+        use std::io::IsTerminal;
+        if io::stdin().is_terminal() {
+            eprint!("Press Enter to return")
+        }
+        let _ = io::stdin().read_line(&mut String::new());
+        return reopen(&["--client", client]);
+    }
+    let pane = match target.strip_prefix("closed:") {
+        Some(id) => resume(id, client)?,
+        None => target.into(),
+    };
+    if pane.is_empty() {
+        return Err(Error::Fail);
+    }
+    let label = name(&pane)?;
+    let session = tm(&["display-message", "-p", "-t", &pane, "#{session_name}"])?;
+    if key != "ctrl-o" && HOST.call(r#"is_agents_session "$1""#, &[&session]).is_ok() {
+        let popup = format!("sleep 0.2; tmux display-popup -c '{client}' -E -w 90% -h 90% -T ' {label}  (prefix + d: back to the list) ' '{}/tmux-agents --view {pane} {client} {} {}'", here(), view.scope(), view.mode());
+        tm(&["run-shell", "-b", &popup])?;
+    } else {
+        tm(&["switch-client", "-c", client, "-t", &pane])?;
+        tm(&[
+            "display-message",
+            "-c",
+            client,
+            "-d",
+            "4000",
+            &format!("jumped to {label} · prefix + L to go back"),
+        ])?;
+    }
+    Ok(())
+}
