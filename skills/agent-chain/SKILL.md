@@ -78,6 +78,10 @@ Sub-missions have real `M<root>-<n>` IDs, such as `M21-1` and `M21-2`, with task
 
 Sibling interfaces are not peers. When missions share a seam, main relays the handoff or links the interfaces with `tmux-connect`. Agents update mission state and send notes; main reads the board when the user asks. Only plan-ready, a decision request, completion, CI failure or push approval interrupts main. Batch user decisions across missions into one numbered list.
 
+## Claiming mission tasks
+
+For pooled work, claim one ready task with `tmux-agents mission task claim ID --next --from ME` or replace `--next` with a task ID. Read the returned task document. Finish with `tmux-agents mission task done ID TID "summary" --from ME` or return unfinished work with `tmux-agents mission task release ID TID "reason" --from ME`. Interfaces use `tmux-agents mission task list ID --claimed` to check holders across rotations. See [mission tasks](../../docs/reference/missions/records.md#mission-tasks).
+
 ## Messages and checks
 
 Only when you have asked the user a question or need their decision, run `tmux-agent-report --from <you> --needs-you "<question in a few words>"`; Claude's `AskUserQuestion` already sets it through hooks. Awaiting new work stays idle.

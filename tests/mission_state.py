@@ -20,6 +20,34 @@ class MissionState(unittest.TestCase):
         self.log = self.path.with_suffix('.log')
         self.path.write_bytes(b'id=M1\nstatus=needs-decision\nfuture=a=\\b\xff\nupdated=1\n')
 
+    def test_tasks_use_project_lock_and_atomic_publish(self) -> None:
+        tasks = self.path.with_suffix('.tasks')
+        lock = self.root / '.lock'
+        with patch.object(mission, 'shell', return_value=str(self.root)):
+            lock.mkdir()
+            with patch('time.sleep'), self.assertRaisesRegex(SystemExit, 'busy or stale'):
+                mission.run('task', 'add', 'M1', 'First')
+            self.assertFalse(tasks.exists())
+            lock.rmdir()
+            with patch('sys.stdout', new_callable=io.StringIO):
+                mission.run('task', 'add', 'M1', 'First')
+            before = tasks.read_bytes(), self.log.read_bytes()
+            with patch.object(mission, 'replace', side_effect=OSError) as publish, self.assertRaisesRegex(
+                    SystemExit, 'cannot publish mission tasks'):
+                mission.run('task', 'add', 'M1', 'Second')
+            self.assertEqual(publish.call_args.args[0], tasks)
+            self.assertEqual(before, (tasks.read_bytes(), self.log.read_bytes()))
+            self.assertFalse(lock.exists())
+
+    def test_invalid_import_cannot_publish_a_partial_batch(self) -> None:
+        (self.root / 'a.md').write_text('# A: First\n- Depends on: nothing\n- Size: S\n')
+        (self.root / 'b.md').write_text('# B: Missing size\n- Depends on: A\n')
+        with patch.object(mission, 'shell', return_value=str(self.root)), self.assertRaisesRegex(
+                SystemExit, 'invalid or duplicate'):
+            mission.run('task', 'import', 'M1', str(self.root))
+        self.assertFalse(self.path.with_suffix('.tasks').exists())
+        self.assertFalse(self.log.exists())
+
     def test_delivery_reports_launch_error(self) -> None:
         with patch('subprocess.run', side_effect=FileNotFoundError('missing helper')), \
                 patch('sys.stderr', new_callable=io.StringIO) as stderr:

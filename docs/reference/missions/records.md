@@ -58,3 +58,24 @@ Values cannot contain tabs or line breaks. For text starting with `--`, put all
 options first, then `--` and the positional arguments, for example:
 `tmux-agents mission add --from my-agent -- "--flag documentation"`.
 Lists use numeric ID order; allocation also reserves IDs with surviving log files.
+
+## Mission tasks
+
+A root mission and its sub-missions share one ordered list in `M85.tasks` beside `M85.mission`. Each change logs progress on the ID you supply. `mission show` includes counts for open, claimed and completed tasks.
+
+```sh
+tmux-agents mission task add M85 "Build parser" --task T1 --size M --doc parser.md
+tmux-agents mission task add M85 "Check parser" --task T2 --needs T1
+tmux-agents mission task import M85 docs/tasks
+tmux-agents mission task list M85-1 --open --tsv
+tmux-agents mission task claim M85-1 --next --from worker
+tmux-agents mission task done M85-1 T1 "Parser ready" --from worker
+tmux-agents mission task claim M85 T2 --from worker
+tmux-agents mission task release M85 T2 "Waiting for fixtures" --from worker
+```
+
+`add` prints the ID, allocating the next T number if omitted. Supply comma-separated prerequisites with `--needs` and an optional size of S, M or L. Import reads Markdown files in filename order, skipping README.md. Each file needs a heading like `# T2: Check parser`, a line like `- Depends on: T1, T3` (or `- Depends on: nothing`) and a line like `- Size: S`. Reimport refreshes title, dependencies, size and document path in place, preserving claims and completions.
+
+Claim by ID or use `--next` (the default) for the first open task with all dependencies done. A registered agent can hold one task per root. Success prints the ID, document path and title separated by tabs. The holder, the specified mission's owner or the user (omit `--from`) can finish or release a claim with optional text. Release reopens it.
+
+List all tasks or filter with `--open`, `--claimed`, `--done` or `--mine` (use `--from ME` outside a pinned agent). Columns are ID, state, holder, dependencies, size and title. Use `--tsv` for tab separators. A missing live agent ID marks the claim `holder gone` until someone explicitly finishes or releases it.

@@ -1,6 +1,7 @@
 """Project mission files, helper accounting and dispatch transactions."""
 from __future__ import annotations
 
+import argparse
 import os
 import re
 import signal
@@ -8,7 +9,7 @@ import subprocess
 import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Iterator, NoReturn, Sequence
+from typing import Iterator, NamedTuple, NoReturn, Sequence
 
 from tmux_agents_core import TemporaryRecordError, clean, locked, replace
 
@@ -196,13 +197,219 @@ def listing(directory: Path, all_rows: bool, tsv: bool) -> None:
         print(line)
 
 
+class Task(NamedTuple):
+    tid: str
+    state: str
+    aid: str
+    holder: str
+    needs: str
+    size: str
+    doc: str
+    title: str
+    claimed: str
+    updated: str
+
+
+def task_file(path: Path) -> Path:
+    return path.with_name(path.stem.partition('-')[0] + '.tasks')
+
+
+def read_tasks(path: Path) -> dict[str, Task]:
+    tasks: dict[str, Task] = {}
+    for line in lines_of(read(task_file(path))):
+        row = line.split('\t')
+        if len(row) != 10 or row[0] in tasks or row[1] not in ('open', 'claimed', 'done'):
+            fail('invalid mission task record')
+        tasks[row[0]] = Task(*row)
+    return tasks
+
+
+def task_args(words: Sequence[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog='tmux-agents mission task', allow_abbrev=False)
+    commands = parser.add_subparsers(dest='action', required=True)
+    for action in ('add', 'import', 'list', 'claim', 'done', 'release'):
+        p = commands.add_parser(action, allow_abbrev=False)
+        p.add_argument('mid')
+        p.add_argument('--from', dest='author', required=action == 'claim')
+        if action == 'add':
+            p.add_argument('title')
+            p.add_argument('--task')
+            p.add_argument('--needs', default='')
+            p.add_argument('--size', choices=['S', 'M', 'L'], default='')
+            p.add_argument('--doc', default='')
+        elif action == 'import':
+            p.add_argument('directory', type=Path)
+        elif action == 'list':
+            filters = p.add_mutually_exclusive_group()
+            for state in ('open', 'claimed', 'done', 'mine'):
+                filters.add_argument('--' + state, dest='filter', action='store_const', const=state)
+            p.add_argument('--tsv', action='store_true')
+        elif action == 'claim':
+            choice = p.add_mutually_exclusive_group()
+            choice.add_argument('tid', nargs='?')
+            choice.add_argument('--next', action='store_true')
+        else:
+            p.add_argument('tid')
+            p.add_argument('text', nargs='?', default='')
+    args = parser.parse_args([valid(word, 'argument') for word in words])
+    if args.author == '' or getattr(args, 'tid', None) == '':
+        fail('empty agent or task ID')
+    return args
+
+
+def registration() -> dict[str, str]:
+    result = subprocess.run(['tmux', 'list-panes', '-a', '-F', '#{pane_dead}\t#{@agent_id}\t#{@agent}'],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    live = {}
+    for line in lines_of(os.fsdecode(result.stdout)):
+        row = line.split('\t')
+        if len(row) == 3 and row[0] == '0' and row[2] and re.fullmatch('a[0-9a-f]{12}', row[1]):
+            live[row[2]] = row[1]
+    return live
+
+
+def list_tasks(tasks: dict[str, Task], args: argparse.Namespace) -> None:
+    live = registration()
+    mine = live.get(args.author) if args.author else os.getenv('TMUX_AGENTS_ID')
+    if args.filter == 'mine' and not mine:
+        fail('--mine needs a registered agent')
+    for t in tasks.values():
+        if args.filter == 'mine':
+            if t.state != 'claimed' or t.aid != mine:
+                continue
+        elif args.filter and t.state != args.filter:
+            continue
+        holder = t.holder
+        if t.state == 'claimed' and t.aid not in live.values():
+            holder += ' (holder gone)'
+        row = (t.tid, t.state, holder, t.needs, t.size, t.title)
+        print('\t'.join(row) if args.tsv else '  '.join(value or '-' for value in row))
+
+
+def define_task(tasks: dict[str, Task], now: str, tid: str, title: str, needs: str,
+                size: str, doc: str) -> None:
+    deps = [dep.strip() for dep in needs.split(',')] if needs else []
+    if not title.strip() or size not in ('', 'S', 'M', 'L') or any(
+            not re.fullmatch('[A-Za-z0-9_][A-Za-z0-9_.-]*', key) for key in [tid, *deps]):
+        fail(f'invalid task definition for {tid}')
+    old = tasks.get(tid, Task(tid, 'open', '', '', '', '', '', '', '', now))
+    tasks[tid] = old._replace(title=valid(title, 'title'), needs=','.join(deps), size=size,
+                              doc=valid(doc, 'doc'), updated=now)
+
+
+def import_tasks(tasks: dict[str, Task], directory: Path, now: str) -> list[str]:
+    imported: list[str] = []
+    for doc in sorted(directory.glob('*.md')):
+        if doc.name == 'README.md':
+            continue
+        raw = read(doc).replace('\r\n', '\n')
+        heading = re.search(r'^# ([^:\n]+): (.+)$', raw, re.M)
+        deps = re.search(r'^- Depends on: (.*)$', raw, re.M)
+        size = re.search(r'^- Size: ([SML])$', raw, re.M)
+        if not heading or not deps or not size or heading[1] in imported:
+            fail(f'invalid or duplicate task in {doc}')
+        needs = deps[1].strip()
+        define_task(tasks, now, heading[1], heading[2], '' if needs in ('nothing', 'none') else needs,
+                    size[1], str(doc))
+        imported.append(heading[1])
+    if not imported:
+        fail('no task files found')
+    return imported
+
+
+def claim_task(tasks: dict[str, Task], tid: str | None, author: str, aid: str, now: str) -> Task:
+    if not aid:
+        fail(f'no live registration for {author}')
+    done = {t.tid for t in tasks.values() if t.state == 'done'}
+    claimed = [t for t in tasks.values() if t.state == 'claimed']
+    if tid and tid not in tasks:
+        fail(f'unknown task {tid}')
+    if tid and tasks[tid].state != 'open':
+        fail(f'task {tid} {tasks[tid].state} by {tasks[tid].holder}')
+    for t in claimed:
+        if t.aid == aid:
+            fail(f'already holding task {t.tid}')
+    blocked = 0
+    for t in tasks.values():
+        if t.state != 'open' or (tid and tid != t.tid):
+            continue
+        missing = [dep for dep in t.needs.split(',') if dep and dep not in done]
+        if not missing:
+            return t._replace(state='claimed', aid=aid, holder=author, claimed=now, updated=now)
+        if tid:
+            fail('unfinished tasks: ' + ', '.join(missing))
+        blocked += 1
+    fail(f'no open task is ready ({len(claimed)} claimed, {blocked} blocked)')
+
+
+def change_tasks(path: Path, args: argparse.Namespace) -> str:
+    tasks = read_tasks(path)
+    now = output('date', '+%s')
+    author = args.author or 'user'
+    result = ''
+    if args.action == 'add':
+        tid = args.task
+        if tid is None:
+            numbers = [int(key[1:]) for key in tasks if re.fullmatch('T[0-9]+', key)]
+            tid = f'T{max(numbers, default=0) + 1}'
+        if tid in tasks:
+            fail(f'task {tid} already exists')
+        define_task(tasks, now, tid, args.title, args.needs, args.size, args.doc)
+        result = tid
+        body = f'task {tid} added by {author}'
+    elif args.action == 'import':
+        imported = import_tasks(tasks, args.directory, now)
+        body = f'tasks imported by {author}: ' + ', '.join(imported)
+    elif args.action == 'claim':
+        task = claim_task(tasks, args.tid, author, registration().get(author, ''), now)
+        tasks[task.tid] = task
+        result = '\t'.join((task.tid, task.doc, task.title))
+        body = f'task {task.tid} claimed by {author}'
+    else:
+        current = tasks.get(args.tid)
+        if not current or current.state != 'claimed':
+            fail(f'task {args.tid} is not claimed')
+        task = current
+        if args.author and author != fields(lines_of(read(path))).get('owner') and registration().get(author) != task.aid:
+            fail(f'task {task.tid} held by {task.holder}')
+        if args.action == 'done':
+            tasks[task.tid] = task._replace(state='done', updated=now)
+            verb = 'done'
+        else:
+            tasks[task.tid] = task._replace(state='open', holder='', aid='', claimed='', updated=now)
+            verb = 'released'
+        body = f'task {task.tid} {verb} by {author}' + (f': {args.text}' if args.text else '')
+    try:
+        replace(task_file(path), os.fsencode(''.join('\t'.join(t) + '\n' for t in tasks.values())))
+    except OSError:
+        fail('cannot publish mission tasks')
+    update(path, author, kind='progress', body=body)
+    return result
+
+
+def run_task(words: Sequence[str]) -> None:
+    args = task_args(words)
+    directory = Path(shell('mission_directory'))
+    if args.action == 'list':
+        list_tasks(read_tasks(existing(directory, args.mid)), args)
+        return
+    with writer(directory):
+        path = existing(directory, args.mid)
+        existing(directory, args.mid.partition('-')[0])
+        result = change_tasks(path, args)
+    if result:
+        print(result)
+
+
 def show(path: Path, count: int) -> None:
     raw = read(path.with_suffix('.log'))
     lines = lines_of(raw)
     tail = '\n'.join(lines[-count:]) if count else ''
     if count and raw.endswith('\n'):
         tail += '\n'
-    sys.stdout.buffer.write(path.read_bytes() + os.fsencode(f'helpers {helpers(lines)}/{limit()}\n' + tail))
+    states = [t.state for t in read_tasks(path).values()]
+    summary = ', '.join(f'{states.count(state)} {state}' for state in ('open', 'claimed', 'done'))
+    sys.stdout.buffer.write(path.read_bytes() + os.fsencode(f'tasks: {summary}\n') + os.fsencode(f'helpers {helpers(lines)}/{limit()}\n' + tail))
 
 
 def state_home() -> str:
@@ -380,6 +587,12 @@ HELP = """usage: tmux-agents mission COMMAND [--from ME] [arguments]
   send ID [TEXT|-] [--from-parent] [--base BRANCH] [--landing]
   show ID [--log N]
   list [--all] [--tsv]
+  task add ID TITLE [--task TID] [--needs TID,TID] [--size S|M|L] [--doc PATH]
+  task import ID DIR
+  task list ID [--open|--claimed|--done|--mine] [--tsv]
+  task claim ID [TID|--next] --from ME
+  task done ID TID [TEXT] [--from ME]
+  task release ID TID [TEXT] [--from ME]
 Statuses: design, plan-ready, active, needs-decision, ready-to-push, done.
 Logging a decision moves needs-decision to active and prints the status change.
 Send starts or replaces an interface, delivers a request, or starts a sub-mission at the helper limit.
@@ -511,6 +724,9 @@ def parse(words: Sequence[str]) -> tuple[str, dict[str, str], list[str], list[tu
 
 
 def run(*words: str) -> None:
+    if words and words[0] == 'task':
+        run_task(words[1:])
+        return
     command, options, args, edits, docs = parse(words)
     author = options.get('--from') or shell("""
         require_trusted_pane
