@@ -118,7 +118,10 @@ done
 PATH="$tmp/bin:$PATH" "$B/tmux-agents" --list >/dev/null
 check 'one pane snapshot per list build' test "$(grep -c '^tmux list-panes -a' "$COMMAND_UI_LOG")" = 1
 check 'no external stat for records' test "$(grep -c '^stat ' "$COMMAND_UI_LOG")" = 0
-check 'one Python process' test "$(grep -c '^python3 ' "$COMMAND_UI_LOG")" = 1
+# The Rust leg builds the list without Python.
+python_count=1
+[ "${TMUX_AGENTS_IMPL:-}" != rust ] || python_count=0
+check 'one Python process' test "$(grep -c '^python3 ' "$COMMAND_UI_LOG")" = "$python_count"
 # Clearing records never enters agent resume, and live commands clear by ID.
 "$B/tmux-agents" --dismiss command:c000000000001
 check 'clear closed command removes metadata' test ! -f "$d/c000000000001.record"

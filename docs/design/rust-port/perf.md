@@ -44,6 +44,8 @@ The Rust build is the binary plus two tmux calls: one sequence for `show-options
 
 Every build is faster in Rust, about half the bash time or better. "To fzf" does not run the list build: it is the same bash path in both legs. Under `TMUX_AGENTS_RUST=all` it also passes through the `agents` unit, which starts the binary, declines and runs the script, so that hop is in the Rust column until the picker itself is ported (T77, T78). With that hop, three of the four "to fzf" medians are higher in Rust.
 
+Remeasuring "to fzf" is an acceptance item of T77 and T78: by gate G4 the Rust medians must not exceed the bash medians.
+
 ## Chip refresh
 
 One before and after sample of `tmux-agents --chip`, on a private server with 11 named panes, 10 of them working, after one warm-up call each. The output was byte-identical.
