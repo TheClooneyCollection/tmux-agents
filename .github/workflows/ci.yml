@@ -93,6 +93,9 @@ jobs:
             ~/.cargo/registry
             rust/target
           key: rust-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+      - name: Select the toolchain from rust-toolchain.toml
+        working-directory: rust
+        run: rustup show active-toolchain
       - run: /bin/bash ci/rust.sh
       - uses: actions/upload-artifact@v7.0.1
         with:

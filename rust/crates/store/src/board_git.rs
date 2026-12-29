@@ -339,11 +339,13 @@ impl Builder {
                         });
                     }
                 }
-                _ if files && self.history.docs.len() < 100 && is_doc(line) => {
-                    if !self.history.docs.iter().any(|d| d.path == line) {
-                        let path = line.to_owned();
-                        self.history.docs.push(Doc { path });
-                    }
+                _ if files
+                    && self.history.docs.len() < 100
+                    && is_doc(line)
+                    && !self.history.docs.iter().any(|d| d.path == line) =>
+                {
+                    let path = line.to_owned();
+                    self.history.docs.push(Doc { path });
                 }
                 _ => {}
             }

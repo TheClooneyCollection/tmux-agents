@@ -250,10 +250,9 @@ pub fn pane_agent_command(
     host: &mut impl ProcessHost,
 ) -> Result<String, i32> {
     let mut candidates = String::new();
-    let executable;
     let mut homes = OsString::new();
     let mut kind = String::new();
-    if detect {
+    let executable = if detect {
         if snapshot.shell == "1" || snapshot.dead == "1" {
             return Err(1);
         }
@@ -270,13 +269,13 @@ pub fn pane_agent_command(
                 candidates.push('|');
             }
         }
-        executable = String::new();
+        String::new()
     } else {
         if snapshot.tracked != "1" || snapshot.shell == "1" {
             return Ok(snapshot.raw.clone());
         }
         kind = host.record_kind(&snapshot.id);
-        executable = match kind.as_str() {
+        match kind.as_str() {
             "claude" | "codex" => kind.clone(),
             "" => return Ok(snapshot.raw.clone()),
             _ => {
@@ -286,8 +285,8 @@ pub fn pane_agent_command(
                 }
                 "codex".to_string()
             }
-        };
-    }
+        }
+    };
     if snapshot.dead != "1" {
         let processes = host.processes().ok_or(2)?;
         if let Some(found) =

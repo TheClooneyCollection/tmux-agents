@@ -96,7 +96,7 @@ mod tests {
                 run: |_| None,
                 legacy: Legacy::Script("tmux-stub"),
             };
-            crate::dispatch(&stub, &["two words".into(), "".into()]);
+            let _ = crate::dispatch(&stub, &["two words".into(), "".into()]);
             panic!("exec returned");
         }
         let dir = env::temp_dir().join(format!("ta-fallback-{}", process::id()));
