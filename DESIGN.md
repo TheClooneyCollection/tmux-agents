@@ -41,6 +41,7 @@ State follows running turns: turn end means idle at the top level and done for s
 ## Topics
 
 - [State and protocol](docs/design/state-and-protocol.md): pane options, links, naming, connecting, message format and delivery, long messages.
+- [Rust port](docs/design/rust-port.md): plan for moving `bin/` to one Rust binary, with its [task list](docs/design/rust-port/tasks/README.md).
 - [Sub agents](docs/design/sub-agents.md): spawning, the switcher, done state and cleanup, closing, the status chip, alerts.
 - [Codex turn-start observability](docs/design/codex-turn-start-proposal.md): superseded proposal and evidence about the missing direct-input start signal.
 - [Environment](docs/design/environment.md): macOS bash 3.2, Codex's sandbox and shared daemon, permissions, install layout.
