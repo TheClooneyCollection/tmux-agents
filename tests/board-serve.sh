@@ -798,6 +798,17 @@ python.write_text('#!/bin/sh\n'
                   'IFS= read -r go <"$SERVE_GATE"\n'
                   'exec '+shlex.quote(sys.executable)+' "$@"\n')
 python.chmod(0o755)
+# Rust launches the server directly. Gate that executable at the same boundary.
+if os.environ.get('TMUX_AGENTS_IMPL')=='rust':
+ rust=tmp/'bin/gated-rust'
+ rust.write_text('#!/bin/sh\n'
+                 'if [ "$1" = board-serve ]; then\n'
+                 '  printf "%s\\n" "$$" >"$SERVE_PID"\n'
+                 '  IFS= read -r go <"$SERVE_GATE"\n'
+                 'fi\n'
+                 'exec '+shlex.quote(os.environ['TMUX_AGENTS_RS'])+' "$@"\n')
+ rust.chmod(0o755)
+ os.environ['TMUX_AGENTS_RS']=str(rust)
 stty=tmp/'bin/stty'
 stty.write_text('#!/bin/sh\nif [ "${WATCH_ERROR:-}" = 1 ]; then echo "fixture terminal failure" >&2; exit 1; fi\nexec '+shlex.quote(shutil.which('stty'))+' "$@"\n')
 stty.chmod(0o755)
