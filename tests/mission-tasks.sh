@@ -107,4 +107,14 @@ task import M1 ../docs
 task 'done' M1 T1
 task import M1 ../docs
 [ "$(task list M1 --done | wc -l)" -eq 3 ]
+task add M1 'Gate: Review'
+task add M1 'Gate:Publish' --needs T4
+task add M1 'Prepare Gate: Review'
+task add M1 Waiting --needs T4
+[ "$(task claim M1 --next --from alice)" = $'T6\t\tPrepare Gate: Review' ]
+reject 'no open task is ready (1 claimed, 1 blocked)' claim M1 --next --from bob
+[ "$(task claim M1 T4 --from bob)" = $'T4\t\tGate: Review' ]
+task 'done' M1 T6 --from alice
+reject 'no open task is ready (0 claimed, 1 blocked)' claim M1 --from alice
+reject 'already holding task T4' claim M1 --next --from bob
 echo 'ok shared mission tasks, holder identity, claim race and import'

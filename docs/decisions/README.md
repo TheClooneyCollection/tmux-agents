@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-12-29 | [Claim gates by task ID](2026-12-29-gate-claims.md) |
 | 2026-12-27 | [Start after a direct Codex wrapper](2026-12-27-wrapper-takeover.md) |
 | 2026-12-26 | [MCP server: board, mission, status and notes tools](2026-12-26-mcp-server-tools.md) |
 | 2026-12-26 | [Share a Codex daemon across tmux agents](2026-12-26-shared-codex.md) |

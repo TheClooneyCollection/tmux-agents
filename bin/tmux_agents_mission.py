@@ -321,16 +321,19 @@ def claim_task(tasks: dict[str, Task], tid: str | None, author: str, aid: str, n
     if not aid:
         fail(f'no live registration for {author}')
     done = {t.tid for t in tasks.values() if t.state == 'done'}
-    claimed = [t for t in tasks.values() if t.state == 'claimed']
     if tid and tid not in tasks:
         fail(f'unknown task {tid}')
     if tid and tasks[tid].state != 'open':
         fail(f'task {tid} {tasks[tid].state} by {tasks[tid].holder}')
-    for t in claimed:
-        if t.aid == aid:
-            fail(f'already holding task {t.tid}')
-    blocked = 0
     for t in tasks.values():
+        if t.state == 'claimed' and t.aid == aid:
+            fail(f'already holding task {t.tid}')
+    blocked = claimed_count = 0
+    for t in tasks.values():
+        if not tid and t.title.startswith('Gate:'):
+            continue
+        if t.state == 'claimed':
+            claimed_count += 1
         if t.state != 'open' or (tid and tid != t.tid):
             continue
         missing = [dep for dep in t.needs.split(',') if dep and dep not in done]
@@ -339,7 +342,7 @@ def claim_task(tasks: dict[str, Task], tid: str | None, author: str, aid: str, n
         if tid:
             fail('unfinished tasks: ' + ', '.join(missing))
         blocked += 1
-    fail(f'no open task is ready ({len(claimed)} claimed, {blocked} blocked)')
+    fail(f'no open task is ready ({claimed_count} claimed, {blocked} blocked)')
 
 
 def change_tasks(path: Path, args: argparse.Namespace) -> str:
