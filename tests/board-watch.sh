@@ -4,6 +4,8 @@
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
 . "$here/tests/helpers/environment.sh"
+# This fixture replaces the board module to exercise the watch shell alone.
+export TMUX_AGENTS_RUST=none
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-board-watch.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
