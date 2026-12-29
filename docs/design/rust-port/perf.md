@@ -54,3 +54,16 @@ One before and after sample of `tmux-agents --chip`, on a private server with 11
 | --- | ---: |
 | Bash, awk | 80.6 ms |
 | Rust (`TMUX_AGENTS_RUST=all`) | 70.7 ms |
+
+## Report tool hook
+
+One sample of `tmux-agent-report --pane %0 --tool-start` with a compact
+`{"tool_name":"Read"}` payload on a private server, after one warm-up per
+implementation. The tracked pane was already working with a turn start
+time and no pending permission or question. Both calls exited 0 with
+empty stdout and stderr.
+
+| Implementation | Time |
+| --- | ---: |
+| Bash | 16.25 ms |
+| Rust (`TMUX_AGENTS_RUST=all`) | 10.36 ms |
