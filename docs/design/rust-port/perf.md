@@ -67,3 +67,17 @@ empty stdout and stderr.
 | --- | ---: |
 | Bash | 16.25 ms |
 | Rust (`TMUX_AGENTS_RUST=all`) | 10.36 ms |
+
+## T77 chip refresh
+
+On 2026-12-29, one timed call per implementation on the same private
+tmux server with one tracked working pane, a parent marker and
+`CHIP_SPIN=SPIN`. Wall time from Python's `time.perf_counter()` around
+`bin/tmux-agents --chip` was 33.04 ms with `TMUX_AGENTS_RUST=none` and
+29.38 ms with `TMUX_AGENTS_RUST=all`. Both calls exited 0, printed
+byte-identical output and had empty stderr.
+
+The picker still falls back to Bash at T77. Separate default
+`tests/list-budget.sh` runs measured 18.0 ms to fzf in Bash and 22.8 ms
+through the Rust switch (21.2 and 30.6 ms with `--select`). T78 owns
+the picker and the remaining startup comparison.
