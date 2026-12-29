@@ -52,9 +52,11 @@ poison+=(TMUX_AGENTS_DEPTH=2 TMUX_AGENTS_KIND=codex TMUX_AGENTS_PINNED=1
 export HERMETIC_NAMES="$tmp/names" HERMETIC_UNRELATED=preserved
 export SHARD=0/4 TMUX_LIST_BUDGET_MS=1234 TMUX_LIST_BUDGET_SKIP_TIME=0
 export HERMETIC_LOGS="$tmp/logs" TMUX_CI_LOGS_DIR="$tmp/logs"
-HERMETIC_SKIP_TIME=1 env "${poison[@]}" /bin/bash "$tmp/runner/ci/suites.sh" > "$tmp/out"
+# Probe the reset before opting into any implementation overrides. The real
+# ask-streamlined regression below still runs with the selected implementation.
+HERMETIC_SKIP_TIME=1 env -u TMUX_AGENTS_IMPL "${poison[@]}" /bin/bash "$tmp/runner/ci/suites.sh" > "$tmp/out"
 grep -q '1 passed; 0 failed' "$tmp/out"
-HERMETIC_SKIP_TIME=0 env "${poison[@]}" /bin/bash "$tmp/runner/tests/helpers/run.sh" "$tmp/runner/tests/probe.sh"
+HERMETIC_SKIP_TIME=0 env -u TMUX_AGENTS_IMPL "${poison[@]}" /bin/bash "$tmp/runner/tests/helpers/run.sh" "$tmp/runner/tests/probe.sh"
 # The original depth-2 failure, with only stub agents on a private test server.
 env "${poison[@]}" /bin/bash "$here/tests/helpers/run.sh" "$here/tests/ask-streamlined.sh" > "$tmp/ask.log" 2>&1 || {
   cat "$tmp/ask.log"; exit 1;
