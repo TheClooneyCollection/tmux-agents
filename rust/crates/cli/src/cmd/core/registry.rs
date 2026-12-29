@@ -20,7 +20,7 @@ use ta_store::registry::{
 use ta_tmux::{cmd::Tmux, snapshot};
 
 /// The pane side through `ta-tmux`, against the server in `TMUX`.
-struct Live(Option<Tmux>);
+pub(crate) struct Live(pub(crate) Option<Tmux>);
 
 impl Live {
     fn tmux(&self) -> Result<&Tmux> {

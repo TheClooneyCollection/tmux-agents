@@ -184,7 +184,12 @@ for label, script in [('before', before), ('after', after)]:
                         checks += 1
                 assert len(calls) <= 20, (mode, len(calls), detail)
                 assert snapshots == 1, calls
-                assert detail['python3'] == 1, detail
+                if env.get('TMUX_AGENTS_IMPL') == 'rust':
+                    with open(env['TMUX_AGENTS_RUST_TRACE']) as trace:
+                        assert 'list\thandled' in trace.read().splitlines()
+                    assert detail['python3'] == 0, detail
+                else:
+                    assert detail['python3'] == 1, detail
                 assert detail['git'] == 3, detail
                 checks += 4
         if exec_times:
