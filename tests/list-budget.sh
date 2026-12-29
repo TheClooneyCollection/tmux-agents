@@ -97,7 +97,8 @@ chmod +x "$tmp/ui/fzf"
 # Count tool launches in the production path. Shell builtins do not count.
 # Shims exec the real binaries and never intercept socket selection/cleanup.
 mkdir "$tmp/count"
-export BENCH_CALLS="$tmp/calls" BENCH_NOW="$now"
+# The Rust build reads the clock itself; pin it to the stubbed `date` too.
+export BENCH_CALLS="$tmp/calls" BENCH_NOW="$now" TMUX_AGENTS_LIST_NOW="$now"
 for tool in tmux python3 perl awk git basename sed date stat dirname tr column sort cut cat rm head wc mktemp fzf; do
   if [ "$tool" = fzf ]; then real="$tmp/ui/fzf"; else real="$(command -v "$tool")"; fi
   {
@@ -133,7 +134,13 @@ cap = float(os.environ.get('TMUX_LIST_BUDGET_MS', '1000'))
 skip_time = os.environ.get('TMUX_LIST_BUDGET_SKIP_TIME') == '1'
 if skip_time:
     print('time caps disabled for CI; all process/snapshot/cache caps remain enforced', flush=True)
-print('budget: <=20 external tools per build; pre-fzf <=3 tools', flush=True)
+rust = os.environ.get('TMUX_AGENTS_IMPL') == 'rust'
+if rust:
+    # The binary is run by path, so it is not counted; with it, list-sessions
+    # and tr from the --list wrapper, 4 counted tools are 3 processes per build.
+    print('budget: <=3 processes per build (<=4 counted tools); pre-fzf <=3 tools', flush=True)
+else:
+    print('budget: <=20 external tools per build; pre-fzf <=3 tools', flush=True)
 if not skip_time:
     print(f'time budget: <={cap:g}ms median of 3 builds and per pre-fzf open', flush=True)
 old = {}
@@ -143,6 +150,9 @@ for label, script in [('before', before), ('after', after)]:
         continue
     for mode in ('local', 'all', 'open', 'open-select'):
         env = dict(os.environ, TMUX_AGENTS_LIST_CLIENT=client)
+        if rust and label == 'before':
+            # Compare against the bash and Python build, not Rust with itself.
+            env['TMUX_AGENTS_RUST'] = ''
         env['FZF_PROMPT'] = 'agents · ' + ('all windows> ' if mode == 'all' else 'this window> ')
         args = [script, '--list'] if mode in ('local','all') else [script, '--client', client]
         env['BENCH_SELECT'] = '1' if mode == 'open-select' else ''
@@ -184,13 +194,18 @@ for label, script in [('before', before), ('after', after)]:
                         checks += 1
                 assert len(calls) <= 20, (mode, len(calls), detail)
                 assert snapshots == 1, calls
-                if env.get('TMUX_AGENTS_IMPL') == 'rust':
+                if rust:
                     with open(env['TMUX_AGENTS_RUST_TRACE']) as trace:
-                        assert 'list\thandled' in trace.read().splitlines()
+                        events = trace.read().splitlines()
+                    assert 'list\thandled' in events and 'list-build\thandled' in events
                     assert detail['python3'] == 0, detail
+                    assert detail['git'] == 0, detail
+                    if not mode.startswith('open'):
+                        assert len(calls) <= 4, (mode, len(calls), detail)
+                        checks += 1
                 else:
                     assert detail['python3'] == 1, detail
-                assert detail['git'] == 3, detail
+                    assert detail['git'] == 3, detail
                 checks += 4
         if exec_times:
             print(f'{label:6s} {mode:11s} to fzf exec: {statistics.median(exec_times):.1f} ms; {max(exec_counts)} tools', flush=True)

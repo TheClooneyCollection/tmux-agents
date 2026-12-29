@@ -106,22 +106,28 @@ fn commands(root: &Path) -> Vec<Record> {
         .collect()
 }
 
-fn project(path: &[u8]) -> Vec<u8> {
-    let git = Command::new("git")
+/// `git rev-parse --show-toplevel` from `path`, or None when it fails.
+pub(crate) fn git_root(path: &[u8]) -> Option<Vec<u8>> {
+    let result = Command::new("git")
         .arg("-C")
         .arg(OsStr::from_bytes(path))
         .args(["rev-parse", "--show-toplevel"])
         .stderr(Stdio::null())
-        .output();
-    let mut root = path;
-    if let Ok(ref result) = git {
-        if result.status.success() {
-            root = &result.stdout;
-            while let Some(short) = root.strip_suffix(b"\n") {
-                root = short;
-            }
-        }
+        .output()
+        .ok()?;
+    if !result.status.success() {
+        return None;
     }
+    let mut root = result.stdout;
+    while root.last() == Some(&b'\n') {
+        root.pop();
+    }
+    Some(root)
+}
+
+/// The project label for `path`, named after its git root when it has one.
+fn project(path: &[u8], root: Option<&[u8]>) -> Vec<u8> {
+    let root = root.unwrap_or(path);
     if root == env::var_os("HOME").unwrap_or_default().as_bytes() {
         return b"home".to_vec();
     }
@@ -157,33 +163,39 @@ fn snapshot(root: &Path, projection: &str) -> Result<Vec<Vec<String>>, Error> {
     )
 }
 
-pub fn run(args: &[OsString]) -> Outcome {
+/// The list rows `run` prints. `Err(None)` declines; `Err(Some(_))` has
+/// already reported its error. `root` finds a path's git root.
+pub(crate) fn build(
+    args: &[OsString],
+    root: &mut dyn FnMut(&[u8]) -> Option<Vec<u8>>,
+) -> Result<Vec<u8>, Outcome> {
     let [dir, projection, prefix, target, scope, now, days] = args else {
-        return None;
+        return Err(None);
     };
-    let root = Path::new(dir).parent()?;
-    let now = now.to_str()?.trim().parse::<i128>().ok()?;
-    let days = days.to_str()?.trim().parse::<i128>().ok()?;
+    let root_dir = Path::new(dir).parent().ok_or(None)?;
+    let number = |s: &OsStr| s.to_str()?.trim().parse::<i128>().ok();
+    let now = number(now).ok_or(None)?;
+    let days = number(days).ok_or(None)?;
     let cutoff = now.saturating_sub(days.saturating_mul(86400));
     // SAFETY: umask has no preconditions. The Python entry point sets the same mask.
     unsafe { libc::umask(0o077) };
-    let rows = match snapshot(root, projection.to_str()?) {
+    let rows = match snapshot(root_dir, projection.to_str().ok_or(None)?) {
         Ok(rows) => rows,
-        Err(Error::Decline) => return None,
+        Err(Error::Decline) => return Err(None),
         Err(Error::Tmux(msg)) => {
             eprintln!("{}", msg.trim_end_matches('\n'));
-            return Some(ExitCode::FAILURE);
+            return Err(Some(ExitCode::FAILURE));
         }
         Err(Error::Io(e)) => {
             eprintln!("tmux-agents: {e}");
-            return Some(ExitCode::FAILURE);
+            return Err(Some(ExitCode::FAILURE));
         }
     };
     let prefix = [prefix.as_bytes(), b"-"].concat();
     let mut out = Output::default();
-    let graph = Graph::project(&rows, &prefix, &mut out)?;
-    let records = sessions(root, &graph, cutoff);
-    let commands = commands(root);
+    let graph = Graph::project(&rows, &prefix, &mut out).ok_or(None)?;
+    let records = sessions(root_dir, &graph, cutoff);
+    let commands = commands(root_dir);
     let current = env::var_os("TMUX_PANE").unwrap_or_default();
     graph.build(
         &records,
@@ -194,11 +206,21 @@ pub fn run(args: &[OsString]) -> Outcome {
         &mut out,
     );
     for path in out.paths {
-        line(&mut out.rows, &[b"D", path, &project(path)]);
+        line(
+            &mut out.rows,
+            &[b"D", path, &project(path, root(path).as_deref())],
+        );
     }
-    Some(if io::stdout().write_all(&out.rows).is_ok() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
+    Ok(out.rows)
+}
+
+pub fn run(args: &[OsString]) -> Outcome {
+    match build(args, &mut git_root) {
+        Ok(rows) => Some(if io::stdout().write_all(&rows).is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        }),
+        Err(outcome) => outcome,
+    }
 }

@@ -1,0 +1,54 @@
+# Rust port: list build measurements
+
+Numbers for the [performance budget](../rust-port.md#performance-budget), recorded by T33 when the `list` and `render` units are both on and the list is built by one `tmux-agents-rs list-build` call.
+
+## Method
+
+As in the `tmux-agents-perf` skill: a private `tmux -L` server, PATH shims that count every tool launch, and a stub `fzf` that records when it starts and when the first batch of rows arrives. `tests/list-budget.sh` builds this fixture and reports the median of three runs per path. Each fixture was measured once, with no repeat loops and no added load:
+
+    TMUX_AGENTS_IMPL=rust /bin/bash tests/helpers/run.sh tests/list-budget.sh --before bin/tmux-agents </dev/null
+    TMUX_AGENTS_IMPL=rust /bin/bash tests/helpers/run.sh tests/list-budget.sh --small --before bin/tmux-agents </dev/null
+
+`before` is the bash and Python build (`TMUX_AGENTS_RUST` empty); `after` is the Rust build (`TMUX_AGENTS_RUST=all`). Both legs read the same snapshot, and the suite checks that their rows are byte-identical.
+
+Recorded on 2026-12-29 at 22:28 UTC on the development Mac (macOS, Apple silicon) while other worker sessions were running: the load average was about 18. Treat the numbers as one noisy sample, not a benchmark.
+
+## Results
+
+Medians of three, in milliseconds. "Build" is one `tmux-agents --list` reload. "To fzf" is from the picker's start to the stub `fzf` starting. "To first rows" is from the picker's start to the first batch of rows arriving in `fzf`.
+
+| Fixture | Path | Bash and Python | Rust |
+| --- | --- | ---: | ---: |
+| 50 panes, 100 records | build, this window | 164.9 | 98.2 |
+| 50 panes, 100 records | build, all windows | 147.7 | 94.2 |
+| 50 panes, 100 records | to fzf | 60.3 | 73.4 |
+| 50 panes, 100 records | to first rows | 393.6 | 202.5 |
+| 50 panes, 100 records | to fzf, with `--select` | 41.0 | 54.7 |
+| 50 panes, 100 records | to first rows, with `--select` | 296.1 | 151.4 |
+| 2 panes, 4 records | build, this window | 211.8 | 89.8 |
+| 2 panes, 4 records | build, all windows | 186.8 | 73.6 |
+| 2 panes, 4 records | to fzf | 28.6 | 31.2 |
+| 2 panes, 4 records | to first rows | 167.5 | 73.4 |
+| 2 panes, 4 records | to fzf, with `--select` | 71.2 | 33.4 |
+| 2 panes, 4 records | to first rows, with `--select` | 257.6 | 77.1 |
+
+Tools launched per build:
+
+| Path | Bash and Python | Rust |
+| --- | ---: | ---: |
+| build | 12 (tmux 4, perl, date, python3, awk, git 3, tr) | 4 (tmux 3, tr) |
+| to fzf | 2 | 2 |
+| to fzf, with `--select` | 3 | 3 |
+
+The Rust build is the binary plus two tmux calls: one sequence for `show-options -g` and the client's window, and the registry's `list-panes -a`. The other two counted tools come from the `--list` wrapper (`tmux list-sessions` and `tr`). Git roots of plain repositories are found in-process; anything unusual still asks git.
+
+Every build is faster in Rust, about half the bash time or better. "To fzf" does not run the list build: it is the same bash path in both legs. Under `TMUX_AGENTS_RUST=all` it also passes through the `agents` unit, which starts the binary, declines and runs the script, so that hop is in the Rust column until the picker itself is ported (T77, T78). With that hop, three of the four "to fzf" medians are higher in Rust.
+
+## Chip refresh
+
+One before and after sample of `tmux-agents --chip`, on a private server with 11 named panes, 10 of them working, after one warm-up call each. The output was byte-identical.
+
+| Implementation | Time |
+| --- | ---: |
+| Bash, awk | 80.6 ms |
+| Rust (`TMUX_AGENTS_RUST=all`) | 70.7 ms |

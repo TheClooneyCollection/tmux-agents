@@ -22,7 +22,8 @@ tmux set -g default-shell /bin/sh
 tmux set -p -t %0 @agent main
 # Freeze only epoch reads, leaving date formatting available to previews.
 LAYOUT_REAL_DATE="$(command -v date)" LAYOUT_NOW="$(date +%s)"
-export LAYOUT_REAL_DATE LAYOUT_NOW
+# The Rust list build reads the clock itself; pin it to the same epoch.
+export LAYOUT_REAL_DATE LAYOUT_NOW TMUX_AGENTS_LIST_NOW="$LAYOUT_NOW"
 cat >"$tmp/shim/date" <<'STUB'
 #!/bin/sh
 if [ "$#" = 1 ] && [ "$1" = +%s ]; then printf '%s\n' "$LAYOUT_NOW"; else exec "$LAYOUT_REAL_DATE" "$@"; fi
