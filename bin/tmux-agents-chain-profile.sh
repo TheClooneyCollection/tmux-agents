@@ -106,7 +106,7 @@ chain_profile_select() {
     local _TMUX_SETTINGS_LOADED=1
     local _TMUX_SETTING_KEYS=() _TMUX_SETTING_VALUES=()
   fi
-  selection="$(agents_module config profile select "$@")" || return 1
+  selection="$(_impl_dir="${BASH_SOURCE[0]%/*}" agents_module config profile select "$@")" || return 1
   [ -n "$selection" ] || return 0
   chain_profile_name="${selection%%$'\n'*}"; rows="${selection#*$'\n'}"
   resolve_codex_homes codex_homes
