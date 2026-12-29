@@ -1102,6 +1102,7 @@ agent_turn_state() { _agent_work "$1" "$2" "${3:-}" "${4:-}"; }
 agent_start_work() { _agent_work "$1" spawn "$2" "${3:-}"; }
 
 _agent_work() {
+  if _rust_selected work; then agents_module work "$@"; return; fi
   [ "$(tmux show-option -pqv -t "$1" @shell)" != 1 ] || return 0
   local d changed
   d="$(sessions_dir)"
