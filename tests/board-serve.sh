@@ -859,14 +859,14 @@ def startup_diagnostics(child, pid_file):
  finally:
   for _,stream in errors: stream.close()
 
-def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current-running', expected_all=False, startup_signal=None):
+def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current-running', expected_all=False, startup_signal=None, rust_hup=False):
  master,slave=pty.openpty()
  fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',30,width,0,0))
  def terminal():
   os.setsid()
   # Startup cancellation needs no controlling terminal. Otherwise session
   # leader exit sends HUP to the child and can conceal missing server cleanup.
-  if not startup_signal: fcntl.ioctl(0,termios.TIOCSCTTY,0)
+  if not (startup_signal or rust_hup): fcntl.ioctl(0,termios.TIOCSCTTY,0)
  pid_file=tmp/'server.pid'
  pid_file.unlink(missing_ok=True)
  cleanup_file=tmp/'server.cleanup'
@@ -878,7 +878,12 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
  gate_write=os.open(gate,os.O_RDWR)
  env['SERVE_GATE']=str(gate)
  command=[cli,'board',*args]
+ if rust_hup:
+  command=[env['TMUX_AGENTS_RS'],'board-ui',*args]
+  env['TMUX_AGENTS_RUST_TRACE']=str(tmp/'startup.trace')
  if startup_signal:
+  # The injected kill and PID assignment below only run in the Bash launcher.
+  env['TMUX_AGENTS_RUST']='none'
   # Inject at the fork/assignment boundary in a private script copy so
   # startup cancellation never depends on scheduler timing.
   fixture=tmp/'signal-bin'
@@ -906,6 +911,20 @@ kill() {
   while (not pid_file.exists() or not pid_file.read_text().strip()) and child.poll() is None and time.monotonic()<deadline:
    select.select([],[],[],.05)
   assert pid_file.exists(), ('server wrapper not reached',args,child.poll(),data)
+  if rust_hup:
+   # The wrapper is alive and waiting on our FIFO. Only the Rust parent gets HUP.
+   server_pid=int(pid_file.read_text())
+   assert not gone(server_pid)
+   child.send_signal(signal.SIGHUP)
+   deadline=time.monotonic()+8
+   while b'\x1b[?25h' not in data and time.monotonic()<deadline:
+    if select.select([master],[],[],.1)[0]: data+=os.read(master,65536)
+   assert b'\x1b[?25h' in data and b'\x1b[?25l' not in data,data
+   assert gone(server_pid),f'orphan during Rust startup: {server_pid}'
+   os.close(master);master=None
+   assert child.wait(timeout=8)==128+signal.SIGHUP,child.returncode
+   assert 'board-ui\thandled' in (tmp/'startup.trace').read_text().splitlines()
+   return
   if startup_signal:
    # Drain and close the PTY before wait, as in the normal shutdown cases.
    # macOS may wait for terminal output to drain when its session leader exits.
@@ -994,6 +1013,8 @@ kill() {
 
 for n in range(3,7):
  (missions/f'M{n}.mission').write_text(f'id=M{n}\ntitle=Earlier done {n}\nowner=absent\nstatus=done\ncreated=1\nupdated={n}\n')
+if os.environ.get('TMUX_AGENTS_IMPL')=='rust':
+ watch(['--watch','1','--serve','0'],rust_hup=True)
 for startup_signal in ('HUP','TERM','INT'):
  watch(['--watch','1','--serve','0'],startup_signal=startup_signal)
 watch(['--watch','1','--serve','0'])
