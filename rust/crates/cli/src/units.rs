@@ -75,7 +75,14 @@ mod tests {
     use super::*;
     #[test]
     fn unported_units_decline() {
-        let markers = crate::markers();
+        // Read the source tree's markers: the test binary has no rust/ported
+        // next to it, and running a ported unit with no arguments acts.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ported");
+        let markers: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert!(!markers.is_empty());
         for unit in UNITS {
             if !markers
                 .iter()
@@ -84,5 +91,19 @@ mod tests {
                 assert!((unit.run)(&[]).is_none(), "{}", unit.name);
             }
         }
+    }
+
+    #[test]
+    fn tests_run_off_the_user_tmux_server() {
+        // ci/rust-test-runner.sh (rust/.cargo/config.toml) clears these.
+        for name in ["TMUX", "TMUX_PANE"] {
+            assert!(std::env::var_os(name).is_none(), "{name} is set in a test");
+        }
+        let private = std::env::var_os("TMUX_AGENTS_TEST_TMUX");
+        assert!(
+            private.is_some(),
+            "tests must run through ci/rust-test-runner.sh"
+        );
+        assert_eq!(std::env::var_os("TMUX_TMPDIR"), private);
     }
 }

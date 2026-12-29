@@ -1,0 +1,4 @@
+# Test binaries run through ci/rust-test-runner.sh, which keeps them off the
+# user's tmux server. See that script.
+[target.'cfg(all())']
+runner = "../ci/rust-test-runner.sh"

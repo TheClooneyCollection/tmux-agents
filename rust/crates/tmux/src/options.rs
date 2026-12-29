@@ -132,4 +132,18 @@ mod tests {
         assert_eq!(calls.get(), 1);
         Ok(())
     }
+
+    #[test]
+    fn tests_run_off_the_user_tmux_server() {
+        // ci/rust-test-runner.sh (rust/.cargo/config.toml) clears these.
+        for name in ["TMUX", "TMUX_PANE"] {
+            assert!(std::env::var_os(name).is_none(), "{name} is set in a test");
+        }
+        let private = std::env::var_os("TMUX_AGENTS_TEST_TMUX");
+        assert!(
+            private.is_some(),
+            "tests must run through ci/rust-test-runner.sh"
+        );
+        assert_eq!(std::env::var_os("TMUX_TMPDIR"), private);
+    }
 }
