@@ -14,7 +14,11 @@ if [ -n "$extra" ]; then
   echo "ci/rust.sh: unapproved dependencies in Cargo.lock: $extra" >&2
   exit 1
 fi
+python3 ../ci/test_rust_sizes.py
 cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
+# Long functions are held by the size baseline below, not by -D warnings.
+cargo clippy --locked --all-targets -- -D warnings -A clippy::too_many_lines
+cargo clippy --locked --workspace --lib --bins --message-format=json -- -W clippy::too_many_lines \
+  | python3 ../ci/rust_sizes.py check
 cargo test --locked
 cargo build --locked --release

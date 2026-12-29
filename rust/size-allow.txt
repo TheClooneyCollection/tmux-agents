@@ -1,0 +1,10 @@
+# Approved exceptions to the Rust size limits. See ci/rust_sizes.py.
+# One tab-separated line per item: kind, path, name, max lines, reason.
+#   kind  fn (50-line limit) or file (300 code lines; name is -)
+#   path  relative to rust/, for example crates/core/src/json.rs
+#   name  the function name as clippy reports it, numbered #2, #3 for
+#         repeats in one file, as in size-baseline.txt
+#   max   the most lines the item may have; more fails CI
+#   reason why splitting would make the code worse
+# Workers never add entries: a lead proposes one to main, main decides.
+# Inline #[allow(clippy::too_many_lines)] or #[expect(...)] is forbidden.

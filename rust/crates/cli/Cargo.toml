@@ -15,3 +15,6 @@ ta-store = { path = "../store" }
 ta-tmux = { path = "../tmux" }
 ta-term = { path = "../term" }
 ta-mcp = { path = "../mcp" }
+
+[lints]
+workspace = true

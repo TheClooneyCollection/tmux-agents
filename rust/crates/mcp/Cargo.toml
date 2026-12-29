@@ -9,3 +9,6 @@ libc.workspace = true
 ta-core = { path = "../core" }
 ta-store = { path = "../store" }
 ta-tmux = { path = "../tmux" }
+
+[lints]
+workspace = true

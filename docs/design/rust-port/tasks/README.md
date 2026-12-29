@@ -28,6 +28,7 @@ If you cannot finish, `tmux-agents mission task release M151 T<n> "why" --from M
 - **Docs** have no em dashes; run `python3 ci/docs.py` after touching any Markdown. A README change updates `README.zh-CN.md` in the same commit.
 - **Commits** use `feat:`, `fix:`, `docs:`, `test:` or `chore:`, one straight history, no merge commits.
 - **Sizes.** S is up to about 250 source lines ported, M up to about 450, L up to about 650. Nothing is larger than L.
+- **Size limits.** A function has at most 50 lines (`clippy::too_many_lines`, threshold in `rust/clippy.toml`). A non-test `.rs` file has at most 300 code lines; blank lines, comment-only lines and an inline `#[cfg(test)]` module do not count. `ci/rust.sh` checks both against `rust/size-baseline.txt`, which lists the violators from before the limits and may only shrink: a new or grown violator fails. When you shrink one, run `python3 ci/rust_sizes.py update` from `rust/` with the clippy command in `ci/rust.sh` piped in, and commit the lower baseline. Split code instead of adding to the baseline. Approved exceptions live in `rust/size-allow.txt` with a maximum and a reason; a listed item passes up to its maximum. Workers never add entries: a lead proposes one to main. Inline `allow` or `expect` attributes for `too_many_lines` fail CI.
 
 ## Who can start
 
