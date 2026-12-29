@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Spawned Codex workers can claim tasks in the project’s existing mission directory under workspace-write sandboxing.
+
 - Automatic mission task claims skip titles starting with `Gate:` and exclude them from failure counts. Claim gates by task ID.
 
 - Generated names now use one dash per non-ASCII byte on both macOS and Linux. For example, `café` becomes `caf--`.

@@ -239,10 +239,18 @@ check 'role with --for keeps owner' test "$(tmux show-options -pqv -t "$owned" @
 
 check 'PATH command after role requires quoted task' rejects_with 'quote the task text' --role worker git rebase onto main
 check 'unknown word after role requires quoted task' rejects_with 'quote the task text' --role worker please inspect code
+worker_dir="$(mission_directory "$tmp/project")"
+mkdir -p "$worker_dir"
 role_spawn --role worker --name quoted-task 'git rebase onto main'
 quoted="$(pane_of codex-project-quoted-task)"
 check 'quoted task retains configured worker' wait_ready "$quoted"
 check 'worker task remains unchanged' body_starts "$quoted" 'git rebase onto main'
+check 'Codex worker gets only its project mission directory' python3 - "$(args_file "$quoted")" "$worker_dir" <<'PYDIR'
+import os, pathlib, sys
+args = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")
+roots = [args[i+1] for i, arg in enumerate(args) if arg == b"--add-dir"]
+assert roots == [os.fsencode(sys.argv[2])], roots
+PYDIR
 check 'worker gets no preamble' no_preamble "$quoted"
 check 'quoted command text reaches agent prompt' grep -Fq 'git rebase onto main' "$(args_file "$quoted")"
 TMUX_AGENTS_CODEX_HOMES="extra=$tmp/profile" role_spawn --role worker extra --name role-profile

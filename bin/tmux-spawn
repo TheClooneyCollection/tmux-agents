@@ -274,6 +274,12 @@ if [ "${1:-}" = "--run" ]; then
   # inherited account. Configured profiles set their home in the builder.
   [ "$agent" != codex ] || unset CODEX_HOME
   build_agent_command "$agent" spawn "$sid" "$mode"
+  # Claims create .lock and atomically replace records outside the checkout.
+  # Read the saved role because the parent may not have set @role yet.
+  if [ "${agent_command[0]}" = codex ] && [ "$(record_get "$6" role)" = worker ]; then
+    mission_dir="$(mission_directory)"
+    if [ -d "$mission_dir" ]; then agent_command+=(--add-dir "$mission_dir"); fi
+  fi
   agent_command+=( ${agent_args[@]+"${agent_args[@]}"} )
   launch_startup_observer "$agent" "$TMUX_PANE"
   if [ "$split_exit" = shell ]; then
