@@ -12,7 +12,12 @@ esac
 unset TMUX TMUX_PANE
 dir=$(mktemp -d /tmp/ta-test-tmux.XXXXXX)
 cleanup() {
-  TMUX_TMPDIR=$dir tmux kill-server >/dev/null 2>&1 || true
+  # Every server under $dir: the default one and any -L <name> a test started.
+  local sock
+  for sock in "$dir"/tmux-*/*; do
+    [ -S "$sock" ] || continue
+    tmux -S "$sock" kill-server >/dev/null 2>&1 || true
+  done
   rm -rf "$dir"
 }
 trap cleanup EXIT
