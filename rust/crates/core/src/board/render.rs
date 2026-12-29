@@ -293,86 +293,101 @@ fn pair(a: &[u8], b: &[u8]) -> Vec<u8> {
     cat(&[a, b"\x1c", b])
 }
 
+fn parse_pane<'a>(field: impl Fn(usize) -> &'a [u8]) -> Pane<'a> {
+    Pane {
+        id: field(2),
+        name: field(3),
+        dead: field_is_one(field(4)),
+        perm: field(5),
+        state: field(6),
+        parent: field(7),
+        activity: field(9),
+        waiting: field(13),
+        tracked: field_is_one(field(23)),
+        shell: field_is_one(field(24)),
+        command_id: field(26),
+        command_status: field(28),
+    }
+}
+
+fn parse_mission<'a>(field: impl Fn(usize) -> &'a [u8]) -> Mission<'a> {
+    Mission {
+        id: field(2),
+        title: field(3),
+        owner: field(4),
+        status: field(5),
+        update: field(6),
+        latest: field(8),
+        done: field(9),
+        done_time: number(field(10)),
+        history_count: number(field(11)),
+        history_open: number(field(12)),
+        live: number(field(13)),
+        goal: field(14),
+        filtered: number(field(15)),
+    }
+}
+
+/// An `L` row: time and kind only with a numeric time and six fields;
+/// tabs in the text become two spaces.
+fn parse_log<'a>(record: &'a [u8], nf: usize, field: impl Fn(usize) -> &'a [u8]) -> LogLine<'a> {
+    let timed = numeric(field(3)) && nf >= 6;
+    let rest = after_tabs(record, if timed { 5 } else { 2 });
+    let mut text = Vec::new();
+    for &c in rest.unwrap_or(record) {
+        if c == b'\t' {
+            text.extend_from_slice(b"  ");
+        } else {
+            text.push(c);
+        }
+    }
+    LogLine {
+        time: timed.then(|| field(3)),
+        kind: field(5),
+        text,
+    }
+}
+
 fn parse(input: &[u8]) -> Board<'_> {
     let mut b = Board::default();
     for record in records(input) {
         let f: Vec<&[u8]> = record.split(|&c| c == b'\t').collect();
         let field = |i: usize| f.get(i - 1).copied().unwrap_or_default();
+        let id = field(2);
         match field(1) {
-            b"P" => {
-                if b.index.contains_key(field(2)) {
-                    continue;
-                }
-                b.index.insert(field(2), b.panes.len());
-                b.panes.push(Pane {
-                    id: field(2),
-                    name: field(3),
-                    dead: field_is_one(field(4)),
-                    perm: field(5),
-                    state: field(6),
-                    parent: field(7),
-                    activity: field(9),
-                    waiting: field(13),
-                    tracked: field_is_one(field(23)),
-                    shell: field_is_one(field(24)),
-                    command_id: field(26),
-                    command_status: field(28),
-                });
+            // Only the first row of a pane counts.
+            b"P" if !b.index.contains_key(id) => {
+                b.index.insert(id, b.panes.len());
+                b.panes.push(parse_pane(field));
             }
             b"B" => {
-                b.project = Some(field(2));
+                b.project = Some(id);
                 b.width = number(field(3));
                 b.missing = Some(field(4));
             }
-            b"M" => b.missions.push(Mission {
-                id: field(2),
-                title: field(3),
-                owner: field(4),
-                status: field(5),
-                update: field(6),
-                latest: field(8),
-                done: field(9),
-                done_time: number(field(10)),
-                history_count: number(field(11)),
-                history_open: number(field(12)),
-                live: number(field(13)),
-                goal: field(14),
-                filtered: number(field(15)),
-            }),
+            b"M" => b.missions.push(parse_mission(field)),
             b"G" => {
-                b.placement.insert(pair(field(2), field(3)));
+                b.placement.insert(pair(id, field(3)));
             }
             b"H" => {
-                b.helpers.insert(field(2), (field(3), field(4)));
+                b.helpers.insert(id, (field(3), field(4)));
             }
             b"F" => {
-                b.keep.insert(field(2).to_vec());
+                b.keep.insert(id.to_vec());
             }
             b"T" => {
-                b.root.insert(field(2), field(3));
+                b.root.insert(id, field(3));
             }
-            b"L" => {
-                let timed = numeric(field(3)) && f.len() >= 6;
-                let rest = after_tabs(record, if timed { 5 } else { 2 });
-                let mut text = Vec::new();
-                for &c in rest.unwrap_or(record) {
-                    if c == b'\t' {
-                        text.extend_from_slice(b"  ");
-                    } else {
-                        text.push(c);
-                    }
-                }
-                b.logs.entry(field(2)).or_default().push(LogLine {
-                    time: timed.then(|| field(3)),
-                    kind: field(5),
-                    text,
-                });
-            }
+            b"L" => b
+                .logs
+                .entry(id)
+                .or_default()
+                .push(parse_log(record, f.len(), field)),
             b"A" => {
-                b.kind.insert(field(2), field(3));
-                b.model.insert(field(2), field(4));
-                b.project_of.insert(field(2), field(5));
-                b.role.insert(field(2), field(6));
+                b.kind.insert(id, field(3));
+                b.model.insert(id, field(4));
+                b.project_of.insert(id, field(5));
+                b.role.insert(id, field(6));
             }
             _ => {}
         }
@@ -489,10 +504,8 @@ impl<'a> Render<'a, '_> {
         0
     }
 
-    fn node(&mut self, p: usize, depth: i64) {
-        let pane = &self.b.panes[p];
-        let id = pane.id;
-        let short = self.short.get(pane.name).cloned().unwrap_or_default();
+    /// Glyph, status word and style for a tree node.
+    fn node_status(&self, pane: &Pane<'a>) -> (&'a [u8], &'a [u8], &'static str) {
         let (_, mut status) = pane.status();
         let running = matches!(self.opts.view.as_slice(), b"running" | b"current-running");
         if running
@@ -503,17 +516,23 @@ impl<'a> Render<'a, '_> {
             status = b"-";
         }
         let style = status_style(status);
-        let glyph: &[u8] = if status == b"-" {
-            "·".as_bytes()
-        } else {
-            match status.iter().position(|&c| c == b' ') {
-                Some(space) => &status[..space],
-                None => b"",
-            }
+        let space = status.iter().position(|&c| c == b' ');
+        let glyph: &[u8] = match space {
+            _ if status == b"-" => "·".as_bytes(),
+            Some(space) => &status[..space],
+            None => b"",
         };
-        if let Some(space) = status.iter().position(|&c| c == b' ').filter(|&s| s > 0) {
+        if let Some(space) = space.filter(|&s| s > 0) {
             status = &status[space + 1..];
         }
+        (glyph, status, style)
+    }
+
+    fn node(&mut self, p: usize, depth: i64) {
+        let pane = &self.b.panes[p];
+        let id = pane.id;
+        let short = self.short.get(pane.name).cloned().unwrap_or_default();
+        let (glyph, status, style) = self.node_status(pane);
         let activity = pane.activity;
         let helpers = self.b.helpers.get(id).copied();
         let kind = self.b.kind.get(id).copied().unwrap_or_default();
@@ -526,10 +545,8 @@ impl<'a> Render<'a, '_> {
         if let Some((count, limit)) = helpers {
             let full = awk_ge(count, limit);
             let end: &[u8] = if full { b" agents) full" } else { b" agents)" };
-            pr.segment(
-                &cat(&[b" (", count, b"/", limit, end]),
-                if full { "1" } else { "" },
-            );
+            let text = cat(&[b" (", count, b"/", limit, end]);
+            pr.segment(&text, if full { "1" } else { "" });
         }
         pr.segment(b"  ", "");
         pr.segment(&cat(&[kind, " · ".as_bytes(), model]), "38;5;245");
@@ -549,7 +566,8 @@ impl<'a> Render<'a, '_> {
         pane.live() && self.in_project(pane.id) && !self.assigned[p]
     }
 
-    fn run(&mut self) {
+    /// Rank order and short names for every live pane.
+    fn order_and_names(&mut self) {
         let n = self.b.panes.len();
         // Stable sort by the shared list rank without changing pane order.
         self.order = (0..n).collect();
@@ -561,8 +579,11 @@ impl<'a> Render<'a, '_> {
                 self.register(name);
             }
         }
-        // Preserve non-done nodes and their ancestors, including cycles safely.
-        for p in 0..n {
+    }
+
+    /// Preserve non-done nodes and their ancestors, including cycles safely.
+    fn keep_ancestors(&mut self) {
+        for p in 0..self.b.panes.len() {
             let pane = &self.b.panes[p];
             let done = pane.status().1 == "✓ done".as_bytes();
             if !pane.live() || (done && !self.is_main(pane.id)) {
@@ -579,6 +600,10 @@ impl<'a> Render<'a, '_> {
                 id = self.parent(id);
             }
         }
+    }
+
+    /// Registers owners, then marks the three latest done missions open.
+    fn expanded(&mut self) -> Vec<bool> {
         let mut done: Vec<(usize, f64)> = Vec::new();
         for m in 0..self.b.missions.len() {
             let owner = self.b.missions[m].owner;
@@ -607,12 +632,12 @@ impl<'a> Render<'a, '_> {
         for &(m, _) in done.iter().take(3) {
             expanded[m] = true;
         }
-        let project = self.b.project.unwrap_or_default();
-        let title = cat(&["Mission board · ".as_bytes(), project]);
-        self.printer.line(&title, "1");
+        expanded
+    }
 
+    fn pinned(&mut self) {
         let mut pinned = false;
-        for j in 0..n {
+        for j in 0..self.order.len() {
             let p = self.order[j];
             let id = self.b.panes[p].id;
             let main = self.b.panes[p].live() && self.in_project(id) && self.is_main(id);
@@ -625,10 +650,10 @@ impl<'a> Render<'a, '_> {
                 self.tree(p, 0, b"", true);
             }
         }
-        if self.b.missing.is_some_and(field_is_one) {
-            self.printer.line(b"No mission records (M<N>.mission)", "");
-        }
+    }
 
+    /// Shown missions in record order, then one line for the folded ones.
+    fn missions(&mut self, expanded: &[bool], project: &[u8]) {
         let mut folded = 0;
         let mut ids = Vec::new();
         for (m, &expanded) in expanded.iter().enumerate() {
@@ -641,26 +666,32 @@ impl<'a> Render<'a, '_> {
                 ids.extend_from_slice(self.b.missions[m].id);
                 continue;
             }
-            self.mission(m, project);
+            self.mission_header(m, project);
+            self.mission_notes(m);
+            self.mission_logs(m);
+            self.mission_tree(m);
         }
         if folded != 0 {
             self.printer.line(b"", "");
             let text = cat(&[format!("… {folded} earlier done: ").as_bytes(), &ids]);
             self.printer.line(&text, "38;5;240");
         }
+    }
+
+    fn unassigned(&mut self) {
         if self.order.iter().any(|&p| self.loose(p)) {
             self.printer.line(b"", "");
             self.printer.line("▸ unassigned".as_bytes(), "1;38;5;180");
         }
         // Roots first, then any remaining cyclic/orphan graph components.
         let mut hidden = 0;
-        for j in 0..n {
+        for j in 0..self.order.len() {
             let p = self.order[j];
             if self.loose(p) && !self.in_project(self.b.panes[p].parent) {
                 hidden += self.tree(p, 0, b"", true);
             }
         }
-        for j in 0..n {
+        for j in 0..self.order.len() {
             let p = self.order[j];
             if self.loose(p) {
                 hidden += self.tree(p, 0, b"", true);
@@ -669,7 +700,22 @@ impl<'a> Render<'a, '_> {
         self.done_summary(hidden, 0);
     }
 
-    fn mission(&mut self, m: usize, project: &[u8]) {
+    fn run(&mut self) {
+        self.order_and_names();
+        self.keep_ancestors();
+        let expanded = self.expanded();
+        let project = self.b.project.unwrap_or_default();
+        let title = cat(&["Mission board · ".as_bytes(), project]);
+        self.printer.line(&title, "1");
+        self.pinned();
+        if self.b.missing.is_some_and(field_is_one) {
+            self.printer.line(b"No mission records (M<N>.mission)", "");
+        }
+        self.missions(&expanded, project);
+        self.unassigned();
+    }
+
+    fn mission_header(&mut self, m: usize, project: &[u8]) {
         let mission = &self.b.missions[m];
         let status = mission.status;
         let pr = &mut self.printer;
@@ -685,11 +731,8 @@ impl<'a> Render<'a, '_> {
             let selected = self.opts.selected == cat(&[project, b"/", mission.id]);
             pr.segment(if selected { b"> " } else { b"  " }, "1;38;5;117");
             if mission.history_count != 0.0 {
-                let arrow = if mission.history_open != 0.0 {
-                    "▾ "
-                } else {
-                    "▸ "
-                };
+                let open = mission.history_open != 0.0;
+                let arrow = if open { "▾ " } else { "▸ " };
                 pr.segment(arrow.as_bytes(), "38;5;245");
             }
         }
@@ -700,11 +743,17 @@ impl<'a> Render<'a, '_> {
         let age = elapsed(self.opts.now - number(mission.update));
         pr.segment(format!("{age} ago").as_bytes(), "38;5;240");
         pr.flush();
+    }
+
+    /// Goal, outcome or owner state, and the empty-history note.
+    fn mission_notes(&mut self, m: usize) {
+        let mission = &self.b.missions[m];
+        let pr = &mut self.printer;
         if !mission.goal.is_empty() {
             pr.line(&cat(&[b"  ", mission.goal]), "38;5;245");
         }
         let latest = mission.latest;
-        if status == b"done" {
+        if mission.status == b"done" {
             if !mission.done.is_empty() {
                 pr.line(&cat(&["  ✓ ".as_bytes(), mission.done]), "38;5;240");
             }
@@ -722,10 +771,15 @@ impl<'a> Render<'a, '_> {
             let text = cat(&["  ⚠ owner gone (".as_bytes(), &owner, b")", &last]);
             pr.line(&text, "1;30;48;5;214");
         }
-        let open = mission.history_open != 0.0;
-        if open && mission.history_count == 0.0 {
+        if mission.history_open != 0.0 && mission.history_count == 0.0 {
             pr.line(b"  no history yet", "38;5;245");
         }
+    }
+
+    /// History lines, wrapped when the history is open.
+    fn mission_logs(&mut self, m: usize) {
+        let mission = &self.b.missions[m];
+        let open = mission.history_open != 0.0;
         let logs = self.b.logs.get(mission.id).map(Vec::as_slice);
         for log in logs.unwrap_or_default() {
             let mut prefix = b"  ".to_vec();
@@ -736,12 +790,15 @@ impl<'a> Render<'a, '_> {
                 prefix.extend_from_slice(" · ".as_bytes());
             }
             if open {
-                pr.wrap(&prefix, &log.text, "38;5;245");
+                self.printer.wrap(&prefix, &log.text, "38;5;245");
             } else {
-                pr.line(&cat(&[&prefix, &log.text]), "38;5;245");
+                self.printer.line(&cat(&[&prefix, &log.text]), "38;5;245");
             }
         }
-        let id = mission.id;
+    }
+
+    fn mission_tree(&mut self, m: usize) {
+        let id = self.b.missions[m].id;
         let mut hidden = 0;
         for j in 0..self.order.len() {
             let p = self.order[j];
