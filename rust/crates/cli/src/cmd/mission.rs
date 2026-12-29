@@ -12,6 +12,7 @@ use ta_core::mission::{
     record, tasks,
 };
 use ta_store::mission_store::{self as store, Update};
+mod dispatch;
 
 fn output(cmd: &mut Command) -> Result<String> {
     let out = cmd.stderr(Stdio::inherit()).output()?;
@@ -80,6 +81,22 @@ fn dispatch(action: impl FnOnce() -> io::Result<bool>) -> Result<bool> {
     check_signal()?;
     Ok(result?)
 }
+/// `--from`, else the name of the calling pane.
+fn author(a: &cli::Args) -> Result<String> {
+    Ok(if a.get("--from").is_empty() {
+        shell(
+            r#"require_trusted_pane
+ require_tmux
+ FROM_PANE=''
+ from="$(pane_name "$(self_pane)")"
+ [ -n "$from" ] || die 'this pane has no name; pass --from ME'
+ printf '%s' "$from""#,
+            &[],
+        )?
+    } else {
+        a.get("--from").into()
+    })
+}
 fn execute(words: &[String]) -> Result<()> {
     if words.first().is_some_and(|w| w == "task") {
         let a = tasks::parse(&words[1..])?;
@@ -102,20 +119,9 @@ fn execute(words: &[String]) -> Result<()> {
         }
         return Ok(());
     }
-    let mut a = cli::parse(words, store::worktree)?;
-    let author = if a.get("--from").is_empty() {
-        shell(
-            r#"require_trusted_pane
- require_tmux
- FROM_PANE=''
- from="$(pane_name "$(self_pane)")"
- [ -n "$from" ] || die 'this pane has no name; pass --from ME'
- printf '%s' "$from""#,
-            &[],
-        )?
-    } else {
-        a.get("--from").into()
-    };
+    let mut a = cli::parse(words, store::worktree, dispatch::branch)?;
+    let text = dispatch::text(&a)?;
+    let author = author(&a)?;
     let directory = shell("mission_directory", &[])?;
     let dir = Path::new(&directory);
     if a.command == "list" {
@@ -131,6 +137,9 @@ fn execute(words: &[String]) -> Result<()> {
             &limit(),
         )?)?;
         return Ok(());
+    }
+    if a.command == "send" {
+        return dispatch::send(dir, &a, &author, &text);
     }
     let body = a.args.get(1).copied().unwrap_or("");
     let done = a.command == "done";
@@ -219,9 +228,6 @@ fn module(args: &[OsString]) -> Result<()> {
     Ok(())
 }
 pub fn run(args: &[OsString]) -> Outcome {
-    if args.first().is_some_and(|s| s == "run") && args.get(1).is_some_and(|s| s == "send") {
-        return None;
-    }
     let status = match module(args) {
         Ok(()) => 0,
         Err(Error::Help(s)) => {

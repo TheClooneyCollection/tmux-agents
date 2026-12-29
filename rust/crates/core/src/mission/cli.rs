@@ -79,13 +79,14 @@ impl Args<'_> {
 pub fn parse<'a>(
     words: &'a [String],
     mut resolve: impl FnMut(&str) -> Result<String>,
+    mut branch: impl FnMut(&str) -> bool,
 ) -> Result<Args<'a>> {
     let mut it = words.iter().map(String::as_str);
     let command = it.next().ok_or("mission command required")?;
     let arity = match command {
         "-h" | "--help" => return Err(Error::Help(HELP.into())),
         "add" | "set" | "show" => 1,
-        "log" | "done" => 2,
+        "log" | "done" | "send" => 2,
         "list" => 0,
         _ => return Err("unknown mission command".into()),
     };
@@ -100,7 +101,10 @@ pub fn parse<'a>(
             return Err(Error::Help(HELP.into()));
         }
         if literal || !opt.starts_with("--") {
-            valid(opt, "argument")?;
+            // Send text is delivered unchanged; only its ID must be one line.
+            if command != "send" || a.args.len() != 1 {
+                valid(opt, "argument")?;
+            }
             a.args.push(opt);
             continue;
         }
@@ -132,6 +136,9 @@ pub fn parse<'a>(
         };
         if !required.is_empty() && command != required {
             return Err(format!("{opt} requires {required}").into());
+        }
+        if opt == "--base" && (value.is_empty() || value.starts_with('-') || !branch(value)) {
+            return Err("invalid --base branch".into());
         }
         if required.is_empty() {
             match opt {
@@ -166,6 +173,9 @@ pub fn parse<'a>(
         }
         a.options.insert(opt, value);
     }
+    if a.has("--landing") && a.has("--from-parent") {
+        return Err("--landing cannot be combined with --from-parent".into());
+    }
     if a.has("--notice") && !a.has("--notify") {
         return Err("--notice requires --notify".into());
     }
@@ -191,7 +201,25 @@ pub fn parse<'a>(
     if a.get("--log").is_empty() || !a.get("--log").bytes().all(|c| c.is_ascii_digit()) {
         return Err("--log must be a nonnegative integer".into());
     }
-    for (key, val) in &mut a.edits {
+    check_edits(&mut a.edits, &mut resolve)?;
+    if a.args.len() != arity && !(command == "send" && a.args.len() == 1) {
+        return Err("wrong number of mission arguments".into());
+    }
+    if command == "add" && a.args[0].is_empty() {
+        return Err("title must not be empty".into());
+    }
+    // Send reads omitted text from stdin and checks it afterwards.
+    if arity == 2 && command != "send" && a.args[1].is_empty() {
+        return Err("log text must not be empty".into());
+    }
+    if command == "set" && a.edits.is_empty() && a.docs.is_empty() {
+        return Err("set requires at least one field".into());
+    }
+    Ok(a)
+}
+/// Field checks that run after every option is read.
+fn check_edits(edits: &mut Edits, resolve: &mut impl FnMut(&str) -> Result<String>) -> Result<()> {
+    for (key, val) in edits {
         match key.as_str() {
             "title" | "owner" if val.is_empty() => {
                 return Err(format!("{key} must not be empty").into())
@@ -216,17 +244,5 @@ pub fn parse<'a>(
             _ => {}
         }
     }
-    if a.args.len() != arity {
-        return Err("wrong number of mission arguments".into());
-    }
-    if command == "add" && a.args[0].is_empty() {
-        return Err("title must not be empty".into());
-    }
-    if arity == 2 && a.args[1].is_empty() {
-        return Err("log text must not be empty".into());
-    }
-    if command == "set" && a.edits.is_empty() && a.docs.is_empty() {
-        return Err("set requires at least one field".into());
-    }
-    Ok(a)
+    Ok(())
 }

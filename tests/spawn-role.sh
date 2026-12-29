@@ -359,24 +359,23 @@ check 'unroled over-limit helper survives missing main' wait_ready "$(pane_of cl
 check 'unroled helper also warns' grep -Fq 'helpers 6/3 after spawning claude-project-unavailable-main.' "$tmp/warning"
 check 'unavailable main is reported without failing spawn' grep -Fq 'could not quietly notify project-main' "$tmp/warning"
 tmux set-option -p -t "$mission_interface" @parent %0
-# Acquire the mission lock only when the shared counter runs, after the
-# membership log. Keep it held through the warning log's real retry timeout.
-export SPAWN_REAL_PYTHON
-SPAWN_REAL_PYTHON="$(command -v python3)"
-# The child also uses Python to encode Codex settings after adding the stub PATH.
-tmux set-environment -g SPAWN_REAL_PYTHON "$SPAWN_REAL_PYTHON"
-cat >"$tmp/bin/python3" <<'STUB'
+# Acquire the mission lock at the first git call after the membership log
+# (the warning path's mission_directory), in either implementation. Keep it
+# held through the warning log's real retry timeout.
+export SPAWN_REAL_GIT
+SPAWN_REAL_GIT="$(command -v git)"
+# The child may run git with the stub PATH too.
+tmux set-environment -g SPAWN_REAL_GIT "$SPAWN_REAL_GIT"
+cat >"$tmp/bin/git" <<'STUB'
 #!/bin/sh
-case "$2:$3" in
-  */tmux_agents_mission.py:usage)
-    if grep -Fq 'spawned codex-project-locked-warning (worker)' "$4"; then
-      mkdir "$SPAWN_WARNING_LOCK"
-    fi ;;
-esac
-exec "$SPAWN_REAL_PYTHON" "$@"
+if [ -n "${SPAWN_WARNING_LOCK:-}" ] &&
+   grep -Fq 'spawned codex-project-locked-warning (worker)' "$SPAWN_WARNING_LOG" 2>/dev/null; then
+  mkdir "$SPAWN_WARNING_LOCK" 2>/dev/null || true
+fi
+exec "$SPAWN_REAL_GIT" "$@"
 STUB
-chmod +x "$tmp/bin/python3"
-PATH="$tmp/bin:$PATH" SPAWN_WARNING_LOCK="$mission_dir/.lock" \
+chmod +x "$tmp/bin/git"
+PATH="$tmp/bin:$PATH" SPAWN_WARNING_LOCK="$mission_dir/.lock" SPAWN_WARNING_LOG="$mission_dir/M85-1.log" \
   "$B/tmux-spawn" --from main --role worker --mission M85-1 --name locked-warning --for "$limit_interface" </dev/null >"$tmp/spawn" 2>"$tmp/warning" \
     || { cat "$tmp/warning"; exit 1; }
 check 'warning log was held beyond its retry window' grep -Fq 'mission directory locked after retries' "$tmp/warning"
@@ -386,7 +385,7 @@ check 'for-owner spawn succeeds despite warning log failure' grep -Fq 'as codex-
 check 'child passed its gate while warning log lock remains held' wait_ready "$(pane_of codex-project-locked-warning)"
 check 'warning test retained the lock' test -d "$mission_dir/.lock"
 rmdir "$mission_dir/.lock"
-rm "$tmp/bin/python3"
+rm "$tmp/bin/git"
 tmux set-option -gu @tmux_agents_interface_limit
 
 # Mission work keeps names distinct from reusable role labels and preserves
