@@ -12,7 +12,7 @@
 //! `Ok(None)` is a silent `return 1`. `Err` is a failure with a message,
 //! where bash's Perl would `die` (exit 255) or a lock would time out.
 
-use crate::{lock, paths};
+use crate::lock;
 use std::cell::RefCell;
 use std::ffi::OsStr;
 use std::fmt::Display;
@@ -140,7 +140,10 @@ fn pane_alive(t: &mut impl Tmux, pane: &[u8]) -> bool {
 
 /// `agent_identity_lock`: the queue identity lock, created as needed.
 pub fn identity_lock(mode: lock::Mode) -> io::Result<File> {
-    let path = paths::identity_lock();
+    #[cfg(test)]
+    let path = tests::identity_lock_path();
+    #[cfg(not(test))]
+    let path = crate::paths::identity_lock();
     fs::create_dir_all(path.parent().unwrap())?;
     let file = fs::OpenOptions::new()
         .create(true)
@@ -337,6 +340,15 @@ mod tests {
         Tree(path)
     }
 
+    // Each test thread owns a queue lock, independent of other CI processes
+    // and of the user's live queue. Repeated acquisitions use the same inode.
+    pub(super) fn identity_lock_path() -> PathBuf {
+        thread_local! {
+            static QUEUE: Tree = tree(&format!("queue-{:?}", std::thread::current().id()));
+        }
+        QUEUE.with(|queue| queue.0.join(".identity.lock"))
+    }
+
     fn write(path: &Path, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
@@ -504,7 +516,9 @@ mod tests {
     fn crash_twice_then_finish(seed: &Seed, t: &mut Fake) {
         // Death after replacements and before the marker: replay the journal.
         t.fail_sets = Some(0);
-        assert!(ensure_agent_ids(t, &seed.d, Some(&seed.q)).is_err());
+        let err = ensure_agent_ids(t, &seed.d, Some(&seed.q)).unwrap_err();
+        assert_eq!(err.to_string(), "tmux set %0 @agent_id failed");
+        assert!(identity_lock_path().is_file());
         assert!(!seed.d.join(".ids-v1").exists() && seed.d.join(".ids-journal").is_file());
         assert_eq!(
             snapshot_dir(&seed.d.join(".pre-ids-v1")),
@@ -515,7 +529,8 @@ mod tests {
         assert_eq!(get(seed, &child, "parent"), parent);
         // A second interruption after the live ID was already converted.
         t.fail_sets = Some(1);
-        assert!(ensure_agent_ids(t, &seed.d, Some(&seed.q)).is_err());
+        let err = ensure_agent_ids(t, &seed.d, Some(&seed.q)).unwrap_err();
+        assert_eq!(err.to_string(), "tmux set %0 @closed failed");
         assert!(!seed.d.join(".ids-v1").exists());
         t.fail_sets = None;
         ensure_agent_ids(t, &seed.d, Some(&seed.q)).unwrap();
