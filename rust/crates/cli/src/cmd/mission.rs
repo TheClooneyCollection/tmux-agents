@@ -1,6 +1,300 @@
-use crate::units::Outcome;
-use std::ffi::OsString;
+use crate::{fallback::bin_dir, units::Outcome};
+use std::{
+    env,
+    ffi::OsString,
+    io::{self, Write},
+    path::Path,
+    process::{Command, ExitCode, Stdio},
+    sync::atomic::{AtomicI32, Ordering},
+};
+use ta_core::mission::{
+    cli::{self, Error, Result},
+    record, tasks,
+};
+use ta_store::mission_store::{self as store, Update};
 
-pub fn run(_args: &[OsString]) -> Outcome {
-    None
+fn output(cmd: &mut Command) -> Result<String> {
+    let out = cmd.stderr(Stdio::inherit()).output()?;
+    if !out.status.success() {
+        return Err(Error::Exit(out.status.code().unwrap_or(1) as u8));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .trim_end_matches('\n')
+        .into())
+}
+fn shell(script: &str, args: &[&str]) -> Result<String> {
+    output(
+        Command::new("bash")
+            .args([
+                "-c",
+                &format!(r#"set -euo pipefail; . "$1/lib.sh"; shift; {script}"#),
+                "tmux-agents-mission",
+            ])
+            .arg(bin_dir())
+            .args(args),
+    )
+}
+fn now() -> Result<String> {
+    output(Command::new("date").arg("+%s"))
+}
+fn limit() -> String {
+    if let Ok(out) = Command::new("tmux")
+        .args(["show-option", "-gqv", "@tmux_agents_interface_limit"])
+        .output()
+    {
+        let first = out.stdout.split(|b| *b == b'\n').next().unwrap_or_default();
+        if let Ok(s) = std::str::from_utf8(first) {
+            if out.status.success() && record::positive(s) {
+                return s.into();
+            }
+        }
+    }
+    "5".into()
+}
+fn registration() -> tasks::Live {
+    let out = Command::new("tmux")
+        .args([
+            "list-panes",
+            "-a",
+            "-F",
+            "#{pane_dead}\t#{@agent_id}\t#{@agent}",
+        ])
+        .output();
+    out.map(|o| tasks::registration(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default()
+}
+
+// Do not unwind while a directory lock is held or interrupt a notification.
+static PENDING: AtomicI32 = AtomicI32::new(0);
+extern "C" fn remember(sig: i32) {
+    PENDING.store(sig, Ordering::SeqCst)
+}
+fn check_signal() -> Result<()> {
+    match PENDING.swap(0, Ordering::SeqCst) {
+        0 => Ok(()),
+        sig => Err(Error::Exit(128 + sig as u8)),
+    }
+}
+fn dispatch(action: impl FnOnce() -> io::Result<bool>) -> Result<bool> {
+    let result = action();
+    check_signal()?;
+    Ok(result?)
+}
+fn execute(words: &[String]) -> Result<()> {
+    if words.first().is_some_and(|w| w == "task") {
+        let a = tasks::parse(&words[1..])?;
+        let directory = shell("mission_directory", &[])?;
+        let dir = Path::new(&directory);
+        if a.command == "list" {
+            let rows = store::read_tasks(&store::existing(dir, a.args[0])?)?;
+            let listing = tasks::list(
+                &rows,
+                &a,
+                &registration(),
+                &env::var("TMUX_AGENTS_ID").unwrap_or_default(),
+            )?;
+            io::stdout().write_all(&record::encode(&listing))?;
+        } else {
+            let result = store::change_tasks(dir, &a, now, registration)?;
+            if !result.is_empty() {
+                io::stdout().write_all(&record::encode(&format!("{result}\n")))?
+            }
+        }
+        return Ok(());
+    }
+    let mut a = cli::parse(words, store::worktree)?;
+    let author = if a.get("--from").is_empty() {
+        shell(
+            r#"require_trusted_pane
+ require_tmux
+ FROM_PANE=''
+ from="$(pane_name "$(self_pane)")"
+ [ -n "$from" ] || die 'this pane has no name; pass --from ME'
+ printf '%s' "$from""#,
+            &[],
+        )?
+    } else {
+        a.get("--from").into()
+    };
+    let directory = shell("mission_directory", &[])?;
+    let dir = Path::new(&directory);
+    if a.command == "list" {
+        io::stdout().write_all(&store::listing(dir, a.has("--all"), a.has("--tsv"))?)?;
+        return Ok(());
+    }
+    let mid = a.args[0];
+    if a.command == "show" {
+        let path = store::existing(dir, mid)?;
+        io::stdout().write_all(&store::show(
+            &path,
+            a.get("--log").parse().unwrap_or(usize::MAX),
+            &limit(),
+        )?)?;
+        return Ok(());
+    }
+    let body = a.args.get(1).copied().unwrap_or("");
+    let done = a.command == "done";
+    let (old, new) = {
+        let _guard = store::writer(dir)?;
+        check_signal()?;
+        if a.command == "add" {
+            println!("{}", store::create(dir, &author, &a, &now()?)?);
+            return Ok(());
+        }
+        let path = store::existing(dir, mid)?;
+        if done {
+            a.edits.push(("status".into(), "done".into()))
+        }
+        let kind = match a.command {
+            "log" => a.get("--kind").to_owned(),
+            "done" => "done".into(),
+            _ => String::new(),
+        };
+        Update {
+            author: &author,
+            now: &now()?,
+            kind: &kind,
+            body,
+            edits: std::mem::take(&mut a.edits),
+            docs: std::mem::take(&mut a.docs),
+        }
+        .save(&path)?
+    };
+    let mut text = format!("{mid} status: {old} -> {new}");
+    if a.command == "log" && old != new {
+        println!("{text}")
+    }
+    if a.has("--notify") && (done || old != new) {
+        check_signal()?;
+        if done {
+            text = format!("{mid} done: {body}")
+        }
+        let mode = if a.has("--notice") {
+            "--notice"
+        } else {
+            "--note"
+        };
+        let peer = a.get("--notify");
+        if !dispatch(|| {
+            Command::new(bin_dir().join("tmux-ask"))
+                .args(["--from", &author, mode, peer, &text])
+                .env("TMUX_ASK_SKIP_AUTO_LOG", "1")
+                .status()
+                .map(|s| s.success())
+        })? {
+            return Err(format!(
+                "mission saved, but notification to '{peer}' failed; retry the notification only"
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+fn module(args: &[OsString]) -> Result<()> {
+    match args.first().and_then(|s| s.to_str()) {
+        Some("--limit") => println!("{}", limit()),
+        Some("usage") if args.len() > 1 => println!(
+            "{} {}",
+            record::helpers(&store::read(Path::new(&args[1]))?),
+            limit()
+        ),
+        Some("run") => {
+            for sig in [libc::SIGINT, libc::SIGTERM] {
+                // SAFETY: the handler only stores the received signal in a lock-free atomic.
+                unsafe {
+                    libc::signal(sig, remember as *const () as libc::sighandler_t);
+                }
+            }
+            let result = execute(
+                &args[1..]
+                    .iter()
+                    .map(|s| record::decode(s.as_encoded_bytes()))
+                    .collect::<Vec<_>>(),
+            );
+            check_signal()?;
+            result?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+pub fn run(args: &[OsString]) -> Outcome {
+    if args.first().is_some_and(|s| s == "run") && args.get(1).is_some_and(|s| s == "send") {
+        return None;
+    }
+    let status = match module(args) {
+        Ok(()) => 0,
+        Err(Error::Help(s)) => {
+            println!("{s}");
+            0
+        }
+        Err(Error::Exit(n)) => n,
+        Err(Error::Plain(s)) => {
+            eprintln!("{s}");
+            1
+        }
+        Err(Error::Message(s)) => {
+            eprintln!("tmux-agents-mission: {s}");
+            1
+        }
+        Err(Error::Usage(s)) => {
+            let command = args.get(2).and_then(|s| s.to_str()).unwrap_or_default();
+            eprintln!("{}", tasks::diagnostic(command, &s));
+            2
+        }
+        Err(Error::Invalid(k, v)) => {
+            let quoted = shell(r#"printf "%q" "$1""#, &[&v]).unwrap_or(v);
+            eprintln!("tmux-agents-mission: {k} must not contain tab, LF or CR (got {quoted})");
+            1
+        }
+    };
+    Some(ExitCode::from(status))
+}
+
+// Send can continue after a failed helper launch, unlike a notification.
+pub fn deliver(
+    name: &str,
+    action: impl FnOnce() -> io::Result<bool>,
+    mut stderr: impl Write,
+) -> Result<bool> {
+    match dispatch(action) {
+        Err(Error::Message(message)) => {
+            writeln!(stderr, "tmux-agents-mission: {name}: {message}")?;
+            Ok(false)
+        }
+        result => result,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn delivery_reports_launch_error() {
+        let mut stderr = Vec::new();
+        assert!(!deliver(
+            "tmux-ask",
+            || Err(io::Error::new(io::ErrorKind::NotFound, "missing helper")),
+            &mut stderr
+        )
+        .unwrap());
+        assert_eq!(stderr, b"tmux-agents-mission: tmux-ask: missing helper\n");
+    }
+    #[test]
+    fn signal_waits_for_dispatch() {
+        for sig in [libc::SIGINT, libc::SIGTERM] {
+            let mut completed = false;
+            let result = deliver(
+                "stub",
+                || {
+                    remember(sig);
+                    completed = true;
+                    Ok(true)
+                },
+                io::sink(),
+            );
+            assert!(completed);
+            assert!(matches!(result,Err(Error::Exit(code)) if code==128+sig as u8));
+        }
+    }
 }
