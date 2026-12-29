@@ -7,7 +7,18 @@ use std::{
     process::{Command, ExitCode},
 };
 
+const SCRIPT: &str = "TMUX_AGENTS_RUST_SCRIPT";
+const DIR: &str = "TMUX_AGENTS_RUST_DIR";
+
 pub fn bin_dir() -> PathBuf {
+    if let Some(dir) = env::var_os(DIR) {
+        return dir.into();
+    }
+    if let Some(script) = env::var_os(SCRIPT) {
+        if let Some(parent) = Path::new(&script).parent() {
+            return parent.to_owned();
+        }
+    }
     let exe = env::current_exe()
         .and_then(|p| p.canonicalize())
         .expect("resolve tmux-agents-rs");
@@ -26,10 +37,17 @@ pub fn bin_dir() -> PathBuf {
 
 pub fn exec(unit: &Unit, args: &[OsString], bin: &Path) -> ExitCode {
     let mut command = match unit.legacy {
-        Legacy::Script(file) => Command::new(bin.join(file)),
+        Legacy::Script(file) => Command::new(
+            env::var_os(SCRIPT)
+                .map(PathBuf::from)
+                .unwrap_or_else(|| bin.join(file)),
+        ),
         Legacy::Python(file) => {
             let mut cmd = Command::new("python3");
-            cmd.arg("-S").arg(bin.join(file));
+            if unit.name != "board-serve" {
+                cmd.arg("-S");
+            }
+            cmd.arg(bin.join(file));
             cmd
         }
         Legacy::Awk => {
@@ -46,7 +64,12 @@ pub fn exec(unit: &Unit, args: &[OsString], bin: &Path) -> ExitCode {
         }
         Legacy::Internal => return crate::usage(),
     };
-    let err = command.args(args).env("TMUX_AGENTS_RUST_SKIP", "1").exec();
+    let err = command
+        .args(args)
+        .env_remove(SCRIPT)
+        .env_remove(DIR)
+        .env("TMUX_AGENTS_RUST_SKIP", "1")
+        .exec();
     eprintln!("tmux-agents-rs: {}: {err}", unit.name);
     ExitCode::from(if err.kind() == std::io::ErrorKind::NotFound {
         127
@@ -84,7 +107,7 @@ mod tests {
         fs::write(
             &script,
             r#"#!/bin/sh
-[ "$TMUX_AGENTS_RUST_SKIP" = 1 ] && [ "$#" = 2 ] && [ "$1" = "two words" ] && [ -z "$2" ] || exit 1
+[ -z "$TMUX_AGENTS_RUST_SCRIPT" ] && [ "$TMUX_AGENTS_RUST_SKIP" = 1 ] && [ "$#" = 2 ] && [ "$1" = "two words" ] && [ -z "$2" ] || exit 1
 exit 42
 "#,
         )
@@ -95,13 +118,25 @@ exit 42
         symlink(bin.join("test"), &link).unwrap();
         let trace = dir.join("trace");
         fs::write(&trace, "before\n").unwrap();
-        let output = Command::new(link)
+        let output = Command::new(&link)
             .args(["--exact", "fallback::tests::declined_call"])
             .env_remove("TMUX_AGENTS_RUST_SKIP")
             .env("TA_TEST_EXEC_CHILD", "1")
             .env("TMUX_AGENTS_RUST_TRACE", &trace)
             .output()
             .unwrap();
+        // A renamed copy must still see its own siblings, even with an
+        // independently installed binary. Do not leak the hint into children.
+        let copy = dir.join("renamed");
+        fs::rename(script, &copy).unwrap();
+        let copied = Command::new(link)
+            .args(["--exact", "fallback::tests::declined_call"])
+            .env_remove("TMUX_AGENTS_RUST_SKIP")
+            .env("TA_TEST_EXEC_CHILD", "1")
+            .env(SCRIPT, copy)
+            .output()
+            .unwrap();
+        assert_eq!(copied.status.code(), Some(42), "{copied:?}");
         let events = fs::read_to_string(trace).unwrap();
         fs::remove_dir_all(dir).unwrap();
         assert_eq!(output.status.code(), Some(42), "{output:?}");

@@ -28,7 +28,8 @@ _rust_selected() {
 
 rust_switch() {
   if _rust_selected "$1"; then
-    exec "$_rust_bin" "$@"
+    # A copied or renamed launcher must fall back to that exact script.
+    TMUX_AGENTS_RUST_SCRIPT="$0" exec "$_rust_bin" "$@"
   fi
 }
 
@@ -51,6 +52,7 @@ agents_module() {
   local replace=0 module_argv
   if [ "$1" = --exec ]; then replace=1; shift; fi
   _agents_argv "$1"
+  if [ "${module_argv[0]}" = "$_rust_bin" ]; then local -x TMUX_AGENTS_RUST_DIR="$_impl_dir"; fi
   shift
   if [ "$replace" = 1 ]; then exec "${module_argv[@]}" "$@"; fi
   "${module_argv[@]}" "$@"
