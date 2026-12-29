@@ -135,10 +135,19 @@ mod tests {
         io::Read,
         process::{Command, Stdio},
     };
+    fn cloexec(file: &File) -> bool {
+        // SAFETY: the borrowed file owns this descriptor throughout the syscall.
+        let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFD) };
+        flags & libc::FD_CLOEXEC != 0
+    }
+    /// Other tests in this binary spawn children from their own threads. Until such a
+    /// child execs, it still references every open lock description, so a lock dropped
+    /// here can stay held for a moment. Takes that follow a release therefore block.
     #[test]
     fn python_interop() {
         let path = std::env::temp_dir().join(format!("ta-flock-{}", std::process::id()));
         let guard = locked(&path, true).unwrap();
+        assert!(cloexec(&guard));
         let mut python = Command::new("python3");
         python
             .args([
@@ -146,7 +155,7 @@ mod tests {
                 "-c",
                 r#"import fcntl,sys
 f=open(sys.argv[1],"a")
-try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+try: fcntl.flock(f,fcntl.LOCK_EX|(0 if sys.argv[2:] else fcntl.LOCK_NB))
 except BlockingIOError: sys.exit(75)
 print("!",flush=True)
 sys.stdin.read()"#,
@@ -155,6 +164,7 @@ sys.stdin.read()"#,
         assert_eq!(python.status().unwrap().code(), Some(75));
         drop(guard);
         let mut child = python
+            .arg("wait")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -184,11 +194,13 @@ sys.stdin.read()"#,
             io::ErrorKind::WouldBlock
         );
         drop((file, second));
-        let _guard = with_lock(&path, false).unwrap();
+        let guard = with_lock(&path, true).unwrap();
+        assert!(!cloexec(&guard));
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
             format!("{}\n", std::process::id())
         );
+        drop(guard);
         fs::remove_file(path).unwrap();
     }
     #[test]
