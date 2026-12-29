@@ -99,6 +99,7 @@
 3 preview-header.sh
 3 resume-here.sh
 3 role.sh
+3 rust-switch.sh
 3 shell-runtime-perf.sh
 3 shell-targets.sh
 3 skills.sh
