@@ -73,7 +73,7 @@ fn hold_signals() {
     for signal in [libc::SIGHUP, libc::SIGINT, libc::SIGTERM, libc::SIGQUIT] {
         // SAFETY: the handler is async-signal-safe and does nothing; exec
         // restores the default disposition in the agent.
-        unsafe { libc::signal(signal, ignore as libc::sighandler_t) };
+        unsafe { libc::signal(signal, ignore as *const () as libc::sighandler_t) };
     }
 }
 
