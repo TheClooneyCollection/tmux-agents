@@ -1,46 +1,203 @@
 use super::core::registry::Live;
 use crate::{fallback::bin_dir, units::Outcome};
-use std::{ffi::OsString, process::ExitCode};
-use ta_mcp::{identity::Server, protocol::base_tools};
+use std::{
+    env,
+    ffi::OsString,
+    io,
+    path::Path,
+    process::{Command, ExitCode},
+};
+use ta_core::json::{self, Value as V};
+use ta_mcp::{
+    identity::{field, Result, Server, ToolError as E},
+    protocol::{object, run as output, s},
+    tools::catalog,
+};
+use ta_store::registry::{get, Map};
 use ta_tmux::cmd::Tmux;
 
-pub fn run(args: &[OsString]) -> Outcome {
-    match args {
-        [] => {
-            let tools = base_tools();
-            // Until the extended catalog is available, proxy the entire session
-            // before reading stdin. A client can call any advertised tool at any time.
-            if !tools.iter().any(|tool| tool.0 == "mission_send") {
-                return None;
-            }
-            let mut server = Server::new(Live(Tmux::from_env().ok()), bin_dir(), String::new());
-            Some(match server.serve(&tools, Server::base_call) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(e) => {
-                    eprintln!("{e}");
-                    ExitCode::FAILURE
-                }
-            })
-        }
-        [mode, _, _, _, _] if mode == "--screen" => None,
-        [mode, _, _, _] if mode == "--ask" => None,
-        _ => {
-            eprintln!("usage: tmux-agents mcp (JSON-RPC over stdio)");
-            eprintln!("Experimental: tested with stub agents; behaviour may change.");
-            Some(if args == ["--help"] {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(2)
-            })
-        }
+fn values(v: &V) -> String {
+    match v {
+        V::String(x) | V::Number(x) => x.clone(),
+        V::Array(items) => items.iter().map(values).collect::<Vec<_>>().join(","),
+        _ => String::new(),
     }
 }
 
+fn mission_args(cmd: &mut Command, action: &str, args: &Map) {
+    let first = if action == "add" { "title" } else { "id" };
+    for (key, value) in args {
+        if key == first || matches!(key.as_str(), "text" | "project") {
+            continue;
+        }
+        let flag = format!("--{}", key.replace('_', "-"));
+        match value {
+            V::Array(items) => {
+                for item in items {
+                    cmd.arg(flag.trim_end_matches('s')).arg(values(item));
+                }
+            }
+            V::Bool(false) => (),
+            V::Bool(true) => {
+                cmd.arg(flag);
+            }
+            _ => {
+                cmd.arg(flag).arg(values(value));
+            }
+        }
+    }
+    cmd.arg("--").arg(field(args, first));
+    if get(args, "text").is_some() {
+        cmd.arg(field(args, "text"));
+    }
+}
+
+fn summary(action: &str, args: &Map, output: String) -> V {
+    let id = field(args, "id");
+    let text = match action {
+        "add" => return object(&[("id", s(output.trim()))]),
+        "set" => {
+            let mut result = format!("{id} updated");
+            for key in ["status", "owner", "title", "goal", "docs", "remove_docs"] {
+                if let Some(value) = get(args, key) {
+                    result.push_str(&format!(" {key}={}", values(value)));
+                }
+            }
+            result.trim_end().into()
+        }
+        "log" => {
+            let kind = get(args, "kind").map_or("progress", |_| field(args, "kind"));
+            let mut result = format!("{id} logged {kind}");
+            if !output.trim().is_empty() {
+                result.push_str(&format!(" ({})", output.trim()));
+            }
+            result
+        }
+        "done" => format!("{id} status=done"),
+        _ => output,
+    };
+    object(&[("text", s(&text))])
+}
+
+// Keep project cwd and socket overrides local to the CLI adapters. Their
+// stdout is command data and must never leak onto the JSON-RPC stream.
+fn project(server: &Server<Live>, method: &str, args: &Map, me: Option<&Map>) -> Result<V> {
+    let mut cwd = field(args, "project");
+    if cwd.is_empty() {
+        cwd = me
+            .filter(|m| field(m, "address").starts_with("tmux:"))
+            .map_or("", |m| field(m, "cwd"));
+    }
+    if !Path::new(cwd).is_dir() {
+        return Err(E::invalid("project directory required"));
+    }
+    if method == "board" {
+        let mut cmd = Command::new(server.bin.join("tmux-agents-board"));
+        cmd.current_dir(cwd).arg("--json");
+        if get(args, "all") == Some(&V::Bool(true)) {
+            cmd.arg("--all");
+        }
+        return json::parse(&output(&mut cmd)?).ok_or_else(|| E::refused("invalid board JSON"));
+    }
+    let action = method.strip_prefix("mission_").unwrap_or("show");
+    let mut cmd = Command::new(server.bin.join("tmux-agents-mission"));
+    cmd.current_dir(cwd).args([
+        action,
+        "--from",
+        me.map_or("anonymous", |m| field(m, "name")),
+    ]);
+    mission_args(&mut cmd, action, args);
+    if env::var_os("TMUX").is_none_or(|t| t.is_empty()) {
+        if action == "send" {
+            return Err(E::refused("mission send requires a tmux socket"));
+        }
+        let mut socket = server.root.join("no-socket").into_os_string();
+        socket.push(",0,0");
+        cmd.env("TMUX", socket);
+    } else if action == "send" {
+        let mut path = server.bin.clone().into_os_string();
+        path.push(":");
+        path.push(env::var_os("PATH").unwrap_or_else(|| "/bin:/usr/bin".into()));
+        cmd.env("PATH", path);
+    }
+    Ok(summary(action, args, output(&mut cmd)?))
+}
+
+fn ask(server: &mut Server<Live>, target: &str, kind: &str) -> Result<()> {
+    let V::Object(me) = server.base_call("whoami", &Map::new())? else {
+        unreachable!()
+    };
+    let sender = if server.cli_sender.is_empty() {
+        field(&me, "name")
+    } else {
+        &server.cli_sender
+    };
+    let text = io::read_to_string(io::stdin())?
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    let args = Map::from([
+        ("from".into(), s(sender)),
+        ("to".into(), s(target)),
+        ("kind".into(), s(kind)),
+        ("text".into(), V::String(text)),
+    ]);
+    if !catalog()
+        .iter()
+        .any(|tool| tool.0 == "send" && tool.accepts(&args))
+    {
+        return Err(E::invalid("invalid tool arguments"));
+    }
+    let V::Object(result) = server.base_call("send", &args)? else {
+        unreachable!()
+    };
+    println!("sent {}", field(&result, "id"));
+    Ok(())
+}
+
+fn finish(prefix: &str, result: Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(E(V::Object(detail))) => {
+            eprintln!("{prefix}: {}", field(&detail, "message"));
+            ExitCode::FAILURE
+        }
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+pub fn run(args: &[OsString]) -> Outcome {
+    let server = |sender: &str| Server::new(Live(Tmux::from_env().ok()), bin_dir(), sender.into());
+    let args: Vec<_> = args.iter().map(|a| a.to_string_lossy()).collect();
+    Some(match args.as_slice() {
+        [] => match server("").serve(&catalog(), |srv, name, args| srv.call(name, args, project)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        },
+        [mode, op, sender, peer, lines] if mode == "--screen" => {
+            finish("screen", server(sender).screen(op, peer, lines))
+        }
+        [mode, sender, target, kind] if mode == "--ask" => {
+            finish("tmux-ask", ask(&mut server(sender), target, kind))
+        }
+        _ => {
+            eprintln!("usage: tmux-agents mcp (JSON-RPC over stdio)");
+            eprintln!("Experimental: tested with stub agents; behaviour may change.");
+            if args == ["--help"] {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            }
+        }
+    })
+}
 #[cfg(test)]
 mod tests {
     use super::*;
     use ta_core::json::{dumps, Style};
-    use ta_mcp::protocol::s;
+    use ta_mcp::protocol::base_tools;
     use ta_store::registry::Map;
 
     fn respond(server: &mut Server<Live>, input: &str) -> Option<String> {
