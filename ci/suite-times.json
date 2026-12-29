@@ -54,6 +54,7 @@
     "mission-composite.sh": 0.51356,
     "mission-dispatch.sh": 0.376307,
     "mission-from-inferred.sh": 0.279094,
+    "mission-tasks.sh": 3.54,
     "mission.sh": 15.063575,
     "msg-waiting-ui.sh": 2.316554,
     "names.sh": 10.439009,

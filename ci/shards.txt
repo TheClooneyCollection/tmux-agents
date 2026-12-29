@@ -94,6 +94,7 @@
 3 list-layout.sh
 3 list-scope.sh
 3 members.sh
+3 mission-tasks.sh
 3 notes-count.sh
 3 preview-header.sh
 3 resume-here.sh
