@@ -44,12 +44,12 @@ impl Tmux {
         })
     }
 
+    /// A client from `TMUX` runs plain `tmux`, as bash does, so tmux finds
+    /// the socket in the inherited `TMUX` and PATH stubs see the same argv.
     pub fn command(&self) -> Command {
         let mut cmd = Command::new("tmux");
-        cmd.arg(if self.named { "-L" } else { "-S" })
-            .arg(&self.socket);
         if self.named {
-            cmd.env_remove("TMUX");
+            cmd.arg("-L").arg(&self.socket).env_remove("TMUX");
         }
         cmd
     }
@@ -109,4 +109,14 @@ fn socket_selection() {
     assert!(Tmux::named("").is_err());
     let client = Tmux::from_tmux(OsStr::new("/tmp/test socket,123,0")).unwrap();
     assert_eq!(client.socket, "/tmp/test socket");
+    let plain = client.command();
+    assert_eq!(plain.get_program(), "tmux");
+    assert_eq!(plain.get_args().count(), 0);
+    assert!(plain.get_envs().next().is_none());
+    let named = Tmux::named("ta-test").unwrap().command();
+    let args: Vec<_> = named.get_args().collect();
+    assert_eq!(args, ["-L", "ta-test"]);
+    assert!(named
+        .get_envs()
+        .any(|(key, value)| key == "TMUX" && value.is_none()));
 }
