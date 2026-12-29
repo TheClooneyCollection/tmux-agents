@@ -9,3 +9,5 @@ Internal variables (`TMUX_AGENTS_DEPTH`, `_KIND`, `_PINNED`, `_LIST_CLIENT`, `_S
 **Cost.** A script reads all `@tmux_agents_*` options with one `tmux show-options -g` call and caches them; the list build gets them inside its existing snapshot or that one call, within its process budget.
 
 **Why tmux options.** See [given names follow the naming format](2026-10-04-names-follow-the-format.md): the user already edits `tmux.conf`, options change live, and a config file would need a parser and a reload story.
+
+**Exception (2026-12-29).** The Rust rollout switch is an environment variable and a config file, not a tmux option. See [Port tmux-agents to Rust](2026-12-29-rust-port.md).

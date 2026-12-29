@@ -52,7 +52,7 @@ A unit is the smallest thing that can switch: a module, a mode of a command, or 
 - Selection order: `TMUX_AGENTS_RUST` in the environment, then the first line of `${XDG_CONFIG_HOME:-~/.config}/tmux-agents/rust`, then nothing. The value is a space-separated list of units, or `all`, or `none`. The file is read with the `read` builtin.
 - The binary is `TMUX_AGENTS_RS` when set, otherwise `tmux-agents-rs` beside the script. A selected unit with no executable binary runs bash, and says so once on stderr only when `TMUX_AGENTS_RUST_STRICT=1`, which also turns it into an error. CI sets strict mode.
 
-The switch is a file and an environment variable, not a tmux option, because it is read before tmux is known to be running, by commands that work outside tmux (`tmux-read`, `mission`, `mcp`), and on the list's pre-fzf path, where an extra `tmux show-options` would cost a process. This departs from [settings are tmux options](../decisions/2026-10-04-settings-are-tmux-options.md) for this one rollout switch and needs the user's confirmation (open decision 2).
+The switch is a file and an environment variable, not a tmux option, because it is read before tmux is known to be running, by commands that work outside tmux (`tmux-read`, `mission`, `mcp`), and on the list's pre-fzf path, where an extra `tmux show-options` would cost a process. This departs from [settings are tmux options](../decisions/2026-10-04-settings-are-tmux-options.md) for this one rollout switch, as [decided](../decisions/2026-12-29-rust-port.md).
 
 `tmux-agents rust status|enable UNIT...|disable UNIT...|all|none` edits the file and prints what the binary reports as ported.
 
@@ -89,7 +89,7 @@ Rules that keep tasks apart:
 
 - The scaffold (T1) creates every module file named in the task list as a stub and declares it in its `lib.rs` or `mod.rs`. Later tasks write only the files they own and never edit a `mod` list, `main.rs`, the unit table or `Cargo.toml`.
 - Units ported by several tasks get a directory with one file per task: `cmd/core/{registry,mailbox}.rs`, `cmd/render/{board,small,rows}.rs`, `cmd/ask/{deliver,pending,send}.rs`, `cmd/spawn/{parse,create,resume}.rs`, `cmd/start/{plan,launch}.rs`, `cmd/agents/{chip,picker}.rs`.
-- Dependencies are declared once by T1. The provisional policy is the standard library plus `libc`. Anything more goes through the interface, which is the only writer of `Cargo.toml` and `Cargo.lock` after T1 (open decision 4).
+- Dependencies are declared once by T1: the standard library plus `libc`, as [decided](../decisions/2026-12-29-rust-port.md). The user approves any further crate one at a time, and the interface is the only writer of `Cargo.toml` and `Cargo.lock` after T1.
 - Argument parsing is written by hand per command. Usage text and error messages are part of the parity bar, so a generic parser would fight it.
 - Only `ta-tmux` runs tmux. This is the adapter boundary from the v3 research, kept as a compile-time rule.
 
@@ -129,7 +129,7 @@ Until cutover the binary is optional. Nothing breaks without it.
 
 - **Now (T4).** `install.sh` links `bin/impl.sh`, and links `tmux-agents-rs` when a release build exists in the checkout. `--home DIR` sandbox rules apply unchanged. `install.sh` never runs `cargo`.
 - **Development.** `cargo build --release` in `rust/`, then the normal install. The toolchain is pinned in `rust/rust-toolchain.toml`.
-- **Releases (T95, needs open decision 3).** Recommended: the release workflow builds `tmux-agents-rs` for macOS arm64 and x86_64 and Linux x86_64 and arm64, and attaches the archives with SHA-256 sums to the GitHub release. `install.sh` downloads the archive that matches the installed tag and verifies the sum, falls back to `cargo build --release` when a toolchain is present, and otherwise leaves bash in charge during the rollout.
+- **Releases (T95, needs the open distribution decision).** Recommended: the release workflow builds `tmux-agents-rs` for macOS arm64 and x86_64 and Linux x86_64 and arm64, and attaches the archives with SHA-256 sums to the GitHub release. `install.sh` downloads the archive that matches the installed tag and verifies the sum, falls back to `cargo build --release` when a toolchain is present, and otherwise leaves bash in charge during the rollout.
 - **After cutover (T96, T97).** `tmux-agents` is the binary and the `tmux-*` names are links to it, selected by `argv[0]`. Command names do not change, so the Claude settings and Codex rules that allow them do not change. Python, Perl and awk leave the requirements. Bash stays for `install.sh`, the tmux configuration and the shell wrappers in `integrations/`.
 
 The release steps in `docs/agents/releasing.md` and the install steps the author follows after a release change at T95, not before.
@@ -140,7 +140,7 @@ The release steps in `docs/agents/releasing.md` and the install steps the author
 - Six workers (three Claude Opus, three Codex) each own a worktree, `../tmux-agents-rust-w1` to `w6`, and a branch per task, `port/T<n>`, started from the `port/rust` tip at claim time.
 - A worker claims a task with the T0 command, does it, runs its acceptance, rebases onto the current tip, integrates with `git update-ref refs/heads/port/rust NEW OLD`, marks the task done and ends its session. A fresh worker takes the next task.
 - Interfaces rotate through sub-missions every five helpers as [decided](../decisions/2026-12-02-sub-missions.md). A fresh interface needs no handoff: `tmux-agents mission task list M151` and this document are the whole state.
-- `port/rust` is rebased onto `dev` only at a phase gate, when the task list shows nothing claimed. Recommended: each passed gate also fast-forwards `dev` to `port/rust`, which is safe because Rust is off by default, and keeps drift short (open decision 5).
+- `port/rust` is rebased onto `dev` only at a phase gate, when the task list shows nothing claimed. Each passed gate also fast-forwards `dev` to `port/rust`, as [decided](../decisions/2026-12-29-rust-port.md). This is safe because Rust is off by default, and it keeps drift short. T0 lands on `dev` at once.
 - From the first such landing, a change on `dev` to a unit that has a marker in `rust/ported/` changes both implementations in the same mission. The Rust leg catches what the tests cover; review catches the rest.
 
 ## Phases
@@ -175,13 +175,10 @@ Phases 1 and 3 are mostly library work behind module units. Phase 4 is where mos
 | bash 3.2 breakage in the remaining bash | `impl.sh` and every touched script stay within the existing guards in `ci/static.sh` |
 | Unicode width differs from Python 3.9 tables | Generate the tables from the current Python implementation and commit them (T31, T85) |
 
-## Open decisions
+## Decisions
 
-None of these is recorded in `docs/decisions/`. Each has a default the plan uses until the user says otherwise.
+The user settled five of the six choices this plan raised. They are recorded in [Port tmux-agents to Rust](../decisions/2026-12-29-rust-port.md): the `mission task` command shape, the environment and config file switch, the standard library plus `libc` dependency policy, landing on `dev` at each gate, and porting the web board server.
 
-1. **Claim command shape (T0).** Default: `tmux-agents mission task add|import|list|claim|done|release`, tasks stored beside the root mission's record. Alternative: a separate `tmux-agents task` command.
-2. **Where the rollout switch lives.** Default: `TMUX_AGENTS_RUST` and a one-line config file, as argued above. Alternative: a tmux option like every other setting.
-3. **Distribution.** Default: prebuilt binaries on GitHub releases with checksums, `cargo build` as fallback. Alternative: build from source only, which makes a Rust toolchain a user requirement.
-4. **Dependency policy.** Default: standard library plus `libc`, additions approved one by one. This mirrors the "standard library only" rule the Python core had.
-5. **Landing on `dev`.** Default: T0 lands on `dev` at once so the pool can use it, and `port/rust` fast-forwards `dev` at every passed gate. Alternative: keep everything on `port/rust` until parity.
-6. **Web board server.** Default: port `tmux-agents-board-serve.py` in phase 6 so no Python is left at runtime. Alternative: keep it in Python and keep `python3` as an optional requirement for the web board.
+One stays open:
+
+- **Distribution.** Default until decided: prebuilt binaries on GitHub releases with checksums, `cargo build` as fallback. Alternative: build from source only, which makes a Rust toolchain a user requirement. Needed by T95, not before.
