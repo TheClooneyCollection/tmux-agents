@@ -79,7 +79,7 @@ A Cargo workspace under `rust/`. Crates are split by what they may touch, which 
 | Crate | May touch | Holds |
 | --- | --- | --- |
 | `ta-core` | nothing outside its arguments | key=value and TSV records, Python-compatible JSON writer, ids and names, settings model, mission records and tasks, config parsers, board model and render, list graph and rows, state machine and work accounting, turn rules, message format, roles, launch command building |
-| `ta-store` | files under the state root and mission directories | locks, atomic replace, paths, registry, mailbox, session records, retained messages, notes, shell command records, mission store |
+| `ta-store` | files under the state root and mission directories, and the `git` executable for board reads | locks, atomic replace, paths, registry, mailbox, session records, retained messages, notes, shell command records, mission store, board git history and documents, SHA-256 |
 | `ta-tmux` | the `tmux` executable | command runner, pane snapshot, options, pane lookup and labels, delivery, lifecycle, spawn, prompt checks |
 | `ta-term` | ptys and sockets | terminal emulator, width tables, pty wrapper, injection, attach |
 | `ta-mcp` | stdio | protocol, identity, mail tools, board and mission tools |
