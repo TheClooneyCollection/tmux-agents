@@ -131,6 +131,20 @@ internal_home="$(cd "$internal_home" && pwd)"
 checkout="$(cd "$checkout" && pwd)"
 cp -R "$here/bin" "$here/skills" "$here/integrations" "$checkout/"
 cp "$here/install.sh" "$checkout/"
+# Before reinstalling, a legacy command directory lacks the shim link.
+mkdir "$internal_home/legacy"
+ln -s ../.local/share/tmux-agents/bin/tmux-agents "$internal_home/legacy/tmux-agents"
+ln -s ../.local/share/tmux-agents/bin/lib.sh "$internal_home/legacy/lib.sh"
+"$internal_home/legacy/tmux-agents" rust status >"$tmp/legacy-output"
+check 'legacy links find checkout shim' contains "$tmp/legacy-output" 'configured:'
+# The child shell expands its positional argument.
+# shellcheck disable=SC2016
+check 'legacy library finds checkout shim' /bin/bash -c '. "$1" && declare -F agents_module >/dev/null' bash "$internal_home/legacy/lib.sh"
+mv "$checkout/bin/impl.sh" "$tmp/saved-shim"
+"$internal_home/legacy/tmux-agents" --help >"$tmp/legacy-output" 2>"$tmp/legacy-errors"
+check 'missing shim keeps bash help' contains "$tmp/legacy-output" 'usage: tmux-agents'
+check 'missing shim is silent' test ! -s "$tmp/legacy-errors"
+mv "$tmp/saved-shim" "$checkout/bin/impl.sh"
 # A newly bundled skill is discovered without changing the installer; ordinary
 # supporting directories under skills are not installed as skills.
 mkdir "$checkout/skills/new-bundled-skill" "$checkout/skills/support-files"

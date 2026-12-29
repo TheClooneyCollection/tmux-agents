@@ -1,10 +1,22 @@
 #!/usr/bin/env bash
 # Browse agent panes: live preview, open hidden ones in a popup, jump, dismiss.
 set -euo pipefail
-. "${BASH_SOURCE[0]%/*}/impl.sh"
-if [ "${1:-}" = rust ]; then shift; agents_rust "$@"; exit; fi
-rust_switch agents "$@"
+# Older installs lack an impl.sh link until the installer runs again.
+_launcher=${BASH_SOURCE[0]}
+if [ ! -f "${_launcher%/*}/impl.sh" ] && [ -L "$_launcher" ]; then
+  _target="$(readlink "$_launcher")"
+  case $_target in /*) _launcher=$_target ;; *) _launcher="${_launcher%/*}/$_target" ;; esac
+  unset _target
+fi
+if [ -f "${_launcher%/*}/impl.sh" ]; then
+  # shellcheck source=bin/impl.sh
+  . "${_launcher%/*}/impl.sh"
+  if [ "${1:-}" = rust ]; then shift; agents_rust "$@"; exit; fi
+  rust_switch agents "$@"
+fi
 here="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
+if [ ! -f "$here/lib.sh" ]; then here="$(cd "${_launcher%/*}" && pwd)"; fi
+unset _launcher
 . "$here/lib.sh"
 case "${1:-}" in
   attach|run|list|mcp|board|--list|--status|--chip) require_python3 ;;

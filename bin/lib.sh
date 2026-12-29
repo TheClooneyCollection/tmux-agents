@@ -5,7 +5,18 @@
 #   @peers  space-separated pane ids this pane is connected to
 # Pane ids (%12) survive pane moves, and the options vanish with the pane.
 
-if ! declare -F agents_module >/dev/null; then . "${BASH_SOURCE[0]%/*}/impl.sh"; fi
+if ! declare -F agents_module >/dev/null; then
+  _shim="${BASH_SOURCE[0]%/*}/impl.sh"
+  if [ ! -f "$_shim" ] && [ -L "${BASH_SOURCE[0]}" ]; then
+    _lib_target="$(readlink "${BASH_SOURCE[0]}")"
+    case $_lib_target in /*) ;; *) _lib_target="${BASH_SOURCE[0]%/*}/$_lib_target" ;; esac
+    _shim="${_lib_target%/*}/impl.sh"
+    unset _lib_target
+  fi
+  # shellcheck source=bin/impl.sh
+  if [ -f "$_shim" ]; then . "$_shim"; fi
+  unset _shim
+fi
 
 die() {
   printf '%s: %s\n' "$(basename "$0")" "$*" >&2
