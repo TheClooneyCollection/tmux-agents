@@ -577,7 +577,9 @@ mod tests {
         .unwrap();
         let guard = locked(&q.join(".pane-1.lock"), true).unwrap();
         assert!(migrate(&q, &root.0, "").unwrap().is_empty());
-        drop(guard);
+        // Model a concurrent spawn retaining the same open file description until exec.
+        let _inherited = guard.try_clone().unwrap();
+        guard.unlock().unwrap();
         let rel = Path::new(CHILD).join("new/123-456-1.msg");
         assert_eq!(
             migrate(&q, &root.0, "").unwrap(),
