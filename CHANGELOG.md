@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Generated names now use one dash per non-ASCII byte on both macOS and Linux. For example, `café` becomes `caf--`.
+
 - Workers can claim, finish and release shared mission tasks. Import dependencies from Markdown and track progress across sub-missions with `tmux-agents mission task`.
 
 - The web board shows agents without missions in every layout and counts their requests in Needs you. Running skips idle agents. Projects with only earlier completions show the earlier-done toggle until expanded, with no empty lanes or timeline.

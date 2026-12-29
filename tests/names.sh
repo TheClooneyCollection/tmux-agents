@@ -67,6 +67,9 @@ wait_for() {
 # Invoked indirectly by test helpers or by commands under test.
 # shellcheck disable=SC2329
 ready() { tmux capture-pane -p -t "$1" | grep -q 'NAMES STUB READY'; }
+sanitized="$(LC_ALL=en_US.UTF-8 sanitize_name 'café')"
+check "café sanitizes to caf-- under UTF-8 (got $sanitized)" ok test "$sanitized" = 'caf--'
+
 check "first stub is ready" ok wait_for ready %0
 check "second stub is ready" ok wait_for ready %1
 [ "$fail" -eq 0 ] || exit 1

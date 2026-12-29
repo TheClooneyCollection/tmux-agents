@@ -392,9 +392,9 @@ valid_name() {
   esac
 }
 
-# Replace characters names can't hold (spaces, slashes, ...) with '-'.
+# Replace each disallowed byte with '-' regardless of the caller's locale.
 sanitize_name() {
-  printf '%s' "$1" | tr -c 'A-Za-z0-9._~-' '-'
+  printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9._~-' '-'
 }
 
 # Suggest "<command>-<dir>-<N>" for pane $1: dir is the cwd basename (~ for
