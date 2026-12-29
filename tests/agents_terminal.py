@@ -1,5 +1,7 @@
 """Use a terminal query as an output barrier before signalling wait-for."""
+import json
 import os
+import time
 import re
 import subprocess
 import sys
@@ -16,7 +18,48 @@ if sys.argv[1] == 'stub':
     os.read(0, 1)
     sys.exit()
 
-from tmux_terminal import Terminal
+class HistoryRow(str):
+    def text(self):
+        return str(self)
+
+
+class Replay:
+    def __init__(self, cols=80, rows=24):
+        self.args = [os.environ['TMUX_AGENTS_RS'], 'term-replay', str(cols), str(rows)]
+
+    def query(self, *args):
+        return json.loads(subprocess.check_output([*self.args, *args]))
+
+    def update(self, *args):
+        self.args.extend(args)
+        self.x, self.y, self.sync_until, grid, history, answer = self.query()
+        self.grid = [list(map(tuple, row)) for row in grid]
+        self.history = list(map(HistoryRow, history))
+        return answer.encode()
+
+    def resize(self, cols, rows):
+        self.update('resize', str(cols), str(rows))
+
+    def observe(self, data):
+        return self.update('observe', str(time.monotonic()), data.hex())
+
+    def screen(self, history=False, join=False):
+        return self.query('screen', str(int(history)), str(int(join)))
+
+    def prompt(self, glyph, expected=''):
+        return self.query('prompt', glyph, expected)
+
+    def ready(self, kind):
+        return self.query('ready', kind)
+
+    def trust_dialog(self, kind):
+        return self.query('trust', kind)
+
+
+if os.environ.get('TMUX_AGENTS_IMPL') == 'rust':
+    Terminal = Replay
+else:
+    from tmux_terminal import Terminal
 
 SOCKET = sys.argv.pop()
 CASES = [
