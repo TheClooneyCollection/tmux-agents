@@ -1,4 +1,5 @@
 pub mod atomic;
+pub mod board_git;
 pub mod identity;
 pub mod lock;
 pub mod mailbox;
@@ -8,4 +9,5 @@ pub mod notes;
 pub mod paths;
 pub mod registry;
 pub mod sessions;
+pub mod sha256;
 pub mod shellcmd;
