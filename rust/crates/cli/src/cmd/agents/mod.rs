@@ -1,0 +1,16 @@
+pub mod chip;
+pub mod picker;
+
+use crate::units::Outcome;
+use std::ffi::OsString;
+
+pub fn run(args: &[OsString]) -> Outcome {
+    match args.first().and_then(|s| s.to_str()) {
+        None
+        | Some(
+            "--initial-list" | "--list" | "--view" | "--preview-loop" | "--preview-info"
+            | "--command-info" | "--closed-info" | "--dismiss" | "--toggle" | "--toggle-scope",
+        ) => picker::run(args),
+        _ => chip::run(args),
+    }
+}

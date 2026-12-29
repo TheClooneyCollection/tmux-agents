@@ -1,0 +1,17 @@
+[package]
+name = "ta-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tmux-agents-rs"
+path = "src/main.rs"
+
+[dependencies]
+libc.workspace = true
+ta-core = { path = "../core" }
+ta-store = { path = "../store" }
+ta-tmux = { path = "../tmux" }
+ta-term = { path = "../term" }
+ta-mcp = { path = "../mcp" }
