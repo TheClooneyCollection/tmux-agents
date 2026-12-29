@@ -2,7 +2,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, dev]
+    branches: [main, dev, port/ci-T3]
     tags: ['v*']
   workflow_dispatch:
 permissions:
@@ -76,6 +76,57 @@ jobs:
         with:
           name: suite-logs-${{ matrix.os }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/suite-logs
+  rust:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.heavy == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: rust-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+      - run: /bin/bash ci/rust.sh
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: tmux-agents-rs-${{ matrix.os }}
+          path: rust/target/release/tmux-agents-rs
+          if-no-files-found: error
+  suites-rust:
+    needs: [changes, rust]
+    if: ${{ success() && needs.changes.outputs.heavy == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/test-tools
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v7
+        with:
+          name: tmux-agents-rs-${{ matrix.os }}
+          path: rust/target/release
+      - run: chmod +x rust/target/release/tmux-agents-rs
+      - env:
+          TMUX_AGENTS_IMPL: rust
+        run: /bin/bash ci/suites.sh "$RUNNER_TEMP/suite-logs" </dev/null
+      - uses: actions/upload-artifact@v7.0.1
+        if: always()
+        with:
+          name: suite-logs-rust-${{ matrix.os }}
+          path: ${{ runner.temp }}/suite-logs
   install:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.heavy == 'true' }}
@@ -108,7 +159,7 @@ jobs:
           node-version: '22'
       - run: /bin/bash ci/skills-cli.sh </dev/null
   ci-ok:
-    needs: [changes, static, suites, install, skills-cli]
+    needs: [changes, static, suites, rust, suites-rust, install, skills-cli]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2

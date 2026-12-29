@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Offline CI aggregate scenarios; no agents, servers or network."""
+import os
+from pathlib import Path
+import shutil
 import subprocess
+import tempfile
 import unittest
 from ci_ok import check_results
 from changes import latest_full_sha
@@ -8,7 +12,7 @@ from changes import latest_full_sha
 
 def results(**overrides):
     return {name: {'result': overrides.get(name, 'success')}
-            for name in ('changes', 'static', 'suites', 'install', 'skills-cli')}
+            for name in ('changes', 'static', 'suites', 'rust', 'suites-rust', 'install', 'skills-cli')}
 
 
 def jobs(**overrides):
@@ -24,8 +28,51 @@ class CiOk(unittest.TestCase):
         self.assertTrue(check_results(results(), jobs))
         def unexpected():
             self.fail('Skipped suites must not query jobs')
-        self.assertTrue(check_results(results(suites='skipped', install='skipped',
-                                             **{'skills-cli': 'skipped'}), unexpected))
+        self.assertTrue(check_results(results(suites='skipped', rust='skipped', install='skipped',
+                                             **{'skills-cli': 'skipped', 'suites-rust': 'skipped'}), unexpected))
+
+    def test_heavy_requires_both_rust_jobs(self):
+        for name in ('rust', 'suites-rust'):
+            for conclusion in ('failure', 'cancelled', 'skipped'):
+                data = results(**{name: conclusion})
+                data['changes']['outputs'] = {'heavy': 'true'}
+                self.assertFalse(check_results(data, jobs))
+
+    def test_rust_suite_needs_handled_trace(self):
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            markers = root / 'rust/ported'
+            markers.mkdir(parents=True)
+            (root / 'ci').mkdir()
+            (root / 'tests').mkdir()
+            shutil.copy(repo / 'ci/suites.sh', root / 'ci')
+            shutil.copy(repo / 'tests/rust-switch.sh', root / 'tests')
+            (root / 'tests/helpers').symlink_to(repo / 'tests/helpers')
+            (root / 'bin').symlink_to(repo / 'bin')
+
+            def run():
+                return subprocess.run(['/bin/bash', 'ci/suites.sh', 'logs'], cwd=root,
+                                      env=dict(os.environ, TMUX_AGENTS_IMPL='rust', SHARD=''),
+                                      stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+            empty = run()
+            self.assertEqual(empty.returncode, 0, empty)
+            self.assertIn('nothing is ported yet', empty.stdout)
+            marker = markers / 'absent.part'
+            marker.write_text('rust-switch.sh\n')
+            missing = run()
+            self.assertEqual(missing.returncode, 1, missing)
+            self.assertIn('trace missing handled unit absent', missing.stdout)
+            marker.write_text('probe.sh\n')
+            (markers / 'other').write_text('probe.sh\n')
+            probe = root / 'tests/probe.sh'
+            probe.write_text('printf "absent\thandled\nother\tfallback\n" >>"$TMUX_AGENTS_RUST_TRACE"\n')
+            self.assertIn('trace missing handled unit other', run().stdout)
+            probe.write_text(probe.read_text().replace('fallback', 'handled'))
+            passed = run()
+            self.assertEqual(passed.returncode, 0, passed)
+            self.assertEqual(passed.stdout.count('RUN  probe.sh'), 1)
 
     def test_queue_cancellation_passes_and_names_each_tolerated_shard(self):
         for runner in (0, None):
@@ -78,6 +125,8 @@ class CiOk(unittest.TestCase):
         data = jobs(conclusion='cancelled', runner_id=0, steps=[])
         data += [{'name': name, 'conclusion': 'success'} for name in
                  ('install (macos-latest)', 'install (ubuntu-latest)', 'skills-cli (ubuntu-latest)')]
+        data += [{'name': f'{job} ({os_name})', 'conclusion': 'success'}
+                 for job in ('rust', 'suites-rust') for os_name in ('macos-latest', 'ubuntu-latest')]
         def api(endpoint):
             if '/workflows/' in endpoint:
                 return {'workflow_runs': [{'id': 1, 'conclusion': 'success', 'event': 'push',

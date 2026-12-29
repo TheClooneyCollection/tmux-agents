@@ -19,7 +19,7 @@ class Changes(unittest.TestCase):
 
     def test_runtime_mixed_and_unknown_paths_run_heavy_jobs(self):
         for path in ['bin/tmux-ask', 'skills/agent-chain/SKILL.md', '.github/workflows/ci.yml',
-                     'docs/example.sh', 'ci/README.md', 'tests/install.sh']:
+                     'rust/README.md', 'rust/ported/core', 'docs/example.sh', 'ci/README.md', 'tests/install.sh']:
             with self.subTest(path=path):
                 self.assertTrue(self.select(['README.md', path]))
 
@@ -39,6 +39,16 @@ class Changes(unittest.TestCase):
                      for os_name in ('macos-latest', 'ubuntu-latest') for shard in range(4)]
         full_jobs += [{'name': name, 'conclusion': 'success'} for name in
                       ('install (macos-latest)', 'install (ubuntu-latest)', 'skills-cli (ubuntu-latest)')]
+        rust_jobs = [{'name': f'{job} ({os_name})', 'conclusion': 'success'}
+                     for job in ('rust', 'suites-rust') for os_name in ('macos-latest', 'ubuntu-latest')]
+        full_jobs += rust_jobs
+        for missing in rust_jobs:
+            def partial(endpoint):
+                if '/workflows/' in endpoint:
+                    return {'workflow_runs': [{'id': 1, 'conclusion': 'success', 'event': 'push',
+                                               'head_branch': 'main', 'head_sha': 'partial'}]}
+                return {'jobs': [job for job in full_jobs if job != missing]}
+            self.assertIsNone(latest_full_sha('owner/repo', 'main', partial))
         for outcome in ('cancelled', 'failure', 'success'):
             with self.subTest(previous=outcome):
                 runs = [{'id': 2, 'conclusion': outcome, 'event': 'push',

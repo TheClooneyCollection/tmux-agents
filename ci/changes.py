@@ -24,6 +24,8 @@ def latest_full_sha(repository, branch, api):
     query = urlencode({'branch': branch, 'status': 'success', 'per_page': 100})
     required = {f'suites ({os_name}, {shard})'
                 for os_name in ('macos-latest', 'ubuntu-latest') for shard in range(4)}
+    required |= {f'{job} ({os_name})' for job in ('rust', 'suites-rust')
+                 for os_name in ('macos-latest', 'ubuntu-latest')}
     required |= {'install (macos-latest)', 'install (ubuntu-latest)',
                  'skills-cli (ubuntu-latest)'}
     try:
