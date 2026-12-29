@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Read-only mission board; refreshes share the agent list's state and width logic.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch board-ui "$@"
 here="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
 serve=0 port=8765 view_options=0 log_option=0
 watch=0 interval=2 BOARD_ALL=0 BOARD_SHOW_DONE=0 BOARD_VIEW='current-running' BOARD_PREV_VIEW='' BOARD_JSON=0 BOARD_LOG=0
@@ -35,7 +37,7 @@ if [ "$serve" = 1 ]; then
   [[ "$port" =~ ^[0-9]+$ ]] || { echo 'port must be between 0 and 65535' >&2; exit 2; }
   [ "$BOARD_JSON" = 0 ] && [ "$log_option" = 0 ] || { echo '--serve cannot combine with --json or --log' >&2; exit 2; }
   [ "$watch" = 1 ] || [ "$view_options" = 0 ] || { echo '--serve requires --watch with --current-all, --running, --projects or --all' >&2; exit 2; }
-  if [ "$watch" = 0 ]; then exec python3 "$here/tmux-agents-board-serve.py" "$port"; fi
+  if [ "$watch" = 0 ]; then agents_module --exec board-serve "$port"; fi
 fi
 if [ "$watch" = 1 ] && [ "$BOARD_JSON" = 1 ]; then echo '--json cannot combine with --watch' >&2; exit 2; fi
 if [ "$BOARD_VIEW" = current-running ] && { [ "$BOARD_JSON" = 1 ] || [ "$BOARD_ALL" = 1 ]; }; then
@@ -120,7 +122,7 @@ if [ "$watch" = 1 ]; then
     # inherited shell traps. Keep a read-only end for EOF on startup failure.
     exec 4<>"${project_cache}.ready"
     exec 5<"${project_cache}.ready"
-    python3 "$here/tmux-agents-board-serve.py" "$port" >&4 4>&- 5<&- 2>"${project_cache}.error" &
+    agents_module --exec board-serve "$port" >&4 4>&- 5<&- 2>"${project_cache}.error" &
     serve_pid=$!
     exec 4>&-
     if ! IFS= read -r ready <&5 || [[ "$ready" != 'Mission board: http://127.0.0.1:'* ]]; then
@@ -214,7 +216,7 @@ handle_key() {
 frame='' animate=0
 while :; do
   if [ "$watch" = 0 ]; then
-    if ! frame="$(python3 -S "$here/tmux_agents_board.py" 2>&1)"; then
+    if ! frame="$(agents_module board 2>&1)"; then
       printf '%s\n' "$frame" >&2; exit 1
     fi
     printf '%s\n' "$frame"; break
@@ -228,7 +230,7 @@ while :; do
   export BOARD_COLUMNS
   # Keep input and the last frame alive while a slow snapshot is rendering.
   # One renderer owns the invocation's project cache and selection file at a time.
-  BOARD_SELECTION_FILE="${project_cache}.selection-next" python3 -S "$here/tmux_agents_board.py" >"${project_cache}.frame" 2>&1 &
+  BOARD_SELECTION_FILE="${project_cache}.selection-next" agents_module --exec board >"${project_cache}.frame" 2>&1 &
   render_pid=$!
   changed=0
   while kill -0 "$render_pid" 2>/dev/null; do
@@ -254,7 +256,7 @@ while :; do
   if [ -n "$serve_address" ]; then hint="serve $serve_address · $hint"; fi
   columns=${size##* }
   [[ "$columns" =~ ^[0-9]+$ ]] && [ "$columns" -gt 1 ] || columns=1000000
-  hint="$(BOARD_HINT="$hint" BOARD_COLUMNS="$columns" LC_ALL=C awk -f "$here/tmux-agents-list.awk" </dev/null)"
+  hint="$(BOARD_HINT="$hint" BOARD_COLUMNS="$columns" LC_ALL=C agents_module render </dev/null)"
   frame+=$'\n'"$hint"
   # Replace the previous frame and its history; normal-screen output remains scrollable.
   terminal_printf '\033[H\033[2J\033[3J'

@@ -130,13 +130,14 @@ projects_start_main() {
   printf '%s\n' "$pane"
 }
 projects_services() {
-  local owner="$1" port startup command
+  local owner="$1" port startup command module_argv
   [ "$(tmux show-option -qv -t "$owner" @main_sequence_services)" != 1 ] || return 0
   settings_get port TMUX_AGENTS_BOARD_PORT @tmux_agents_board_port 8765
   settings_get startup TMUX_MAIN_SEQUENCE_STARTUP @tmux_agents_main_sequence_startup ''
   [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -le 65535 ] || die 'board port must be between 0 and 65535'
   tmux set-option -t "$owner" @main_sequence_services 1
-  command="$(projects_quote env "HOME=$HOME" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "TMUX=$(tmux display -p '#{socket_path}')" python3 "$here/tmux-agents-board-serve.py" "$port" --ensure --session "$owner")"
+  _agents_argv board-serve
+  command="$(projects_quote env "HOME=$HOME" "XDG_STATE_HOME=${XDG_STATE_HOME:-$HOME/.local/state}" "TMUX=$(tmux display -p '#{socket_path}')" "${module_argv[@]}" "$port" --ensure --session "$owner")"
   tmux run-shell -b "$command"
   [ -z "$startup" ] || tmux run-shell -b "$startup"
 }

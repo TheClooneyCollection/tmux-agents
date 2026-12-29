@@ -1,6 +1,8 @@
 #!/bin/bash
 # Read shell history as data; fish owns its history format and session selection.
 set -uo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch shell-history "$@"
 pick=0 shell='' history_file='' output='' explicit_history=0 explicit_output=0
 fail() {
   printf 'tmux-shell-history: %s\n' "$1" >&2

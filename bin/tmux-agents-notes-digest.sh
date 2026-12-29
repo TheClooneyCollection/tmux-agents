@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Independent, identity-scoped observer. Never depends on the status chip.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 . "$here/notes-lib.sh"

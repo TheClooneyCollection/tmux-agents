@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Open a live named agent on the caller's most recently active session client.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch open "$@"
 here="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
 . "$here/lib.sh"
 usage() { echo 'usage: tmux-agents open NAME [--from ME]'; }

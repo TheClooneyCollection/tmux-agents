@@ -5,6 +5,8 @@
 #   @peers  space-separated pane ids this pane is connected to
 # Pane ids (%12) survive pane moves, and the options vanish with the pane.
 
+if ! declare -F agents_module >/dev/null; then . "${BASH_SOURCE[0]%/*}/impl.sh"; fi
+
 die() {
   printf '%s: %s\n' "$(basename "$0")" "$*" >&2
   exit 1
@@ -118,8 +120,7 @@ require_python3() {
 
 agents_core() {
   require_python3
-  local lib="${BASH_SOURCE[0]}"
-  python3 -S "${lib%/*}/tmux_agents_core.py" "$@"
+  agents_module core "$@"
 }
 
 registry() {
@@ -1700,12 +1701,13 @@ resolve_codex_homes() {
 # Hooks after removal cannot read the removed panes. Close their records using
 # one snapshot, retaining checkpointed work without guessing the lost interval.
 agent_sweep_closed() {
-  local d lib="${BASH_SOURCE[0]}"
+  local d module_argv
   d="$(sessions_dir)"
   [ -d "$d" ] || return 0
+  _agents_argv core
   perl -MFcntl=:flock -e '
     use strict; use warnings;
-    my ($dir, $core, $registry) = @ARGV;
+    my ($dir, $registry, @core) = @ARGV;
     sub read_record {
       my ($file) = @_; my %r;
       if (open(my $in, "<", $file)) {
@@ -1727,7 +1729,7 @@ agent_sweep_closed() {
     }
     closedir $dh;
     exit 0 unless %candidate;
-    open(my $panes, "-|", "python3", "-S", $core, "sweep", $registry) or die "$!";
+    open(my $panes, "-|", @core, "sweep", $registry) or die "$!";
     my %live; while (<$panes>) { chomp; $live{$_}=1 }
     close($panes) or exit 0; # A failed query is not evidence of disappearance.
     my $now=time;
@@ -1748,7 +1750,7 @@ agent_sweep_closed() {
       close($out) or die "$!";
       rename($tmp,"$dir/$id") or die "$!";
     }
-  ' "$d" "${lib%/*}/tmux_agents_core.py" "${d%/sessions}/registry"
+  ' "$d" "${d%/sessions}/registry" "${module_argv[@]}"
 }
 
 codex_home_for() {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Internal, read-only startup observer for spawned Claude, Codex and Codex profiles.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 pane="$1" identity="$2" launcher="$3" kind="${4:-codex}"

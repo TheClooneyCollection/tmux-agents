@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Internal session hook and launcher callback. Never discovers a user's server.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch project-sync "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 if [ "${1:-}" = --pane ]; then

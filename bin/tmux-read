@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Read a retained message without connecting to tmux.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch read "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 case "${1:-}" in

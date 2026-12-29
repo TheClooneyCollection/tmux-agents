@@ -604,7 +604,9 @@ def main() -> None:
                 rule = '─' * width
                 print('\n' + ('\033[2m' + rule + '\033[0m' if env.get('BOARD_COLOR') == '1' else rule), flush=True)
             data = '\n'.join(snapshot.base + board['data']) + '\n'
-            subprocess.run(['awk', '-f', mission.HERE / 'tmux-agents-list.awk'],
+            options.pop('TMUX_AGENTS_RUST_SKIP', None)
+            subprocess.run(['bash', '-c', '. "$1/impl.sh"; agents_module --exec render',
+                            'board', mission.HERE],
                            input=os.fsencode(data), env=options, check=True)
     if cache:
         cache.write_text(json.dumps(projects))

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Summarize every workflow for a commit, optionally waiting for completion.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch ci "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 watch=0 ref=''

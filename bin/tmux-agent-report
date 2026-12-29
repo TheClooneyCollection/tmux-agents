@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Report what an agent is doing, for the sub agent chip (tmux-agents --chip).
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch report "$@"
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/notes-lib.sh"
 

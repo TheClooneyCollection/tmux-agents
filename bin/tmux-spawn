@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Start a sub agent in a hidden window or visible split, connected to its owner.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch spawn "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 . "$here/tmux-agents-chain-profile.sh"
@@ -934,7 +936,7 @@ fi
 if [ -n "$mission" ] && [ "$role" != interface ]; then
   mission_dir="$(mission_directory)" || mission_dir=""
   if [ -n "$mission_dir" ]; then
-    read -r helpers limit < <(python3 -S "$here/tmux_agents_mission.py" usage "$mission_dir/$mission.log") || true
+    read -r helpers limit < <(agents_module mission usage "$mission_dir/$mission.log") || true
     if [ "${helpers:-0}" -gt "${limit:-5}" ]; then
       warning="$mission: helpers $helpers/$limit after spawning $name. Ask main to send follow-ups via mission send so a sub-mission takes over."
       printf 'tmux-spawn: warning: %s\n' "$warning" >&2

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Read chain preferences without naming a pane or entering the picker.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch chain-config "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 . "$here/tmux-agents-chain-profile.sh"
@@ -19,7 +21,7 @@ config_quote() {
   printf "'%s'" "${value//$quote/$escaped}"
 }
 parsed=()
-while IFS= read -r -d '' field; do parsed+=("$field"); done < <(python3 -S "$here/tmux_agents_config.py" chain-config "$@")
+while IFS= read -r -d '' field; do parsed+=("$field"); done < <(agents_module config chain-config "$@")
 count=${#parsed[@]}
 [ "$count" -gt 0 ] && [ "${parsed[count-1]}" = ok ] || exit 1
 if [ "${parsed[0]}" = help ]; then usage; exit 0; fi

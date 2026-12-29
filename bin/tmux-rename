@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Rename an agent and its display label, preserving stable identity.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch rename "$@"
 . "$(dirname "$0")/lib.sh"
 FROM_PANE="" target="" new="" exact=0
 usage() {

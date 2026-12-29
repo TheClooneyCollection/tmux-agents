@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Send a message into a connected pane, as if typed and submitted there.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch ask "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 . "$here/notes-lib.sh"
@@ -520,7 +522,7 @@ require_python3
   for field in target FROM_PANE mission kind log_kind reply any message_file_given message_file summary positional_message msg message_id pointer; do
     IFS= read -r -d '' "$field" || exit 1
   done
-} < <(python3 -S "$here/tmux_agents_ask.py" "$@")
+} < <(agents_module ask-parse "$@")
 full_message=""
 # Read-only preflight before publishing any mission message.
 explicit_mission="$mission"
@@ -569,7 +571,7 @@ fi
 send_direct() {
   [ -n "$target" ] || die 'use --reply NAME'
   [ -z "$summary" ] && [ -z "$explicit_mission" ] || die 'direct delivery does not support --summary or --mission'
-  printf '%s' "$msg" | python3 -S "$here/tmux-agents-mcp" --ask "$1" "$target" "$kind"
+  printf '%s' "$msg" | agents_module mcp --ask "$1" "$target" "$kind"
   exit $?
 }
 if [ "$direct_send" = 1 ]; then send_direct "$FROM_PANE"; fi

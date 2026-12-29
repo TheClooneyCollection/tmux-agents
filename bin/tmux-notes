@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Read quiet notes for the calling agent without delivering a prompt.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch notes "$@"
 # Statuslines explicitly trust their pane. Keep this before library loading and
 # option parsing: one tmux query, then only shell builtins and immutable names.
 if [ "$#" -eq 1 ] && [ "$1" = --count ]; then

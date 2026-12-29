@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here="$(cd "$(dirname "$0")" && pwd)"
-exec python3 -S "$here/tmux_agents_config.py" project "$@"
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+agents_module --exec config project "$@"

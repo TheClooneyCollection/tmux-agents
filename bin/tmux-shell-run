@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run exact command bytes with the configured login shell, then manage its pane.
 set -uo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch shell-run "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 id="$1" shell="$2" remaining="$3" dir="$4"

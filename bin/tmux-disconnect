@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Remove links between this pane and its peers.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch disconnect "$@"
 . "$(dirname "$0")/lib.sh"
 
 usage() {

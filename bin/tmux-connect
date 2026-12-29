@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Name this pane and connect it to another pane so their agents can talk.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch connect "$@"
 . "$(dirname "$0")/lib.sh"
 
 usage() {

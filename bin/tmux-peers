@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Show this pane's name and the panes it is connected to.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch peers "$@"
 . "$(dirname "$0")/lib.sh"
 
 FROM_PANE="" ids=0 refresh=0 me=0

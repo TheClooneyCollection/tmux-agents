@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Read-only orientation. Only --notes advances the unread cursor.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch status "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 . "$here/tmux-agents-chain-profile.sh"
@@ -17,7 +19,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 if [ -n "${TMUX_AGENTS_SOCK:-}" ]; then
-  exec python3 -S "$here/tmux-agents-mcp" --screen status "$FROM_PANE" "$peer" 5
+  agents_module --exec mcp --screen status "$FROM_PANE" "$peer" 5
 fi
 [ -n "$FROM_PANE" ] || require_trusted_pane
 require_tmux
@@ -40,7 +42,7 @@ if [ -n "$peer" ]; then
   target="$(printf '%s\n' "$snapshot" | STATUS_PEER="$peer" awk -F '\t' 'BEGIN {peer=ENVIRON["STATUS_PEER"]} $2==peer && $10!=1 && $12!=1 {print $1; exit}')"
   if [ -z "$target" ] && agents_core wrapped "" "$peer"; then
     export TMUX_PANE="$self"
-    exec python3 -S "$here/tmux-agents-mcp" --screen status "$FROM_PANE" "$peer" 5
+    agents_module --exec mcp --screen status "$FROM_PANE" "$peer" 5
   fi
   [ -n "$target" ] || die "no live agent named '$peer'"
   allowed="$(pane_field "$self" 13)"

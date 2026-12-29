@@ -4,6 +4,8 @@
 # Labels intentionally display a literal tilde.
 # tmux-agents chain: start an agent chain in a new project window.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch chain "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 . "$here/tmux-agents-projects.sh"

@@ -270,6 +270,7 @@ echo 'ok root switch, fresh revisions, malformed snapshot repair and caller auth
 # Wrap only the shared publication boundary, leaving the real locked write intact.
 mkdir "$tmp/use-race"
 cp "$here/bin/tmux-agents-chain-profile" "$tmp/use-race/tmux-agents-chain-profile"
+ln -s "$here/bin/impl.sh" "$tmp/use-race/impl.sh"
 ln -s "$here/bin/lib.sh" "$tmp/use-race/lib.sh"
 export CATALOG_PROFILE_HELPER="$here/bin/tmux-agents-chain-profile.sh"
 export CATALOG_BARRIER_READY="$tmp/use-ready" CATALOG_BARRIER_RELEASE="$tmp/use-release"

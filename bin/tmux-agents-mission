@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
 # Project mission records and interface task dispatch.
 set -euo pipefail
-here="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
-exec python3 -S "$here/tmux_agents_mission.py" run "$@"
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+agents_module --exec mission run "$@"

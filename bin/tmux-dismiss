@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Close an agent and its descendants, retaining resumable session records.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch dismiss "$@"
 . "$(dirname "$0")/lib.sh"
 
 FROM_PANE=""

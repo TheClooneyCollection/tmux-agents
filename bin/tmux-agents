@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Browse agent panes: live preview, open hidden ones in a popup, jump, dismiss.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+if [ "${1:-}" = rust ]; then shift; agents_rust "$@"; exit; fi
+rust_switch agents "$@"
 here="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
 . "$here/lib.sh"
 case "${1:-}" in
@@ -21,10 +24,10 @@ for key, value in zip(("TMUX", "TMUX_PANE", "TMUX_AGENTS_ID", "TMUX_AGENTS_CODEX
 ' "$TMUX" "$TMUX_PANE" "$aid" "$codex_homes" "${2:-codex}"
     codex_mcp_pins "$aid"
     exit ;;
-  attach) shift; exec python3 -S "$here/tmux-agents-attach" "$@" ;;
-  run) shift; exec python3 -S "$here/tmux-agents-run" "$@" ;;
-  list) exec python3 -S "$here/tmux_agents_core.py" names ;;
-  mcp) shift; exec python3 -S "$here/tmux-agents-mcp" "$@" ;;
+  attach) shift; agents_module --exec attach "$@" ;;
+  run) shift; agents_module --exec run "$@" ;;
+  list) agents_module --exec core names ;;
+  mcp) shift; agents_module --exec mcp "$@" ;;
   resume) shift; exec "$here/tmux-agents-status" "$@" ;;
   status|role|ci|open|board|start|chain-config|chain-profile|main-sequence|chain|mission) subcommand="$1"; shift; exec "$here/tmux-agents-$subcommand" "$@" ;;
 esac
@@ -87,15 +90,15 @@ list_agents() {
     window="$(tmux display-message -p '#{window_id}')"
   fi
   now="$(date +%s)"
-  python3 -S "$here/tmux_agents_list.py" "$(sessions_dir)" 'P	#{pane_id}	#{?@agent,#{@agent},-}	#{pane_dead}	#{?@perm_since,#{@perm_since},-}	#{?@state,#{@state},-}	#{?@parent,#{@parent},-}	#{session_name}	#{?@activity,#{@activity},-}	#{pane_current_path}	#{session_name}:#{window_index}	#{?@attention_since,#{@attention_since},-}	#{?@msg_waiting_since,#{@msg_waiting_since},-}	#{window_id}	#{?@agent_id,#{@agent_id},-}	#{@state_since}	#{@worked}	#{@last_turn}	#{@turns}	#{@turn_start}	#{@started}	#{?@member,#{@member},0}	#{?@tracked,#{@tracked},0}	#{?@shell,#{@shell},0}	#{?@shell_origin_window,#{@shell_origin_window},-}	#{?@shell_command_id,#{@shell_command_id},-}	#{?@shell_command,#{@shell_command},-}	#{?@shell_status,#{@shell_status},-}	#{?@codex_startup_wait,1,0}' \
+  agents_module list "$(sessions_dir)" 'P	#{pane_id}	#{?@agent,#{@agent},-}	#{pane_dead}	#{?@perm_since,#{@perm_since},-}	#{?@state,#{@state},-}	#{?@parent,#{@parent},-}	#{session_name}	#{?@activity,#{@activity},-}	#{pane_current_path}	#{session_name}:#{window_index}	#{?@attention_since,#{@attention_since},-}	#{?@msg_waiting_since,#{@msg_waiting_since},-}	#{window_id}	#{?@agent_id,#{@agent_id},-}	#{@state_since}	#{@worked}	#{@last_turn}	#{@turns}	#{@turn_start}	#{@started}	#{?@member,#{@member},0}	#{?@tracked,#{@tracked},0}	#{?@shell,#{@shell},0}	#{?@shell_origin_window,#{@shell_origin_window},-}	#{?@shell_command_id,#{@shell_command_id},-}	#{?@shell_command,#{@shell_command},-}	#{?@shell_status,#{@shell_status},-}	#{?@codex_startup_wait,1,0}' \
     "$AGENTS_PREFIX" "$window" "$scope" "$now" "$resume_days" |
-    LIST_PREFIX="$AGENTS_PREFIX" LIST_NOW="$now" LIST_SCOPE="$scope" LIST_MODE="$mode" LC_ALL=C awk -f "$here/tmux-agents-list.awk"
+    LIST_PREFIX="$AGENTS_PREFIX" LIST_NOW="$now" LIST_SCOPE="$scope" LIST_MODE="$mode" LC_ALL=C agents_module render
 }
 
 # Preview timing uses the same formatter as rows, refreshed on every capture.
 # This is separate from list builds and never adds a lookup per list row.
 preview_header() {
-  LIST_NOW="$(date +%s)" LIST_PREVIEW=1 LC_ALL=C awk -f "$here/tmux-agents-list.awk"
+  LIST_NOW="$(date +%s)" LIST_PREVIEW=1 LC_ALL=C agents_module render
 }
 
 # Check only when enabling the layout, never on the list/chip refresh paths.
@@ -220,7 +223,7 @@ chip() {
   # CHIP_SPIN lets the chip daemon put a placeholder here and animate it.
   spin="${CHIP_SPIN:-${frames[$((now % 10))]}}"
   rows="$(tmux list-panes -a -F '#{pane_id}	#{?@agent,#{@agent},-}	#{pane_dead}	#{?@state,#{@state},-}	#{session_name}	#{?@perm_since,#{@perm_since},-}	#{?@activity,#{@activity},-}	#{?@parent,#{@parent},-}	#{?@attention_since,#{@attention_since},-}	#{?@msg_waiting_since,#{@msg_waiting_since},-}	#{?@member,#{@member},0}	#{?@tracked,#{@tracked},0}	#{?@shell,#{@shell},0}	#{?@codex_startup_wait,1,0}' \
-    | LIST_CHIP=1 LC_ALL=C awk -f "$here/tmux-agents-list.awk")"
+    | LIST_CHIP=1 LC_ALL=C agents_module render)"
   if [ -z "$rows" ]; then
     [ "$(tmux show-options -gv status)" != 2 ] || tmux run-shell -b "'$here/tmux-agents' --chip-layout off"
     return 0

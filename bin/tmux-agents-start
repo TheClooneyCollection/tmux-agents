@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Internal implementation of tmux-agents start.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch start "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 . "$here/tmux-agents-chain-profile.sh"

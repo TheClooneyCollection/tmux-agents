@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Claim only the caller's missing chain role, preserving assigned roles.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch role "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 parsed=()
-while IFS= read -r -d '' field; do parsed+=("$field"); done < <(python3 -S "$here/tmux_agents_config.py" role "$@")
+while IFS= read -r -d '' field; do parsed+=("$field"); done < <(agents_module config role "$@")
 count=${#parsed[@]}
 [ "$count" -gt 0 ] && [ "${parsed[count-1]}" = ok ] || exit 1
 if [ "${parsed[0]}" = help ]; then echo 'usage: tmux-agents role ROLE [--from ME]'; exit 0; fi
@@ -43,7 +45,7 @@ if [ -z "$(record_get "$agent_id" kind)" ]; then
     [ -n "$(record_get "$agent_id" dir)" ] || record_set "$agent_id" dir "$(tmux display-message -p -t "$pane" '#{pane_current_path}')"
     [ -n "$(record_get "$agent_id" depth)" ] || record_set "$agent_id" depth 0
     process_args="$(ps -p "$pid" -o args= 2>/dev/null || true)"
-    fields="$(printf '%s\n' "$process_args" | python3 -S "$here/tmux_agents_config.py" process)"
+    fields="$(printf '%s\n' "$process_args" | agents_module config process)"
     model_args="${fields%%|*}" sid="${fields#*|}"
     if [ -n "$model_args" ] && [ -z "$(record_get "$agent_id" cli_args)" ]; then
       record_set "$agent_id" cli_args "$model_args"

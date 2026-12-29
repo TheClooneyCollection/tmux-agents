@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Open an ephemeral plain shell in the project's hidden session.
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch shell "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 FROM_PANE=""
