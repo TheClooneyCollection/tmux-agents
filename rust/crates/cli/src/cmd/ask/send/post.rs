@@ -14,6 +14,7 @@ use std::{
 };
 use ta_core::ids::valid_agent_id;
 use ta_store::{identity, paths::Paths};
+use ta_tmux::cmd::Tmux;
 use ta_tmux::deliver::{self as pane, lib};
 
 /// Who sends to whom: `self`, `me`, `from_id`, `peer`, `to_id`, `to_name`.
@@ -138,7 +139,7 @@ fn note(req: &Req, r: &Route) -> R<ExitCode> {
 
 /// `publish`: metadata before the body. Only Claude has a distinct reply
 /// template, so requests carry the receiver's adapter kind.
-fn publish(req: &Req, r: &Route) -> R<String> {
+pub(super) fn publish(req: &Req, r: &Route) -> R<String> {
     let (mut flags, mut adapter) = ("", String::new());
     if req.kind == "request" {
         if req.any {
@@ -157,4 +158,133 @@ fn publish(req: &Req, r: &Route) -> R<String> {
     ]);
     cmd.args([&queued_at, &req.id, flags, &adapter]);
     feed(&mut cmd, &req.msg, true)
+}
+
+pub(super) fn deliver(peer: &str, file: &str, kind: &str) {
+    let bin = bin_dir();
+    if !pane::attempt(&bin, peer, file, false) && !pane::start(&bin, peer, Path::new(file)) {
+        eprintln!("{kind} retained at {file}");
+    }
+}
+
+/// A digest never enters the queue. The two inner entry points resume
+/// with the pane lock or both locks already held, respectively.
+pub(super) fn digest(tmux: &Tmux, mode: &str, args: &[&str]) -> R<()> {
+    if mode == "--notes-digest" && args.len() != 4 {
+        return die("invalid notes digest");
+    }
+    let &[peer, receiver, text, cutoff, ..] = args else {
+        return Err(ExitCode::FAILURE);
+    };
+    let bin = bin_dir();
+    let cfg = pane::settings(&bin).ok_or(ExitCode::FAILURE)?;
+    let _pane = if mode == "--notes-digest" {
+        call(&mut lib(&bin, "require_tmux"))?;
+        let number = peer.strip_prefix('%').unwrap_or(peer);
+        let path = Path::new(&cfg.queue).join(format!(".pane-{number}.lock"));
+        Some(ta_store::lock::with_lock(&path, false).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::WouldBlock {
+                ExitCode::from(75)
+            } else {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        })?)
+    } else {
+        None
+    };
+    let _turn = if mode != "--notes-digest-locked" {
+        let path = Paths::from_env()
+            .sessions_dir()
+            .join(format!(".turn-{peer}.lock"));
+        Some(ta_store::lock::locked(&path, true).map_err(|e| {
+            eprintln!("{e}");
+            ExitCode::from(255)
+        })?)
+    } else {
+        None
+    };
+    let id = paste_digest(tmux, &cfg, peer, receiver, text)?;
+    finish_digest(tmux, peer, receiver, cutoff, &id)
+}
+
+fn finish_digest(tmux: &Tmux, peer: &str, receiver: &str, cutoff: &str, id: &str) -> R<()> {
+    let bin = bin_dir();
+    call(
+        lib(&bin, r#". "$here/notes-lib.sh"; notes_mark_read "$1" "$2""#).args([receiver, cutoff]),
+    )?;
+    let now = pane::now().to_string();
+    call(tmux.command().args([
+        "set-option",
+        "-p",
+        "-t",
+        peer,
+        "@notes_digest_at",
+        &now,
+        ";",
+        "set-option",
+        "-p",
+        "-t",
+        peer,
+        "@notes_digest_sent_at",
+        &now,
+    ]))?;
+    call(lib(&bin, r#"_turn_event "$1" delivered notice "$2""#).args([peer, id]))
+}
+
+fn ready(tmux: &Tmux, peer: &str, receiver: &str, idle: f64) -> bool {
+    let display = |fmt| {
+        pane::text(
+            tmux.command()
+                .args(["display-message", "-p", "-t", peer, fmt]),
+        )
+    };
+    display("#{@agent_id}") == receiver
+        && display("#{pane_dead}") == "0"
+        && pane::option(peer, "@tracked") == "1"
+        && pane::option(peer, "@shell") != "1"
+        && matches!(pane::option(peer, "@state").as_str(), "idle" | "done")
+        && ["@perm_since", "@asking", "@explicit_needs_you"]
+            .iter()
+            .all(|key| pane::option(peer, key).is_empty())
+        && !pane::in_mode(peer)
+        && !pane::typing(peer, idle)
+}
+
+fn paste_digest(
+    tmux: &Tmux,
+    cfg: &pane::Settings,
+    peer: &str,
+    receiver: &str,
+    text: &str,
+) -> R<String> {
+    let check = || ready(tmux, peer, receiver, cfg.idle);
+    if !check() {
+        return Err(ExitCode::FAILURE);
+    }
+    let id = ta_core::ids::new_message_id().map_err(|_| ExitCode::FAILURE)?;
+    let script = r#"notice_body tmux-agents "$1" "$(pane_name "$2")" "$3""#;
+    let body = super::capture(lib(&bin_dir(), script).args([text, peer, &id]))?;
+    let buf = format!("tmux-notes-digest-{}", std::process::id());
+    feed(
+        tmux.command().args(["load-buffer", "-b", &buf, "-"]),
+        body.as_bytes(),
+        false,
+    )
+    .map_err(|_| ExitCode::FAILURE)?;
+    if !check() {
+        call(tmux.command().args(["delete-buffer", "-b", &buf]))?;
+        return Err(ExitCode::FAILURE);
+    }
+    call(
+        tmux.command()
+            .args(["paste-buffer", "-p", "-d", "-b", &buf, "-t", peer]),
+    )
+    .map_err(|_| ExitCode::FAILURE)?;
+    call(Command::new("sleep").arg(&cfg.delay))?;
+    if !check() {
+        return Err(ExitCode::FAILURE);
+    }
+    call(tmux.command().args(["send-keys", "-t", peer, "Enter"])).map_err(|_| ExitCode::FAILURE)?;
+    Ok(id)
 }

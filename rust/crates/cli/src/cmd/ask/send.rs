@@ -1,8 +1,6 @@
 //! The public send path of `bin/tmux-ask` (from `usage` to the end): input,
 //! the recipient preflight and direct sends. The locked receiver lookup is
 //! in [`locked`], the message, mission tag and publication in [`post`].
-//! The internal modes this file does not own (`--mcp-deliver`,
-//! `--system-notice`, `--notes-digest*`) are declined.
 
 mod locked;
 mod post;
@@ -68,7 +66,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     match args.first().map(|a| a.as_bytes()) {
         None => return Some(usage(false)),
         Some(b"-h" | b"--help") => return Some(usage(true)),
-        Some(first) if INTERNAL.iter().any(|m| m.as_bytes() == first) => return None,
+        Some(first) if INTERNAL.iter().any(|m| m.as_bytes() == first) => return internal(args),
         Some(_) => {}
     }
     let bytes: Vec<&[u8]> = args.iter().map(|a| a.as_bytes()).collect();
@@ -276,4 +274,39 @@ pub(super) fn mission_show(from: &str, mission: &str) -> R<String> {
     let mut cmd = Command::new(bin_dir().join("tmux-agents-mission"));
     cmd.args(["show", "--from", from, "--log", "0", "--", mission]);
     capture(&mut cmd)
+}
+
+/// Internal sends share the identity lock with their delivery attempts.
+fn internal(args: &[OsString]) -> Outcome {
+    let tmux = Tmux::from_env().ok()?;
+    let args = args
+        .iter()
+        .map(|s| s.to_str())
+        .collect::<Option<Vec<_>>>()?;
+    Some(status(internal_locked(&tmux, &args)))
+}
+
+fn internal_locked(tmux: &Tmux, args: &[&str]) -> R<()> {
+    let _guard = if env::var("TMUX_ASK_IDENTITY_LOCKED").as_deref() != Ok("1") {
+        call(&mut lib(&bin_dir(), "ensure_agent_ids; migrate_turn_state"))?;
+        let file = identity::identity_lock(ta_store::lock::Mode::Shared).map_err(|e| {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        })?;
+        env::set_var("TMUX_ASK_IDENTITY_LOCKED", "1");
+        Some(file)
+    } else {
+        None
+    };
+    match args {
+        ["--system-notice", rest @ ..] => locked::notice(tmux, rest),
+        ["--mcp-deliver", peer, file, ..] => {
+            call(&mut lib(&bin_dir(), "require_tmux"))?;
+            post::deliver(peer, file, "message");
+            Ok(())
+        }
+        ["--mcp-deliver", ..] => Err(ExitCode::FAILURE),
+        [mode, rest @ ..] => post::digest(tmux, mode, rest),
+        _ => unreachable!(),
+    }
 }
