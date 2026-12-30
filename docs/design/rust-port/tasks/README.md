@@ -16,6 +16,7 @@ If you cannot finish, `tmux-agents mission task release M151 T<n> "why" --from M
 ## Rules for every task
 
 - **No behaviour change.** Same arguments, output bytes, exit statuses, files, locks and lock order as the code being ported, quirks included. A bug you find goes to the interface; it is fixed in bash on `dev` first.
+- **Dependencies.** Only the standard library, `libc` and `lexopt`. Use `lexopt` only to split arguments: write help text, error messages and exit statuses by hand so they match bash byte for byte. Do not add `clap` or any other crate; `clap` waits for T99 after cutover, and the user approves any other crate one at a time ([decision](../../../decisions/2026-12-29-rust-port.md)).
 - **Own files only.** Write only what the task lists under "Write". Never edit `Cargo.toml`, `Cargo.lock`, `main.rs`, the unit table, a `mod` list, or another task's files. If you need one of them changed, ask the interface.
 - **Suites are the bar.** Change a suite only to remove a direct call into the old implementation, never an assertion. A suite you cannot pass without changing an assertion is a finding to report.
 - **Both legs.** A parity suite passes without `TMUX_AGENTS_IMPL` (bash) and with `TMUX_AGENTS_IMPL=rust`. The Rust leg needs `cargo build --release` in `rust/` first.
