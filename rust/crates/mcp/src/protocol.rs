@@ -28,13 +28,17 @@ pub fn run(cmd: &mut Command) -> Result<String> {
             .replace("\r\n", "\n")
             .replace('\r', "\n"));
     }
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    Err(classify(&String::from_utf8_lossy(&out.stderr)))
+}
+
+/// Maps a helper's stderr to a tool error the way Python's run() did.
+pub fn classify(stderr: &str) -> ToolError {
     let msg = match stderr.trim() {
         "" => "command failed",
         m => m,
     };
     let has = |words: &[&str]| words.iter().any(|w| msg.contains(w));
-    Err(if has(&["unknown mission ID", "document file not found"]) {
+    if has(&["unknown mission ID", "document file not found"]) {
         ToolError::new("not_found", msg, "Check the project and mission ID.")
     } else if has(&[
         "lock timeout",
@@ -54,7 +58,7 @@ pub fn run(cmd: &mut Command) -> Result<String> {
         ToolError::invalid(msg)
     } else {
         ToolError::refused(msg)
-    })
+    }
 }
 
 pub fn version_string(bin: &Path) -> String {

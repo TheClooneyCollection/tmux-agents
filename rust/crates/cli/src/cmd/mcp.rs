@@ -18,7 +18,11 @@ use ta_tmux::cmd::Tmux;
 
 fn values(v: &V) -> String {
     match v {
-        V::String(x) | V::Number(x) => x.clone(),
+        V::String(x) => x.clone(),
+        // Python forwarded str(int), so -0 goes out as 0.
+        V::Number(x) => x
+            .parse::<i64>()
+            .map_or_else(|_| x.clone(), |i| i.to_string()),
         V::Array(items) => items.iter().map(values).collect::<Vec<_>>().join(","),
         _ => String::new(),
     }
@@ -204,6 +208,19 @@ mod tests {
         server
             .response(input.as_bytes(), &base_tools(), Server::base_call)
             .map(|v| dumps(&v, Style::Default))
+    }
+
+    #[test]
+    fn integer_args_are_normalized_like_python_str() {
+        let args = Map::from([
+            ("id".into(), s("M1")),
+            ("text".into(), s("note")),
+            ("log".into(), V::Number("-0".into())),
+        ]);
+        let mut cmd = Command::new("x");
+        mission_args(&mut cmd, "show", &args);
+        let argv: Vec<_> = cmd.get_args().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(argv, ["--log", "0", "--", "M1", "note"]);
     }
 
     #[test]

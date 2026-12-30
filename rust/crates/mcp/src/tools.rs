@@ -1,7 +1,7 @@
 use crate::{
     identity::{field, unique, Result, Server, ToolError as E},
     mail::linked,
-    protocol::{base_tools, object, s, Tool},
+    protocol::{base_tools, classify, object, s, Tool},
 };
 use std::{
     env, fs,
@@ -78,7 +78,7 @@ impl<P: Panes> Server<P> {
         let me = self.resolve(&live, anon)?;
         match method {
             "agent_status" => status(&self.root, me.as_ref(), &live, field(args, "name"), lines),
-            "notes" => read_notes(field(&me.unwrap(), "agent_id"), args),
+            "notes" => read_notes(&notes_paths(), field(&me.unwrap(), "agent_id"), args),
             _ => project(self, method, args, me.as_ref()),
         }
     }
@@ -131,14 +131,17 @@ fn connected(me: &Map, target: &Map) -> bool {
     me == target || linked(me, target) || linked(target, me)
 }
 
-fn read_notes(id: &str, args: &Map) -> Result<V> {
-    let paths = Paths::new(
+fn notes_paths() -> Paths {
+    Paths::new(
         env::var_os("HOME").unwrap_or_default().into(),
         env::var_os("XDG_STATE_HOME"),
         env::var_os("TMUX")
             .filter(|v| !v.is_empty())
             .unwrap_or_else(|| "direct".into()),
-    );
+    )
+}
+
+fn read_notes(paths: &Paths, id: &str, args: &Map) -> Result<V> {
     let since = field(args, "since");
     let after = if since.is_empty() {
         0
@@ -146,18 +149,13 @@ fn read_notes(id: &str, args: &Map) -> Result<V> {
         let scale = if since.ends_with('h') { 3600 } else { 60 };
         notes::now() as i64 - since[..since.len() - 1].parse::<i64>().unwrap() * scale
     };
-    let error = |e: notes::Error| {
-        let msg = e.message().unwrap_or("command failed").trim();
-        if msg.contains("lock timeout") {
-            E::busy(msg)
-        } else {
-            E::refused(msg)
-        }
-    };
-    let dir = notes::prepare(&paths, id).map_err(error)?;
+    let error = |e: notes::Error| classify(e.message().unwrap_or(""));
+    let dir = notes::prepare(paths, id).map_err(error)?;
     let mut inbox = notes::Inbox::open(dir).map_err(error)?;
     let selected = inbox.select(&after.to_string(), false);
-    let text = notes::listing(&selected);
+    let text = notes::listing(&selected)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
     if get(args, "keep_unread") != Some(&V::Bool(true)) {
         if let Some(last) = selected.last() {
             inbox.advance(&notes::perl_num(last.id)).map_err(error)?;
@@ -322,5 +320,47 @@ mod tests {
         assert_eq!(preview(&target, "status", 3).unwrap(), ["first", "last"]);
         wrapper.join().unwrap();
         fs::remove_file(path).unwrap();
+    }
+
+    fn notes_home() -> (Paths, std::path::PathBuf) {
+        let home = env::temp_dir().join(ids::random_hex12().unwrap());
+        let paths = Paths::new(home.clone(), None, "direct".into());
+        (paths, home)
+    }
+
+    #[test]
+    fn notes_text_translates_carriage_returns_like_python() {
+        let id = &format!("a{}", ids::random_hex12().unwrap());
+        let (paths, home) = notes_home();
+        let note = notes::NewNote {
+            from_id: id,
+            from_name: "sender",
+            message_id: "m1",
+            at: None,
+            text: "one\r\ntwo\rthree",
+        };
+        notes::write(&paths, id, &note).unwrap();
+        let args = Map::from([("keep_unread".into(), V::Bool(true))]);
+        let V::Object(out) = read_notes(&paths, id, &args).unwrap() else {
+            panic!()
+        };
+        let text = field(&out, "text");
+        assert!(text.contains("one\ntwo\nthree"), "{text:?}");
+        assert!(!text.contains('\r'));
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn notes_helper_errors_use_the_shared_classifier() {
+        let id = &format!("a{}", ids::random_hex12().unwrap());
+        let (paths, home) = notes_home();
+        let dir = notes::prepare(&paths, id).unwrap();
+        fs::write(dir.join(".cursor"), "x\n").unwrap();
+        let E(V::Object(err)) = read_notes(&paths, id, &Map::new()).unwrap_err() else {
+            panic!()
+        };
+        assert_eq!(field(&err, "code"), "invalid_arguments");
+        assert_eq!(field(&err, "message"), "invalid notes counter");
+        let _ = fs::remove_dir_all(home);
     }
 }
