@@ -152,7 +152,7 @@ fn project(path: &[u8], root: Option<&[u8]>) -> Vec<u8> {
 }
 
 fn snapshot(root: &Path, projection: &str) -> Result<Vec<Vec<String>>, Error> {
-    let mut live = Live(Tmux::from_env().ok());
+    let mut live = Live(Some(Tmux::from_env_or_plain()));
     projected_rows(
         &root.join("registry"),
         "list",

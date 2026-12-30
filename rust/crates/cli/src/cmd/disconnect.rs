@@ -38,7 +38,7 @@ pub fn run(args: &[OsString]) -> Outcome {
 }
 fn disconnect(p: &mut Panes<Adapter>, target: &str) -> Result<()> {
     p.tmux.require_tmux().map_err(Error::Die)?;
-    HOST.call("ensure_agent_ids", &[])?;
+    crate::adapters::native::ensure_ids(p.tmux).map_err(|()| Error::Fail)?;
     let pane = p.self_pane("")?;
     let peers = if target.is_empty() {
         p.get_peers(&pane)

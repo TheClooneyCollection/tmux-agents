@@ -60,7 +60,7 @@ fn track(cx: &Ctx, claim: &Claim, agent: &Agent, sid: &OsStr, work: bool) -> Res
     set_option(cx, pane, "@member", "0")?;
     if launch::full_agent_kind(&agent.kind, &cx.codex_homes) {
         set_option(cx, pane, "@tracked", "1")?;
-        host::start_work(cx, pane, if work { "working" } else { "idle" })?;
+        host::start_work(pane, if work { "working" } else { "idle" })?;
     } else {
         set_option(cx, pane, "@tracked", "0")?;
     }

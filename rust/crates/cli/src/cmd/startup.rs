@@ -320,10 +320,7 @@ impl Observer<'_> {
 
 /// `_agent_work ARGS...` through the shared route; a failed unit is 1.
 fn work(args: &[&OsStr]) -> Result<(), u8> {
-    match crate::adapters::work_unit(args) {
-        Some(done) => done.map_err(|_| 1),
-        None => crate::adapters::work(args),
-    }
+    crate::adapters::work(args).map_err(|_| 1)
 }
 
 /// `2>/dev/null` around `f`.

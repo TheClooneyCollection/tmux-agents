@@ -54,7 +54,7 @@ fn wrapper(cx: &Ctx, pane: &OsStr) -> Res<OsString> {
     let nested = ["CODEX_THREAD_ID", "CLAUDECODE", "TMUX_AGENTS_ID"]
         .iter()
         .any(|k| cx.nonempty(k));
-    let detect = || host::detect(cx, pane);
+    let detect = || host::detect(pane);
     plan::check_wrapper(
         &pane.to_string_lossy(),
         id.as_bytes(),
@@ -136,12 +136,12 @@ pub fn launch(cx: &mut Ctx, mut agent: Agent, inner: &mut Inner) -> Res<()> {
         }
     }
     if !inner.current {
-        host::migrate(cx)?;
+        host::migrate()?;
     }
     cx.set("TMUX_AGENTS_DEPTH", Some(os("0")));
     cx.set("TMUX_AGENTS_KIND", Some(&agent.kind));
     let agent_id = if inner.attempt_id.is_empty() {
-        let Some(id) = host::new_id(cx) else {
+        let Some(id) = host::new_id() else {
             return die(format!(
                 "cannot allocate agent identity for pane {}",
                 pane.to_string_lossy()
@@ -183,7 +183,7 @@ fn take_current(cx: &Ctx, claim: &Claim, format: &str) -> Res<()> {
     if agent_id(cx, pane) != *id {
         return die("pane was claimed during chain startup; use --new-window");
     }
-    host::migrate(cx)
+    host::migrate()
 }
 
 /// Lines 461 to 480: claim a clean pane or rotate a wrapper pin, then the identity.
@@ -215,7 +215,7 @@ fn take_identity(cx: &Ctx, claim: &Claim, wrapper_id: &OsStr, inner: &Inner) -> 
             return cannot_claim(pane);
         }
     }
-    if !host::claim_id(cx, pane, id) {
+    if !host::claim_id(pane, id) {
         return cannot_claim(pane);
     }
     Ok(())
@@ -279,17 +279,11 @@ fn expand(text: &[u8], name: &[u8]) -> Option<Vec<u8>> {
 
 /// `unique_name GIVEN`, or `name_for PREFIX "$PWD"` without a given name.
 fn fresh_name(cx: &Ctx, given: &OsStr, prefix: &OsStr) -> Res<OsString> {
-    if Tmux::from_env().is_err() {
-        return match given.is_empty() {
-            false => cx.lib_line(r#"unique_name "$1""#, &[given]),
-            true => cx.lib_line(r#"name_for "$1" "$2""#, &[prefix, &cx.dir]),
-        };
-    }
     if !given.is_empty() {
         let given = text(given);
         let unique =
             |p: &mut Panes<Lib>| Ok(names::unique_name(&given, |n| !p.find_pane(n).is_empty()));
-        return panes(cx, unique).unwrap_or(Err(1)).map(OsString::from);
+        return panes(cx, unique).map(OsString::from);
     }
     let format = OsStr::new("#{@agent}");
     let live = cx.tmux(&argv("list-panes -a -F", &[format]), false).1;

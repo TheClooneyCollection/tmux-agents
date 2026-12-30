@@ -170,7 +170,7 @@ fn finish(prefix: &str, result: Result<()>) -> ExitCode {
 }
 
 pub fn run(args: &[OsString]) -> Outcome {
-    let server = |sender: &str| Server::new(Live(Tmux::from_env().ok()), bin_dir(), sender.into());
+    let server = |sender: &str| Server::new(Live(Some(Tmux::from_env_or_plain())), bin_dir(), sender.into());
     let args: Vec<_> = args.iter().map(|a| a.to_string_lossy()).collect();
     Some(match args.as_slice() {
         [] => match server("").serve(&catalog(), |srv, name, args| srv.call(name, args, project)) {

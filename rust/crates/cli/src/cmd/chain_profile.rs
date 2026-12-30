@@ -1,6 +1,6 @@
 mod main;
 mod scope;
-use crate::{fallback, units::Outcome};
+use crate::units::Outcome;
 use main::{caller, check_main};
 pub(super) use scope::{base64, lookup, parse_records, publish, read_records, records_text, Scope};
 use std::{
@@ -22,33 +22,6 @@ const HELP: &str = "usage: tmux-agents chain-profile save NAME FILE|-
        tmux-agents chain-profile default [set NAME|clear]
        tmux-agents chain-profile use NAME [--from MAIN]";
 const USE: &str = "use requires NAME [--from MAIN]";
-
-// Call the same shared library used by start, spawn and status. Its publisher
-// owns the record lock and rechecks the live identity before rename.
-pub(super) fn helper(unit: &str, body: &'static str, args: &[&OsStr]) -> Result<Vec<u8>, String> {
-    let script = format!(
-        r#"set -euo pipefail
-here=$1
-shift
-. "$here/lib.sh"
-. "$here/tmux-agents-chain-profile.sh"
-{body}"#
-    );
-    let output = Command::new("bash")
-        .arg("-c")
-        .arg(script)
-        .arg(format!("tmux-agents-{unit}"))
-        .arg(fallback::bin_dir())
-        .args(args)
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(|e| e.to_string())?;
-    if output.status.success() {
-        Ok(output.stdout)
-    } else {
-        Err(String::new())
-    }
-}
 
 pub(super) fn known(agent: &OsStr, homes: &OsStr) -> bool {
     launch::full_agent_kind(agent, homes)

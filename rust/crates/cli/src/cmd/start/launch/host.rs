@@ -1,7 +1,7 @@
 //! What `build_agent_command` reads and writes, against the launcher state,
 //! and the lib.sh pane, name and identity helpers the launch calls (M151
-//! T97d1, T97k). Without `TMUX`, bash's tmux would still find the default
-//! server, so each helper then runs its lib.sh body as before.
+//! T97d1, T97k, T97p). Without `TMUX` they run on the default server, as
+//! bash's plain `tmux` does.
 use super::shell::{argv, die, run_status, Ctx, Res, PROGRAM};
 use crate::adapters::{self, Real};
 use crate::cmd::peers::Adapter;
@@ -77,7 +77,7 @@ fn io_fail(e: io::Error) -> Error {
     Error::Fail
 }
 
-/// The pane helpers' host, only made with `TMUX` set: option writes,
+/// The pane helpers' host: option writes,
 /// identities and lookups in Rust, the lookups as `tmux-peers` makes them.
 pub(super) struct Lib<'a> {
     cx: &'a Ctx,
@@ -207,114 +207,84 @@ fn env(cx: &Ctx) -> Env {
 }
 
 /// The server bash's `tmux` reaches: `TMUX`'s, else the default one.
-/// Always `Some`; the `None` arms keep the bash fallbacks until T97p.
-fn server() -> Option<Tmux> {
-    Some(Tmux::from_env_or_plain())
+fn server() -> Tmux {
+    Tmux::from_env_or_plain()
 }
 
 /// `f` on this server's panes.
-pub(super) fn panes<T>(
-    cx: &Ctx,
-    f: impl FnOnce(&mut Panes<Lib>) -> panes::Result<T>,
-) -> Option<Res<T>> {
-    let tmux = server()?;
+pub(super) fn panes<T>(cx: &Ctx, f: impl FnOnce(&mut Panes<Lib>) -> panes::Result<T>) -> Res<T> {
+    let tmux = server();
     let lib = Lib { cx, tmux: &tmux };
     let mut p = Panes::new(&tmux, lib, env(cx));
-    Some(f(&mut p).or_else(fail))
+    f(&mut p).or_else(fail)
 }
 
 /// `self_pane locator`.
 pub fn self_pane(cx: &Ctx) -> Res<OsString> {
-    match panes(cx, |p| p.self_pane("locator")) {
-        Some(pane) => pane.map(OsString::from),
-        None => cx.lib_line("self_pane locator", &[]),
-    }
+    panes(cx, |p| p.self_pane("locator")).map(OsString::from)
 }
 
 /// `set_name PANE NAME`.
 pub fn set_name(cx: &Ctx, pane: &OsStr, name: &OsStr) -> Res<()> {
-    let set = |p: &mut Panes<Lib>| p.set_name(&text(pane), &text(name));
-    panes(cx, set).unwrap_or_else(|| cx.call(r#"set_name "$1" "$2""#, &[pane, name]))
+    panes(cx, |p| p.set_name(&text(pane), &text(name)))
 }
 
 /// `rename_agent PANE NAME`: a `die` under the rename lock prints as `rename`.
 pub fn rename(cx: &Ctx, pane: &OsStr, name: &OsStr) -> Res<()> {
-    let run = |p: &mut Panes<Lib>| match p.rename_agent(&text(pane), &text(name)) {
+    panes(cx, |p| match p.rename_agent(&text(pane), &text(name)) {
         Err(Error::Die(message)) => {
             eprintln!("{RENAME_PROGRAM}: {message}");
             Err(Error::Fail)
         }
         done => done,
-    };
-    panes(cx, run).unwrap_or_else(|| cx.call(r#"rename_agent "$1" "$2""#, &[pane, name]))
+    })
 }
 
 /// `clear_agent PANE [1]`.
 pub fn clear(cx: &Ctx, pane: &OsStr, keep_connections: bool) -> Res<()> {
-    let run = |p: &mut Panes<Lib>| p.clear_agent(&text(pane), keep_connections);
-    panes(cx, run).unwrap_or_else(|| match keep_connections {
-        true => cx.call(r#"clear_agent "$1" 1"#, &[pane]),
-        false => cx.call(r#"clear_agent "$1""#, &[pane]),
-    })
+    panes(cx, |p| p.clear_agent(&text(pane), keep_connections))
 }
 
 /// `registry sync; refresh_labels`.
 pub fn sync_labels(cx: &Ctx) -> Res<()> {
-    if server().is_none() {
-        return cx.call("registry sync; refresh_labels", &[]);
-    }
     adapters::registry_sync()?;
-    panes(cx, |p| p.refresh_labels(true)).unwrap_or(Err(1))
+    panes(cx, |p| p.refresh_labels(true))
 }
 
 /// `print_top_level_resume_hint KIND NAME SID ROLE`, newline included.
 pub fn resume_hint(cx: &Ctx, args: [&OsStr; 4]) -> Res<Vec<u8>> {
     let [kind, name, sid, role] = args.map(text);
     let hint = |p: &mut Panes<Lib>| Ok(p.top_level_resume_hint(&kind, &name, &sid, &role));
-    match panes(cx, hint) {
-        Some(hint) => hint.map(|h| h.unwrap_or_default().into_bytes()),
-        None => cx.lib(r#"print_top_level_resume_hint "$1" "$2" "$3" "$4""#, &args),
-    }
+    panes(cx, hint).map(|h| h.unwrap_or_default().into_bytes())
 }
 
 /// `pane_agent_command PANE --detect >/dev/null`: its exit status.
-pub fn detect(cx: &Ctx, pane: &OsStr) -> i32 {
-    let Some(tmux) = server() else {
-        return match cx.lib(r#"pane_agent_command "$1" --detect >/dev/null"#, &[pane]) {
-            Ok(_) => 0,
-            Err(code) => i32::from(code),
-        };
-    };
+pub fn detect(pane: &OsStr) -> i32 {
     let mut processes = LiveProcesses {
         record_kind: |_: &str| String::new(),
         codex_homes: || options::codex_homes(None, &mut options::settings(None)),
     };
-    prompt::pane_agent_command(&tmux, pane, true, &mut processes).map_or_else(|code| code, |_| 0)
+    prompt::pane_agent_command(&server(), pane, true, &mut processes).map_or_else(|code| code, |_| 0)
 }
 
-/// `_agent_work PANE ACTION VALUE ""`, the Rust unit unless it declines.
-fn work(cx: &Ctx, pane: &OsStr, action: &str, value: &str) -> Res<()> {
+/// `_agent_work PANE ACTION VALUE ""` through the Rust unit.
+fn work(pane: &OsStr, action: &str, value: &str) -> Res<()> {
     let args: [&OsStr; 4] = [pane, action.as_ref(), value.as_ref(), "".as_ref()];
-    match adapters::work_unit(&args) {
-        Some(done) => done.map_err(|_| 1),
-        None => cx.call(r#"_agent_work "$@""#, &args),
-    }
+    adapters::work(&args).map_err(|_| 1)
 }
 
 /// `agent_start_work PANE STATE`.
-pub fn start_work(cx: &Ctx, pane: &OsStr, state: &str) -> Res<()> {
-    work(cx, pane, "spawn", state)
+pub fn start_work(pane: &OsStr, state: &str) -> Res<()> {
+    work(pane, "spawn", state)
 }
 
 /// `ensure_agent_ids; migrate_turn_state` under `set -e`.
-pub fn migrate(cx: &Ctx) -> Res<()> {
-    let Some(tmux) = server() else {
-        return cx.call("ensure_agent_ids; migrate_turn_state", &[]);
-    };
+pub fn migrate() -> Res<()> {
+    let tmux = server();
     let (dir, mut t) = (adapters::sessions_dir(), Real(&tmux));
     let done = identity::ensure_agent_ids(&mut t, &dir, None).and_then(|()| {
         let mut set_state = |pane: &[u8], state: &str| {
-            let _ = work(cx, OsStr::from_bytes(pane), "state", state);
+            let _ = work(OsStr::from_bytes(pane), "state", state);
         };
         identity::migrate_turn_state(&mut t, &dir, &mut set_state)
     });
@@ -325,21 +295,14 @@ pub fn migrate(cx: &Ctx) -> Res<()> {
 }
 
 /// `new_agent_id`; `None` when no ID could be drawn.
-pub fn new_id(cx: &Ctx) -> Option<OsString> {
-    let Some(tmux) = server() else {
-        return cx.lib_line("new_agent_id", &[]).ok();
-    };
-    let id = identity::new_agent_id(&mut Real(&tmux), &adapters::sessions_dir()).ok()?;
+pub fn new_id() -> Option<OsString> {
+    let id = identity::new_agent_id(&mut Real(&server()), &adapters::sessions_dir()).ok()?;
     Some(id.into())
 }
 
 /// `ensure_agent_id PANE ID >/dev/null` succeeds.
-pub fn claim_id(cx: &Ctx, pane: &OsStr, id: &OsStr) -> bool {
-    let Some(tmux) = server() else {
-        return cx
-            .lib(r#"ensure_agent_id "$1" "$2" >/dev/null"#, &[pane, id])
-            .is_ok();
-    };
+pub fn claim_id(pane: &OsStr, id: &OsStr) -> bool {
+    let tmux = server();
     let (dir, mut t) = (adapters::sessions_dir(), Real(&tmux));
     match identity::ensure_agent_id(&mut t, &dir, pane.as_bytes(), &text(id), false) {
         Ok(found) => found.is_some(),

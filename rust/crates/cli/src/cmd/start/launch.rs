@@ -114,16 +114,6 @@ fn parse(cx: &mut Ctx, args: &[OsString]) -> Res<Agent> {
     Ok(agent)
 }
 
-/// The no-`TMUX` form of [`resolve`]: lib.sh with bash's default server.
-const RESOLVE: &str = r#"chain_roles_resolve "$1"
-v="chain_$1" a="chain_$1_args"
-printf '%s\0%s\0%s\0' "${!v}" "${!a}" "$codex_homes"
-for r in "${CHAIN_ENV_ROLES[@]}"; do
-  for k in "TMUX_AGENTS_CHAIN_$r" "TMUX_AGENTS_CHAIN_${r}_ARGS"; do
-    if [ "${!k+x}" = x ]; then printf '=%s\0' "${!k}"; else printf '\0'; fi
-  done
-done"#;
-
 /// `load_codex_preferences` in the launcher's first lib.sh call: the role
 /// variables a trusted pane's record pins.
 fn preferences(tmux: &Tmux) -> Res<Vec<roles::EnvChange>> {
@@ -141,10 +131,11 @@ fn preferences(tmux: &Tmux) -> Res<Vec<roles::EnvChange>> {
 /// `chain_roles_resolve ROLE`, with the Codex preferences it exports and
 /// the Codex homes it resolves again.
 fn resolve(cx: &mut Ctx, role: &str) -> Res<roles::Resolved> {
-    let Ok(tmux) = Tmux::from_env() else {
-        return resolve_lib(cx, role);
+    // `trusted_pane` fails without a `TMUX` socket, so nothing is loaded.
+    let changes = match Tmux::from_env() {
+        Ok(tmux) => preferences(&tmux)?,
+        Err(_) => vec![],
     };
-    let changes = preferences(&tmux)?;
     let mut settings = options::settings(None);
     let homes = options::codex_homes(None, &mut settings);
     let read = |key: &str| match changes.iter().find(|(k, _)| k == key) {
@@ -165,21 +156,3 @@ fn resolve(cx: &mut Ctx, role: &str) -> Res<roles::Resolved> {
     })
 }
 
-fn resolve_lib(cx: &mut Ctx, role: &str) -> Res<roles::Resolved> {
-    let out = cx.lib(RESOLVE, &[OsStr::new(role)])?;
-    let mut fields = out.split(|&b| b == 0).map(OsStr::from_bytes);
-    let mut next = || fields.next().unwrap_or_default().to_owned();
-    let (agent, role_args) = (next(), next());
-    cx.codex_homes = next();
-    let keys = launch_env_names();
-    for key in keys.iter().filter(|k| k.starts_with("TMUX_AGENTS_CHAIN_")) {
-        let value = next();
-        let value = value.as_bytes().strip_prefix(b"=").map(OsStr::from_bytes);
-        cx.set(key, value);
-    }
-    Ok(roles::Resolved {
-        agent,
-        source: roles::Source::Default,
-        args: role_args,
-    })
-}

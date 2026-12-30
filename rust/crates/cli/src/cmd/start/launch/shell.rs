@@ -1,5 +1,5 @@
 //! The launcher's process state: the environment bash would have after its
-//! exports and unsets, the shared lib.sh helpers and plain `tmux` calls.
+//! exports and unsets, and its plain `tmux` calls.
 use crate::fallback::bin_dir;
 use std::{
     env,
@@ -105,40 +105,6 @@ impl Ctx {
         cmd
     }
 
-    /// The launcher's globals that helpers read: `$here`, `$codex_homes`
-    /// and `$pane`.
-    pub fn lib_command(&self, body: &str, args: &[&OsStr]) -> Command {
-        let mut cmd = self.command("/bin/bash");
-        cmd.arg("-c")
-            .arg(format!(
-                "set -euo pipefail\nhere=\"${{0%/*}}\" codex_homes=$1 pane=$2\nshift 2\n. \"$here/lib.sh\"\n{body}"
-            ))
-            .arg(self.here.join(PROGRAM))
-            .arg(&self.codex_homes)
-            .arg(&self.pane)
-            .args(args)
-            .stdin(Stdio::inherit())
-            .stderr(Stdio::inherit());
-        cmd
-    }
-
-    /// `x="$(BODY)"` with lib.sh sourced, `$0` the launcher, stderr shared.
-    pub fn lib(&self, body: &str, args: &[&OsStr]) -> Res<Vec<u8>> {
-        let out = self.lib_command(body, args).output().map_err(|_| 127u8)?;
-        if !out.status.success() {
-            return Err(status_code(out.status));
-        }
-        Ok(out.stdout)
-    }
-
-    /// BODY as a plain statement: its output reaches ours.
-    pub fn call(&self, body: &str, args: &[&OsStr]) -> Res<()> {
-        match run_status(&mut self.lib_command(body, args)) {
-            0 => Ok(()),
-            code => Err(code),
-        }
-    }
-
     /// `${KEY:-$HOME/SUFFIX}`.
     pub fn or_home(&self, key: &str, suffix: &str) -> OsString {
         self.var(key).filter(|v| !v.is_empty()).unwrap_or_else(|| {
@@ -146,11 +112,6 @@ impl Ctx {
             home.push(suffix);
             home
         })
-    }
-
-    /// `x="$(helper)"`: stdout without trailing newlines.
-    pub fn lib_line(&self, body: &str, args: &[&OsStr]) -> Res<OsString> {
-        self.lib(body, args).map(trimmed)
     }
 
     /// `tmux ARGS` with stderr shared; `(succeeded, stdout)`.

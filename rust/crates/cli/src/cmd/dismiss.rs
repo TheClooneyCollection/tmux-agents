@@ -60,7 +60,7 @@ pub fn run(args: &[OsString]) -> Outcome {
 
 fn dismiss(p: &mut Agents, target: &str, keep: bool) -> Result<()> {
     p.tmux.require_tmux().map_err(Error::Die)?;
-    HOST.call("ensure_agent_ids", &[])?;
+    crate::adapters::native::ensure_ids(p.tmux).map_err(|()| Error::Fail)?;
     let closer = if p.env.from_pane.is_empty() {
         String::new()
     } else {

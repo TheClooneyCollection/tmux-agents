@@ -83,6 +83,7 @@ impl Tmux {
         Ok(output.stdout)
     }
 
+    /// `require_tmux`, with the messages bash prints inside and outside tmux.
     pub fn require_tmux(&self) -> Result<(), String> {
         let output = self.run(&["list-sessions"]).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => "tmux not found".into(),
@@ -95,6 +96,10 @@ impl Tmux {
         let error = error.trim_end_matches('\n');
         if error.contains("Operation not permitted") || error.contains("Permission denied") {
             return Err(PERMISSION_DENIED.into());
+        }
+        // Without `TMUX`, bash reports any other failure as no server.
+        if self.socket.is_empty() && !self.named {
+            return Err("no tmux server running".into());
         }
         if [
             "No such file or directory",

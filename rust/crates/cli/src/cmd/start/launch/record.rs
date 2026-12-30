@@ -7,10 +7,6 @@ use super::shell::{die, Ctx, Res};
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 
-const LEGACY: &str = r#"id=$1; shift
-record_set "$id" chain_legacy "$(/usr/bin/perl -MMIME::Base64=encode_base64 -e \
-  'print encode_base64(join("\0", @ARGV) . "\0", "")' -- "$@")""#;
-
 pub fn records(cx: &Ctx, claim: &Claim, agent: &Agent, name: &OsStr, inner: &Inner) -> Res<()> {
     let id = &claim.agent_id;
     set(id, "name", name)?;
@@ -34,9 +30,13 @@ pub fn records(cx: &Ctx, claim: &Claim, agent: &Agent, name: &OsStr, inner: &Inn
             None => return Ok(()),
         }
     }
-    let mut args: Vec<&OsStr> = vec![&claim.agent_id];
-    args.extend(snapshot.iter().map(OsString::as_os_str));
-    cx.call(LEGACY, &args)
+    // `encode_base64(join("\0", @ARGV) . "\0", "")`.
+    let joined: Vec<u8> = snapshot
+        .iter()
+        .flat_map(|a| [a.as_bytes(), b"\0"].concat())
+        .collect();
+    let encoded = crate::cmd::chain_profile::base64(&joined);
+    set(id, "chain_legacy", OsStr::from_bytes(&encoded))
 }
 
 /// Lines 504 to 512: the root's launch profile, its argv and the publication.

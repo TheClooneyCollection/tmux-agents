@@ -38,7 +38,7 @@ pub fn run(args: &[OsString]) -> Outcome {
         idle: seconds("TMUX_ASK_IDLE_SECS", 8.)?,
         delay: seconds("TMUX_ASK_ENTER_DELAY", 0.5)?,
     };
-    let mut live = Live(Tmux::from_env().ok());
+    let mut live = Live(Some(Tmux::from_env_or_plain()));
     let result = pty::run(args, Some(&mut live), |root, registration| {
         Inject::new(root, registration, timing)
     });

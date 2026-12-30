@@ -2,9 +2,9 @@
 //! shared by every unit since T97m):
 //! `registry get`, `ensure_agent_ids` and `ensure_agent_id`,
 //! `pane_name_kind`, `agent_name_by_id`, `pane_agent_command` and
-//! `agents_core wrapper-peers`. Without `TMUX`, or when the Rust core unit
-//! declines, the caller keeps its lib.sh call: bash runs plain `tmux`, which
-//! is the default server there.
+//! `agents_core wrapper-peers`. Without `TMUX` they run on the default
+//! server, as bash's plain `tmux` does. When the Rust core unit declines
+//! (data it cannot read as UTF-8), the caller keeps its lib.sh call.
 
 use super::{sessions_dir, Real};
 use std::ffi::{OsStr, OsString};
@@ -19,10 +19,9 @@ use ta_store::identity;
 use ta_tmux::cmd::Tmux;
 use ta_tmux::{options, prompt};
 
-/// The server bash would reach: `TMUX`'s, else the default one. Always
-/// `Some`; the `None` arms keep the bash fallbacks until T97p.
-pub(crate) fn tmux() -> Option<Tmux> {
-    Some(Tmux::from_env_or_plain())
+/// The server bash would reach: `TMUX`'s, else the default one.
+pub(crate) fn tmux() -> Tmux {
+    Tmux::from_env_or_plain()
 }
 
 fn lossy(bytes: &[u8]) -> String {
@@ -51,7 +50,6 @@ pub(crate) fn core(args: &[&str]) -> Option<Result<String, ()>> {
 
 /// `registry get PANE OPTION`, through the core unit.
 pub(crate) fn registry_get(pane: &str, option: &str) -> Option<Result<String, ()>> {
-    tmux()?;
     core(&[
         "get",
         &super::registry_root().to_string_lossy(),

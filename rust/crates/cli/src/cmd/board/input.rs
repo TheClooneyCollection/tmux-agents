@@ -4,10 +4,10 @@ use std::os::unix::ffi::OsStrExt;
 use ta_store::registry::{self as reg, Error, Panes, Probe, Row};
 use ta_tmux::{cmd::Tmux, snapshot as panes};
 
-struct Live(Option<Tmux>);
+struct Live(Tmux);
 impl Panes for Live {
     fn rows(&mut self, projection: &str, pane: &str) -> reg::Result<Vec<Row>> {
-        let rows = panes::pane_rows(self.0.as_ref().ok_or(Error::Decline)?, projection, pane)
+        let rows = panes::pane_rows(&self.0, projection, pane)
             .map_err(|e| Error::Tmux(e.to_string()))?;
         Ok(rows
             .into_iter()
@@ -34,7 +34,7 @@ impl Panes for Live {
     ) -> reg::Result<Vec<(String, String)>> {
         let changes: Vec<_> = changes.iter().map(String::as_str).collect();
         let updated = panes::set_options(
-            self.0.as_ref().ok_or(Error::Decline)?,
+            &self.0,
             target,
             &changes,
             unset,
@@ -45,7 +45,7 @@ impl Panes for Live {
 }
 
 pub(super) fn source(state: &Path, view: &str) -> Result<Source, String> {
-    let mut live = Live(Tmux::from_env().ok());
+    let mut live = Live(Tmux::from_env_or_plain());
     let rows = reg::projected_rows(
         &state.join("registry"),
         "board",

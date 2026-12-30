@@ -1,7 +1,7 @@
 //! The one shared pane host (M151 T97m): option writes through the Rust
-//! registry helpers and lookups through [`super::native`]. Without `TMUX`,
-//! or when the core unit declines, a lookup runs its lib.sh function under
-//! `set -euo pipefail`, with `$0` as `bin/PROGRAM`, until T97p.
+//! registry helpers and lookups through [`super::native`]. When the core
+//! unit declines a `registry get`, it runs lib.sh's under
+//! `set -euo pipefail`, with `$0` as `bin/PROGRAM`.
 
 use super::native;
 use crate::units::Outcome;
@@ -68,28 +68,13 @@ impl Host for Native {
         }
     }
     fn ensure_id(&mut self, p: &str) -> Result<()> {
-        match native::tmux() {
-            Some(t) => native::ensure_id(&t, p).map_err(|()| Error::Fail),
-            None => self
-                .call(r#"ensure_agent_ids; ensure_agent_id "$1""#, &[p])
-                .map(drop),
-        }
+        native::ensure_id(&native::tmux(), p).map_err(|()| Error::Fail)
     }
     fn name_kind(&mut self, p: &str) -> String {
-        match native::tmux() {
-            Some(t) => native::name_kind(&t, p),
-            None => self
-                .call(r#"pane_name_kind "$1""#, &[p])
-                .unwrap_or_default(),
-        }
+        native::name_kind(&native::tmux(), p)
     }
     fn name_by_id(&mut self, id: &str) -> String {
-        match native::tmux() {
-            Some(t) => native::name_by_id(&t, id),
-            None => self
-                .call(r#"agent_name_by_id "$1""#, &[id])
-                .unwrap_or_default(),
-        }
+        native::name_by_id(&native::tmux(), id)
     }
     fn pause(&mut self) {
         native::pause()

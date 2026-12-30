@@ -4,8 +4,8 @@
 //! plus the real server behind `ta_store::identity`.
 //!
 //! The registry and work actions run their Rust unit in this process. When
-//! a unit declines, the helper runs the lib.sh function as bash would, so
-//! the unit's fallback still applies. [`work`] is the one `_agent_work`
+//! the core unit declines (data it cannot read as UTF-8), the registry
+//! helper runs the lib.sh function as bash would, so its fallback applies. [`work`] is the one `_agent_work`
 //! route every caller shares (T97m). Each helper returns the exit status
 //! the bash function would, with the same stderr.
 
@@ -197,19 +197,14 @@ fn quiet<T>(f: impl FnOnce() -> T) -> T {
 }
 
 /// `_agent_work ARGS...` through the work unit in this process, with its
-/// exit status; `None` when the unit declines (no `TMUX`, until T97p).
-pub fn work_unit(args: &[&OsStr]) -> Option<Status> {
-    let argv: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
-    let code = crate::trace::call("work", || cmd::work::run(&argv))?;
-    Some(match code == ExitCode::SUCCESS {
-        true => Ok(()),
-        false => Err(exit_code(code)),
-    })
-}
-
-/// `_agent_work ARGS...`: the work unit, else lib.sh's.
+/// exit status. The unit never declines; `None` counts as status 1.
 pub fn work(args: &[&OsStr]) -> Status {
-    work_unit(args).unwrap_or_else(|| lib("_agent_work", args))
+    let argv: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
+    match crate::trace::call("work", || cmd::work::run(&argv)) {
+        Some(code) if code == ExitCode::SUCCESS => Ok(()),
+        Some(code) => Err(exit_code(code)),
+        None => Err(1),
+    }
 }
 
 /// An `ExitCode`'s status, read through its `Debug` form.
@@ -222,10 +217,7 @@ fn exit_code(code: ExitCode) -> u8 {
 /// `agent_save_work PANE`; a failed unit is status 1.
 pub fn save_work(pane: &str) -> Status {
     let args: [&OsStr; 4] = [pane.as_ref(), "save".as_ref(), "".as_ref(), "".as_ref()];
-    match work_unit(&args) {
-        Some(done) => done.map_err(|_| 1),
-        None => lib("_agent_work", &args),
-    }
+    work(&args).map_err(|_| 1)
 }
 
 /// `record_closed PANE`: save the work of a sub agent that has a record.

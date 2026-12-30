@@ -109,7 +109,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     }
     // SAFETY: umask has no preconditions; Python's main sets the same mask.
     unsafe { libc::umask(0o077) };
-    let mut live = Live(Tmux::from_env().ok());
+    let mut live = Live(Some(Tmux::from_env_or_plain()));
     let mut out = Out::default();
     let done = match action.as_str() {
         "names" => registry_cli(&state_registry(), action, &[], &mut live, &mut out),

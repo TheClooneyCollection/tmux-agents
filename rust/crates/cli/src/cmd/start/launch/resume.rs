@@ -246,7 +246,7 @@ impl Delivery {
     pub fn start(pane: &OsStr, identity: &OsStr, text: &OsStr) -> Option<Self> {
         let stop = Arc::new(Stop::default());
         let target = Target {
-            tmux: Tmux::from_env().ok()?,
+            tmux: Tmux::from_env_or_plain(),
             pane: pane.to_owned(),
             identity: identity.to_owned(),
             stop: Arc::clone(&stop),

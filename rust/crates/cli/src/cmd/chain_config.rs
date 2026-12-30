@@ -1,4 +1,4 @@
-use super::chain_profile::{helper, known, trusted};
+use super::chain_profile::{known, trusted};
 use crate::units::Outcome;
 use std::{
     env,
@@ -37,14 +37,10 @@ fn set(fields: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     let role = std::str::from_utf8(&fields[1]).unwrap();
     let agent = OsStr::from_bytes(&fields[2]);
     // A setter can also address the default server from outside a pane.
-    let tmux = Tmux::from_env().ok();
-    if let Some(t) = &tmux {
-        t.require_tmux()?
-    } else {
-        helper("chain-config", "require_tmux", &[])?;
-    }
-    let mut settings = options::settings(tmux.as_ref());
-    let homes = options::codex_homes(tmux.as_ref(), &mut settings);
+    let t = Tmux::from_env_or_plain();
+    t.require_tmux()?;
+    let mut settings = options::settings(Some(&t));
+    let homes = options::codex_homes(Some(&t), &mut settings);
     if !known(agent, &homes) {
         return Err(format!("unknown {role} '{}'", agent.to_string_lossy()));
     }
@@ -52,20 +48,12 @@ fn set(fields: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     for (suffix, value) in [("", &fields[2]), ("_args", &fields[3])] {
         let key = format!("@tmux_agents_chain_{role}{suffix}");
         let value = OsStr::from_bytes(value);
-        let ok = if let Some(t) = &tmux {
-            t.command()
-                .args(["set-option", "-g", &key])
-                .arg(value)
-                .status()
-                .is_ok_and(|s| s.success())
-        } else {
-            helper(
-                "chain-config",
-                r#"tmux set-option -g "$1" "$2""#,
-                &[OsStr::new(&key), value],
-            )?;
-            true
-        };
+        let ok = t
+            .command()
+            .args(["set-option", "-g", &key])
+            .arg(value)
+            .status()
+            .is_ok_and(|s| s.success());
         if !ok {
             return Err(String::new());
         }
