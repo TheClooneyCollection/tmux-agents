@@ -190,7 +190,7 @@ pub fn ensure_agent_id(
     Ok(ensure_agent_id_locked(t, dir, pane, requested, wrapper))
 }
 
-fn ensure_agent_id_locked(
+pub fn ensure_agent_id_locked(
     t: &mut impl Tmux,
     dir: &Path,
     pane: &[u8],

@@ -30,7 +30,7 @@ fn lossy(bytes: &[u8]) -> String {
 /// `$(source lib.sh; FUNCTION ...)` as the Rust core unit runs it: `None`
 /// when it declines, else its stdout without trailing newlines, `Err` when
 /// it failed. The unit sets the Python umask, so the caller's is restored.
-pub(super) fn core(args: &[&str]) -> Option<Result<String, ()>> {
+pub(crate) fn core(args: &[&str]) -> Option<Result<String, ()>> {
     let argv: Vec<OsString> = args.iter().map(OsString::from).collect();
     // SAFETY: umask has no preconditions; the old mask is put back below.
     let mask = unsafe { libc::umask(0o077) };
@@ -95,7 +95,7 @@ fn failed(e: &io::Error) {
 }
 
 /// `ensure_agent_ids`.
-pub(super) fn ensure_ids(tmux: &Tmux) -> Result<(), ()> {
+pub(crate) fn ensure_ids(tmux: &Tmux) -> Result<(), ()> {
     identity::ensure_agent_ids(&mut Real(tmux), &sessions_dir(), None).map_err(|e| failed(&e))
 }
 

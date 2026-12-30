@@ -8,7 +8,7 @@
 
 pub(super) mod caller;
 mod finish;
-pub(super) mod native;
+pub(crate) mod native;
 mod pane;
 mod profile;
 pub(super) mod shell;

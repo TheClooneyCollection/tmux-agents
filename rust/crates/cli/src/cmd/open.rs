@@ -66,7 +66,7 @@ fn open(t: &Tmux, name: &str, from: &str) -> Result<()> {
         p.require_trusted_pane("")?
     }
     t.require_tmux().map_err(Error::Die)?;
-    HOST.call("ensure_agent_ids", &[])?;
+    super::peers::native::ensure_ids(t).map_err(|_| Error::Fail)?;
     let caller = p.self_pane("")?;
     let pane = p.find_pane(name);
     if pane.is_empty() {
@@ -104,7 +104,13 @@ fn client_for(t: &Tmux, session: &str, from: &str) -> Result<String> {
 }
 
 fn show_target(t: &Tmux, name: &str, pane: &str, client: &str, target: &str) -> Result<()> {
-    if HOST.call(r#"is_agents_session "$1""#, &[target]).is_ok() {
+    let prefix = ta_tmux::options::get(
+        &mut ta_tmux::options::settings(Some(t)),
+        "TMUX_AGENTS_PREFIX",
+        "@tmux_agents_session_prefix",
+        "agents",
+    );
+    if target.starts_with(&format!("{}-", prefix.to_string_lossy())) {
         popup(t, name, pane, client)?;
         println!("opened {name} in a popup");
     } else {

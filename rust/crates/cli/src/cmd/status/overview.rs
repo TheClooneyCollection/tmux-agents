@@ -1,4 +1,4 @@
-use super::{Error, Options, Result, Row, HOST};
+use super::{Error, Options, Result, Row};
 use crate::cmd::chain_profile::{lookup, parse_records, read_records, records_text, Scope};
 use std::{
     collections::BTreeMap,
@@ -8,7 +8,7 @@ use std::{
     process::Command,
 };
 use ta_core::{
-    config::profiles,
+    config::active::Active,
     ids::valid_agent_id,
     json::{self, Value},
     launch::{warn_launch_hooks, warn_missing_role},
@@ -46,15 +46,7 @@ pub(super) fn profile(snapshot: &str, records: &str, me: &Row, p: &Row, peer: bo
         }
         out.extend_from_slice(&active.revision);
         out.extend_from_slice(b"\nfuture roles:\n");
-        for (role, row) in profiles::ROLES.iter().zip(&active.rows) {
-            let args = if row.args.is_empty() {
-                b"-"
-            } else {
-                &row.args[..]
-            };
-            out.extend([*role, &row.agent, args, &row.source].join(&b'\t'));
-            out.push(b'\n');
-        }
+        out.extend(profile_table(active, "", true, true));
         if !peer {
             out.extend(scope.members(false, owner));
         }
@@ -106,15 +98,28 @@ pub(super) fn tail(data: &[u8], n: usize) {
         .map_or(0, |(i, _)| i + 1);
     let _ = std::io::stdout().write_all(&data[start..]);
 }
+fn mission_list(name: &str, full: bool) -> Result<String> {
+    let mut args = vec!["run", "list", "--from", name];
+    if full {
+        args.push("--all")
+    }
+    let output = super::unit("mission")
+        .args(args)
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .map_err(|_| Error::Fail)?;
+    if !output.status.success() {
+        return Err(Error::Fail);
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim_end_matches('\n')
+        .into())
+}
 pub(super) fn overview(me: &Row, o: &Options) -> Result<()> {
     let paths = Paths::from_env();
     let cwd = env::current_dir().map_err(|_| Error::Fail)?;
     let root = mission_root(&cwd).map_err(|_| Error::Fail)?;
-    let mut args = vec!["list", "--from", me[1]];
-    if o.full {
-        args.push("--all")
-    }
-    let missions = HOST.call(r#""${0%/*}/tmux-agents-mission" "$@""#, &args)?;
+    let missions = mission_list(me[1], o.full)?;
     if !missions.is_empty() {
         println!("missions:\n{missions}");
         logs(
@@ -244,4 +249,29 @@ fn handoff(root: &Path, show: bool) -> Result<()> {
         let _ = std::io::stdout().write_all(&data);
     }
     Ok(())
+}
+
+pub(crate) fn profile_table(active: &Active, selected: &str, sources: bool, args: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (role, row) in roles::ROLES.into_iter().zip(&active.rows) {
+        if !selected.is_empty() && selected != role {
+            continue;
+        }
+        if selected.is_empty() || sources || args {
+            out.extend(role.as_bytes());
+            out.push(b'\t');
+        }
+        out.extend(&row.agent);
+        if args {
+            out.push(b'\t');
+            let value: &[u8] = if row.args.is_empty() { b"-" } else { &row.args };
+            out.extend(value);
+        }
+        if sources {
+            out.push(b'\t');
+            out.extend(&row.source);
+        }
+        out.push(b'\n');
+    }
+    out
 }

@@ -46,26 +46,18 @@ pub fn run(args: &[OsString]) -> Outcome {
 
 fn resolve(p: &mut Panes<Adapter>, target: &str) -> Result<(String, Option<String>)> {
     p.tmux.require_tmux().map_err(Error::Die)?;
-    HOST.call("ensure_agent_ids", &[])?;
+    super::peers::native::ensure_ids(p.tmux).map_err(|_| Error::Fail)?;
     let pane = p.self_pane("")?;
     let mut peer = p.find_pane(target);
     if target.starts_with('%') {
         peer = p.resolve_pane(target)?
     }
-    if peer.is_empty()
-        && !ta_core::names::is_target(target)
-        && HOST
-            .call(r#"agents_core wrapped "" "$1""#, &[target])
-            .is_ok()
-    {
+    if peer.is_empty() && !ta_core::names::is_target(target) && super::status::wrapped(target) {
         return Ok((pane, None));
     }
     if !peer.is_empty() && shell(p.tmux, &peer) {
         p.require_agent_pane(&pane)?;
-        if HOST
-            .call(r#"pane_is_descendant "$1" "$2""#, &[&peer, &pane])
-            .is_err()
-        {
+        if !p.pane_is_descendant(&peer, &pane, "") {
             return Err(Error::Die(format!(
                 "'{target}' is not your descendant shell"
             )));
@@ -77,12 +69,12 @@ fn resolve(p: &mut Panes<Adapter>, target: &str) -> Result<(String, Option<Strin
 }
 
 fn screen(from: &str, target: &str, lines: &str, pane: Option<&str>) -> Outcome {
-    let mut cmd = HOST.command(r#"agents_module --exec mcp --screen peek "$@""#);
+    let mut cmd = super::status::unit("mcp");
     if let Some(p) = pane {
         cmd.env("TMUX_PANE", p);
     }
     Some(ExitCode::from(
-        cmd.args([from, target, lines])
+        cmd.args(["--screen", "peek", from, target, lines])
             .status()
             .ok()
             .and_then(|s| s.code())

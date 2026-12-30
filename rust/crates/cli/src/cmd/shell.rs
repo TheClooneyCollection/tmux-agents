@@ -148,7 +148,7 @@ fn launch(p: &mut Panes<Adapter>, mut o: Options, owner: String) -> Result<()> {
     let dir = fields.next().unwrap();
     let origin = fields.next().ok_or(Error::Fail)?;
     let shell = fields.next().ok_or(Error::Fail)?;
-    let session = HOST.call(r#"agents_session_for "$1""#, &[dir])?;
+    let session = super::spawn::create::native::agents_session_for(p.tmux, dir.as_ref());
     let check = Command::new("test")
         .args(["-x", shell])
         .status()
@@ -257,8 +257,8 @@ impl Setup<'_> {
                 label = p.pane_name(&self.owner);
             }
             format!(
-                "/bin/bash {} {} {} {} {}",
-                script("tmux-shell-run"),
+                "{} shell-run {} {} {} {}",
+                q(&env::current_exe().map_err(fail)?.to_string_lossy()),
                 self.record.id,
                 q(self.shell),
                 self.secs,

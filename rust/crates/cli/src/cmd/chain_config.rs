@@ -202,7 +202,7 @@ impl Snapshot {
     }
 }
 
-fn named(t: &Tmux, fields: &[Vec<u8>]) -> Result<Vec<u8>, String> {
+fn named(t: &Tmux, fields: &[Vec<u8>], overrides: &roles::Overrides) -> Result<Vec<u8>, String> {
     let snapshot = Snapshot::read(t)?;
     let mine = env::var_os("TMUX_PANE").unwrap_or_default();
     let caller = if fields[2].is_empty() {
@@ -229,20 +229,39 @@ fn named(t: &Tmux, fields: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     if blob.is_empty() {
         return Ok(vec![]);
     }
-    let mut args = vec![OsStr::from_bytes(blob)];
-    args.extend(fields[1..].iter().map(|v| OsStr::from_bytes(v)));
-    helper(
-        "chain-config",
-        r#"
-blob=$1 role=$2 sources=$4 show_args=$5
-shift 5
-chain_options_parse "$@"
-chain_profile_decode "$blob"
-chain_profile_apply_overrides
-chain_roles_print "$role" "$sources" "$show_args"
-"#,
-        &args,
-    )
+    profile_rows(blob, fields, overrides)
+}
+
+fn profile_rows(
+    blob: &[u8],
+    fields: &[Vec<u8>],
+    overrides: &roles::Overrides,
+) -> Result<Vec<u8>, String> {
+    let fail = |msg: Vec<u8>| {
+        let _ = io::stderr().write_all(&[b"chain profile: ", msg.as_slice(), b"\n"].concat());
+        String::new()
+    };
+    let mut active = ta_core::config::active::decode(blob).map_err(fail)?;
+    let bytes = |v: &OsString| v.as_bytes().to_vec();
+    let values = roles::ROLES.map(|r| overrides.get(r).map(bytes).unwrap_or_default());
+    let homes = OsString::from_vec(std::mem::take(&mut active.codex_homes));
+    active
+        .apply_overrides(
+            &values,
+            |a| known(OsStr::from_bytes(a), &homes),
+            |msg| {
+                let _ = io::stderr().write_all(msg);
+            },
+        )
+        .map_err(fail)?;
+    let role = std::str::from_utf8(&fields[1]).unwrap();
+    let role = if role.is_empty() {
+        role
+    } else {
+        roles::canon(role)?
+    };
+    let (sources, args) = (fields[3] == b"1", fields[4] == b"1");
+    Ok(super::status::profile_table(&active, role, sources, args))
 }
 fn query(fields: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     let tmux = Tmux::from_env().ok();
@@ -260,7 +279,7 @@ fn query(fields: &[Vec<u8>]) -> Result<Vec<u8>, String> {
         let Some(t) = tmux.as_ref() else {
             return Err("--from requires a live tmux server".into());
         };
-        let out = named(t, fields)?;
+        let out = named(t, fields, &overrides)?;
         if !out.is_empty() {
             return Ok(out);
         }
@@ -294,4 +313,39 @@ pub fn run(args: &[OsString]) -> Outcome {
         }
         _ => ExitCode::FAILURE,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ta_core::config::active::Active;
+
+    #[test]
+    fn frozen_role_keeps_arguments_only_for_the_same_agent() {
+        let rows = roles::ROLES.map(|_| (b"codex".to_vec(), b"--model x".to_vec()));
+        let active = Active::from_rows(b"team", rows, b"")
+            .freeze([1; 16])
+            .unwrap();
+        let query = |args: &[&str], overrides: &roles::Overrides| {
+            let args = args
+                .iter()
+                .map(|v| v.as_bytes().to_vec())
+                .collect::<Vec<_>>();
+            let fields = chain::parse(b"chain-config", &args).unwrap();
+            profile_rows(&active.blob, &fields, overrides).unwrap()
+        };
+        assert_eq!(query(&["worker"], &roles::Overrides::new()), b"codex\n");
+        let detail = ["worker", "--args", "--sources"];
+        assert_eq!(
+            query(&detail, &roles::Overrides::new()),
+            b"worker\tcodex\t--model x\tprofile:team\n"
+        );
+        let mut overrides = roles::Overrides::from([("worker", "codex".into())]);
+        assert_eq!(
+            query(&detail, &overrides),
+            b"worker\tcodex\t--model x\texplicit\n"
+        );
+        overrides.insert("worker", "claude".into());
+        assert_eq!(query(&detail, &overrides), b"worker\tclaude\t-\texplicit\n");
+    }
 }

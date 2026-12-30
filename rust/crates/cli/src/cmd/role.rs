@@ -2,7 +2,7 @@ use super::peers::Adapter;
 use crate::units::Outcome;
 use std::{
     ffi::OsString,
-    os::unix::ffi::OsStrExt,
+    os::unix::ffi::{OsStrExt, OsStringExt},
     process::{Command, ExitCode, Stdio},
 };
 use ta_core::config::chain;
@@ -60,11 +60,10 @@ fn claim(p: &mut Panes<Adapter>, role: &str) -> Result<()> {
     if !current.is_empty() && current != role {
         return Err(Error::Die(format!("pane already has role '{current}'")));
     }
-    let id = HOST
-        .call(r#"ensure_agent_id "$1""#, &[&pane])
-        .map_err(|_| Error::Die("could not initialize agent identity".into()))?;
+    let id = crate::adapters::ensure_agent_id(p.tmux, &pane, false)
+        .ok_or_else(|| Error::Die("could not initialize agent identity".into()))?;
     if option(p, &pane, "@tracked") != "1" {
-        HOST.call(r#"agent_start_work "$1" idle"#, &[&pane])
+        crate::turn_state::work(&pane, "spawn", "idle", "")
             .map_err(|_| Error::Die("could not initialize agent tracking".into()))?;
         if !p
             .tmux
@@ -106,14 +105,17 @@ fn recover(p: &Panes<Adapter>, pane: &str, id: &str) -> Result<()> {
     if !missing("kind") {
         return Ok(());
     }
-    let detected = HOST.call(r#"pane_agent_command "$1" --detect || true"#, &[pane])?;
+    let mut host = Detection(p.tmux);
+    let detected = ta_tmux::prompt::pane_agent_command(p.tmux, pane.as_ref(), true, &mut host)
+        .unwrap_or_default();
     if detected.is_empty() {
         eprintln!("agent kind could not be detected; tracking initialized without kind");
         return Ok(());
     }
     let (kind, pid) = detected.split_once('|').unwrap_or((&detected, &detected));
-    let save =
-        |key: &str, value: &str| HOST.call(r#"record_set "$@""#, &[id, key, value]).map(drop);
+    let save = |key: &str, value: &str| {
+        crate::adapters::record_set(id, key.as_bytes(), value.as_bytes()).map_err(|_| Error::Fail)
+    };
     if missing("name") {
         save("name", &p.pane_name(pane))?
     }
@@ -136,4 +138,50 @@ fn recover(p: &Panes<Adapter>, pane: &str, id: &str) -> Result<()> {
         save("id", &String::from_utf8_lossy(&sid))?
     }
     save("kind", kind)
+}
+
+// Explicit role recovery follows the runtime uname and process tools used
+// by process_codex_home, including when they describe another platform.
+struct Detection<'a>(&'a Tmux);
+
+impl ta_core::launch::ProcessHost for Detection<'_> {
+    fn record_kind(&mut self, id: &str) -> String {
+        record_get(&crate::adapters::sessions_dir(), id, b"kind")
+            .map(|v| String::from_utf8_lossy(&v).into_owned())
+            .unwrap_or_default()
+    }
+    fn codex_homes(&mut self) -> OsString {
+        ta_tmux::options::codex_homes(Some(self.0), &mut ta_tmux::options::settings(Some(self.0)))
+    }
+    fn processes(&mut self) -> Option<String> {
+        let out = Command::new("ps")
+            .args(["-axo", "pid=,ppid=,comm="])
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+    fn process_codex_home(&mut self, pid: &str) -> Option<OsString> {
+        use ta_core::launch::{codex_home_from_environ, codex_home_from_ps};
+        let os = Command::new("uname").arg("-s").output().ok()?;
+        let value = match os.stdout.trim_ascii_end() {
+            b"Linux" => {
+                let out = Command::new("cat")
+                    .arg(format!("/proc/{pid}/environ"))
+                    .output()
+                    .ok()?;
+                codex_home_from_environ(&out.stdout)
+            }
+            b"Darwin" => {
+                let out = Command::new("ps")
+                    .args(["-E", "-p", pid, "-o", "command="])
+                    .output()
+                    .ok()?;
+                codex_home_from_ps(&out.stdout)
+            }
+            _ => None,
+        };
+        value.map(OsString::from_vec)
+    }
 }

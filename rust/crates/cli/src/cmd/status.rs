@@ -1,6 +1,7 @@
 use super::peers::{wrapper, Adapter};
 use crate::units::Outcome;
 mod overview;
+pub(super) use overview::profile_table;
 use overview::{overview, profile, profile_records, tail};
 use std::{collections::HashSet, env, ffi::OsString, process::ExitCode};
 use ta_core::roles;
@@ -57,13 +58,26 @@ pub fn run(args: &[OsString]) -> Outcome {
         res => HOST.finish(res.map(|_| ())),
     }
 }
+pub(super) fn unit(name: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(env::current_exe().expect("resolve tmux-agents-rs"));
+    cmd.arg(name)
+        .env_remove("TMUX_AGENTS_RUST_SCRIPT")
+        .env("TMUX_AGENTS_RUST_DIR", crate::fallback::bin_dir());
+    cmd
+}
+pub(super) fn wrapped(name: &str) -> bool {
+    matches!(
+        super::peers::native::core(&["wrapped", "", name]),
+        Some(Ok(_))
+    )
+}
 fn screen(o: &Options, p: Option<String>) -> Outcome {
-    let mut cmd = HOST.command(r#"agents_module --exec mcp --screen status "$@""#);
+    let mut cmd = unit("mcp");
     if let Some(p) = p {
         cmd.env("TMUX_PANE", p);
     }
     Some(ExitCode::from(
-        cmd.args([o.from, o.peer, "5"])
+        cmd.args(["--screen", "status", o.from, o.peer, "5"])
             .status()
             .ok()
             .and_then(|s| s.code())
@@ -98,7 +112,7 @@ fn local(t: &Tmux, o: &Options) -> Result<Option<String>> {
         me
     } else {
         let Some(p) = rows.iter().find(|r| r[1] == peer && live(r)) else {
-            if HOST.call(r#"agents_core wrapped "" "$1""#, &[peer]).is_ok() {
+            if wrapped(peer) {
                 return Ok(Some(me[0].into()));
             }
             return Err(Error::Die(format!("no live agent named '{peer}'")));

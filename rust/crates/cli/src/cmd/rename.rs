@@ -1,10 +1,6 @@
 use super::peers::Adapter;
-use crate::{fallback::bin_dir, units::Outcome};
-use std::{
-    ffi::OsString,
-    path::PathBuf,
-    process::{Command, ExitCode},
-};
+use crate::units::Outcome;
+use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 use ta_core::names::format_given_name;
 use ta_store::paths::Paths;
 use ta_tmux::{
@@ -60,7 +56,7 @@ pub fn run(args: &[OsString]) -> Outcome {
 }
 fn rename(p: &mut Panes<Adapter>, target: &str, given: &str, exact: bool) -> Result<()> {
     p.tmux.require_tmux().map_err(Error::Die)?;
-    p.host.call("ensure_agent_ids", &[])?;
+    super::peers::native::ensure_ids(p.tmux).map_err(|_| Error::Fail)?;
     let pane = p.resolve_pane(target)?;
     p.require_agent_pane(&pane)?;
     if !p.env.from_pane.is_empty() {
@@ -126,16 +122,33 @@ impl Hooks for Adapter {
         crate::adapters::registry_sync().map_err(|_| Error::Fail)
     }
     fn migrate_ids_locked(&mut self) -> Result<()> {
-        self.call("_migrate_agent_ids_locked", &[]).map(drop)
+        let t = Tmux::from_env().map_err(|_| Error::Fail)?;
+        ta_store::identity::migrate_agent_ids_locked(
+            &mut crate::adapters::Real(&t),
+            &self.sessions_dir(),
+            None,
+        )
+        .map_err(|e| {
+            eprintln!("{e}");
+            Error::Fail
+        })
     }
     fn ensure_id_locked(&mut self, pane: &str) -> Result<String> {
-        self.call(r#"_ensure_agent_id_locked "$1""#, &[pane])
+        let t = Tmux::from_env().map_err(|_| Error::Fail)?;
+        ta_store::identity::ensure_agent_id_locked(
+            &mut crate::adapters::Real(&t),
+            &self.sessions_dir(),
+            pane.as_bytes(),
+            "",
+            false,
+        )
+        .ok_or(Error::Fail)
     }
     fn record_set(&mut self, aid: &str, key: &str, value: &str) -> Result<()> {
         crate::adapters::record_set(aid, key.as_bytes(), value.as_bytes()).map_err(|_| Error::Fail)
     }
     fn notice(&mut self, pane: &str, text: &str) -> Result<()> {
-        if Command::new(bin_dir().join("tmux-ask"))
+        if super::status::unit("ask")
             .args(["--system-notice", pane, text])
             .status()
             .is_ok_and(|s| s.success())
@@ -146,6 +159,9 @@ impl Hooks for Adapter {
         }
     }
     fn codex_home(&mut self, kind: &str) -> bool {
-        self.call(r#"codex_home_for "$1""#, &[kind]).is_ok()
+        let t = Tmux::from_env().ok();
+        let homes =
+            ta_tmux::options::codex_homes(t.as_ref(), &mut ta_tmux::options::settings(t.as_ref()));
+        ta_core::codex_homes::home_for(&homes, kind.as_ref()).is_some()
     }
 }
