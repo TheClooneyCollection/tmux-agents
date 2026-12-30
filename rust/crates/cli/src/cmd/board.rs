@@ -1,7 +1,7 @@
 mod input;
 mod output;
 
-use crate::{fallback::bin_dir, units::Outcome};
+use crate::units::Outcome;
 use std::{
     env,
     ffi::OsString,

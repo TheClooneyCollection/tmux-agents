@@ -105,28 +105,7 @@ fn render(data: &[u8], selected: &str, time: &str) -> Result<(), String> {
     result.map_err(err)
 }
 
-// Preserve mixed unit selections without sourcing impl.sh.
+/// `agents_module render`: the Rust renderer.
 fn renderer() -> Result<Command, String> {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = bin_dir();
-    if crate::adapters::module::selected("render") {
-        let exe = nonempty("TMUX_AGENTS_RS")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| dir.join("tmux-agents-rs"));
-        if exe
-            .metadata()
-            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        {
-            let mut cmd = Command::new(exe);
-            cmd.arg("render").env("TMUX_AGENTS_RUST_DIR", dir);
-            return Ok(cmd);
-        }
-        if var("TMUX_AGENTS_RUST_STRICT") == "1" {
-            eprintln!("tmux-agents: render requires executable {}", exe.display());
-            return Err("renderer exited with exit status: 1".into());
-        }
-    }
-    let mut cmd = Command::new("awk");
-    cmd.arg("-f").arg(dir.join("tmux-agents-list.awk"));
-    Ok(cmd)
+    Ok(crate::adapters::module::agents_module("render"))
 }

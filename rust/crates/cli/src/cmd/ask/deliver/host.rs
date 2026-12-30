@@ -44,7 +44,7 @@ pub(crate) fn capture(cmd: &mut Command) -> R<String> {
     }
 }
 
-/// `agents_module UNIT`: the selected Rust unit, else its Python module.
+/// `agents_module UNIT`: the Rust unit.
 pub(crate) fn unit(name: &str) -> Command {
     crate::adapters::module::agents_module(name)
 }

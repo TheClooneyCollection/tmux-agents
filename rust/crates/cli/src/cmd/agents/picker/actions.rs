@@ -1,5 +1,5 @@
 use super::*;
-use crate::adapters::Plain;
+use crate::{adapters::Plain, self_exe::self_exe};
 use std::os::unix::process::CommandExt;
 use ta_store::identity;
 
@@ -31,11 +31,11 @@ pub(super) fn dismiss(target: &str) -> Result<()> {
     } else {
         let id = tm(&["show-options", "-pqv", "-t", target, "@shell_command_id"])?;
         if id.is_empty() {
-            return check(Command::new(format!("{}/tmux-dismiss", here())).arg(name(target)?));
+            return check(self_exe("tmux-dismiss").arg(name(target)?));
         }
         id
     };
-    check(Command::new(format!("{}/tmux-shell", here())).args(["--clear-command", &id]))
+    check(self_exe("tmux-shell").args(["--clear-command", &id]))
 }
 
 fn name(pane: &str) -> Result<String> {
@@ -44,9 +44,7 @@ fn name(pane: &str) -> Result<String> {
 
 fn reopen(args: &[&str]) -> Result<()> {
     crate::trace::record("agents", true);
-    let _ = Command::new(format!("{}/tmux-agents", here()))
-        .args(args)
-        .exec();
+    let _ = self_exe("tmux-agents").args(args).exec();
     Err(Error::Fail)
 }
 
@@ -83,7 +81,7 @@ pub(super) fn attach(args: &[&str]) -> Result<()> {
 fn resume(id: &str, client: &str) -> Result<String> {
     use std::io::Read;
     let (mut reader, writer) = io::pipe().map_err(|_| Error::Fail)?;
-    let mut child = Command::new(format!("{}/tmux-spawn", here()))
+    let mut child = self_exe("tmux-spawn")
         .args(["--resume-id", id])
         .stdout(writer.try_clone().map_err(|_| Error::Fail)?)
         .stderr(writer)

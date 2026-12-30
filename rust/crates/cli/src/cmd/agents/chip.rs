@@ -75,10 +75,8 @@ fn launch(args: &[OsString], mode: &str) -> Outcome {
         }
         _ => {
             let sub = if mode == "resume" { "status" } else { mode };
-            let mut c = Command::new(format!("{}/tmux-agents-{sub}", here()));
-            c.args(&args[1..])
-                .env_remove("TMUX_AGENTS_RUST_SCRIPT")
-                .env_remove("TMUX_AGENTS_RUST_DIR");
+            let mut c = crate::self_exe::self_exe(&format!("tmux-agents-{sub}"));
+            c.args(&args[1..]);
             c
         }
     };

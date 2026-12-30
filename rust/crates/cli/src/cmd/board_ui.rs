@@ -1,5 +1,5 @@
 mod watch;
-use crate::{fallback::bin_dir, units::Outcome};
+use crate::units::Outcome;
 use std::{
     env,
     ffi::OsString,
@@ -134,23 +134,9 @@ fn bit(b: bool) -> &'static str {
     }
 }
 
-fn shell(script: &str) -> Command {
-    let mut cmd = Command::new("/bin/bash");
-    cmd.args(["-c", script])
-        .arg(bin_dir())
-        .env_remove("TMUX_AGENTS_RUST_SCRIPT");
-    cmd
-}
-
-/// `agents_module --exec NAME`: the Rust unit directly when selected.
+/// `agents_module --exec NAME`: the Rust unit.
 fn module(name: &str) -> Command {
-    let mut cmd = crate::adapters::module::rust_module(name).unwrap_or_else(|| {
-        let mut cmd = shell(r#"set -euo pipefail; . "$0/impl.sh"; agents_module --exec "$@""#);
-        cmd.arg(name);
-        cmd
-    });
-    cmd.env_remove("TMUX_AGENTS_RUST_SCRIPT");
-    cmd
+    crate::adapters::module::agents_module(name)
 }
 
 struct Config {

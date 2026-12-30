@@ -30,7 +30,13 @@ for entry in install list; do
   fi
   status=0
   PATH="$tmp/stubs:$tmp/path" "$@" >"$tmp/error" 2>&1 || status=$?
-  if [ "$status" != 1 ] || ! grep -Fq 'Python 3.9+ is required' "$tmp/error"; then
+  # The Rust list needs no Python: it stops at the missing tmux server.
+  want='Python 3.9+ is required'
+  if [ "$entry" = list ] && [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
+    want='no tmux server running'
+    ! grep -Fq Python "$tmp/error" || { cat "$tmp/error"; exit 1; }
+  fi
+  if [ "$status" != 1 ] || ! grep -Fq "$want" "$tmp/error"; then
     cat "$tmp/error"
     exit 1
   fi

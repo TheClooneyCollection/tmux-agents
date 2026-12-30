@@ -58,7 +58,7 @@ pub fn run(args: &[OsString]) -> Outcome {
         res => HOST.finish(res.map(|_| ())),
     }
 }
-/// `agents_module UNIT`: the selected Rust unit, else its Python module.
+/// `agents_module UNIT`: the Rust unit.
 pub(super) fn unit(name: &str) -> std::process::Command {
     crate::adapters::module::agents_module(name)
 }

@@ -1,6 +1,6 @@
 //! The session side of `tmux-agents-projects.sh`: `projects_enable`,
 //! `projects_hooks`, `projects_unhook` and `projects_services`.
-use super::{loose, os, status, var, warn, Ctx, Run};
+use super::{loose, os, status, var, Ctx, Run};
 use std::{
     os::unix::{ffi::OsStrExt, fs::PermissionsExt},
     path::Path,
@@ -130,7 +130,7 @@ impl Ctx {
         let state = [&b"XDG_STATE_HOME="[..], self.state().as_bytes()].concat();
         let home = [&b"HOME="[..], var("HOME").as_bytes()].concat();
         let mut words = vec![b"env".to_vec(), home, state, self.socket_word()];
-        words.extend(self.board_serve()?);
+        words.extend(self.board_serve());
         words.extend([port.as_bytes(), b"--ensure", b"--session", owner].map(<[u8]>::to_vec));
         status(
             self.tmux()
@@ -143,27 +143,22 @@ impl Ctx {
         Ok(())
     }
 
-    /// `_agents_argv board-serve`, from the same switch `impl.sh` reads.
-    fn board_serve(&self) -> Run<Vec<Vec<u8>>> {
-        let selected = crate::adapters::module::selected("board-serve");
+    /// `_agents_argv board-serve`: `$_rust_bin board-serve`, else this
+    /// binary with the script directory passed.
+    fn board_serve(&self) -> Vec<Vec<u8>> {
         let bin = Some(var("TMUX_AGENTS_RS")).filter(|v| !v.is_empty());
         let bin = bin.unwrap_or_else(|| self.here.join("tmux-agents-rs").into());
-        if selected && executable_path(Path::new(&bin)) {
-            return Ok(vec![bin.as_bytes().to_vec(), b"board-serve".to_vec()]);
+        let unit = b"board-serve".to_vec();
+        if executable_path(Path::new(&bin)) {
+            return vec![bin.as_bytes().to_vec(), unit];
         }
-        if selected && var("TMUX_AGENTS_RUST_STRICT") == "1" {
-            warn(&[
-                b"tmux-agents: board-serve requires executable ",
-                bin.as_bytes(),
-                b"\n",
-            ]);
-            return Err(1);
-        }
-        let script = self.here.join("tmux-agents-board-serve.py");
-        Ok(vec![
-            b"python3".to_vec(),
-            script.as_os_str().as_bytes().to_vec(),
-        ])
+        let dir = [
+            &b"TMUX_AGENTS_RUST_DIR="[..],
+            self.here.as_os_str().as_bytes(),
+        ]
+        .concat();
+        let exe = ta_core::exe::current().as_os_str().as_bytes().to_vec();
+        vec![dir, exe, unit]
     }
 }
 
