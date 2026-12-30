@@ -1,11 +1,16 @@
-//! `bin/tmux-agents-start` for AGENT and ROLE launches, in the current pane
-//! or, outside tmux, in a project session. `start chain` and the inner
-//! launch a chain makes (any `TMUX_START_CHAIN_*` variable) decline to bash.
+//! `bin/tmux-agents-start`: AGENT and ROLE launches in the current pane or,
+//! outside tmux, in a project session; `start chain` and the inner launch
+//! it makes. Two rare mixes decline to bash: `start chain` that inherited
+//! a `TMUX_START_CHAIN_*` hand-off, and an inner launch outside tmux.
 mod agent;
+mod chain;
 mod claim;
 mod host;
+mod inner;
 mod outside;
+mod record;
 mod shell;
+mod window;
 
 use super::plan::{self, Agent};
 use crate::units::Outcome;
@@ -30,7 +35,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     }
     let chain_env = env::vars_os().any(|(k, _)| k.as_bytes().starts_with(b"TMUX_START_CHAIN_"));
     let in_tmux = env::var_os("TMUX").is_some_and(|t| !t.is_empty());
-    if args[0] == "chain" || chain_env || in_tmux && Tmux::from_env().is_err() {
+    if chain_env && (args[0] == "chain" || !in_tmux) || in_tmux && Tmux::from_env().is_err() {
         return None;
     }
     Some(ExitCode::from(start(args).err().unwrap_or(0)))
@@ -70,11 +75,16 @@ fn start(args: &[OsString]) -> Res<()> {
     let homes = env::var_os("TMUX_START_CODEX_HOMES").unwrap_or(homes);
     let exact = env::var_os("TMUX_START_NAME_EXACT").is_some_and(|v| v == "1");
     let mut cx = Ctx::new(homes, exact);
-    let agent = parse(&mut cx, args)?;
+    let mut inner = inner::Inner::from_env(&mut cx)?;
+    if args[0] == "chain" {
+        return chain::launch(&mut cx, args, &snapshot);
+    }
+    let mut agent = parse(&mut cx, args)?;
     if tmux.is_none() {
         return outside::launch(&cx, args, &snapshot);
     }
-    claim::launch(&mut cx, agent)
+    inner.apply(&mut agent);
+    claim::launch(&mut cx, agent, &mut inner)
 }
 
 /// Lines 132 to 175: resolve a role, parse the launcher options, check the kind.

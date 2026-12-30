@@ -37,6 +37,8 @@ pub struct Ctx {
     pub codex_homes: OsString,
     pub exact: bool,
     pub dir: OsString,
+    /// `$pane` once the launch has found its pane.
+    pub pane: OsString,
 }
 
 impl Ctx {
@@ -57,6 +59,7 @@ impl Ctx {
             codex_homes,
             exact,
             dir,
+            pane: OsString::new(),
         };
         for key in [
             "TMUX_START_CODEX_HOMES",
@@ -102,15 +105,17 @@ impl Ctx {
         cmd
     }
 
-    /// The launcher's globals that helpers read: `$here` and `$codex_homes`.
-    fn bash(&self, body: &str, args: &[&OsStr]) -> Command {
+    /// The launcher's globals that helpers read: `$here`, `$codex_homes`
+    /// and `$pane`.
+    pub fn lib_command(&self, body: &str, args: &[&OsStr]) -> Command {
         let mut cmd = self.command("/bin/bash");
         cmd.arg("-c")
             .arg(format!(
-                "set -euo pipefail\nhere=\"${{0%/*}}\" codex_homes=$1\nshift\n. \"$here/lib.sh\"\n{body}"
+                "set -euo pipefail\nhere=\"${{0%/*}}\" codex_homes=$1 pane=$2\nshift 2\n. \"$here/lib.sh\"\n{body}"
             ))
             .arg(self.here.join(PROGRAM))
             .arg(&self.codex_homes)
+            .arg(&self.pane)
             .args(args)
             .stdin(Stdio::inherit())
             .stderr(Stdio::inherit());
@@ -119,7 +124,7 @@ impl Ctx {
 
     /// `x="$(BODY)"` with lib.sh sourced, `$0` the launcher, stderr shared.
     pub fn lib(&self, body: &str, args: &[&OsStr]) -> Res<Vec<u8>> {
-        let out = self.bash(body, args).output().map_err(|_| 127u8)?;
+        let out = self.lib_command(body, args).output().map_err(|_| 127u8)?;
         if !out.status.success() {
             return Err(status_code(out.status));
         }
@@ -128,10 +133,19 @@ impl Ctx {
 
     /// BODY as a plain statement: its output reaches ours.
     pub fn call(&self, body: &str, args: &[&OsStr]) -> Res<()> {
-        match run_status(&mut self.bash(body, args)) {
+        match run_status(&mut self.lib_command(body, args)) {
             0 => Ok(()),
             code => Err(code),
         }
+    }
+
+    /// `${KEY:-$HOME/SUFFIX}`.
+    pub fn or_home(&self, key: &str, suffix: &str) -> OsString {
+        self.var(key).filter(|v| !v.is_empty()).unwrap_or_else(|| {
+            let mut home = self.var("HOME").unwrap_or_default();
+            home.push(suffix);
+            home
+        })
     }
 
     /// `x="$(helper)"`: stdout without trailing newlines.
@@ -208,6 +222,13 @@ pub fn tty() -> OsString {
 pub fn is_tty(fd: i32) -> bool {
     // SAFETY: isatty takes no pointers.
     unsafe { libc::isatty(fd) == 1 }
+}
+
+/// `KEY=VALUE` as one argument.
+pub fn assign(key: &str, value: &OsStr) -> OsString {
+    let mut pair = OsString::from(format!("{key}="));
+    pair.push(value);
+    pair
 }
 
 /// `${path##*/}`.

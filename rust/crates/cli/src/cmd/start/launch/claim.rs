@@ -1,8 +1,9 @@
-//! Lines 374 to 555 without a chain: claim the current pane's identity and
-//! name, write the launch record, then hand over to the agent.
+//! Lines 374 to 555: claim the current pane's identity and name, write the
+//! launch record, then hand over to the agent.
 use super::super::plan::{self, Agent};
-use super::agent;
+use super::inner::{self, Inner};
 use super::shell::{argv, die, is_tty, tty, Ctx, Res};
+use super::{agent, record};
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use ta_core::launch::full_agent_kind;
@@ -74,10 +75,15 @@ fn prefix(kind: &OsStr, homes: &OsStr) -> OsString {
     kind.to_owned()
 }
 
-/// Lines 374 to 460, then the rest with `finish` on every exit.
-pub fn launch(cx: &mut Ctx, mut agent: Agent) -> Res<()> {
+/// Lines 374 to 404: the pane, its existing name and a wrapper's pinned ID.
+fn locate(cx: &mut Ctx, inner: &mut Inner) -> Res<(OsString, OsString, OsString)> {
+    if inner.current {
+        let (pane, format) = inner::verify_terminal(cx)?;
+        inner.format = format;
+        return Ok((pane, OsString::new(), OsString::new()));
+    }
     let pane = cx.lib_line("self_pane locator", &[])?;
-    let mut existing = display(cx, &pane, "#{@agent}", true)?;
+    let existing = display(cx, &pane, "#{@agent}", true)?;
     let wrapper_id = if existing.is_empty() {
         wrapper(cx, &pane)?
     } else {
@@ -89,6 +95,13 @@ pub fn launch(cx: &mut Ctx, mut agent: Agent) -> Res<()> {
         let own = is_tty(0) && plan::owns_terminal(stdin_tty.as_bytes(), pane_tty.as_bytes());
         plan::check_named(&existing.to_string_lossy(), own).or_else(die)?;
     }
+    Ok((pane, existing, wrapper_id))
+}
+
+/// Lines 374 to 460, then the rest with `finish` on every exit.
+pub fn launch(cx: &mut Ctx, mut agent: Agent, inner: &mut Inner) -> Res<()> {
+    let (pane, mut existing, wrapper_id) = locate(cx, inner)?;
+    cx.pane.clone_from(&pane);
     let prefix = prefix(&agent.kind, &cx.codex_homes);
     if !agent.name.is_empty() && agent.name != existing {
         let exact = os(if agent.exact { "1" } else { "0" });
@@ -99,21 +112,28 @@ pub fn launch(cx: &mut Ctx, mut agent: Agent) -> Res<()> {
             existing = agent.name.clone();
         }
     }
-    cx.call("ensure_agent_ids; migrate_turn_state", &[])?;
+    if !inner.current {
+        cx.call("ensure_agent_ids; migrate_turn_state", &[])?;
+    }
     cx.set("TMUX_AGENTS_DEPTH", Some(os("0")));
     cx.set("TMUX_AGENTS_KIND", Some(&agent.kind));
-    let Ok(agent_id) = cx.lib_line("new_agent_id", &[]) else {
-        return die(format!(
-            "cannot allocate agent identity for pane {}",
-            pane.to_string_lossy()
-        ));
+    let agent_id = if inner.attempt_id.is_empty() {
+        let Ok(id) = cx.lib_line("new_agent_id", &[]) else {
+            return die(format!(
+                "cannot allocate agent identity for pane {}",
+                pane.to_string_lossy()
+            ));
+        };
+        id
+    } else {
+        inner.attempt_id.clone()
     };
     if !existing.is_empty() {
         cx.call(r#"clear_agent "$1" 1"#, &[&pane])?;
     }
     let claim = Claim { pane, agent_id };
-    let status = claimed(cx, &claim, agent, existing, &wrapper_id, &prefix);
-    let finished = agent::finish(cx, &claim);
+    let status = claimed(cx, &claim, agent, existing, &wrapper_id, &prefix, inner);
+    let finished = agent::finish(cx, &claim, inner);
     match (status, finished) {
         (_, Err(code)) | (Err(code), _) => Err(code),
         (Ok(0), Ok(())) => Ok(()),
@@ -128,10 +148,27 @@ fn cannot_claim<T>(pane: &OsStr) -> Res<T> {
     ))
 }
 
-/// Lines 468 to 480: rotate a wrapper pin, then claim the new identity.
-fn take_identity(cx: &Ctx, claim: &Claim, wrapper_id: &OsStr) -> Res<()> {
+/// Lines 461 to 467: claim the clean pane in one server-side step.
+fn take_current(cx: &Ctx, claim: &Claim, format: &str) -> Res<()> {
     let (pane, id) = (&claim.pane, &claim.agent_id);
-    if !wrapper_id.is_empty() {
+    let guard = format!("#{{==:{format},}}");
+    let mut action = OsString::from("set-option -p -t ");
+    action.push(pane);
+    action.push(" @agent_id ");
+    action.push(id);
+    cx.must(&argv("if-shell -F -t", &[pane, os(&guard), &action]), false)?;
+    if agent_id(cx, pane) != *id {
+        return die("pane was claimed during chain startup; use --new-window");
+    }
+    cx.call("ensure_agent_ids; migrate_turn_state", &[])
+}
+
+/// Lines 461 to 480: claim a clean pane or rotate a wrapper pin, then the identity.
+fn take_identity(cx: &Ctx, claim: &Claim, wrapper_id: &OsStr, inner: &Inner) -> Res<()> {
+    let (pane, id) = (&claim.pane, &claim.agent_id);
+    if inner.current {
+        take_current(cx, claim, &inner.format)?;
+    } else if !wrapper_id.is_empty() {
         let mut filter = OsString::from("#{==:#{@agent_id},");
         filter.push(wrapper_id);
         filter.push("}");
@@ -164,7 +201,7 @@ fn take_identity(cx: &Ctx, claim: &Claim, wrapper_id: &OsStr) -> Res<()> {
     Ok(())
 }
 
-/// Lines 468 to 573: everything `finish` must follow. `Ok` is the exit status.
+/// Lines 461 to 573: everything `finish` must follow. `Ok` is the exit status.
 fn claimed(
     cx: &mut Ctx,
     claim: &Claim,
@@ -172,8 +209,9 @@ fn claimed(
     existing: OsString,
     wrapper_id: &OsStr,
     prefix: &OsStr,
+    inner: &mut Inner,
 ) -> Res<u8> {
-    take_identity(cx, claim, wrapper_id)?;
+    take_identity(cx, claim, wrapper_id, inner)?;
     let name = if !existing.is_empty() {
         existing
     } else if !agent.name.is_empty() {
@@ -190,6 +228,9 @@ fn claimed(
             }
         }
     }
+    if cx.var("TMUX_START_CHAIN_ROLE").is_some_and(|r| r == "main") {
+        agent.role = "main";
+    }
     if !agent.role.is_empty() {
         cx.must(
             &argv(
@@ -199,8 +240,9 @@ fn claimed(
             false,
         )?;
     }
-    records(cx, claim, &agent, &name)?;
-    agent::start(cx, claim, &agent)
+    cx.set("TMUX_START_CHAIN_ROLE", None);
+    record::records(cx, claim, &agent, &name, inner)?;
+    agent::start(cx, claim, &mut agent, inner)
 }
 
 /// `${arg//\{name\}/$name}`.
@@ -216,37 +258,6 @@ fn expand(text: &[u8], name: &[u8]) -> Option<Vec<u8>> {
     }
     out.extend_from_slice(rest);
     found.then_some(out)
-}
-
-const RECORD: &str = r#"record_set "$1" name "$2"
-record_set "$1" kind "$3"
-record_set "$1" dir "$4"
-record_set "$1" launcher 1
-record_set "$1" depth 0"#;
-
-const LEGACY: &str = r#"id=$1; shift
-record_set "$id" chain_legacy "$(/usr/bin/perl -MMIME::Base64=encode_base64 -e \
-  'print encode_base64(join("\0", @ARGV) . "\0", "")' -- "$@")""#;
-
-/// Lines 499 to 528: the record, and a main's complete legacy role snapshot.
-fn records(cx: &Ctx, claim: &Claim, agent: &Agent, name: &OsStr) -> Res<()> {
-    cx.call(RECORD, &[&claim.agent_id, name, &agent.kind, &cx.dir])?;
-    if agent.role != "main" {
-        return Ok(());
-    }
-    let mut snapshot: Vec<OsString> = vec!["v1".into(), cx.codex_homes.clone()];
-    for key in ta_core::launch::launch_env_names()
-        .iter()
-        .filter(|k| k.starts_with("TMUX_AGENTS_CHAIN_"))
-    {
-        match cx.var(key) {
-            Some(value) => snapshot.push(value),
-            None => return Ok(()),
-        }
-    }
-    let mut args: Vec<&OsStr> = vec![&claim.agent_id];
-    args.extend(snapshot.iter().map(OsString::as_os_str));
-    cx.call(LEGACY, &args)
 }
 
 #[cfg(test)]
