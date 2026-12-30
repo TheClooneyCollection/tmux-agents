@@ -101,18 +101,49 @@ SHARD=3/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/empty" > "$tmp/out" 2> "$tm
 grep -q '0 passed; 0 failed' "$tmp/out"
 if SHARD=0/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/fallback" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
 grep -q '4 passed; 1 failed' "$tmp/out"
+# Rust-leg rows shard only the marker-selected suites; bash ignores them.
+printf '#!/bin/bash\necho a\n' > "$tmp/runner/tests/a.sh"
+printf '0 a.sh\n0 b.sh\nrust 2 a.sh\nrust 1 b.sh\n' > "$tmp/runner/ci/shards.txt"
+mkdir -p "$tmp/runner/rust/ported"
+printf 'a.sh\nb.sh\n' > "$tmp/runner/rust/ported/unit"
+SHARD=0/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/bash-rows" > "$tmp/out" 2> "$tmp/err"
+grep -q '^PASS a.sh' "$tmp/bash-rows/summary.txt"
+grep -q '^PASS b.sh' "$tmp/bash-rows/summary.txt"
+# The stub suites never trace the unit, so each Rust run fails; only the selection matters.
+rust_runs() {
+  TMUX_AGENTS_IMPL=rust SHARD="$1" /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/rust-${1%/*}" 2> "$tmp/err" |
+    sed -n 's/^RUN  //p' | tr '\n' ' '
+}
+[ "$(rust_runs 1/4)" = 'b.sh ' ]
+[ "$(rust_runs 2/4)" = 'a.sh ' ]
+[ "$(rust_runs 3/4)" = '' ]
+printf 'c.sh\n' >> "$tmp/runner/rust/ported/unit"
+[ "$(rust_runs 0/4)" = 'c.sh ' ]
+grep -q 'WARNING: unlisted Rust-leg suite c.sh; running in shard 0' "$tmp/err"
+rm -r "$tmp/runner/rust"
+TMUX_AGENTS_IMPL=rust SHARD=3/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/rust-none" > "$tmp/out"
+grep -q '0 passed; 0 failed' "$tmp/out"
 # Ensure the committed map covers every real suite once and matches the matrix.
 python3 - "$here" <<'PYTEST'
 import pathlib
 import sys
 root = pathlib.Path(sys.argv[1])
-rows = [line.split() for line in (root / 'ci/shards.txt').read_text().splitlines() if line and not line.startswith('#')]
-names = [row[1] for row in rows]
-assert len(names) == len(set(names)), 'duplicate suite assignment'
-assert set(names) == {path.name for path in (root / 'tests').glob('*.sh')}, 'regenerate ci/shards.txt'
-assert {row[0] for row in rows} == {'0', '1', '2', '3'}
-workflow = (root / '.github/workflows/ci.yml').read_text().split('  suites:', 1)[1].split('  install:', 1)[0]
-for setting in ('fail-fast: false', 'shard: [0, 1, 2, 3]', 'SHARD: ${{ matrix.shard }}/4', 'name: suite-logs-${{ matrix.os }}-${{ matrix.shard }}'):
-    assert setting in workflow, setting
+lines = [line.split() for line in (root / 'ci/shards.txt').read_text().splitlines() if line and not line.startswith('#')]
+rows = [row for row in lines if row[0] != 'rust']
+rust_rows = [row[1:] for row in lines if row[0] == 'rust']
+suites = {path.name for path in (root / 'tests').glob('*.sh')}
+for table in (rows, rust_rows):
+    names = [row[1] for row in table]
+    assert all(len(row) == 2 for row in table), 'malformed shard row'
+    assert len(names) == len(set(names)), 'duplicate suite assignment'
+    assert set(names) <= suites, 'regenerate ci/shards.txt'
+    assert {row[0] for row in table} == {'0', '1', '2', '3'}
+assert {row[1] for row in rows} == suites, 'regenerate ci/shards.txt'
+text = (root / '.github/workflows/ci.yml').read_text()
+for job, end, artifact in (('suites', 'rust', 'suite-logs-'), ('suites-rust', 'install', 'suite-logs-rust-')):
+    workflow = text.split(f'\n  {job}:\n', 1)[1].split(f'\n  {end}:\n', 1)[0]
+    for setting in ('fail-fast: false', 'shard: [0, 1, 2, 3]', 'SHARD: ${{ matrix.shard }}/4', 'timeout-minutes: 30',
+                    'name: ' + artifact + '${{ matrix.os }}-${{ matrix.shard }}'):
+        assert setting in workflow, (job, setting)
 PYTEST
 echo 'ok suite shards cover every test once, preserve local runs and report failures'

@@ -31,10 +31,18 @@ if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
   else
     echo 'No Rust markers: nothing is ported yet.'
   fi
-elif [ -n "${SHARD:-}" ]; then
-  selected="$(awk -v shard="${SHARD%/*}" '
+fi
+# Bash rows are "shard suite"; Rust-leg rows are "rust shard suite".
+if [ -n "${SHARD:-}" ]; then
+  table=bash label=
+  [ "${TMUX_AGENTS_IMPL:-}" != rust ] || { table=rust; label='Rust-leg '; }
+  selected="$(awk -v shard="${SHARD%/*}" -v table="$table" -v label="$label" '
     FILENAME == ARGV[1] {
       if ($0 ~ /^#/ || NF == 0) next
+      if ($1 == "rust") {
+        if (table != "rust") next
+        sub(/^rust[ \t]+/, "")
+      } else if (table == "rust") next
       if (NF != 2 || $1 !~ /^[0-3]$/ || seen[$2]++) {
         print "ERROR: invalid or duplicate shard assignment: " $0 > "/dev/stderr"
         invalid=1
@@ -42,16 +50,16 @@ elif [ -n "${SHARD:-}" ]; then
       assigned[$2]=$1
       next
     }
-    {
+    $0 != "" {
       path=$0; sub(/^.*\//, "", $0)
       if (!($0 in assigned)) {
-        print "WARNING: unlisted suite " $0 "; running in shard 0" > "/dev/stderr"
+        print "WARNING: unlisted " label "suite " $0 "; running in shard 0" > "/dev/stderr"
         assigned[$0]=0
       }
       if (assigned[$0] == shard) print path
     }
     END { if (invalid) exit 2 }
-  ' "$here/ci/shards.txt" <(printf '%s\n' "${suites[@]}"))"
+  ' "$here/ci/shards.txt" <(printf '%s\n' ${suites[@]+"${suites[@]}"}))"
   suites=()
   while IFS= read -r suite; do
     [ -z "$suite" ] || suites+=("$suite")
