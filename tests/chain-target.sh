@@ -240,7 +240,8 @@ def wait_for(predicate):
         if predicate():
             return
         time.sleep(.025)
-    raise AssertionError('timed out waiting for shell/stub')
+    screen = tmux('capture-pane', '-p', '-t', current) if 'current' in globals() else ''
+    raise AssertionError('timed out waiting for shell/stub; current pane:\n' + screen)
 
 def send(pane, command):
     tmux('send-keys', '-t', pane, '-l', command)
@@ -407,11 +408,15 @@ assert status_file.read_text().strip() != '0'
 # inner-launcher takeover path, even though it has the correct terminal.
 options_copy = root / 'handoff.options'
 record_copy = root / 'handoff.record'
+# Pass the stub PATH explicitly: the pane's login /bin/sh runs macOS
+# path_helper, which can move a system tmux ahead of the injecting stub.
 status_file.unlink()
-send(current, shlex.join(['env', 'TEST_HANDOFF=1', '/bin/bash', launcher, 'chain', '--main', 'codex']) +
+send(current, shlex.join(['env', 'TEST_HANDOFF=1', 'PATH=' + env['PATH'],
+                          '/bin/bash', launcher, 'chain', '--main', 'codex']) +
      '; echo $? > ' + shlex.quote(str(status_file)))
 wait_for(status_file.exists)
 assert status_file.read_text().strip() != '0'
+assert options_copy.exists(), 'tmux stub did not inject the arriving identity'
 assert tmux('show-options', '-p', '-t', current) == options_copy.read_text().strip()
 records = list(Path(env['XDG_STATE_HOME']).rglob('a222222222222'))
 assert len(records) == 1 and records[0].read_bytes() == record_copy.read_bytes()
