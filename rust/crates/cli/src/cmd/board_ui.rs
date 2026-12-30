@@ -191,11 +191,9 @@ fn config() -> io::Result<Config> {
                     .to_owned()
             })
     };
-    // Stays on lib.sh: tests/board.sh injects an unresolved project through
-    // a `basename` PATH stub that only the bash body reaches (M151 T97m).
-    let dir = output(&mut shell(
-        r#"set -euo pipefail; . "$0/lib.sh"; mission_directory"#,
-    ))?;
+    let dir = crate::cmd::mission::mission_directory(None)?
+        .to_string_lossy()
+        .into_owned();
     let limit = option("@tmux_agents_interface_limit").unwrap_or_else(|| "5".into());
     let prefix = env::var("TMUX_AGENTS_PREFIX")
         .ok()

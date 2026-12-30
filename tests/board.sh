@@ -8,8 +8,6 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/state/tmux-agents/test/sessions" "$tmp/state/tmux-agents/missions/project"
 BOARD_REAL_TMUX="$(command -v tmux)"
 export BOARD_REAL_TMUX
-BOARD_REAL_BASENAME="$(command -v basename)"
-export BOARD_REAL_BASENAME
 BOARD_REAL_GIT="$(command -v git)"
 export BOARD_REAL_GIT
 mkdir -p "$tmp/project"
@@ -44,14 +42,11 @@ STUB
 cat > "$tmp/bin/git" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$BOARD_GIT_CALLS"
+# An empty top level leaves the project name empty in both implementations.
+if [ "${BOARD_NO_PROJECT:-0}" = 1 ] && [ "${!#}" = --show-toplevel ]; then echo; exit 0; fi
 exec "$BOARD_REAL_GIT" "$@"
 STUB
-cat > "$tmp/bin/basename" <<'STUB'
-#!/usr/bin/env bash
-[ "${BOARD_NO_PROJECT:-0}" = 1 ] && exit 0
-exec "$BOARD_REAL_BASENAME" "$@"
-STUB
-chmod +x "$tmp/bin/tmux" "$tmp/bin/git" "$tmp/bin/basename"
+chmod +x "$tmp/bin/tmux" "$tmp/bin/git"
 export PATH="$tmp/bin:$PATH"
 python3 - "$tmp" <<'PY'
 import sys,base64
