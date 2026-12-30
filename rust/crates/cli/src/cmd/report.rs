@@ -12,7 +12,7 @@ Legacy --waiting and --local are progress reports; --local-done is a no-op.
 
 mod hooks;
 mod native;
-use crate::{fallback::bin_dir, units::Outcome};
+use crate::{fallback::bin_dir, self_exe::self_exe, units::Outcome};
 use std::{
     ffi::OsString,
     io::{self, BufRead, IsTerminal},
@@ -244,7 +244,7 @@ fn mission(p: &str, id: &str, text: &str) -> Result<()> {
         .chars()
         .take(240)
         .collect();
-    if !Command::new(bin_dir().join("tmux-agents-mission"))
+    if !self_exe("tmux-agents-mission")
         .args(["log", "--from", &name, "--kind", "report", "--", &id, &line])
         .status()
         .is_ok_and(|s| s.success())

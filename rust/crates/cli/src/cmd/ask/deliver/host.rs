@@ -16,6 +16,9 @@ use std::{
     process::{Command, ExitCode, ExitStatus, Stdio},
 };
 use ta_core::message::{message_body, Envelope, Formats};
+
+/// The printf formats `bin/tmux_agents_messages.txt` installs, built in.
+const MESSAGES: &str = include_str!("../../../../../../../bin/tmux_agents_messages.txt");
 use ta_store::{identity, lock, messages, paths::Paths};
 use ta_tmux::{cmd::Tmux, deliver as pane};
 
@@ -57,10 +60,7 @@ pub(crate) fn core(args: &[&OsStr]) -> Command {
 
 /// `"$here/tmux-ask" ARGS...` with the environment bash's lib call left it.
 pub(crate) fn tmux_ask() -> Command {
-    let mut cmd = Command::new(bin_dir().join("tmux-ask"));
-    cmd.env_remove("TMUX_AGENTS_RUST_SCRIPT")
-        .env_remove("TMUX_AGENTS_RUST_DIR");
-    cmd
+    crate::self_exe::self_exe("tmux-ask")
 }
 
 /// `${sessions%/sessions}/registry`.
@@ -208,8 +208,7 @@ pub(crate) fn store_message(text: &[u8], id: &str) -> R<()> {
 
 /// `$(notice_body SENDER TEXT RECEIVER TOKEN)`.
 pub(crate) fn notice_body(sender: &str, text: &str, receiver: &str, token: &str) -> R<String> {
-    let file = std::fs::read(bin_dir().join("tmux_agents_messages.txt"));
-    let formats = Formats::parse(&file.map_err(|_| ExitCode::FAILURE)?);
+    let formats = Formats::parse(MESSAGES.as_bytes());
     let envelope = Envelope {
         kind: "notice",
         sender: sender.as_bytes(),

@@ -96,7 +96,7 @@ fn project(server: &Server<Live>, method: &str, args: &Map, me: Option<&Map>) ->
         return Err(E::invalid("project directory required"));
     }
     if method == "board" {
-        let mut cmd = Command::new(server.bin.join("tmux-agents-board"));
+        let mut cmd = ta_core::exe::command(&server.bin, "tmux-agents-board");
         cmd.current_dir(cwd).arg("--json");
         if get(args, "all") == Some(&V::Bool(true)) {
             cmd.arg("--all");
@@ -104,7 +104,7 @@ fn project(server: &Server<Live>, method: &str, args: &Map, me: Option<&Map>) ->
         return json::parse(&output(&mut cmd)?).ok_or_else(|| E::refused("invalid board JSON"));
     }
     let action = method.strip_prefix("mission_").unwrap_or("show");
-    let mut cmd = Command::new(server.bin.join("tmux-agents-mission"));
+    let mut cmd = ta_core::exe::command(&server.bin, "tmux-agents-mission");
     cmd.current_dir(cwd).args([
         action,
         "--from",

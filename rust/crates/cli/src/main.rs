@@ -1,6 +1,7 @@
 mod adapters;
 pub mod cmd;
 mod fallback;
+mod self_exe;
 mod trace;
 mod turn_state;
 mod units;
@@ -31,12 +32,19 @@ fn version() -> &'static str {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("usage: tmux-agents-rs --version | --units | --ported | UNIT [ARGS...]");
+    eprintln!("usage: tmux-agents-rs --version | --units | --names | --ported | UNIT [ARGS...]");
     ExitCode::from(2)
 }
 
 fn main() -> ExitCode {
-    let mut argv = env::args_os().skip(1);
+    let mut argv = env::args_os();
+    let argv0 = argv.next().unwrap_or_default();
+    // A command name (a link to this binary) runs its unit directly.
+    if let Some(called) = self_exe::called(&argv0) {
+        let prefix = called.prefix.iter().map(OsString::from);
+        let args: Vec<OsString> = prefix.chain(argv).collect();
+        return dispatch(called.unit, &args);
+    }
     match argv.next().as_deref().and_then(|s| s.to_str()) {
         Some("--version") => println!("{}", version()),
         Some("--units") => {
@@ -44,6 +52,11 @@ fn main() -> ExitCode {
                 if !matches!(unit.legacy, Legacy::Internal) {
                     println!("{}", unit.name);
                 }
+            }
+        }
+        Some("--names") => {
+            for name in self_exe::names() {
+                println!("{name}");
             }
         }
         Some("--ported") => {

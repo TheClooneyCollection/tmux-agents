@@ -69,9 +69,9 @@ pub(super) fn note(
     let executable = script
         .metadata()
         .is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
-    if let (true, Ok(exe)) = (executable, std::env::current_exe()) {
-        let _ = Command::new(exe)
-            .args(["notes-digest", "--start", to_id])
+    if executable {
+        let _ = ta_core::exe::own(bin, "tmux-agents-notes-digest.sh")
+            .args(["--start", to_id])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();

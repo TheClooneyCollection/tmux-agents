@@ -1,13 +1,12 @@
 //! `tmux-agents-config profile`: the saved chain profile catalog.
 use super::{io_error, path, publish, stdin};
-use crate::fallback;
 use std::{
     env,
     fs::{self, File},
     io::Write,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
 };
 use ta_core::config::{
     profiles::{self, error},
@@ -25,22 +24,22 @@ fn read_profile(p: &Path) -> Result<Bytes, Error> {
 }
 
 fn validate(data: &[u8]) -> Result<(), Error> {
-    let exe = fallback::bin_dir().join("tmux-agents-chain-profile");
-    let mut child = Command::new(&exe)
+    let exe = Path::new("tmux-agents-chain-profile");
+    let mut child = crate::self_exe::self_exe("tmux-agents-chain-profile")
         .arg("--validate-rows")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .spawn()
-        .map_err(|e| io_error(&exe, e))?;
+        .map_err(|e| io_error(exe, e))?;
     let result = child.stdin.take().unwrap().write_all(data);
-    let status = child.wait().map_err(|e| io_error(&exe, e))?;
+    let status = child.wait().map_err(|e| io_error(exe, e))?;
     if !status.success() {
         return Err(error(
             b"agent validation failed",
             status.code().unwrap_or(255) as u8,
         ));
     }
-    result.map_err(|e| io_error(&exe, e))
+    result.map_err(|e| io_error(exe, e))
 }
 
 fn check_name(name: &[u8]) -> Result<(), Error> {

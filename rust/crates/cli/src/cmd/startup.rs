@@ -5,13 +5,13 @@
 //! going away clears it. Every exit runs the bash EXIT trap's guarded
 //! cleanup. The observer never sends keys.
 
-use crate::fallback::bin_dir;
+use crate::self_exe::self_exe;
 use crate::units::Outcome;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::io::AsRawFd;
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use ta_core::ids::valid_agent_id;
@@ -272,7 +272,7 @@ impl Observer<'_> {
         });
         text.extend_from_slice(ADVICE.as_bytes());
         // In the background, as `&`; nothing waits for it.
-        let _ = Command::new(bin_dir().join("tmux-ask"))
+        let _ = self_exe("tmux-ask")
             .arg("--system-notice")
             .arg(OsStr::from_bytes(&parent))
             .arg(OsStr::from_bytes(&text))

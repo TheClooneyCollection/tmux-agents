@@ -252,10 +252,8 @@ pub fn attempt(bin: &Path, p: &str, path: &str, kick: bool) -> bool {
             return false;
         }
     };
-    let mut cmd = Command::new(bin.join("tmux-ask"));
-    cmd.args(["--attempt", p, path])
-        .env_remove("TMUX_AGENTS_RUST_SCRIPT")
-        .env_remove("TMUX_AGENTS_RUST_DIR");
+    let mut cmd = ta_core::exe::command(bin, "tmux-ask");
+    cmd.args(["--attempt", p, path]);
     if kick {
         cmd.arg("1");
     }

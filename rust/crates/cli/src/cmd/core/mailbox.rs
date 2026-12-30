@@ -1,14 +1,16 @@
 //! Mailbox actions of tmux_agents_core.py. Never decline after reading
 //! stdin or moving a body, since fallback would replay the action.
-use crate::{fallback::bin_dir, units::Outcome};
+use crate::units::Outcome;
 use std::{
     ffi::OsString,
-    fs,
     io::{self, Read},
     path::Path,
     process::ExitCode,
 };
 use ta_core::message::{message_body, Envelope, Formats};
+
+/// The printf formats `bin/tmux_agents_messages.txt` installs, built in.
+const MESSAGES: &str = include_str!("../../../../../../bin/tmux_agents_messages.txt");
 use ta_store::{
     mailbox,
     messages::{self, RetainError},
@@ -26,7 +28,7 @@ fn publish(root: &str, args: &[&str]) -> io::Result<()> {
     fields[..n].copy_from_slice(&args[..n]);
     let mut body = stdin()?;
     if let Some(flags) = args.get(9) {
-        let formats = Formats::parse(&fs::read(bin_dir().join("tmux_agents_messages.txt"))?);
+        let formats = Formats::parse(MESSAGES.as_bytes());
         body = message_body(
             &formats,
             &body,

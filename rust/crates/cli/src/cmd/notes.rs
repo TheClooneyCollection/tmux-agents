@@ -219,9 +219,8 @@ pub fn start_digest(bin: &Path, receiver: &str) {
     if !executable || crate::cmd::notes_digest::find_pane(receiver).is_empty() {
         return;
     }
-    let Ok(exe) = env::current_exe() else { return };
-    let _ = Command::new(exe)
-        .args(["notes-digest", "--start", receiver])
+    let _ = ta_core::exe::own(bin, "tmux-agents-notes-digest.sh")
+        .args(["--start", receiver])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();

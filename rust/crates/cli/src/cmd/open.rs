@@ -154,11 +154,11 @@ fn newest<'a>(rows: &'a str, session: &str) -> &'a str {
 
 fn popup(t: &Tmux, name: &str, pane: &str, client: &str) -> Result<()> {
     let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-    let path = std::path::absolute(crate::fallback::bin_dir().join("tmux-agents"))
-        .map_err(|_| Error::Fail)?;
+    let argv = crate::self_exe::self_argv("tmux-agents");
+    let words: Vec<_> = argv.iter().map(|w| quote(&w.to_string_lossy())).collect();
     let viewer = format!(
         "{} --view {} {} window sub",
-        quote(&path.to_string_lossy()),
+        words.join(" "),
         quote(pane),
         quote(client)
     );

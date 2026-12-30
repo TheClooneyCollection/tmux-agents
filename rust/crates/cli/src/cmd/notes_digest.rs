@@ -1,9 +1,8 @@
 //! `tmux-agents-notes-digest.sh`: the independent, identity-scoped observer
 //! that pastes one idle digest of unread quiet notes. Never depends on the
 //! status chip.
-use crate::{fallback::bin_dir, units::Outcome};
+use crate::{fallback::bin_dir, self_exe::self_exe, units::Outcome};
 use std::{
-    env,
     ffi::OsString,
     io,
     os::unix::process::CommandExt,
@@ -115,9 +114,8 @@ fn start(identity: &str) -> u8 {
 /// A detached child must not inherit tmux-ask's identity or receiver locks
 /// or caller pipes. The receiver lock in `--watch` elects one observer.
 fn detach(identity: &str) {
-    let Ok(exe) = env::current_exe() else { return };
-    let mut cmd = Command::new(exe);
-    cmd.args(["notes-digest", "--watch", identity])
+    let mut cmd = ta_core::exe::own(&bin_dir(), "tmux-agents-notes-digest.sh");
+    cmd.args(["--watch", identity])
         .env_remove("TMUX_ASK_IDENTITY_LOCKED")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -263,7 +261,7 @@ fn check(identity: &str, secs: u64) -> u8 {
     let summary = notes::digest(&found, numify(&since), &pane_name(&pane), !m.at.is_empty());
     // The internal sender rechecks readiness under delivery and turn locks. It
     // never queues a digest, and stamps the exact observed batch on success.
-    let _ = Command::new(bin_dir().join("tmux-ask"))
+    let _ = self_exe("tmux-ask")
         .args(["--notes-digest", &pane, identity, &summary, &watermark])
         .stdout(Stdio::null())
         .stderr(Stdio::null())

@@ -6,7 +6,6 @@ mod note;
 use note::Action;
 use std::{
     path::Path,
-    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 use ta_core::{ids, json::Value as V};
@@ -86,9 +85,8 @@ pub fn send(root: &Path, bin: &Path, me: &mut Map, live: &[Map], args: &Map) -> 
         if name.starts_with('-') {
             return Err(ToolError::refused("ambiguous CLI target"));
         }
-        let mut cmd = Command::new("env");
-        cmd.arg(format!("TMUX_ASK_MCP_ID={id}"))
-            .arg(bin.join("tmux-ask"))
+        let mut cmd = ta_core::exe::command(bin, "tmux-ask");
+        cmd.env("TMUX_ASK_MCP_ID", &id)
             .args(["--from", field(me, "name")]);
         if kind != "request" {
             cmd.arg(format!("--{kind}"));
@@ -159,7 +157,7 @@ fn publish(
     };
     let path = mailbox::publish(&root.join("mailbox"), &fields, body.as_bytes())?;
     if let Some(pane) = pane {
-        let mut cmd = Command::new(bin.join("tmux-ask"));
+        let mut cmd = ta_core::exe::command(bin, "tmux-ask");
         cmd.args(["--mcp-deliver", pane]).arg(path);
         return Ok(Some(Action::Run(cmd)));
     }

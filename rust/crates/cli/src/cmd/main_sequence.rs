@@ -177,7 +177,7 @@ impl Ctx {
         options::get(&mut self.settings, env, key, default)
     }
     fn script(&self, name: &str) -> Command {
-        Command::new(self.here.join(name))
+        ta_core::exe::command(&self.here, name)
     }
     fn set(&self, flags: &[&str], target: &[u8], key: &str, value: impl AsRef<OsStr>) -> Run {
         let mut cmd = self.tmux();

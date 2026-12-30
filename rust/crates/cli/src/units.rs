@@ -72,6 +72,60 @@ units! {
     "term-replay" => term_replay, Internal;
 }
 
+/// One installed command name: the unit it runs and the arguments its
+/// script put first. Rows are append-only, like the units above.
+pub struct Link {
+    pub name: &'static str,
+    pub unit: &'static str,
+    pub prefix: &'static [&'static str],
+}
+
+macro_rules! links {
+    ($($name:literal => $unit:literal $([$($arg:literal),*])?;)*) => {
+        pub const LINKS: &[Link] = &[$(Link {
+            name: $name,
+            unit: $unit,
+            prefix: &[$($($arg),*)?],
+        }),*];
+    };
+}
+
+links! {
+    "tmux-agents" => "agents";
+    "tmux-agent-report" => "report";
+    "tmux-agents-attach" => "attach";
+    "tmux-agents-board" => "board-ui";
+    "tmux-agents-chain" => "chain";
+    "tmux-agents-chain-config" => "chain-config";
+    "tmux-agents-chain-profile" => "chain-profile";
+    "tmux-agents-ci" => "ci";
+    "tmux-agents-main-sequence" => "main-sequence";
+    "tmux-agents-mcp" => "mcp";
+    "tmux-agents-mission" => "mission" ["run"];
+    "tmux-agents-notes-digest.sh" => "notes-digest";
+    "tmux-agents-open" => "open";
+    "tmux-agents-project-config" => "config" ["project"];
+    "tmux-agents-project-sync" => "project-sync";
+    "tmux-agents-role" => "role";
+    "tmux-agents-run" => "run";
+    "tmux-agents-start" => "start";
+    "tmux-agents-startup.sh" => "startup";
+    "tmux-agents-status" => "status";
+    "tmux-ask" => "ask";
+    "tmux-connect" => "connect";
+    "tmux-disconnect" => "disconnect";
+    "tmux-dismiss" => "dismiss";
+    "tmux-notes" => "notes";
+    "tmux-peek" => "peek";
+    "tmux-peers" => "peers";
+    "tmux-read" => "read";
+    "tmux-rename" => "rename";
+    "tmux-shell" => "shell";
+    "tmux-shell-history" => "shell-history";
+    "tmux-shell-run" => "shell-run";
+    "tmux-spawn" => "spawn";
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

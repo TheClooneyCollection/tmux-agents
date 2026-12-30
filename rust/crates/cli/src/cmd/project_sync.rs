@@ -1,7 +1,7 @@
 //! `tmux-agents-project-sync`: the session hook and launcher callback that
 //! saves a main-sequence owner's live windows. Never discovers a user's server.
 use super::main_sequence::{capture, loose, os, status, Run};
-use crate::{fallback, units::Outcome};
+use crate::units::Outcome;
 use std::{
     ffi::OsString,
     os::unix::ffi::OsStrExt,
@@ -95,7 +95,7 @@ fn sync(owner: &[u8]) -> Run {
     if read.is_empty() || write.is_empty() {
         return Ok(());
     }
-    let mut cmd = Command::new(fallback::bin_dir().join("tmux-agents-project-config"));
+    let mut cmd = crate::self_exe::self_exe("tmux-agents-project-config");
     cmd.arg("live")
         .arg(os(&read))
         .arg(os(&write))
