@@ -8,6 +8,8 @@ mod claim;
 mod host;
 mod inner;
 mod outside;
+mod pick;
+mod prepare;
 mod record;
 mod resume;
 mod shell;
