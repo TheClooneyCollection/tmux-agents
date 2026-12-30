@@ -8,7 +8,13 @@ unset TMUX TMUX_PANE
 TMUX_TMPDIR=$(mktemp -d /tmp/ta.XXXXXX)
 export TMUX_TMPDIR
 trap 'rm -rf "$TMUX_TMPDIR"' EXIT
+# Registry packages (those with a source) stay within the approved set.
+extra=$(awk '/^name = /{n=$3} /^source = /{gsub(/"/,"",n); print n}' Cargo.lock | grep -vxE 'libc|lexopt' || :)
+if [ -n "$extra" ]; then
+  echo "ci/rust.sh: unapproved dependencies in Cargo.lock: $extra" >&2
+  exit 1
+fi
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-cargo build --release
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked --release

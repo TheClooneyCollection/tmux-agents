@@ -2,7 +2,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, dev, port/ci-T3]
+    branches: [main, dev]
     tags: ['v*']
   workflow_dispatch:
 permissions:
