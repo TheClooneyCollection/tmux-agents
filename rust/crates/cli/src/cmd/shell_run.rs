@@ -99,7 +99,6 @@ pub fn run(args: &[OsString]) -> Outcome {
     if code == 0 && !keep(&secs.to_string_lossy()) {
         return Some(ExitCode::SUCCESS);
     }
-    crate::trace::record("shell-run", true);
     let e = Command::new(shell).arg("-l").exec();
     eprintln!("{e}");
     Some(ExitCode::from(126))

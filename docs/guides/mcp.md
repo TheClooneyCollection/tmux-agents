@@ -3,9 +3,9 @@
 > Experimental: tested with stub agents; behaviour may change.
 > 实验性功能，仅用模拟代理测试过，行为可能变化。
 
-Run `tmux-agents mcp` with Python 3.9+ on PATH. The client starts one stdio process per session. It only responds to calls. MCP-only sessions must poll for mail.
+Run `tmux-agents mcp`. The client starts one stdio process per session. It only responds to calls. MCP-only sessions must poll for mail.
 
-确保 PATH 中有 Python 3.9 或更高版本。客户端为每个会话启动一个 `tmux-agents mcp` 标准输入输出进程。服务只响应调用，纯 MCP 会话需轮询收件箱。
+客户端为每个会话启动一个 `tmux-agents mcp` 标准输入输出进程。服务只响应调用，纯 MCP 会话需轮询收件箱。
 
 ## Claude Desktop
 

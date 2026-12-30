@@ -8,14 +8,12 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/runner/ci" "$tmp/runner/tests/helpers"
 cp "$here/ci/suites.sh" "$tmp/runner/ci/"
 cp "$here/tests/helpers/environment.sh" "$here/tests/helpers/run.sh" "$tmp/runner/tests/helpers/"
-printf '0 probe.sh\n' > "$tmp/runner/ci/shards.txt"
+printf '0 probe.sh\nrust 0 probe.sh\n' > "$tmp/runner/ci/shards.txt"
 cat > "$tmp/runner/tests/probe.sh" <<'PROBE'
 set -euo pipefail
 while IFS= read -r name; do
-  if [ "$name" = TMUX_AGENTS_RUST ] && [ "${TMUX_AGENTS_IMPL:-}" = bash ]; then
-    [ "$TMUX_AGENTS_RUST" = none ] || exit 1
-    continue
-  fi
+  # environment.sh sets these two after the reset.
+  case "$name" in TMUX_AGENTS_IMPL|TMUX_AGENTS_RS) continue ;; esac
   if [ "${!name+x}" = x ]; then echo "FAIL: inherited $name" >&2; exit 1; fi
 done < "$HERMETIC_NAMES"
 [ "$HERMETIC_UNRELATED" = preserved ]
@@ -31,12 +29,12 @@ echo 'ok isolated caller environment and suite overrides'
 PROBE
 # Cover every concrete variable consumed by the commands, plus dynamic roles
 # and future names so the reset cannot silently become an incomplete allowlist.
-python3 - "$here/bin" > "$tmp/names" <<'PYTEST'
+python3 - "$here/rust/crates" > "$tmp/names" <<'PYTEST'
 import pathlib
 import re
 import sys
 names = {'TMUX', 'TMUX_PANE', 'CLAUDECODE', 'CODEX_THREAD_ID', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TMUX_AGENTS_NAME'}
-for path in pathlib.Path(sys.argv[1]).iterdir():
+for path in pathlib.Path(sys.argv[1]).rglob('*.rs'):
     if path.is_file():
         names.update(re.findall(r'\bTMUX_(?:AGENTS|SPAWN|ASK|START|CONNECT|MAIN_SEQUENCE|CHAIN)_[A-Z0-9_]+\b', path.read_text()))
 for prefix in ('TMUX_AGENTS_', 'TMUX_SPAWN_', 'TMUX_ASK_', 'TMUX_START_',

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Fresh installation contract. Requires bash 3.2+, python3 and standard Unix tools.
+# Fresh installation contract. Requires bash 3.2+, python3 (for the snapshot),
+# a release build in rust/target/release and standard Unix tools.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d /tmp/tmux-ci-install.XXXXXX)"
@@ -14,6 +15,8 @@ printf '#!/bin/sh\nexit 1\n' >"$tmp/stubs/tmux"
 chmod +x "$tmp/stubs/tmux"
 export PATH="$tmp/stubs:$PATH"
 fail() { echo "FAIL: $*" >&2; exit 1; }
+binary="$here/rust/target/release/tmux-agents-rs"
+[ -x "$binary" ] || fail "build $binary first (cargo build --release in rust/)"
 install() { /bin/bash "$here/install.sh" --home "$HOME" "$@" >"$tmp/install.log" 2>&1 </dev/null || { cat "$tmp/install.log"; return 1; }; }
 assert_link() {
   [ -L "$1" ] && [ -e "$1" ] && [ "$(readlink "$1")" = "$2" ] || fail "incorrect link: $1"
@@ -31,9 +34,11 @@ verify() {
     cmp -s "$here/integrations/codex/tmux-agents.rules" "$home/rules/tmux-agents.rules" || fail "rules differ: $home"
     grep -Fxq "Codex home: $home" "$tmp/install.log" || fail "home not reported: $home"
   done
-  for command in "$here"/bin/tmux-* "$here/bin/lib.sh"; do
-    assert_link "$BIN_DIR/${command##*/}" "$command"
-  done
+  # Every command name, and the binary's own, links the checkout build.
+  assert_link "$BIN_DIR/tmux-agents-rs" "$binary"
+  while IFS= read -r command; do
+    assert_link "$BIN_DIR/$command" "$binary"
+  done < <("$binary" --names)
 }
 # lstat never follows links. Strict mode includes inode/timestamps to detect
 # rewrites of identical bytes; content mode checks rerun's observable result.

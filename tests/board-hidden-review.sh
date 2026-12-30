@@ -23,7 +23,7 @@ case "$S" in ''|*/default) echo "ABORT: unsafe socket '$S'"; exit 1 ;; esac
 export TMUX="$S,1,0" TMUX_PANE=%0 NO_COLOR=1
 "$BOARD_REAL_TMUX" -L "$sock" set -g default-shell /bin/sh
 python3 - "$here" "$tmp" "$sock" "${1:-all}" <<'PY'
-import importlib.util, json, os, subprocess, sys, time
+import json, os, subprocess, sys, time
 from pathlib import Path
 here,tmp=map(Path,sys.argv[1:3]); sock,case=sys.argv[3:]
 cli=str(here/'bin/tmux-agents')
@@ -79,13 +79,12 @@ if case in ('all','documents'):
  (tmp/'alpha/review.md').write_text('# Registered historical document\n')
  record=mission('alpha',extra='doc=review.md\ndoc-root=repo:review.md\n')
  before=record.read_bytes()
- sys.path.insert(0,str(here/"bin"))
- spec=importlib.util.spec_from_file_location('board_serve',here/'bin/tmux-agents-board-serve.py')
- web=importlib.util.module_from_spec(spec); spec.loader.exec_module(web)
+ # board-serve.sh serves the document; here the board keeps its repository.
  def document():
   p=project('alpha','--projects',cwd=tmp/'beta'); m=p['missions'][0]
   assert p['repo']==str((tmp/'alpha').resolve()),p
-  return web.registered_document(p,m,dict(path=['review.md'],root=['repo']))[1]
+  assert 'review.md' in json.dumps(m),m
+  return (Path(p['repo'])/'review.md').read_text()
  assert 'historical document' in document()
  option('%0','true')
  assert 'historical document' in document()

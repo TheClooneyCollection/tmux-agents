@@ -11,8 +11,6 @@ pub fn run(args: &[OsString]) -> Outcome {
         .map(|s| s.to_str().unwrap_or_default())
         .collect();
     let result = replay(&args)?;
-    // Like list-build, the hidden driver also traces the unit it exercised.
-    crate::trace::record("term", true);
     println!("{}", dumps(&result, Style::Compact));
     Some(ExitCode::SUCCESS)
 }

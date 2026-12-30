@@ -2,7 +2,7 @@
 
 ## Context
 
-Revised 2026-12-24. Let agents outside tmux join the same chain. Pane options originally held the registry. The board reads state reported by hooks and [turn events](../../bin/turn-state.sh). Peek and status can display screen text. Only startup and resume use [`chain_prompt_input`](../../bin/lib.sh) to check prompt readiness, including the prompt glyph, ghost text and trust dialogs.
+Revised 2026-12-24. Let agents outside tmux join the same chain. Pane options originally held the registry. The board reads state reported by hooks and turn events. Peek and status can display screen text. Only startup and resume use `chain_prompt_input` to check prompt readiness, including the prompt glyph, ghost text and trust dialogs.
 
 Ordinary `tmux-ask` checks `user_busy`, `pane_in_mode`, queue order and pane identity without inspecting screen text. Preserve its load-buffer, paste-buffer and send-keys behavior.
 
@@ -12,7 +12,7 @@ Write mail first by renaming a message from `tmp/` into `new/`. Route by registr
 
 ### Registry and storage
 
-Decided 2026-12-24. Use one [Python 3.9 standard library core](../../bin/tmux_agents_core.py) for the registry and mailbox. Bash is a thin CLI client. The board and picker request one bulk snapshot each. MCP and the pty wrapper can import the same module. Provide atomic multi-key `agent_get`, `agent_set`, `agent_unset` and a bulk `agent_list` snapshot. Map native tmux fields and direct process metadata to common `alive`, `pid`, `kind`, `cwd` and `session` fields.
+Decided 2026-12-24. Use one Python 3.9 standard library core for the registry and mailbox. Bash is a thin CLI client. The board and picker request one bulk snapshot each. MCP and the pty wrapper can import the same module. Provide atomic multi-key `agent_get`, `agent_set`, `agent_unset` and a bulk `agent_list` snapshot. Map native tmux fields and direct process metadata to common `alive`, `pid`, `kind`, `cwd` and `session` fields.
 
 Under `$XDG_STATE_HOME/tmux-agents/<server>/` (tmux socket name or `direct`), key both stores by stable ID so renaming an agent preserves mail and relationships.
 

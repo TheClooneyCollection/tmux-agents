@@ -34,7 +34,7 @@ pub(crate) fn core(args: &[&str]) -> Option<Result<String, ()>> {
     let argv: Vec<OsString> = args.iter().map(OsString::from).collect();
     // SAFETY: umask has no preconditions; the old mask is put back below.
     let mask = unsafe { libc::umask(0o077) };
-    let captured = capture(|| crate::trace::call("core", || crate::cmd::core::run(&argv)));
+    let captured = capture(|| crate::cmd::core::run(&argv));
     // SAFETY: as above.
     unsafe { libc::umask(mask) };
     let (code, out) = captured.ok()?;

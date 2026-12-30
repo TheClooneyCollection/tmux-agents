@@ -89,7 +89,6 @@ fn frames(ctx: &Context, view: &str, boards: &[Value], selected: &str) -> Result
 
 fn render(data: &[u8], selected: &str, time: &str) -> Result<(), String> {
     let mut child = renderer()?
-        .env_remove("TMUX_AGENTS_RUST_SKIP")
         .env("BOARD_SELECTED", selected)
         .env("LIST_NOW", time)
         .env("LIST_BOARD", "1")

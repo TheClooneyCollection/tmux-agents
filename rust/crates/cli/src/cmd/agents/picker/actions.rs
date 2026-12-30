@@ -43,7 +43,6 @@ fn name(pane: &str) -> Result<String> {
 }
 
 fn reopen(args: &[&str]) -> Result<()> {
-    crate::trace::record("agents", true);
     let _ = self_exe("tmux-agents").args(args).exec();
     Err(Error::Fail)
 }

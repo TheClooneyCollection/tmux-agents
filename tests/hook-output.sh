@@ -32,9 +32,8 @@ tmux set -g default-shell /bin/sh
 sed -n '/^set-hook /p' "$root/tmux/tmux-agents.conf" | sed "s|\$TMUX_AGENTS_BIN|$tmp/bin|g" > "$tmp/hooks.conf"
 tmux source-file "$tmp/hooks.conf"
 # Install project hooks through the same function used by the launchers.
-here="$tmp/bin"
-. "$root/bin/tmux-agents-projects.sh"
-projects_hooks hooks hooks
+TMUX_AGENTS_STUB_DIR="$tmp/bin" TMUX_MAIN_SEQUENCE_SESSION=hooks \
+  "$TMUX_AGENTS_RS" fixture project-hooks "$(tmux display -p -t hooks '#{session_id}')" "$tmp/read" "$tmp/write"
 {
   tmux show-hooks -g
   tmux show-hooks -gw

@@ -38,41 +38,29 @@ class CiOk(unittest.TestCase):
                 data['changes']['outputs'] = {'heavy': 'true'}
                 self.assertFalse(check_results(data, jobs))
 
-    def test_rust_suite_needs_handled_trace(self):
+    def test_suites_run_every_suite_once_and_report_failures(self):
         repo = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            markers = root / 'rust/ported'
-            markers.mkdir(parents=True)
             (root / 'ci').mkdir()
             (root / 'tests').mkdir()
             shutil.copy(repo / 'ci/suites.sh', root / 'ci')
-            shutil.copy(repo / 'tests/rust-switch.sh', root / 'tests')
             (root / 'tests/helpers').symlink_to(repo / 'tests/helpers')
-            (root / 'bin').symlink_to(repo / 'bin')
 
             def run():
                 return subprocess.run(['/bin/bash', 'ci/suites.sh', 'logs'], cwd=root,
-                                      env=dict(os.environ, TMUX_AGENTS_IMPL='rust', SHARD=''),
+                                      env=dict(os.environ, SHARD=''),
                                       stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
-            empty = run()
-            self.assertEqual(empty.returncode, 0, empty)
-            self.assertIn('nothing is ported yet', empty.stdout)
-            marker = markers / 'absent.part'
-            marker.write_text('rust-switch.sh\n')
-            missing = run()
-            self.assertEqual(missing.returncode, 1, missing)
-            self.assertIn('trace missing handled unit absent', missing.stdout)
-            marker.write_text('probe.sh\n')
-            (markers / 'other').write_text('probe.sh\n')
             probe = root / 'tests/probe.sh'
-            probe.write_text('printf "absent\thandled\nother\tfallback\n" >>"$TMUX_AGENTS_RUST_TRACE"\n')
-            self.assertIn('trace missing handled unit other', run().stdout)
-            probe.write_text(probe.read_text().replace('fallback', 'handled'))
+            probe.write_text('exit 0\n')
             passed = run()
             self.assertEqual(passed.returncode, 0, passed)
             self.assertEqual(passed.stdout.count('RUN  probe.sh'), 1)
+            probe.write_text('exit 3\n')
+            failed = run()
+            self.assertEqual(failed.returncode, 1, failed)
+            self.assertIn('FAIL probe.sh (exit 3)', failed.stdout)
 
     def test_queue_cancellation_passes_and_names_each_tolerated_shard(self):
         for runner in (0, None):

@@ -78,28 +78,18 @@ fn launch(args: &[OsString], mode: &str) -> Outcome {
         }
     };
     use std::os::unix::process::CommandExt;
-    // A successful exec never returns to main for tracing.
-    crate::trace::record("agents", true);
     let err = c.exec();
     eprintln!("tmux-agents: {err}");
     std::process::exit(127)
 }
 pub fn run(args: &[OsString]) -> Outcome {
     let mode = args.first()?.to_str()?;
-    let unit = match mode {
-        "list" | "--sweep-closed" => "core",
-        "--chip" | "--chip-daemon" => "render",
-        "attach" | "run" | "mcp" => mode,
-        _ => "",
-    };
-    if !unit.is_empty() && !module::selected(unit) {
-        return None;
-    }
     let arg = args.get(1).map(|a| a.to_str()).unwrap_or(Some(""))?;
     match mode {
         "attach" | "run" | "list" | "mcp" | "resume" | "status" | "role" | "ci" | "open"
         | "board" | "start" | "chain-config" | "chain-profile" | "main-sequence" | "chain"
         | "mission" => launch(args, mode),
+        "rust" => Some(crate::retired::rust_command()),
         "-h" | "--help" => {
             print!("{HELP}");
             Some(ExitCode::SUCCESS)

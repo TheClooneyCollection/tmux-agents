@@ -1,28 +1,12 @@
 mod adapters;
 pub mod cmd;
+mod retired;
 mod self_exe;
-mod trace;
 mod turn_state;
 mod units;
 
 use std::{env, ffi::OsString, process::ExitCode};
 use units::UNITS;
-
-/// The suite markers of the checkout this binary was built from.
-fn markers() -> Vec<String> {
-    let ported = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ported");
-    let mut names: Vec<_> = std::path::Path::new(ported)
-        .read_dir()
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|file| file.path().is_file())
-        .filter_map(|file| file.file_name().into_string().ok())
-        .filter(|name| !name.starts_with('.'))
-        .collect();
-    names.sort();
-    names
-}
 
 fn version() -> &'static str {
     include_str!("../../../../CHANGELOG.md")
@@ -32,11 +16,12 @@ fn version() -> &'static str {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("usage: tmux-agents-rs --version | --units | --names | --ported | UNIT [ARGS...]");
+    eprintln!("usage: tmux-agents-rs --version | --units | --names | UNIT [ARGS...]");
     ExitCode::from(2)
 }
 
 fn main() -> ExitCode {
+    retired::check_env();
     let mut argv = env::args_os();
     let argv0 = argv.next().unwrap_or_default();
     // A command name (a link to this binary) runs its unit directly.
@@ -59,11 +44,6 @@ fn main() -> ExitCode {
                 println!("{name}");
             }
         }
-        Some("--ported") => {
-            for marker in markers() {
-                println!("{marker}");
-            }
-        }
         Some(name) => {
             let Some(unit) = UNITS.iter().find(|u| u.name == name) else {
                 return usage();
@@ -77,7 +57,7 @@ fn main() -> ExitCode {
 }
 
 fn dispatch(unit: &units::Unit, args: &[OsString]) -> ExitCode {
-    trace::call(unit.name, || (unit.run)(args)).unwrap_or_else(|| {
+    (unit.run)(args).unwrap_or_else(|| {
         let reason = if args.iter().any(|arg| arg.to_str().is_none()) {
             "argument is not valid UTF-8"
         } else {

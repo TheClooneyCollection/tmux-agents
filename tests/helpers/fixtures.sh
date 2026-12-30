@@ -147,7 +147,7 @@ _message_body() {
     # shellcheck disable=SC2059
     printf "$envelope" "$label" "$token" "$text" "$footer" "$label"
     return
-  done < "$_fixture_root/bin/tmux_agents_messages.txt"
+  done < "$_fixture_root/rust/crates/core/src/messages.txt"
   return 1
 }
 

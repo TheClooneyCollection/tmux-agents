@@ -108,9 +108,6 @@ pub fn run(args: &[OsString]) -> Outcome {
         .collect::<Option<Vec<_>>>()?;
     let mode = a.first().copied().unwrap_or("");
     let arg = a.get(1).copied().unwrap_or("");
-    if matches!(mode, "--preview-info" | "--closed-info") && !module::selected("render") {
-        return None;
-    }
     HOST.finish(match mode {
         "--list" | "--initial-list" => return list(mode == "--initial-list"),
         "--toggle" | "--toggle-scope" => View::parse(arg).toggle(mode == "--toggle"),
@@ -163,8 +160,6 @@ fn list(initial: bool) -> Outcome {
         || ["LIST_PREVIEW", "LIST_BOARD", "LIST_CHIP"]
             .iter()
             .any(|k| var(k) == "1")
-        || !module::selected("list")
-        || !module::selected("render")
     {
         return None;
     }

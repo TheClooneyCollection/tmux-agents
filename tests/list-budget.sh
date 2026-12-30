@@ -122,7 +122,7 @@ for tool in tmux python3 perl awk git basename sed date stat dirname tr column s
 done
 export PATH="$tmp/count:$PATH" BENCH_RECEIVED="$tmp/received" BENCH_EXECUTED="$tmp/executed" BENCH_EXEC_CALLS="$tmp/exec-calls"
 mkdir "$tmp/installed"
-for file in "$here"/bin/tmux-* "$here/bin/tmux_agents_list.py" "$here/bin/tmux_agents_core.py" "$here/bin/impl.sh" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/notes-lib.sh"; do ln -s "$file" "$tmp/installed/${file##*/}"; done
+for file in "$here"/bin/tmux-*; do ln -s "$file" "$tmp/installed/${file##*/}"; done
 python3 - "$before" "$tmp/installed/tmux-agents" "$client" "$panes" <<'PY'
 import collections, os, statistics, subprocess, sys, time
 before, after, client, size = sys.argv[1:]
@@ -134,13 +134,9 @@ cap = float(os.environ.get('TMUX_LIST_BUDGET_MS', '1000'))
 skip_time = os.environ.get('TMUX_LIST_BUDGET_SKIP_TIME') == '1'
 if skip_time:
     print('time caps disabled for CI; all process/snapshot/cache caps remain enforced', flush=True)
-rust = os.environ.get('TMUX_AGENTS_IMPL') == 'rust'
-if rust:
-    # The binary is run by path, so it is not counted; with it, list-sessions
-    # and tr from the --list wrapper, 4 counted tools are 3 processes per build.
-    print('budget: <=3 processes per build (<=4 counted tools); pre-fzf <=3 tools', flush=True)
-else:
-    print('budget: <=20 external tools per build; pre-fzf <=3 tools', flush=True)
+# The binary is run by path, so it is not counted; with it, list-sessions
+# and tr from the --list wrapper, 4 counted tools are 3 processes per build.
+print('budget: <=3 processes per build (<=4 counted tools); pre-fzf <=3 tools', flush=True)
 if not skip_time:
     print(f'time budget: <={cap:g}ms median of 3 builds and per pre-fzf open', flush=True)
 old = {}
@@ -150,9 +146,6 @@ for label, script in [('before', before), ('after', after)]:
         continue
     for mode in ('local', 'all', 'open', 'open-select'):
         env = dict(os.environ, TMUX_AGENTS_LIST_CLIENT=client)
-        if rust and label == 'before':
-            # Compare against the bash and Python build, not Rust with itself.
-            env['TMUX_AGENTS_RUST'] = ''
         env['FZF_PROMPT'] = 'agents · ' + ('all windows> ' if mode == 'all' else 'this window> ')
         args = [script, '--list'] if mode in ('local','all') else [script, '--client', client]
         env['BENCH_SELECT'] = '1' if mode == 'open-select' else ''
@@ -160,9 +153,6 @@ for label, script in [('before', before), ('after', after)]:
         timings, counts, exec_times, exec_counts = [], [], [], []
         for repeat in range(3):
             open(env['BENCH_CALLS'], 'w').close()
-            if rust:
-                # Each build is judged by its own trace, not an earlier run's.
-                open(env['TMUX_AGENTS_RUST_TRACE'], 'w').close()
             for key in ('BENCH_RECEIVED', 'BENCH_EXECUTED', 'BENCH_EXEC_CALLS'):
                 if os.path.exists(env[key]): os.unlink(env[key])
             start = time.time()
@@ -197,18 +187,11 @@ for label, script in [('before', before), ('after', after)]:
                         checks += 1
                 assert len(calls) <= 20, (mode, len(calls), detail)
                 assert snapshots == 1, calls
-                if rust:
-                    with open(env['TMUX_AGENTS_RUST_TRACE']) as trace:
-                        events = trace.read().splitlines()
-                    assert 'list-build\thandled' in events, events
-                    assert detail['python3'] == 0, detail
-                    assert detail['git'] == 0, detail
-                    if not mode.startswith('open'):
-                        assert len(calls) <= 4, (mode, len(calls), detail)
-                        checks += 1
-                else:
-                    assert detail['python3'] == 1, detail
-                    assert detail['git'] == 3, detail
+                assert detail['python3'] == 0, detail
+                assert detail['git'] == 0, detail
+                if not mode.startswith('open'):
+                    assert len(calls) <= 4, (mode, len(calls), detail)
+                    checks += 1
                 checks += 4
         if exec_times:
             print(f'{label:6s} {mode:11s} to fzf exec: {statistics.median(exec_times):.1f} ms; {max(exec_counts)} tools', flush=True)

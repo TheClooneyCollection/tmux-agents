@@ -298,6 +298,14 @@ fn main(args: &[OsString]) -> Run {
     }
 }
 
+/// `projects_session=SESSION projects_read=READ projects_write=WRITE
+/// projects_enable OWNER` for suites (`fixture project-hooks`).
+pub(crate) fn enable_for_test(owner: &[u8], read: &OsStr, write: &OsStr) -> Run {
+    let mut c = Ctx::load()?;
+    (c.read, c.write) = (read.into(), write.into());
+    c.enable(owner)
+}
+
 pub fn run(args: &[OsString]) -> Outcome {
     Some(match main(args) {
         Ok(()) => ExitCode::SUCCESS,

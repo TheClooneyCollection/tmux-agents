@@ -39,7 +39,7 @@ To choose agents and model arguments for each role, ask for the [tmux-agents-rol
 
 ### By hand
 
-Requires tmux 3.2+, Python 3.9+ (`python3` on `PATH`), bash and, for the agent list and command picker, fzf.
+Requires tmux 3.2+ and, for the agent list and command picker, fzf. The installer needs bash and Perl.
 
 ```sh
 git clone https://github.com/TheClooneyCollection/tmux-agents.git
@@ -47,7 +47,7 @@ cd tmux-agents
 ./install.sh            # --dry-run to see what it does first
 ```
 
-On a release tag, the installer also fetches the prebuilt `tmux-agents-rs` for your platform and checks its SHA-256. Without network it builds it with `cargo` when available.
+Every command runs in one binary, `tmux-agents-rs`. On a release tag, the installer fetches the prebuilt binary for your platform and checks its SHA-256. Otherwise it builds it with `cargo`, and stops if it can do neither.
 
 Follow the installer's printed steps to configure tmux, PATH and Claude permissions. See [installation and upgrades](docs/guides/install.md) for details and skills CLI installation.
 

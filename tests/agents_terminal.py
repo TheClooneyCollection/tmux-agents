@@ -56,11 +56,7 @@ class Replay:
         return self.query('trust', kind)
 
 
-if os.environ.get('TMUX_AGENTS_IMPL') == 'rust':
-    Terminal: "type[Replay] | type[PythonTerminal]" = Replay
-else:
-    from tmux_terminal import Terminal as PythonTerminal
-    Terminal = PythonTerminal
+Terminal = Replay
 
 SOCKET = sys.argv.pop()
 CASES = [

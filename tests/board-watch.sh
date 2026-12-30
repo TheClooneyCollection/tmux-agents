@@ -7,24 +7,16 @@ here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-board-watch.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
-cp "$here/bin/tmux-agents-board" "$here/bin/impl.sh" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux-agents-list.awk" "$tmp/bin/"
-# The stub renderer stands in for the board data unit: the binary's board unit
-# on the Rust leg, the Python module on the bash leg and in the bash-only
-# write-failure case below.
-printf 'import os, sys\nos.execlp("perl", "perl", sys.path[0] + "/../render.pl")\n' > "$tmp/bin/tmux_agents_board.py"
-if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
-  export TMUX_AGENTS_RUST="board-ui render board" TEST_REAL_RS="$TMUX_AGENTS_RS" TEST_RENDER="$tmp/render.pl"
-  export TMUX_AGENTS_RS="$tmp/tmux-agents-rs"
-  cat > "$TMUX_AGENTS_RS" <<'STUB'
+cp "$here/bin/tmux-agents-board" "$tmp/bin/"
+# The stub renderer stands in for the binary's board data unit.
+export TEST_REAL_RS="$TMUX_AGENTS_RS" TEST_RENDER="$tmp/render.pl"
+export TMUX_AGENTS_RS="$tmp/tmux-agents-rs"
+cat > "$TMUX_AGENTS_RS" <<'STUB'
 #!/bin/sh
 if [ "$1" = board ]; then exec perl "$TEST_RENDER"; fi
 exec "$TEST_REAL_RS" "$@"
 STUB
-  chmod +x "$TMUX_AGENTS_RS"
-else
-  export TMUX_AGENTS_RUST=none
-  cp "$here/bin/tmux_agents_mission.py" "$here/bin/tmux_agents_core.py" "$tmp/bin/"
-fi
+chmod +x "$TMUX_AGENTS_RS"
 cat > "$tmp/bin/tmux" <<'STUB'
 #!/usr/bin/env bash
 if [ "$1" = show-option ] && [ "$3" = @tmux_agents_interface_limit ]; then printf '5\n'; exit 0; fi
@@ -267,64 +259,8 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
     assert not list(Path(temp).glob('tmux-agents-board-projects.*')), 'watch left cache/frame files behind'
     return data
 
-# Inject exactly the failing boundary: printf reports a write error, then Bash
-# runs a pending quit trap. No timing race, load generator or repeated probes.
-printf_env = Path(temp) / 'printf-failure.sh'
-printf_env.write_text(r"""
-printf() {
-  if [ "$#" -gt 1 ] && [ "$2" = 'Mission board' ]; then
-    builtin printf 'printf: write error: %s\n' "$TEST_WRITE_ERROR" >&2
-    if [ -n "$TEST_WRITE_SIGNAL" ]; then kill -"$TEST_WRITE_SIGNAL" "$$"; fi
-    return 1
-  fi
-  builtin printf "$@"
-}
-""")
-
-def interrupted_write(sig, message):
-    master, slave = pty.openpty()
-    original = termios.tcgetattr(slave)
-    def terminal():
-        os.setsid()
-        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
-    process = subprocess.Popen([board, '--watch', '1'], stdin=slave, stdout=slave,
-                               stderr=subprocess.PIPE, preexec_fn=terminal,
-                               # BASH_ENV intercepts only Bash printf. Rust injects write failures in watch.rs.
-                               env=dict(base, TMUX_AGENTS_RUST='none', BASH_ENV=str(printf_env),
-                                        TEST_WRITE_SIGNAL=sig, TEST_WRITE_ERROR=message))
-    os.close(slave)
-    output = b''
-    try:
-        deadline = time.monotonic() + 6
-        while b'\x1b[?25h' not in output and time.monotonic() < deadline:
-            if select.select([master], [], [], .1)[0]:
-                try: chunk = os.read(master, 65536)
-                except OSError as error:
-                    if error.errno == errno.EIO: break
-                    raise
-                if not chunk: break
-                output += chunk
-        code = process.wait(timeout=5)
-        stderr = process.stderr.read()
-        expected_code = 128 + getattr(signal, 'SIG'+sig) if sig else 1
-        expected_error = b'' if sig else ('printf: write error: '+message+'\n').encode()
-        assert (code, stderr) == (expected_code, expected_error), (sig, code, stderr, output)
-        assert b'\x1b[?25h' in output, (sig, output)
-        restored = termios.tcgetattr(master)
-        for state in (original, restored): state[3] &= ~getattr(termios, 'PENDIN', 0)
-        assert restored == original, (sig, original, restored)
-        assert not list(Path(temp).glob('tmux-agents-board-projects.*')), (sig, 'cache leak')
-    finally:
-        os.close(master)
-        if process.poll() is None: process.kill(); process.wait(timeout=5)
-        process.stderr.close()
-
-for quit_signal in ('INT', 'TERM', 'HUP'):
-    interrupted_write(quit_signal, 'Interrupted system call')
-# Errors without a quit signal must still fail and remain visible, including EINTR.
-interrupted_write('', 'Input/output error')
-interrupted_write('', 'Interrupted system call')
-
+# Write failures under a quit signal: the Bash printf injection is gone with
+# Bash (M151 T97w2); cargo injects them in watch.rs.
 for initial_view in ('current-running', 'current', 'running', 'projects'):
     run(initial_view=initial_view, extra={'TEST_VIEWS': '1', 'NO_COLOR': '1'})
 

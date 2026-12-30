@@ -31,7 +31,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 # Resolve existing symlink ancestors as well as missing paths, without writes.
-# Perl is already a runtime dependency; realpath -m is unavailable on macOS.
+# realpath -m is unavailable on macOS.
 resolved_path() {
   perl -MCwd=abs_path -MFile::Spec -MFile::Basename=dirname,basename -e '
     sub resolve {
@@ -81,7 +81,7 @@ if [ -n "$sandbox_home" ]; then
 fi
 bin_dir="${BIN_DIR:-$HOME/.local/bin}"
 rust_data="${XDG_DATA_HOME:-$HOME/.local/share}/tmux-agents-rs"
-. "$here/bin/lib.sh"
+die() { printf '%s: %s\n' "${0##*/}" "$*" >&2; exit 1; }
 
 if [ "$force" -eq 0 ] && [ -z "$sandbox_home" ]; then
   git_dir="$(git -C "$here" rev-parse --git-dir 2>/dev/null || true)"
@@ -93,12 +93,8 @@ if [ "$force" -eq 0 ] && [ -z "$sandbox_home" ]; then
     [ "$git_dir" = "$git_common_dir" ] || refuse 'checkout is a linked git worktree'
   fi
 fi
-require_python3
-python3 -B -S -c 'import sys; sys.exit(sys.version_info < (3, 9))' ||
-  die "Python 3.9+ is required (check python3 on PATH)"
-
-# The prebuilt tmux-agents-rs: a release clone fetches its own release asset,
-# verified by SHA-256; without one, cargo builds it from source when present.
+# tmux-agents-rs runs every command: a release clone fetches its own release
+# asset, verified by SHA-256; without one, cargo builds it from source.
 release_tag() {
   local top
   if [ -n "${TMUX_AGENTS_RELEASE:-}" ]; then printf '%s\n' "$TMUX_AGENTS_RELEASE"; return 0; fi
@@ -119,8 +115,7 @@ rust_target() {
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'
 }
-# Build from source with cargo, or say how to get the binary. Never fatal:
-# the bash implementation works without it.
+# Build from source with cargo, or stop: no command runs without the binary.
 rust_fallback() {
   local cargo="${CARGO:-cargo}"
   if [ -f "$here/rust/Cargo.toml" ] && command -v "$cargo" >/dev/null 2>&1; then
@@ -131,8 +126,9 @@ rust_fallback() {
     fi
     echo 'cargo build failed' >&2
   fi
-  printf '%s\n' "Note: $1." 'tmux-agents-rs is not installed. Install Rust (https://rustup.rs) and rerun,' \
-    "or run cargo build --release in $here/rust and rerun. Installation continues without it." >&2
+  printf '%s\n' "refusing install: $1." 'tmux-agents-rs is required. Install Rust (https://rustup.rs) and rerun,' \
+    "or run cargo build --release in $here/rust and rerun." >&2
+  exit 1
 }
 # Fetch the archive and checksums into a temporary directory. A checksum
 # mismatch stops the installation before anything is written.
@@ -182,8 +178,7 @@ else
 fi
 
 # Discover and validate every destination before linking or removing anything.
-codex_map=''
-resolve_codex_homes codex_map
+codex_map="${TMUX_AGENTS_CODEX_HOMES:-}"
 codex_homes=("${CODEX_HOME:-$HOME/.codex}" "$HOME/.codex")
 set -f
 for e in $codex_map; do codex_homes+=("${e#*=}"); done
@@ -199,7 +194,9 @@ if [ "$force" -eq 0 ] || [ -n "$sandbox_home" ]; then
   done
 fi
 if [ -n "$sandbox_home" ] && [ "$dry" -eq 0 ]; then mkdir -p "$HOME"; fi
-[ -z "$rust_tag" ] || fetch_rust "$rust_tag"
+if [ -n "$rust_tag" ]; then fetch_rust "$rust_tag"
+elif [ -z "$rust_link" ]; then rust_fallback 'no release tag to fetch tmux-agents-rs for (set TMUX_AGENTS_RELEASE)'
+fi
 
 if ! command -v fzf >/dev/null 2>&1; then
   printf '%s\n' 'Note: fzf is required for the agent list (prefix + a).' \
@@ -291,22 +288,25 @@ if [ -L "$bin_dir/tmux-request-state" ] && [ "$(readlink "$bin_dir/tmux-request-
   run rm "$bin_dir/tmux-request-state"
 fi
 
-# Includes tmux-read for retained messages and tmux-notes for quiet updates.
-for f in "$here"/bin/tmux-*; do link "$f" "$bin_dir/$(basename "$f")"; done
-link "$here/bin/tmux_agents_config.py" "$bin_dir/tmux_agents_config.py"
-link "$here/bin/tmux_agents_ask.py" "$bin_dir/tmux_agents_ask.py"
-link "$here/bin/tmux_agents_messages.txt" "$bin_dir/tmux_agents_messages.txt"
-link "$here/bin/tmux_agents_list.py" "$bin_dir/tmux_agents_list.py"
-link "$here/bin/tmux_agents_core.py" "$bin_dir/tmux_agents_core.py"
-link "$here/bin/tmux_agents_mission.py" "$bin_dir/tmux_agents_mission.py"
-link "$here/bin/tmux_agents_board.py" "$bin_dir/tmux_agents_board.py"
-link "$here/bin/tmux_agents_board_git.py" "$bin_dir/tmux_agents_board_git.py"
-link "$here/bin/tmux_terminal.py" "$bin_dir/tmux_terminal.py"
-link "$here/bin/impl.sh" "$bin_dir/impl.sh"
-[ -z "$rust_link" ] || link "$rust_link" "$bin_dir/tmux-agents-rs"
-link "$here/bin/lib.sh" "$bin_dir/lib.sh"
-link "$here/bin/turn-state.sh" "$bin_dir/turn-state.sh"
-link "$here/bin/notes-lib.sh" "$bin_dir/notes-lib.sh"
+# The removed bash, Python and awk files an older install linked.
+for f in impl.sh lib.sh notes-lib.sh turn-state.sh tmux_agents_messages.txt tmux_terminal.py \
+  tmux_agents_ask.py tmux_agents_board.py tmux_agents_board_git.py tmux_agents_config.py \
+  tmux_agents_core.py tmux_agents_list.py tmux_agents_mission.py tmux-agents-board-serve.py \
+  tmux-agents-chain-profile.sh tmux-agents-chain-resume.sh tmux-agents-list.awk tmux-agents-projects.sh; do
+  remove_retired_link "$here/bin/$f" "$bin_dir/$f"
+done
+
+# Every command is a link to the binary, which runs by the name it is called.
+# A dry run whose binary is not fetched yet names the bin/ stubs instead.
+link "$rust_link" "$bin_dir/tmux-agents-rs"
+if [ -x "$rust_link" ]; then
+  names="$("$rust_link" --names)" || die "$rust_link --names failed"
+else
+  names="$(cd "$here/bin" && printf '%s\n' tmux-*)"
+fi
+while IFS= read -r name; do
+  [ -z "$name" ] || link "$rust_link" "$bin_dir/$name"
+done <<<"$names"
 
 for skill in "$here"/skills/*; do
   [ -f "$skill/SKILL.md" ] || continue
@@ -368,5 +368,5 @@ EOF
 # Upgrade this server only. Outside tmux, the normal tmux command targets its
 # default server; a missing server is expected and does not start one.
 if [ -z "$sandbox_home" ] && [ "$dry" -eq 0 ] && command -v tmux >/dev/null 2>&1 && tmux list-sessions >/dev/null 2>&1; then
-  migrate_turn_state
+  "$rust_link" migrate
 fi

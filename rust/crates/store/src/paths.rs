@@ -185,56 +185,12 @@ fn checked_run_dir(base: &Path, uid: u32) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The lib.sh parity half went with Bash (M151 T97w2).
     #[test]
-    fn shell_paths() {
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    fn state_root_follows_xdg_and_socket() {
         for xdg in [None, Some("/custom state")] {
             for tmux in ["", "/tmp/example/named,12,0", "direct"] {
                 let paths = Paths::new("/fake home".into(), xdg.map(Into::into), tmux.into());
-                let mut shell = Command::new("/bin/bash");
-                shell
-                    .current_dir(repo)
-                    .env("HOME", "/fake home")
-                    .env("TMUX", tmux)
-                    .env_remove("XDG_STATE_HOME")
-                    .env_remove("BASH_ENV");
-                if let Some(value) = xdg {
-                    shell.env("XDG_STATE_HOME", value);
-                }
-                let output = shell
-                    .args([
-                        "-ec",
-                        r#"
-                    source ../../../bin/lib.sh
-                    sessions_dir
-                    messages_dir
-                    mailbox_root
-                    message_queue_dir
-                    mission_root
-                    mission_directory
-                    printf '/tmp/tmux-agents-%s/queue/.identity.lock\n' "$(id -u)"
-                "#,
-                    ])
-                    .output()
-                    .unwrap();
-                assert!(output.status.success(), "{:?}", output.stderr);
-                let expected = [
-                    paths.sessions_dir(),
-                    paths.messages_dir(),
-                    paths.mailbox_root(),
-                    paths.message_queue_dir(),
-                    mission_root(repo).unwrap(),
-                    paths.mission_directory(repo).unwrap(),
-                    identity_lock(),
-                ];
-                assert_eq!(
-                    String::from_utf8(output.stdout)
-                        .unwrap()
-                        .lines()
-                        .map(PathBuf::from)
-                        .collect::<Vec<_>>(),
-                    expected
-                );
                 assert_eq!(
                     paths.state_root(),
                     Path::new(xdg.unwrap_or("/fake home/.local/state"))

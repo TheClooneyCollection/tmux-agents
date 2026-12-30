@@ -5,7 +5,7 @@ use crate::{
     units::Outcome,
 };
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsString,
     io::{self, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
@@ -49,16 +49,9 @@ fn dispatch(t: &Tmux, action: &str, args: &[&str]) -> adapters::Status {
             super::chain_profile::publish(id.as_bytes(), blob.as_bytes(), pane.as_bytes())
                 .map_err(|()| 1)?
         }
-        ("migrate", []) => {
-            identity::migrate_turn_state(&mut Real(t), &sessions_dir(), &mut |pane, state| {
-                let _ = adapters::work(&[
-                    OsStr::from_bytes(pane),
-                    "state".as_ref(),
-                    state.as_ref(),
-                    "".as_ref(),
-                ]);
-            })
-            .map_err(failed)?;
+        ("migrate", []) => super::migrate::turn_state(t).map_err(failed)?,
+        ("project-hooks", [owner, read, write]) => {
+            super::main_sequence::enable_for_test(owner.as_bytes(), read.as_ref(), write.as_ref())?
         }
         ("turn-begin", [pane, kind, source]) => event(pane, &Event::Start { kind, source })?,
         ("delivered", [pane, kind, token]) => event(pane, &Event::Delivered { kind, token })?,

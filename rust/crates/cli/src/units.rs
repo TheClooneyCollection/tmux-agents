@@ -62,6 +62,7 @@ units! {
     "list-build" => list_build, false;
     "term-replay" => term_replay, false;
     "fixture" => fixture, false;
+    "migrate" => migrate, false;
 }
 
 /// One installed command name: the unit it runs and the arguments its
@@ -121,23 +122,26 @@ links! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each link name keeps its bin/ stub for one release (M151 T97w2 D3).
     #[test]
-    fn public_units_have_markers() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ported");
-        let markers: Vec<_> = dir
-            .read_dir()
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        for unit in UNITS.iter().filter(|u| u.public) {
-            assert!(
-                markers
-                    .iter()
-                    .any(|m| m.split('.').next() == Some(unit.name)),
-                "{}",
-                unit.name
+    fn every_link_has_its_bin_stub() {
+        let bin = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../bin");
+        for link in LINKS {
+            let words: Vec<&str> = [link.unit].iter().chain(link.prefix).copied().collect();
+            let stub = format!(
+                "#!/bin/sh\nexec \"${{TMUX_AGENTS_RS:-${{0%/*}}/tmux-agents-rs}}\" {} \"$@\"\n",
+                words.join(" ")
             );
+            let path = format!("{bin}/{}", link.name);
+            assert_eq!(std::fs::read_to_string(&path).ok(), Some(stub), "{path}");
         }
+        let stubs = std::fs::read_dir(bin).unwrap().count();
+        assert_eq!(
+            stubs,
+            LINKS.len() + 1,
+            "bin/ holds the stubs and tmux-agents-rs"
+        );
     }
 
     #[test]

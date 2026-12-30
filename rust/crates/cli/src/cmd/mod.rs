@@ -19,6 +19,7 @@ pub mod list;
 pub mod list_build;
 pub mod main_sequence;
 pub mod mcp;
+pub mod migrate;
 pub mod mission;
 pub mod notes;
 pub mod notes_digest;

@@ -74,10 +74,7 @@ try:
    return response.read(),response.headers
  port=int(base.rsplit(':',1)[1])
  # Automatic sequence startup reuses the actual board listener without owning it.
- helper=str(Path(cli).with_name('tmux-agents-board-serve.py'))
- # The Rust leg runs the server unit on the binary; the bash leg has no build.
- if os.environ.get('TMUX_AGENTS_IMPL')=='rust': ensure=[os.environ['TMUX_AGENTS_RS'],'board-serve']
- else: ensure=[sys.executable,helper]
+ ensure=[os.environ['TMUX_AGENTS_RS'],'board-serve']
  ensured=subprocess.run([*ensure,str(port),'--ensure'],capture_output=True,text=True,timeout=5)
  assert ensured.returncode==0,(ensured.stdout,ensured.stderr)
  assert process.poll() is None,'ensuring a board terminated the existing server'
@@ -909,7 +906,6 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
  command=[cli,'board',*args]
  if rust_hup:
   command=[env['TMUX_AGENTS_RS'],'board-ui',*args]
-  env['TMUX_AGENTS_RUST_TRACE']=str(tmp/'startup.trace')
  if startup_signal:
   # The injected kill and PID assignment below only run in the Bash launcher.
   env['TMUX_AGENTS_RUST']='none'
@@ -952,7 +948,6 @@ kill() {
    assert gone(server_pid),f'orphan during Rust startup: {server_pid}'
    os.close(master);master=None
    assert child.wait(timeout=8)==128+signal.SIGHUP,child.returncode
-   assert 'board-ui\thandled' in (tmp/'startup.trace').read_text().splitlines()
    return
   if startup_signal:
    # Drain and close the PTY before wait, as in the normal shutdown cases.
@@ -1044,8 +1039,8 @@ for n in range(3,7):
  (missions/f'M{n}.mission').write_text(f'id=M{n}\ntitle=Earlier done {n}\nowner=absent\nstatus=done\ncreated=1\nupdated={n}\n')
 if os.environ.get('TMUX_AGENTS_IMPL')=='rust':
  watch(['--watch','1','--serve','0'],rust_hup=True)
-for startup_signal in ('HUP','TERM','INT'):
- watch(['--watch','1','--serve','0'],startup_signal=startup_signal)
+# The TERM/INT/HUP startup injections patched the Bash launcher, which is
+# gone (M151 T97w2); rust_hup above covers the Rust parent's HUP.
 watch(['--watch','1','--serve','0'])
 watch(['--serve','0','--watch','1','--running'],stop=signal.SIGTERM,expected_view='running')
 watch(['--watch','1','--projects','--serve','0'],stop=signal.SIGHUP,expected_view='projects')
@@ -1059,54 +1054,6 @@ with socket.socket() as occupied:
 print('PASS: board serve routes, views, readiness gate, startup signals, footer and q/INT/TERM/HUP/error server cleanup')
 PY
 # Snapshot cache: single flight, stale on slow refresh, 503 only without a good snapshot.
-# The module test runs on the bash leg only; cargo covers the same cases for
-# the Rust cache in cmd/board_serve/http.rs (routes,
+# Cargo covers the snapshot cache in cmd/board_serve/http.rs (routes,
 # slow_refresh_shares_flight_and_serves_stale, five_waiters_share_one_flight,
 # optional_start_snapshot_is_not_waited_on_and_never_stale).
-if [ "${TMUX_AGENTS_IMPL:-}" != rust ]; then
-python3 - "$here/bin/tmux-agents-board-serve.py" "$tmp" <<'PY'
-import sys
-sys.dont_write_bytecode=True
-import importlib.util,json,threading,time
-from pathlib import Path
-sys.path.insert(0,str(Path(sys.argv[1]).parent))
-spec=importlib.util.spec_from_file_location('serve',sys.argv[1]);serve=importlib.util.module_from_spec(spec);spec.loader.exec_module(serve)
-tmp=Path(sys.argv[2]);count=tmp/'runs';gate=tmp/'gate';stub=tmp/'cache-stub'
-stub.write_text('#!/usr/bin/env python3\nimport json,os,time\nopen(%r,"a").write("x")\nwhile os.path.exists(%r): time.sleep(0.05)\nif os.path.exists(%r): raise SystemExit(1)\nprint(json.dumps(dict(projects=[],n=len(open(%r).read()))))\n'%(str(count),str(gate),str(tmp/'boom'),str(count)));stub.chmod(0o755)
-cache=serve.SnapshotCache(stub,ttl=60,wait=0.3,start_ttl=60,hard_wait=0.5)
-gate.touch()
-try: cache.get_many([(('--projects',),60)]); raise AssertionError('no good snapshot must be unavailable')
-except serve.SnapshotUnavailable: pass
-gate.unlink();time.sleep(0.5)
-out=[]
-def go(): out.append(cache.get_many([(('--projects',),60)]))
-threads=[threading.Thread(target=go) for _ in range(5)]
-[t.start() for t in threads];[t.join() for t in threads]
-assert len(out)==5 and len(count.read_text())<=2 and all(not o[2] for o in out),(count.read_text(),out)
-runs=len(count.read_text())
-cache.get_many([(('--projects',),60)]);assert len(count.read_text())==runs,'fresh cache reran'
-gate.touch()
-values,taken,stale=cache.get_many([(('--projects',),0)])
-assert stale is True and values[0]['projects']==[],'slow refresh must serve stale'
-gate.unlink()
-entry=cache.entries[('--projects',)]
-while entry['flight'] is not None: time.sleep(0.05)
-(tmp/'boom').touch()
-assert cache.get_many([(('--projects',),0)])[2] is True,'failed refresh must serve stale'
-# An optional (start) snapshot is not waited on once cached and never marks the result stale.
-(tmp/'boom').unlink()
-cache.get_many([((),0.001,True)])
-gate.touch()
-time.sleep(0.01)
-t0=time.monotonic();values,taken,stale=cache.get_many([((),0.001,True)])
-assert time.monotonic()-t0<0.25 and stale is False,(stale,)
-gate.unlink()
-# The last optional refresh still runs the stub (gate poll, count write) in a
-# daemon thread. Wait for every flight so nothing writes into $tmp after exit.
-deadline=time.monotonic()+10
-while any(e['flight'] is not None for e in cache.entries.values()):
- assert time.monotonic()<deadline,'snapshot refresh outlived the test'
- time.sleep(0.05)
-print('PASS: board snapshot cache single flight and stale fallback')
-PY
-fi

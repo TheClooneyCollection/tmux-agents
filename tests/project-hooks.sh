@@ -16,6 +16,7 @@ mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 export XDG_STATE_HOME="$tmp/state"
 # Record completion even when the real sync filters out a non-owner.
 cp -R "$root/bin/." "$tmp/bin/"
+ln -sf "$TMUX_AGENTS_RS" "$tmp/bin/tmux-agents-rs"
 mv "$tmp/bin/tmux-agents-project-sync" "$tmp/bin/project-sync-real"
 cat > "$tmp/bin/tmux-agents-project-sync" <<'WRAPPER'
 #!/bin/sh
@@ -46,9 +47,7 @@ tmux set-hook -g 'session-window-changed[719]' "run-shell -b 'echo user >> $USER
 tmux set-hook -t main 'session-window-changed[46]' 'run-shell true'
 here="$tmp/bin"
 . "$root/tests/helpers/fixtures.sh"
-. "$root/bin/tmux-agents-projects.sh"
-projects_session=main projects_read="$tmp/read" projects_write="$tmp/write"
-projects_enable "$owner"
+TMUX_MAIN_SEQUENCE_SESSION=main "$TMUX_AGENTS_RS" fixture project-hooks "$owner" "$tmp/read" "$tmp/write"
 wait_for() { local i; for i in $(seq 100); do [ "$(wc -l < "$1")" -ge "$2" ] && return 0; sleep 0.1; done; return 1; }
 sync_failure() {
   {

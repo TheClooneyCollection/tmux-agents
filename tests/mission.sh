@@ -171,73 +171,29 @@ unwritable() {
   if err="$( (trap '' XFSZ; ulimit -f 0; mission "$@" >/dev/null) 2>&1)"; then return 1; fi
   [ "$err" = 'tmux-agents-mission: cannot publish mission record' ] || { printf '%s\n' "$err" >&2; return 1; }
 }
-if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
-  cp "$dir/M1.log" "$tmp/log-before"
-  cp "$dir/M1.mission" "$tmp/record-before"
-  check 'failed log publication rejected' unwritable log M1 'must not appear'
-  check 'failed log leaves log unchanged' cmp -s "$dir/M1.log" "$tmp/log-before"
-  check 'failed set publication rejected' unwritable set M1 --status active
-  check 'failed set leaves log unchanged' cmp -s "$dir/M1.log" "$tmp/log-before"
-  check 'failed publication leaves record unchanged' cmp -s "$dir/M1.mission" "$tmp/record-before"
-  check 'failed publication leaves no staged record' test -z "$(find "$dir" -name '.M1.*')"
-  # A held lock outlasts every retry: the writer gives up and leaves it alone.
-  mkdir "$dir/.lock"
-  check 'held lock rejects writer after retries' reject add Contended
-  check 'held lock names the retry boundary' grep -Fq 'locked after retries' "$tmp/err"
-  check 'rejected writer keeps foreign lock' test -d "$dir/.lock"
-  check 'rejected writer allocates nothing' test ! -e "$dir/M16.mission"
-  # Released within the retry window (2s), the waiting writer acquires it.
-  mission add Contended >"$tmp/contended" &
-  writer=$!
-  sleep 0.3
-  check 'writer waits on held lock' kill -0 "$writer"
-  rmdir "$dir/.lock"
-  check 'writer retries then acquires released lock' wait "$writer"
-  check 'retried writer gets next ID' test "$(cat "$tmp/contended")" = M16
-  check 'retried writer releases lock' test ! -d "$dir/.lock"
-else
-export MISSION_PYTHON
-MISSION_PYTHON="$(command -v python3)"
-cat > "$tmp/stubs/python3" <<'STUB'
-#!/bin/sh
-case "$2" in
-  */tmux_agents_mission.py) exec "$MISSION_PYTHON" -S "$MISSION_FIXTURE" "$@" ;;
-esac
-exec "$MISSION_PYTHON" "$@"
-STUB
-chmod +x "$tmp/stubs/python3"
-export MISSION_FIXTURE="$tmp/inject.py"
-cat > "$MISSION_FIXTURE" <<'PYTEST'
-import os, pathlib, runpy, sys, time
-sys.argv = sys.argv[2:]
-sys.path.insert(0, str(pathlib.Path(sys.argv[0]).parent))
-def reject(*args):
-    raise OSError("injected publish failure")
-def release(delay):
-    pathlib.Path(os.environ["MISSION_POLLS"]).write_text("poll")
-    os.rmdir(os.environ["MISSION_LOCK"])
-if os.environ.get("MISSION_POLLS"):
-    time.sleep = release
-else:
-    pathlib.Path.replace = reject
-runpy.run_path(sys.argv[0], run_name="__main__")
-PYTEST
 cp "$dir/M1.log" "$tmp/log-before"
 cp "$dir/M1.mission" "$tmp/record-before"
-TMUX_AGENTS_RUST=none check 'failed log publication rejected' reject log M1 'must not appear'
+check 'failed log publication rejected' unwritable log M1 'must not appear'
 check 'failed log leaves log unchanged' cmp -s "$dir/M1.log" "$tmp/log-before"
-TMUX_AGENTS_RUST=none check 'failed set publication rejected' reject set M1 --status active
+check 'failed set publication rejected' unwritable set M1 --status active
 check 'failed set leaves log unchanged' cmp -s "$dir/M1.log" "$tmp/log-before"
 check 'failed publication leaves record unchanged' cmp -s "$dir/M1.mission" "$tmp/record-before"
-
-# Deterministic contention: release the holder only when the writer polls.
-export MISSION_LOCK="$dir/.lock" MISSION_POLLS="$tmp/polls"
+check 'failed publication leaves no staged record' test -z "$(find "$dir" -name '.M1.*')"
+# A held lock outlasts every retry: the writer gives up and leaves it alone.
 mkdir "$dir/.lock"
-check 'writer retries then acquires released lock' test "$(TMUX_AGENTS_RUST=none mission add Contended)" = M16
-check 'contention reached retry boundary' test -s "$MISSION_POLLS"
+check 'held lock rejects writer after retries' reject add Contended
+check 'held lock names the retry boundary' grep -Fq 'locked after retries' "$tmp/err"
+check 'rejected writer keeps foreign lock' test -d "$dir/.lock"
+check 'rejected writer allocates nothing' test ! -e "$dir/M16.mission"
+# Released within the retry window (2s), the waiting writer acquires it.
+mission add Contended >"$tmp/contended" &
+writer=$!
+sleep 0.3
+check 'writer waits on held lock' kill -0 "$writer"
+rmdir "$dir/.lock"
+check 'writer retries then acquires released lock' wait "$writer"
+check 'retried writer gets next ID' test "$(cat "$tmp/contended")" = M16
 check 'retried writer releases lock' test ! -d "$dir/.lock"
-rm "$tmp/stubs/python3"
-fi
 mkdir -p docs
 touch 'docs/a b.md' 'docs/c=d\literal.md'
 mission set M1 --worktree ..
@@ -631,8 +587,7 @@ printf 'spawned stub (%%99) as stub-%s-interface, hidden\n' "$malformed" > "$tmp
 check 'malformed UTF-8 produces no diagnostic' diff -u "$tmp/expected-malformed-stderr" "$tmp/malformed-stderr"
 # Notify uses a sibling executable; copy the command with a recording boundary.
 mkdir -p "$tmp/notify-bin"
-cp "$here/bin/tmux-agents" "$here/bin/tmux-agents-mission" "$here/bin/impl.sh" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$tmp/notify-bin/"
-[ "${TMUX_AGENTS_IMPL:-}" = rust ] || cp "$here/bin/tmux_agents_core.py" "$here/bin/tmux_agents_mission.py" "$here/bin/tmux_agents_board_git.py" "$tmp/notify-bin/"
+cp "$here/bin/tmux-agents" "$here/bin/tmux-agents-mission" "$tmp/notify-bin/"; ln -s "$here/bin/tmux-agents-rs" "$tmp/notify-bin/"
 export MISSION_NOTICE="$tmp/notice"
 cat > "$tmp/notify-bin/tmux-ask" <<'STUB'
 #!/bin/sh

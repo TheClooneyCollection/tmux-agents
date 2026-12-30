@@ -279,7 +279,6 @@ pub fn run(args: &[OsString]) -> Outcome {
     let args: Vec<_> = args.iter().map(|s| s.as_bytes().to_vec()).collect();
     // The config unit parses these fields in process, including usage errors.
     let parsed = super::config::chain_fields(b"chain-config", &args);
-    crate::trace::record("config", true);
     let fields = match parsed {
         Ok(f) => f,
         Err(error) => {

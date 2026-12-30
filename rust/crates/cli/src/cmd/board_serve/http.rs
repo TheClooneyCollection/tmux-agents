@@ -251,8 +251,6 @@ fn listen(args: &[OsString], page: &'static str, doc: Document) -> io::Result<()
         hard: Duration::from_secs(30),
     };
     let server = Arc::new(Server { page, doc, cache });
-    // The server usually ends by signal, so dispatch never records it.
-    crate::trace::record("board-serve", true);
     println!("Mission board: http://{}", socket.local_addr()?);
     io::stdout().flush()?;
     let session = args.windows(2).find(|p| p[0] == "--session");

@@ -1,8 +1,5 @@
-//! Keep mixed selections on the launcher path. Modules follow
-//! `agents_module`'s unit selection.
+//! The units the launcher runs as child processes.
 use super::*;
-
-pub(in crate::cmd::agents) use crate::adapters::module::selected;
 
 /// `agents_module UNIT`. `list-build` is the launcher's direct
 /// `$_rust_bin list-build`, which no unit selection gates.

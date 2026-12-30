@@ -21,7 +21,7 @@ names, thread IDs and transcripts are intentionally omitted.
 
 Source anchors at proposal base `912c53b`:
 
-- [Launcher integration](../../bin/lib.sh), `build_agent_command`, installs
+- Launcher integration, `build_agent_command`, installs
   Codex completion `notify` with a stable agent ID, without a turn-start hook.
 - [Report handling](../../bin/tmux-agent-report), the `--codex-notify` branch
   and final progress path, handles completion and preserves done summaries.

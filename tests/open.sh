@@ -81,7 +81,7 @@ echo 'ok hidden target schedules existing viewer without waiting for popup'
 # Exercise both shell parsing layers with quotes and spaces in paths and client.
 quoted="$tmp/agent's folder"
 mkdir "$quoted"
-cp "$here/bin/tmux-agents-open" "$here/bin/impl.sh" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$quoted/"
+cp "$here/bin/tmux-agents-open" "$quoted/"; ln -s "$here/bin/tmux-agents-rs" "$quoted/"
 cat >"$quoted/tmux-agents" <<'VIEWER'
 #!/bin/sh
 printf '%s\n' "$@" >"$OPEN_TEST_ROOT/viewer-args"

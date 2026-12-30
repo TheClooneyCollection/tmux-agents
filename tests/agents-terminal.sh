@@ -6,4 +6,4 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 socket="agents-terminal-$$"
 trap 'tmux -L "$socket" kill-server 2>/dev/null || true' EXIT
 tmux -L "$socket" -f /dev/null new-session -d -s control 'exec cat' \; set -g default-shell /bin/sh
-PYTHONPATH="$here/bin" python3 "$here/tests/agents_terminal.py" "$socket"
+python3 "$here/tests/agents_terminal.py" "$socket"

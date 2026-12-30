@@ -1,51 +1,13 @@
-//! `agents_module UNIT` from `bin/impl.sh` (M151 T97m, T97s, T97w1): the
-//! Rust binary bash would exec. [`selected`] still lets a unit decline a
-//! mixed selection.
+//! `agents_module UNIT` (M151 T97m, T97s, T97w1): the binary that runs a
+//! module unit as a child process.
 
 use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Command;
 
-/// The first line of `${XDG_CONFIG_HOME:-$HOME/.config}/tmux-agents/rust`.
-fn saved() -> String {
-    let config = env::var_os("XDG_CONFIG_HOME")
-        .filter(|p| !p.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".config"));
-    let file = config.join("tmux-agents/rust");
-    let text = std::fs::read(&file).ok().filter(|_| file.is_file());
-    let text = text.unwrap_or_default();
-    configured(&text)
-}
-
-fn configured(text: &[u8]) -> String {
-    let line = text.split(|&b| b == b'\n').next().unwrap_or_default();
-    if line.is_empty() {
-        return "all".into();
-    }
-    String::from_utf8_lossy(line).into_owned()
-}
-
-/// `case " $_rust_units " in " all "|*" UNIT "*)`.
-fn listed(units: &str, unit: &str) -> bool {
-    let padded = format!(" {units} ");
-    padded == " all " || padded.contains(&format!(" {unit} "))
-}
-
-/// `_rust_units` lists UNIT: `${TMUX_AGENTS_RUST-$_rust_saved}`, as
-/// `_rust_selected UNIT` matches it.
-pub(crate) fn selected(unit: &str) -> bool {
-    let units = match env::var_os("TMUX_AGENTS_RUST") {
-        Some(v) => v.to_string_lossy().into_owned(),
-        None => saved(),
-    };
-    listed(&units, unit)
-}
-
 /// `$_rust_bin`: `TMUX_AGENTS_RS` when it names an executable file, else
-/// this binary. Every module unit is ported, so a missing build or an
-/// unselected unit no longer reaches Python or awk.
+/// this binary.
 pub(crate) fn rust_bin() -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let bin = env::var_os("TMUX_AGENTS_RS").filter(|b| !b.is_empty());
@@ -70,26 +32,4 @@ pub(crate) fn agents_module(unit: &str) -> Command {
 /// UNIT, or the test stub named SCRIPT.
 pub(crate) fn launcher(unit: &str, script: &str) -> Vec<OsString> {
     ta_core::exe::words(script, &[unit])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{configured, listed};
-
-    #[test]
-    fn default_and_saved_selection() {
-        assert_eq!(configured(b""), "all");
-        assert_eq!(configured(b"\nnone"), "all");
-        assert_eq!(configured(b"none\nall"), "none");
-        assert_eq!(configured(b"core board"), "core board");
-    }
-
-    #[test]
-    fn all_must_stand_alone_and_units_match_whole_words() {
-        assert!(listed("all", "board"));
-        assert!(!listed("all core", "board"));
-        assert!(listed("core board", "board"));
-        assert!(!listed("board-ui", "board"));
-        assert!(!listed("", "board"));
-    }
 }

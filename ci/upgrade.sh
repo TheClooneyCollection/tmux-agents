@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Offline v1.9.0 -> current checkout upgrade. Requires git tag v1.9.0,
-# tmux, bash 3.2+ and standard Unix tools. Never launches real agents.
+# Offline v1.9.0 -> current checkout upgrade. Requires git tag v1.9.0, a
+# release build in rust/target/release, tmux, bash 3.2+ and standard Unix
+# tools. Never launches real agents.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d /tmp/tmux-ci-upgrade.XXXXXX)"
@@ -31,6 +32,14 @@ echo 'ok: v1.9.0 installed from local tag archive'
 rm -rf "$checkout"
 mkdir "$checkout"
 tar -xf "$tmp/current.tar" -C "$checkout"
+# A source checkout builds its binary; copy this checkout's build instead.
+binary="$checkout/rust/target/release/tmux-agents-rs"
+mkdir -p "${binary%/*}"
+cp "$here/rust/target/release/tmux-agents-rs" "$binary" || fail 'build rust/target/release first'
+# Until reinstall the old command links reach the bin/ stubs, which exec the
+# binary linked beside them. That link came after v1.9.0, with the first
+# release that shipped the binary; link it as that install would have.
+ln -s "$binary" "$BIN_DIR/tmux-agents-rs"
 for dest in "$HOME/.claude/skills/tmux-agents" "$CODEX_HOME/skills/tmux-agents" "$tmp/home/extra/skills/tmux-agents"; do
   [ -L "$dest" ] && [ ! -e "$dest" ] || fail "expected old broken skill link: $dest"
 done
@@ -67,9 +76,12 @@ for dest in "$HOME/.claude/skills" "$HOME/.codex/skills" "$CODEX_HOME/skills" "$
     [ "$(readlink "$dest/$skill")" = "$checkout/skills/$skill" ] || fail "wrong repaired target: $dest/$skill"
   done
 done
-for command in "$checkout"/bin/tmux-* "$checkout/bin/lib.sh"; do
-  dest="$BIN_DIR/${command##*/}"
-  [ -L "$dest" ] && [ -e "$dest" ] && [ "$(readlink "$dest")" = "$command" ] || fail "command not repaired: $dest"
+while IFS= read -r command; do
+  dest="$BIN_DIR/$command"
+  [ -L "$dest" ] && [ -e "$dest" ] && [ "$(readlink "$dest")" = "$binary" ] || fail "command not repaired: $dest"
+done < <("$binary" --names)
+for old in lib.sh tmux_agents_core.py tmux-agents-list.awk; do
+  [ ! -L "$BIN_DIR/$old" ] || fail "retired link kept: $BIN_DIR/$old"
 done
 for home in "$HOME/.codex" "$CODEX_HOME" "$tmp/home/extra"; do
   [ -f "$home/rules/tmux-agents.rules" ] && [ ! -L "$home/rules/tmux-agents.rules" ] || fail "rules not real: $home"

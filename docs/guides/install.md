@@ -10,7 +10,7 @@ To list the available skills without installing them, add `--list`. This preview
 
 ### Manual installation
 
-Needs tmux 3.2+, Python 3.9+ (`python3` on `PATH`) and bash. The agent list and command picker require `fzf`: install it with `brew install fzf` (macOS) or `apt install fzf` (Debian/Ubuntu). Plain shell mode and direct commands do not need fzf.
+Needs tmux 3.2+; the installer needs bash and Perl. The agent list and command picker require `fzf`: install it with `brew install fzf` (macOS) or `apt install fzf` (Debian/Ubuntu). Plain shell mode and direct commands do not need fzf.
 
 ```sh
 git clone https://github.com/TheClooneyCollection/tmux-agents.git
@@ -20,11 +20,12 @@ cd tmux-agents
 
 `install.sh`:
 
-- links the `tmux-*` commands into `~/.local/bin` (`BIN_DIR` to change)
+- links `tmux-agents-rs` and every `tmux-*` command it answers to into `~/.local/bin` (`BIN_DIR` to change); each command is a link to the binary
 - links the `tmux-agents`, `tmux-agents-setup`, `tmux-agents-perf` and `agent-chain` skills into `~/.claude/skills/` and your Codex home
 - copies the Codex rules (Codex skips symlinked `.rules` files)
 - preserves real files and directories at link destinations unless `--force` backs them up as `DEST.bak.YYYYmmddHHMMSS` before linking
-- on a release tag, downloads that release's prebuilt `tmux-agents-rs` for your platform (macOS arm64 or x86_64, Linux x86_64 or arm64), checks it against the release's `SHA256SUMS` and links it into `~/.local/bin`; see [the Rust binary](#the-rust-binary)
+- on a release tag, downloads that release's prebuilt `tmux-agents-rs` for your platform (macOS arm64 or x86_64, Linux x86_64 or arm64) and checks it against the release's `SHA256SUMS`; see [the Rust binary](#the-rust-binary)
+- removes links an older install made to the retired Bash, Python and awk files
 
 Then add these to your own config (`install.sh` prints them with your paths). Or tell your agent "set up tmux-agents": it shows each change, asks once, backs up and applies it:
 
@@ -49,12 +50,13 @@ Update the actual installed checkout: on a branch, use `git pull --ff-only`; for
 
 ## The Rust binary
 
-On a release tag, `install.sh` keeps the binary in `~/.local/share/tmux-agents-rs/<tag>/<target>/` (`XDG_DATA_HOME` to change), so a rerun needs no network.
+Every command runs in this binary. On a release tag, `install.sh` keeps the binary in `~/.local/share/tmux-agents-rs/<tag>/<target>/` (`XDG_DATA_HOME` to change), so a rerun needs no network.
 
 - A local build in `rust/target/release/` wins and is linked instead.
 - A checksum mismatch stops the installation before anything is written.
-- Without network or a prebuilt binary for your platform, it runs `cargo build --release` in `rust/` when `cargo` is on `PATH`. Otherwise it says how to get the binary and installs everything else.
+- Without network or a prebuilt binary for your platform, it runs `cargo build --release` in `rust/` when `cargo` is on `PATH`. Otherwise it says how to get the binary and stops before linking anything.
 - A `--home` sandbox fetches only when `TMUX_AGENTS_RELEASE=<tag>` is set.
+- Until you rerun `install.sh` after a pull, the old command links reach small `bin/` stubs that run the `tmux-agents-rs` linked beside them. The stubs go in the next release.
 - `TMUX_AGENTS_RELEASE_URL` changes where the downloads come from.
 
 ## Try a sandbox install

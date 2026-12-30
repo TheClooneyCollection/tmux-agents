@@ -48,7 +48,7 @@ The full board folds completed agents and older missions so current work stays r
 
 ## Web views
 
-Start `tmux-agents board --serve` and open the printed local URL. Python 3 is required. Choose a project, Running or All projects, then choose a layout:
+Start `tmux-agents board --serve` and open the printed local URL. Choose a project, Running or All projects, then choose a layout:
 
 - **List** gives compact mission rows and the latest report.
 - **Lanes** separates work in progress, work ready for you and today's completions.

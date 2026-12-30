@@ -56,8 +56,9 @@ pub fn own(name: &str) -> Command {
 }
 
 /// [`command`] as words for a shell line run later, where `argv[0]` cannot
-/// be set: the stub, else this binary in its UNIT form (`unit`). A set stub
-/// directory rides along as `env TMUX_AGENTS_STUB_DIR=...`.
+/// be set: the stub, else this binary in its UNIT form (`unit`), named by
+/// [`linked`] so the line's agents keep the links directory on PATH. A set
+/// stub directory rides along as `env TMUX_AGENTS_STUB_DIR=...`.
 pub fn words(name: &str, unit: &[&str]) -> Vec<OsString> {
     let dir = stub_dir();
     if let Some(file) = stub_in(dir.as_deref(), name) {
@@ -69,7 +70,7 @@ pub fn words(name: &str, unit: &[&str]) -> Vec<OsString> {
         pin.push(std::path::absolute(&dir).unwrap_or(dir));
         argv.extend(["env".into(), pin]);
     }
-    argv.push(current().into_os_string());
+    argv.push(linked().into_os_string());
     argv.extend(unit.iter().map(OsString::from));
     argv
 }
@@ -78,6 +79,31 @@ pub fn words(name: &str, unit: &[&str]) -> Vec<OsString> {
 pub fn current() -> PathBuf {
     let exe = env::current_exe().unwrap_or_else(|_| "tmux-agents-rs".into());
     exe.canonicalize().unwrap_or(exe)
+}
+
+/// This binary by the name it was started under: `BINARY` in the directory
+/// of `argv[0]` (or of the PATH entry that holds it) when that resolves to
+/// this binary, else [`current`]. An install links every command and
+/// `tmux-agents-rs` into one directory, so a line run later starts from that
+/// directory again, and the agents it launches find `tmux-ask` by name.
+pub fn linked() -> PathBuf {
+    let argv0 = env::args_os().next().unwrap_or_default();
+    let path = env::var_os("PATH").unwrap_or_default();
+    linked_in(Path::new(&argv0), &path, &current()).unwrap_or_else(current)
+}
+
+const BINARY: &str = "tmux-agents-rs";
+
+fn linked_in(argv0: &Path, path: &std::ffi::OsStr, exe: &Path) -> Option<PathBuf> {
+    let dir = if argv0.components().count() > 1 {
+        std::path::absolute(argv0.parent()?).ok()?
+    } else {
+        env::split_paths(path)
+            .filter(|d| d.is_absolute())
+            .find(|d| d.join(argv0).is_file())?
+    };
+    let candidate = dir.join(BINARY);
+    (candidate.canonicalize().ok()? == exe).then_some(candidate)
 }
 
 #[cfg(test)]
@@ -96,6 +122,29 @@ mod tests {
         assert_eq!(found, Some(dir.join("tmux-ask")));
         assert_eq!(missing, None);
         assert_eq!(stub_in(None, "tmux-ask"), None);
+    }
+
+    #[test]
+    fn linked_keeps_the_links_directory() {
+        use std::os::unix::fs::symlink;
+        let dir = env::temp_dir().join(format!("ta-linked-{}", std::process::id()));
+        let (links, store) = (dir.join("links"), dir.join("store"));
+        fs::create_dir_all(&links).unwrap();
+        fs::create_dir_all(&store).unwrap();
+        fs::write(store.join(BINARY), "").unwrap();
+        let exe = store.join(BINARY).canonicalize().unwrap();
+        symlink(&exe, links.join(BINARY)).unwrap();
+        symlink(&exe, links.join("tmux-ask")).unwrap();
+        let path = env::join_paths([links.clone()]).unwrap();
+        let by_path = linked_in("tmux-ask".as_ref(), &path, &exe);
+        let by_dir = linked_in(&links.join("tmux-ask"), "".as_ref(), &exe);
+        let canonical = linked_in(&exe, "".as_ref(), &exe);
+        let other = linked_in(&links.join("tmux-ask"), "".as_ref(), &dir);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(by_path, Some(links.join(BINARY)));
+        assert_eq!(by_dir, Some(links.join(BINARY)));
+        assert_eq!(canonical, Some(exe));
+        assert_eq!(other, None);
     }
 
     #[test]

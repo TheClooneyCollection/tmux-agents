@@ -34,19 +34,25 @@ ln -s "$here/bin/tmux-agents-records.awk" "$BIN_DIR/tmux-agents-records.awk"
 ln -s "$here/bin/tmux-agents-board.pl" "$BIN_DIR/tmux-agents-board.pl"
 ln -s "$here/bin/tmux-agents-board-git.pl" "$BIN_DIR/tmux-agents-board-git.pl"
 ln -s "$here/bin/tmux-agents-codex-startup.sh" "$BIN_DIR/tmux-agents-codex-startup.sh"
+# The bash, Python and awk files that older installs linked (M151 T97w2).
+removed_bin="impl.sh lib.sh notes-lib.sh turn-state.sh tmux_agents_messages.txt tmux_terminal.py tmux_agents_ask.py tmux_agents_board.py tmux_agents_board_git.py tmux_agents_config.py tmux_agents_core.py tmux_agents_list.py tmux_agents_mission.py tmux-agents-board-serve.py tmux-agents-chain-profile.sh tmux-agents-chain-resume.sh tmux-agents-list.awk tmux-agents-projects.sh"
+for f in $removed_bin; do ln -s "$here/bin/$f" "$BIN_DIR/$f"; done
+binary="$here/rust/target/release/tmux-agents-rs"
 install
 check 'install hint uses current chain role flags' contains "$tmp/output" 'tmux-agents start chain [DIR] [--new-window] [--main AGENT] [--interface AGENT] [--worker AGENT]'
 check 'retired mission helper link removed' test ! -L "$BIN_DIR/tmux-agents-helper-usage.pl"
 check 'retired records link removed' test ! -L "$BIN_DIR/tmux-agents-records.awk"
 check 'retired board link removed' test ! -L "$BIN_DIR/tmux-agents-board.pl"
 check 'retired board-git link removed' test ! -L "$BIN_DIR/tmux-agents-board-git.pl"
-check 'ask module linked' test "$BIN_DIR/tmux_agents_ask.py" -ef "$here/bin/tmux_agents_ask.py"
-check 'message templates linked' test "$BIN_DIR/tmux_agents_messages.txt" -ef "$here/bin/tmux_agents_messages.txt"
-check 'list module linked' test "$BIN_DIR/tmux_agents_list.py" -ef "$here/bin/tmux_agents_list.py"
-check 'config module linked' test "$BIN_DIR/tmux_agents_config.py" -ef "$here/bin/tmux_agents_config.py"
-check 'mission module linked' test "$BIN_DIR/tmux_agents_mission.py" -ef "$here/bin/tmux_agents_mission.py"
-check 'board module linked' test "$BIN_DIR/tmux_agents_board.py" -ef "$here/bin/tmux_agents_board.py"
-check 'board-git module linked' test "$BIN_DIR/tmux_agents_board_git.py" -ef "$here/bin/tmux_agents_board_git.py"
+for f in $removed_bin; do check "removed $f link retired" test ! -L "$BIN_DIR/$f"; done
+all_names() {
+  local name
+  while IFS= read -r name; do
+    [ "$BIN_DIR/$name" -ef "$binary" ] || return 1
+  done < <("$binary" --names)
+}
+check 'every command name links the binary' all_names
+check 'binary linked by its own name' test "$BIN_DIR/tmux-agents-rs" -ef "$binary"
 check 'installed mission command runs' test "$("$BIN_DIR/tmux-agents" mission add Example --from test)" = M1
 check 'retired observer link removed' test ! -L "$BIN_DIR/tmux-agents-codex-startup.sh"
 check 'install hint shows how to inspect all role arguments' contains "$tmp/output" 'tmux-agents chain-config --args --sources'
@@ -55,9 +61,7 @@ check 'fresh default Codex links every skill' all_skills "$HOME/.codex/skills"
 check 'selected home with spaces links every skill' all_skills "$CODEX_HOME/skills"
 check 'Shared startup observer linked' test -x "$BIN_DIR/tmux-agents-startup.sh"
 check 'tmux-read command linked' test -x "$BIN_DIR/tmux-read"
-check 'notes library linked' test -f "$BIN_DIR/notes-lib.sh"
 check 'tmux-notes command linked' test -x "$BIN_DIR/tmux-notes"
-check 'tmux-notes link resolves to checkout' test "$BIN_DIR/tmux-notes" -ef "$here/bin/tmux-notes"
 check 'tmux-read rules installed' contains "$CODEX_HOME/rules/tmux-agents.rules" '["tmux-read"]'
 check 'Claude permits tmux-read' contains "$here/integrations/claude/settings.json" 'Bash(tmux-read:*)'
 check 'rules are real files' test ! -L "$CODEX_HOME/rules/tmux-agents.rules"
@@ -76,11 +80,11 @@ mkdir -p "$tmp/elsewhere/agent-chain"
 ln -sfn "$(cd "$here/skills/tmux-agents" && pwd -P)" "$tmp/via"
 ln -sfn "../../../via" "$HOME/.claude/skills/tmux-agents"
 rel_bin="$(readlink "$BIN_DIR/tmux-ask")"
-ln -sfn "$tmp/via/../../bin/tmux-ask" "$BIN_DIR/tmux-ask"
+ln -sfn "$tmp/via/../../rust/target/release/tmux-agents-rs" "$BIN_DIR/tmux-ask"
 ln -sfn "$tmp/elsewhere/agent-chain" "$HOME/.claude/skills/agent-chain"
 install
 check 'resolving skill link kept' test "$(readlink "$HOME/.claude/skills/tmux-agents")" = ../../../via
-check 'resolving command link kept' test "$(readlink "$BIN_DIR/tmux-ask")" = "$tmp/via/../../bin/tmux-ask"
+check 'resolving command link kept' test "$(readlink "$BIN_DIR/tmux-ask")" = "$tmp/via/../../rust/target/release/tmux-agents-rs"
 check 'kept link reported' contains "$tmp/output" "kept $HOME/.claude/skills/tmux-agents"
 check 'link to another target replaced' test "$(readlink "$HOME/.claude/skills/agent-chain")" = "$here/skills/agent-chain"
 ln -sfn "$rel_bin" "$BIN_DIR/tmux-ask"
@@ -131,22 +135,25 @@ internal_home="$(cd "$internal_home" && pwd)"
 checkout="$(cd "$checkout" && pwd)"
 cp -R "$here/bin" "$here/skills" "$here/integrations" "$checkout/"
 cp "$here/install.sh" "$checkout/"
-# Before reinstalling, a legacy command directory lacks the shim link.
+# The copied checkout has no build: the install stops before writing links.
+rust_bin="$checkout/rust/target/release/tmux-agents-rs"
+if HOME="$internal_home" CODEX_HOME="$internal_home/selected home" BIN_DIR="$internal_home" \
+  /bin/bash "$checkout/install.sh" --home "$internal_home" >"$tmp/internal-output" 2>&1; then
+  check 'absent Rust build refused' false
+else
+  check 'absent Rust build refused' true
+fi
+check 'refusal says the binary is required' contains "$tmp/internal-output" 'tmux-agents-rs is required. Install Rust (https://rustup.rs) and rerun,'
+check 'refusal writes no links' test ! -e "$internal_home/tmux-ask" -a ! -e "$internal_home/.claude"
+mkdir -p "${rust_bin%/*}"
+cp "$binary" "$rust_bin"
+# A command link from before the Rust release still runs after a pull: the
+# bin/ stub execs the binary linked beside it (D3, removed next release).
 mkdir "$internal_home/legacy"
 ln -s ../.local/share/tmux-agents/bin/tmux-agents "$internal_home/legacy/tmux-agents"
-ln -s ../.local/share/tmux-agents/bin/lib.sh "$internal_home/legacy/lib.sh"
-"$internal_home/legacy/tmux-agents" rust status >"$tmp/legacy-output"
-check 'legacy links find checkout shim' contains "$tmp/legacy-output" 'configured:'
-# Run the legacy symlink as a script and check the shim in that shell.
-cat >"$tmp/check-shim" <<'CHECK'
-trap 'declare -F agents_module >/dev/null || exit 1' EXIT
-CHECK
-check 'legacy library finds checkout shim' env BASH_ENV="$tmp/check-shim" /bin/bash "$internal_home/legacy/lib.sh"
-mv "$checkout/bin/impl.sh" "$tmp/saved-shim"
-"$internal_home/legacy/tmux-agents" --help >"$tmp/legacy-output" 2>"$tmp/legacy-errors"
-check 'missing shim keeps bash help' contains "$tmp/legacy-output" 'usage: tmux-agents'
-check 'missing shim is silent' test ! -s "$tmp/legacy-errors"
-mv "$tmp/saved-shim" "$checkout/bin/impl.sh"
+ln -s ../.local/share/tmux-agents/rust/target/release/tmux-agents-rs "$internal_home/legacy/tmux-agents-rs"
+env -u TMUX_AGENTS_RS "$internal_home/legacy/tmux-agents" rust status >"$tmp/legacy-output"
+check 'legacy link runs the binary through its stub' contains "$tmp/legacy-output" 'the bash implementation was removed'
 # A newly bundled skill is discovered without changing the installer; ordinary
 # supporting directories under skills are not installed as skills.
 mkdir "$checkout/skills/new-bundled-skill" "$checkout/skills/support-files"
@@ -164,8 +171,8 @@ for skill_home in .claude .codex 'selected home'; do
   check "fresh $skill_home skill uses relative target" test "$(readlink "$skill_link")" = ../../.local/share/tmux-agents/skills/tmux-agents
   check "fresh $skill_home skill resolves to checkout" test "$skill_link" -ef "$checkout/skills/tmux-agents"
 done
-check 'link directly under HOME uses relative target' test "$(readlink "$internal_home/tmux-ask")" = .local/share/tmux-agents/bin/tmux-ask
-check 'link directly under HOME resolves' test "$internal_home/tmux-ask" -ef "$checkout/bin/tmux-ask"
+check 'link directly under HOME uses relative target' test "$(readlink "$internal_home/tmux-ask")" = .local/share/tmux-agents/rust/target/release/tmux-agents-rs
+check 'link directly under HOME resolves' test "$internal_home/tmux-ask" -ef "$rust_bin"
 # Retired links produced by earlier HOME-local installs are relative and now
 # dangling, so -ef cannot recognize them after the source has been removed.
 ln -s .local/share/tmux-agents/bin/tmux-clear-context "$internal_home/tmux-clear-context"
@@ -189,13 +196,7 @@ check 'existing absolute skill reported kept' contains "$tmp/internal-output" "k
 check 'wrong HOME-internal link replaced with relative target' test "$(readlink "$internal_home/.codex/skills/tmux-agents-setup")" = ../../.local/share/tmux-agents/skills/tmux-agents-setup
 check 'repaired relative skill resolves' test "$internal_home/.codex/skills/tmux-agents-setup" -ef "$checkout/skills/tmux-agents-setup"
 check 'target outside HOME stays absolute' test "$(readlink "$HOME/.codex/skills/tmux-agents")" = "$here/skills/tmux-agents"
-# The copied checkout has no build, even when the source tree has one.
-rust_bin="$checkout/rust/target/release/tmux-agents-rs"
-check 'absent Rust build leaves no link' test ! -L "$internal_home/tmux-agents-rs"
-check 'absent Rust build is silent' test -z "$(grep -F tmux-agents-rs "$tmp/internal-output")"
-mkdir -p "${rust_bin%/*}"
-printf '#!/bin/sh\nexit 1\n' >"$rust_bin"
-chmod +x "$rust_bin"
+check 'checkout build linked' test "$internal_home/tmux-agents-rs" -ef "$rust_bin"
 preview="$tmp/preview"
 BIN_DIR="$tmp/external-bin" /bin/bash "$checkout/install.sh" --home "$preview" --dry-run >"$tmp/preview-output" 2>&1
 check 'dry run lists Rust link' contains "$tmp/preview-output" "$preview/.local/bin/tmux-agents-rs"
@@ -221,7 +222,7 @@ archive="$(sed -n "s|^would: download file://$tmp/release/v9.9.9/||p" "$tmp/fetc
 check 'dry run names the archive for this platform' test -n "$archive"
 check 'dry run names the installed binary' contains "$tmp/fetch-output" "would: install $tmp/fetch-dry/data/tmux-agents-rs/v9.9.9/"
 check 'fetch dry run writes nothing' test ! -e "$tmp/fetch-dry"
-printf '#!/bin/sh\necho prebuilt\n' >"$tmp/pkg/tmux-agents-rs"
+printf '#!/bin/sh\n[ "${1:-}" != --names ] || exec echo tmux-ask\necho prebuilt\n' >"$tmp/pkg/tmux-agents-rs"
 chmod +x "$tmp/pkg/tmux-agents-rs"
 tar -czf "$tmp/release/v9.9.9/$archive" -C "$tmp/pkg" tmux-agents-rs
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
@@ -246,7 +247,7 @@ cat >"$tmp/cargo" <<EOF
 #!/bin/sh
 printf "%s\\n" "\$PWD \$*" >>"$tmp/cargo-calls"
 mkdir -p target/release
-printf "#!/bin/sh\\necho built\\n" >target/release/tmux-agents-rs
+printf '#!/bin/sh\n[ "\${1:-}" != --names ] || exec echo tmux-ask\necho built\n' >target/release/tmux-agents-rs
 chmod +x target/release/tmux-agents-rs
 EOF
 chmod +x "$tmp/cargo"
@@ -255,10 +256,9 @@ check 'no network falls back to cargo' test "$(cat "$tmp/cargo-calls")" = "$chec
 check 'fallback says why it builds' contains "$tmp/fetch-output" "could not download file://$tmp/offline/v9.9.9/$archive; building tmux-agents-rs"
 check 'command links the source build' test "$tmp/fetch-cargo/.local/bin/tmux-agents-rs" -ef "$checkout/rust/target/release/tmux-agents-rs"
 rm -rf "$checkout/rust/target"
-fetch_install "$tmp/fetch-none" "file://$tmp/offline" "$tmp/no-cargo"
-check 'no network and no cargo still installs' test -L "$tmp/fetch-none/.local/bin/tmux-ask"
-check 'no cargo gives a clear message' contains "$tmp/fetch-output" 'tmux-agents-rs is not installed. Install Rust (https://rustup.rs) and rerun,'
-check 'no cargo leaves no Rust link' test ! -e "$tmp/fetch-none/.local/bin/tmux-agents-rs"
+if fetch_install "$tmp/fetch-none" "file://$tmp/offline" "$tmp/no-cargo"; then check 'no network and no cargo refused' false; else check 'no network and no cargo refused' true; fi
+check 'no cargo gives a clear message' contains "$tmp/fetch-output" 'tmux-agents-rs is required. Install Rust (https://rustup.rs) and rerun,'
+check 'no cargo writes no links' test ! -e "$tmp/fetch-none/.local/bin"
 # Direct calls must not print, must keep settings cache, and work without tmux.
 . "$here/tests/helpers/fixtures.sh"
 result=''

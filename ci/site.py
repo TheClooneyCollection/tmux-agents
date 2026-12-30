@@ -45,9 +45,9 @@ def check_release_builds():
         repo = Path(directory)
         shutil.copytree(ROOT / "site", repo / "site",
                         ignore=shutil.ignore_patterns("_out", "__pycache__"))
-        (repo / "bin").mkdir()
-        shutil.copyfile(ROOT / "bin/tmux-agents-board-serve.py",
-                        repo / "bin/tmux-agents-board-serve.py")
+        (repo / "rust/crates/cli/assets").mkdir(parents=True)
+        shutil.copyfile(ROOT / "rust/crates/cli/assets/board.html",
+                        repo / "rust/crates/cli/assets/board.html")
 
         def git(*args):
             subprocess.run(["git", "-C", str(repo), *args], check=True,
@@ -104,8 +104,7 @@ def check():
             assert OUT.resolve() in target.parents, (path.name, value)
             assert target.is_file(), (path.name, "missing local asset", value)
     board = (OUT / "board.html").read_text()
-    source = (ROOT / "bin/tmux-agents-board-serve.py").read_text()
-    live = re.search(r"PAGE = r'''(.*?)'''", source, re.S).group(1)
+    live = (ROOT / "rust/crates/cli/assets/board.html").read_text()
     # The actual board is retained intact on either side of the injected stub.
     split = live.index("<script")
     assert board.startswith(live[:split]) and board.endswith(live[split:])

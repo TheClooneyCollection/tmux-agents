@@ -60,7 +60,7 @@ def mission(mid, branch, lines, worktree=None):
 
 def snapshot(**overrides):
     calls.write_text('')
-    result = subprocess.run(['python3','-S',str(here / 'bin/tmux_agents_board.py')],
+    result = subprocess.run([os.environ['TMUX_AGENTS_RS'], 'board'],
                             cwd=repo, env=dict(env, **overrides), text=True, capture_output=True, check=True)
     assert not result.stderr, result.stderr
     missions = json.loads(result.stdout)['projects'][0]['missions']

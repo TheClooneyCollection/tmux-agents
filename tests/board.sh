@@ -3,10 +3,7 @@
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
 . "$here/tests/helpers/environment.sh"
-# The Rust leg renders with the binary; the bash leg has no build, so the module.
-if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then TEST_BOARD_RENDER="$TMUX_AGENTS_RS"$'\tboard'
-else TEST_BOARD_RENDER=python3$'\t-S\t'"$here/bin/tmux_agents_board.py"; fi
-export TEST_BOARD_RENDER
+export TEST_BOARD_RENDER="$TMUX_AGENTS_RS"$'\tboard'
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-board.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/state/tmux-agents/test/sessions" "$tmp/state/tmux-agents/missions/project"

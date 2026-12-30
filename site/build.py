@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Build the bilingual static landing page and sample-data board, offline."""
 import json
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -289,8 +288,7 @@ EXTRA_CSS = "<style>body{overflow-x:hidden}</style>"
 
 
 def board_page():
-    src = (REPO / "bin" / "tmux-agents-board-serve.py").read_text()
-    page = re.search(r"PAGE = r'''(.*?)'''", src, re.S).group(1)
+    page = (REPO / "rust/crates/cli/assets/board.html").read_text()
     stub = STUB % json.dumps(DATA, separators=(",", ":"))
     i = page.index("<script")
     return page[:i] + EXTRA_CSS + stub + page[i:]

@@ -85,7 +85,7 @@ ln -s "$B/tmux-request-state" "$tmp/home/bin/tmux-request-state"
 HOME="$tmp/home" BIN_DIR="$tmp/home/bin" TMUX_AGENTS_CODEX_HOMES='' /bin/bash "$here/install.sh" --home "$tmp/home" >"$tmp/install.log" </dev/null
 check 'sandbox installer leaves connected server alone' test -z "$(tmux show -sqv @tmux_agents_state_version)"
 check 'sandbox installer preserves ledger' test -e "$ledger"
-check 'installer links turn helpers' test -f "$tmp/home/bin/turn-state.sh"
+check 'installer links the binary' test "$tmp/home/bin/tmux-agents-rs" -ef "$TMUX_AGENTS_RS"
 check 'installer removes retired command link' test ! -L "$tmp/home/bin/tmux-request-state"
 # Outside tmux, route the default-server probe to this private server using a
 # wrapper. No command here can fall back to the user's real default server.

@@ -101,26 +101,23 @@ SHARD=3/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/empty" > "$tmp/out" 2> "$tm
 grep -q '0 passed; 0 failed' "$tmp/out"
 if SHARD=0/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/fallback" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
 grep -q '4 passed; 1 failed' "$tmp/out"
-# Rust-leg rows shard only the marker-selected suites; bash ignores them.
+# Rust-leg rows shard every suite on the Rust table; bash ignores them.
 printf '#!/bin/bash\necho a\n' > "$tmp/runner/tests/a.sh"
 printf '0 a.sh\n0 b.sh\nrust 2 a.sh\nrust 1 b.sh\n' > "$tmp/runner/ci/shards.txt"
-mkdir -p "$tmp/runner/rust/ported"
-printf 'a.sh\nb.sh\n' > "$tmp/runner/rust/ported/unit"
 SHARD=0/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/bash-rows" > "$tmp/out" 2> "$tmp/err"
 grep -q '^PASS a.sh' "$tmp/bash-rows/summary.txt"
 grep -q '^PASS b.sh' "$tmp/bash-rows/summary.txt"
-# The stub suites never trace the unit, so each Rust run fails; only the selection matters.
 rust_runs() {
-  env -u TMUX_AGENTS_IMPL -u TMUX_AGENTS_RUST SHARD="$1" /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/rust-${1%/*}" 2> "$tmp/err" |
+  env -u TMUX_AGENTS_IMPL SHARD="$1" /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/rust-${1%/*}" 2> "$tmp/err" |
     sed -n 's/^RUN  //p' | tr '\n' ' '
 }
 [ "$(rust_runs 1/4)" = 'b.sh ' ]
 [ "$(rust_runs 2/4)" = 'a.sh ' ]
 [ "$(rust_runs 3/4)" = '' ]
-printf 'c.sh\n' >> "$tmp/runner/rust/ported/unit"
-[ "$(rust_runs 0/4)" = 'c.sh ' ]
+[ "$(rust_runs 0/4)" = 'c.sh d.sh unlisted.sh ' ]
 grep -q 'WARNING: unlisted Rust-leg suite c.sh; running in shard 0' "$tmp/err"
-rm -r "$tmp/runner/rust"
+printf 'rust 3 d.sh\n' >> "$tmp/runner/ci/shards.txt"
+rm "$tmp/runner/tests/d.sh"
 TMUX_AGENTS_IMPL=rust SHARD=3/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/rust-none" > "$tmp/out"
 grep -q '0 passed; 0 failed' "$tmp/out"
 # Ensure the committed map covers every real suite once and matches the matrix.

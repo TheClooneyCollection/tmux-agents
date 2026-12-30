@@ -135,9 +135,9 @@ fn wrapped(from: &str, ids: bool, me: bool) -> Result<()> {
 fn wrapper_peers(args: &[&str]) -> Result<String> {
     let mut argv = vec!["wrapper-peers"];
     argv.extend_from_slice(args);
-    let native = native::core(&argv);
-    crate::trace::record("core.wrapper-peers", native.is_some());
-    native.unwrap_or(Err(())).map_err(|()| Error::Fail)
+    native::core(&argv)
+        .unwrap_or(Err(()))
+        .map_err(|()| Error::Fail)
 }
 fn flag(b: bool) -> &'static str {
     if b {

@@ -67,8 +67,6 @@ pub fn run(args: &[OsString]) -> Outcome {
 }
 
 /// The list rows and the status the list step ended with, as pipefail sees it.
-/// Only `list-build` is traced: the standalone `list` and `render` units are
-/// proved by their own legs, not by this fused path.
 fn build(args: &[OsString]) -> (Vec<u8>, ExitCode) {
     match list::build(args, &mut git::root) {
         Ok(rows) => (rows, ExitCode::SUCCESS),

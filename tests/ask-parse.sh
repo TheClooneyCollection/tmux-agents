@@ -3,7 +3,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/tests/helpers/environment.sh"
-. "$here/bin/impl.sh"
+agents_module() { "$TMUX_AGENTS_RS" "$@"; }
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/ask-parse.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 export TMUX_ASK_MCP_ID=m0123456789ab

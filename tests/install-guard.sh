@@ -14,6 +14,9 @@ printf 'keep me\n' > "$tmp/outside/codex/sentinel"
 ln -s missing "$tmp/outside/extra/existing-link"
 cp -R "$here/bin" "$here/skills" "$here/integrations" "$tmp/copy/"
 cp "$here/install.sh" "$tmp/copy/"
+# Every command links the binary, so the copy carries a build of its own.
+mkdir -p "$tmp/copy/rust/target/release"
+cp "$here/rust/target/release/tmux-agents-rs" "$tmp/copy/rust/target/release/"
 real_tmux="$(command -v tmux)"
 printf '#!/bin/sh\nprintf "unexpected tmux call\\n" >> "%s"\nexit 1\n' "$tmp/tmux-calls" > "$tmp/stubs/tmux"
 chmod +x "$tmp/stubs/tmux"
@@ -96,7 +99,7 @@ mkdir "$tmp/repo/copy"
 tar -xf "$tmp/copy.tar" -C "$tmp/repo/copy"
 env -i PATH="$tmp/stubs:$PATH" HOME="$tmp/home" TMUX_AGENTS_CODEX_HOMES='' \
   /bin/bash "$tmp/repo/copy/install.sh" > "$tmp/output" 2>&1
-check 'tarball under outer repository installs normally' test "$tmp/home/.local/bin/tmux-ask" -ef "$tmp/repo/copy/bin/tmux-ask"
+check 'tarball under outer repository installs normally' test "$tmp/home/.local/bin/tmux-ask" -ef "$tmp/repo/copy/rust/target/release/tmux-agents-rs"
 git -C "$tmp/repo" worktree add -q -b fixture "$tmp/worktree"
 cp -R "$tmp/copy/". "$tmp/worktree/"
 if env -i PATH="$tmp/stubs:$PATH" HOME="$tmp/home" CODEX_HOME="$tmp/outside/codex" \
@@ -107,7 +110,7 @@ check 'worktree refusal names reason' contains "$tmp/output" 'linked git worktre
 check 'worktree refusal names sandbox alternative' contains "$tmp/output" '--home DIR'
 env -i PATH="$tmp/stubs:$PATH" HOME="$tmp/home" TMUX_AGENTS_CODEX_HOMES='' \
   /bin/bash "$tmp/worktree/install.sh" --home "$tmp/home" > "$tmp/output" 2>&1
-check 'worktree sandbox install succeeds' test "$tmp/home/.local/bin/tmux-ask" -ef "$tmp/worktree/bin/tmux-ask"
+check 'worktree sandbox install succeeds' test "$tmp/home/.local/bin/tmux-ask" -ef "$tmp/worktree/rust/target/release/tmux-agents-rs"
 mkdir -p "$tmp/forced-codex"
 env -i PATH="$tmp/stubs:$PATH" HOME="$tmp/home" CODEX_HOME="$tmp/forced-codex" \
   TMUX_AGENTS_CODEX_HOMES='' /bin/bash "$tmp/worktree/install.sh" --force > "$tmp/output" 2>&1
@@ -117,9 +120,10 @@ check 'force bypasses worktree and outside-home guards' test -L "$tmp/forced-cod
 git -C "$tmp/repo" tag v9.9.8
 env -i PATH="$tmp/stubs:$PATH" HOME="$tmp/home" TMUX_AGENTS_CODEX_HOMES='' TMUX_AGENTS_RELEASE_URL="file://$tmp/none" \
   /bin/bash "$tmp/repo/copy/install.sh" --dry-run > "$tmp/output" 2>&1
-check 'nested copy ignores outer tag' test -z "$(grep -F tmux-agents-rs "$tmp/output")"
+check 'nested copy ignores outer tag' test -z "$(grep -F 'would: download' "$tmp/output")"
 git init -q "$tmp/release-clone"
 cp -R "$tmp/copy/". "$tmp/release-clone/"
+rm -rf "$tmp/release-clone/rust"
 git -C "$tmp/release-clone" add -A
 git -C "$tmp/release-clone" -c user.name=Test -c user.email=test@example.com commit -qm release
 git -C "$tmp/release-clone" tag v9.9.9

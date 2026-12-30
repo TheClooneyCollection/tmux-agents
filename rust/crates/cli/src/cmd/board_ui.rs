@@ -204,7 +204,6 @@ fn config() -> io::Result<Config> {
 fn execute(board: Board) -> io::Result<u8> {
     if board.interval == 0 {
         if let Some(port) = board.port {
-            crate::trace::record("board-ui", true);
             return Err(module("board-serve").arg(port).exec());
         }
     }

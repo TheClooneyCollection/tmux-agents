@@ -5,9 +5,8 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-mission-composite.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/project"
-cp "$here/bin/tmux-agents-mission" "$here/bin/impl.sh" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$tmp/bin/"
+cp "$here/bin/tmux-agents-mission" "$tmp/bin/"; ln -s "$here/bin/tmux-agents-rs" "$tmp/bin/"
 # The Rust leg runs the binary; only the bash leg needs the Python modules.
-[ "${TMUX_AGENTS_IMPL:-}" = rust ] || cp "$here/bin/tmux_agents_core.py" "$here/bin/tmux_agents_mission.py" "$tmp/bin/"
 cat > "$tmp/bin/tmux-ask" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail

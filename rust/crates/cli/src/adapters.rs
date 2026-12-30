@@ -124,7 +124,7 @@ fn registry(action: &str, args: &[&OsStr]) -> Status {
     argv.extend(args.iter().map(|a| a.to_os_string()));
     // SAFETY: umask has no preconditions; the old mask is put back below.
     let mask = unsafe { libc::umask(0o077) };
-    let done = crate::trace::call("core", || cmd::core::run(&argv));
+    let done = cmd::core::run(&argv);
     // SAFETY: as above.
     unsafe { libc::umask(mask) };
     done.ok_or(1).and_then(status)
@@ -175,7 +175,7 @@ fn quiet<T>(f: impl FnOnce() -> T) -> T {
 /// exit status. The unit never declines; `None` counts as status 1.
 pub fn work(args: &[&OsStr]) -> Status {
     let argv: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
-    match crate::trace::call("work", || cmd::work::run(&argv)) {
+    match cmd::work::run(&argv) {
         Some(code) if code == ExitCode::SUCCESS => Ok(()),
         Some(code) => Err(exit_code(code)),
         None => Err(1),

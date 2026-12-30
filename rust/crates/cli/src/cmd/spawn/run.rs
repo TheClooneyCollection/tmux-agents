@@ -132,7 +132,6 @@ fn top_level_homes() -> OsString {
 /// `tmux-spawn --run ...`; `Err` and `Ok` are both the exit status.
 pub fn run(tmux: &Tmux, args: &[OsString]) -> Result<(), Fail> {
     let mut sh = Shell::new();
-    std::env::remove_var("TMUX_AGENTS_RUST_SCRIPT");
     let homes = top_level_homes();
     let snapshot = env::snapshot();
     let run = Run::parse(args);
