@@ -23,9 +23,6 @@ dependencies = [
 [[package]]
 name = "ta-core"
 version = "0.1.0"
-dependencies = [
- "libc",
-]
 
 [[package]]
 name = "ta-mcp"
@@ -34,7 +31,6 @@ dependencies = [
  "libc",
  "ta-core",
  "ta-store",
- "ta-tmux",
 ]
 
 [[package]]
@@ -52,7 +48,6 @@ dependencies = [
  "libc",
  "ta-core",
  "ta-store",
- "ta-tmux",
 ]
 
 [[package]]
