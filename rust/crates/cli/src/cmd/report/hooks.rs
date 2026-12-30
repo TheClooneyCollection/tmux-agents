@@ -88,20 +88,7 @@ fn target(o: &Options, n: turn::Notify) -> Result<Option<(String, &'static str, 
         }
         let known = get(&pane, "codex_thread")?;
         let recorded = lib(r#"record_get "$1" id"#, &[o.agent])?;
-        if known != thread || recorded != thread {
-            let previous = if !known.is_empty() && known != thread {
-                known
-            } else {
-                recorded
-            };
-            if !previous.is_empty() && previous != thread {
-                rebound = "rebound"
-            }
-            suffix = format!(
-                " rebound from {}",
-                if previous.is_empty() { "-" } else { &previous }
-            );
-        }
+        (rebound, suffix) = binding_change(&thread, &known, &recorded);
         bind(&pane, &thread)?;
     }
     log_notify(&thread, &to, &n.last_words, &suffix);
@@ -232,4 +219,52 @@ pub(super) fn end(p: &str, o: &Options, rebound: &str, user_input: bool) -> Resu
         &[p, o.json, rebound],
     )
     .map(drop)
+}
+
+fn binding_change(thread: &str, known: &str, recorded: &str) -> (&'static str, String) {
+    if known == thread && recorded == thread {
+        return ("", String::new());
+    }
+    let previous = if !known.is_empty() && known != thread {
+        known
+    } else {
+        recorded
+    };
+    let rebound = if !previous.is_empty() && previous != thread {
+        "rebound"
+    } else {
+        ""
+    };
+    let source = if previous.is_empty() { "-" } else { previous };
+    (rebound, format!(" rebound from {source}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_bindings_are_logged_without_marking_a_thread_switch() {
+        assert_eq!(binding_change("t", "t", "t"), ("", String::new()));
+        for (pane, record, source) in [("", "", "-"), ("t", "", "-"), ("", "t", "t")] {
+            assert_eq!(
+                binding_change("t", pane, record),
+                ("", format!(" rebound from {source}"))
+            );
+        }
+    }
+
+    #[test]
+    fn stale_pane_takes_priority_over_stale_record() {
+        for (pane, record, source) in [
+            ("old", "older", "old"),
+            ("t", "old", "old"),
+            ("", "old", "old"),
+        ] {
+            assert_eq!(
+                binding_change("t", pane, record),
+                ("rebound", format!(" rebound from {source}"))
+            );
+        }
+    }
 }

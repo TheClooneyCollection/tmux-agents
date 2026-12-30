@@ -114,17 +114,20 @@ impl Screen {
     }
 
     fn paint(&mut self, full: bool) -> io::Result<()> {
-        let mut out = io::stdout().lock();
-        let glyph = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][self.spin];
+        Self::paint_to(&mut io::stdout().lock(), &self.frame, &mut self.spin, full)
+    }
+
+    fn paint_to(out: &mut impl Write, frame: &str, spin: &mut usize, full: bool) -> io::Result<()> {
+        let glyph = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][*spin];
         write!(out, "\x1b[H")?;
         if full {
             write!(out, "\x1b[2J\x1b[3J")?;
         }
-        for line in self.frame.split('\n') {
+        for line in frame.split('\n') {
             check()?;
             writeln!(out, "{}\x1b[K", line.replace('\x01', glyph))?;
         }
-        self.spin = (self.spin + 1) % 10;
+        *spin = (*spin + 1) % 10;
         if full {
             write!(out, "\x1b[J")?;
         }
@@ -197,11 +200,8 @@ impl Screen {
             let size = output(Command::new("stty").arg("size").stdin(Stdio::inherit()))
                 .unwrap_or_default();
             let (rows, cols) = size.split_once(' ').unwrap_or_default();
-            let columns = if cols.parse::<usize>().unwrap_or(0) > 1 {
-                cols
-            } else {
-                ""
-            };
+            let wide = cols.parse::<usize>().unwrap_or(0) > 1;
+            let columns = if wide { cols } else { "" };
             self.animate &= previous == size;
             let fresh = self.refresh(&mut b, c, columns, delay)?;
             let height = rows.parse().unwrap_or(0usize);
@@ -209,8 +209,7 @@ impl Screen {
             if !fresh {
                 continue;
             }
-            self.animate =
-                c.color && self.frame.contains('\x01') && self.frame.split('\n').count() < height;
+            self.animate = can_animate(&self.frame, c.color, height);
             if !self.animate {
                 b.key(
                     c,
@@ -295,11 +294,78 @@ pub(super) fn run(board: Board, c: &Config) -> io::Result<u8> {
     let result = screen.watch(board, c);
     let sig = SIGNAL.load(Ordering::Relaxed);
     drop(screen);
+    finish(result, sig)
+}
+
+fn can_animate(frame: &str, color: bool, height: usize) -> bool {
+    color && frame.contains('\x01') && frame.split('\n').count() < height
+}
+
+fn finish(result: io::Result<()>, sig: i32) -> io::Result<u8> {
     if sig != 0 {
         return Ok(128 + sig as u8);
     }
     match result {
         Err(e) if e.kind() == io::ErrorKind::ConnectionAborted => Ok(0),
         other => other.map(|_| 0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tick_repaints_all_markers_without_clearing_scrollback() {
+        let mut out = Vec::new();
+        let mut spin = 9;
+        let frame = "\x01 work\n\x01 more";
+        Screen::paint_to(&mut out, frame, &mut spin, true).unwrap();
+        assert_eq!(
+            out,
+            "\x1b[H\x1b[2J\x1b[3J⠏ work\x1b[K\n⠏ more\x1b[K\n\x1b[J".as_bytes()
+        );
+        out.clear();
+        Screen::paint_to(&mut out, frame, &mut spin, false).unwrap();
+        assert_eq!(out, "\x1b[H⠋ work\x1b[K\n⠋ more\x1b[K\n".as_bytes());
+    }
+
+    #[test]
+    fn animation_needs_color_a_marker_and_space_below_the_footer() {
+        let frame = "\x01 work\nhint\ncontinued";
+        assert!(can_animate(frame, true, 4));
+        assert!(!can_animate(frame, true, 3));
+        assert!(!can_animate(frame, true, 2));
+        assert!(!can_animate(frame, false, 4));
+        assert!(!can_animate("idle", true, 4));
+    }
+
+    #[test]
+    fn failed_row_write_preserves_spin_and_quit_signal_takes_priority() {
+        let mut spin = 0;
+        for sig in [0, libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            // Only the cursor-home escape fits.
+            let mut buf = [0; 3];
+            let result = Screen::paint_to(&mut &mut buf[..], "\x01 work", &mut spin, false);
+            assert_eq!(buf, *b"\x1b[H");
+            assert_eq!(spin, 0);
+            if sig == 0 {
+                assert_eq!(
+                    finish(result, sig).unwrap_err().kind(),
+                    io::ErrorKind::WriteZero
+                );
+            } else {
+                assert_eq!(finish(result, sig).unwrap(), 128 + sig as u8);
+            }
+        }
+        let mut out = Vec::new();
+        Screen::paint_to(&mut out, "\x01 work", &mut spin, false).unwrap();
+        assert_eq!(out, "\x1b[H⠋ work\x1b[K\n".as_bytes());
+        assert_eq!(
+            finish(Err(io::ErrorKind::Interrupted.into()), 0)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Interrupted
+        );
     }
 }

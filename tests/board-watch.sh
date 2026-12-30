@@ -4,8 +4,12 @@
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
 . "$here/tests/helpers/environment.sh"
-# This fixture replaces the board module to exercise the watch shell alone.
-export TMUX_AGENTS_RUST=none
+# Keep the board data module on the Python stub in both legs.
+if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
+  export TMUX_AGENTS_RUST="board-ui render"
+else
+  export TMUX_AGENTS_RUST=none
+fi
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-board-watch.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
@@ -276,7 +280,8 @@ def interrupted_write(sig, message):
         fcntl.ioctl(0, termios.TIOCSCTTY, 0)
     process = subprocess.Popen([board, '--watch', '1'], stdin=slave, stdout=slave,
                                stderr=subprocess.PIPE, preexec_fn=terminal,
-                               env=dict(base, BASH_ENV=str(printf_env),
+                               # BASH_ENV intercepts only Bash printf. Rust injects write failures in watch.rs.
+                               env=dict(base, TMUX_AGENTS_RUST='none', BASH_ENV=str(printf_env),
                                         TEST_WRITE_SIGNAL=sig, TEST_WRITE_ERROR=message))
     os.close(slave)
     output = b''
