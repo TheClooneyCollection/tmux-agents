@@ -70,15 +70,15 @@ static PENDING: AtomicI32 = AtomicI32::new(0);
 extern "C" fn remember(sig: i32) {
     PENDING.store(sig, Ordering::SeqCst)
 }
-fn check_signal() -> Result<()> {
-    match PENDING.swap(0, Ordering::SeqCst) {
+fn check_signal(flag: &AtomicI32) -> Result<()> {
+    match flag.swap(0, Ordering::SeqCst) {
         0 => Ok(()),
         sig => Err(Error::Exit(128 + sig as u8)),
     }
 }
-fn dispatch(action: impl FnOnce() -> io::Result<bool>) -> Result<bool> {
+fn dispatch(flag: &AtomicI32, action: impl FnOnce() -> io::Result<bool>) -> Result<bool> {
     let result = action();
-    check_signal()?;
+    check_signal(flag)?;
     Ok(result?)
 }
 /// `--from`, else the name of the calling pane.
@@ -121,7 +121,7 @@ fn task(words: &[String]) -> Result<()> {
 /// Saves the change under the writer lock; `None` once `add` has printed the new mission.
 fn save(dir: &Path, a: &mut cli::Args, author: &str) -> Result<Option<(String, String)>> {
     let _guard = store::writer(dir)?;
-    check_signal()?;
+    check_signal(&PENDING)?;
     if a.command == "add" {
         println!("{}", store::create(dir, author, a, &now()?)?);
         return Ok(None);
@@ -148,14 +148,14 @@ fn save(dir: &Path, a: &mut cli::Args, author: &str) -> Result<Option<(String, S
     ))
 }
 fn notify(a: &cli::Args, author: &str, text: &str) -> Result<()> {
-    check_signal()?;
+    check_signal(&PENDING)?;
     let mode = if a.has("--notice") {
         "--notice"
     } else {
         "--note"
     };
     let peer = a.get("--notify");
-    if !dispatch(|| {
+    if !dispatch(&PENDING, || {
         Command::new(bin_dir().join("tmux-ask"))
             .args(["--from", author, mode, peer, text])
             .env("TMUX_ASK_SKIP_AUTO_LOG", "1")
@@ -193,7 +193,7 @@ fn execute(words: &[String]) -> Result<()> {
         return Ok(());
     }
     if a.command == "send" {
-        return dispatch::send(dir, &a, &author, &text);
+        return dispatch::send(dir, &PENDING, &a, &author, &text);
     }
     let Some((old, new)) = save(dir, &mut a, &author)? else {
         return Ok(());
@@ -233,7 +233,7 @@ fn module(args: &[OsString]) -> Result<()> {
                     .map(|s| record::decode(s.as_encoded_bytes()))
                     .collect::<Vec<_>>(),
             );
-            check_signal()?;
+            check_signal(&PENDING)?;
             result?;
         }
         _ => {}
@@ -272,11 +272,12 @@ pub fn run(args: &[OsString]) -> Outcome {
 
 // Send can continue after a failed helper launch, unlike a notification.
 pub fn deliver(
+    flag: &AtomicI32,
     name: &str,
     action: impl FnOnce() -> io::Result<bool>,
     mut stderr: impl Write,
 ) -> Result<bool> {
-    match dispatch(action) {
+    match dispatch(flag, action) {
         Err(Error::Message(message)) => {
             writeln!(stderr, "tmux-agents-mission: {name}: {message}")?;
             Ok(false)
@@ -292,6 +293,7 @@ mod tests {
     fn delivery_reports_launch_error() {
         let mut stderr = Vec::new();
         assert!(!deliver(
+            &AtomicI32::new(0),
             "tmux-ask",
             || Err(io::Error::new(io::ErrorKind::NotFound, "missing helper")),
             &mut stderr
@@ -301,12 +303,14 @@ mod tests {
     }
     #[test]
     fn signal_waits_for_dispatch() {
+        let flag = AtomicI32::new(0);
         for sig in [libc::SIGINT, libc::SIGTERM] {
             let mut completed = false;
             let result = deliver(
+                &flag,
                 "stub",
                 || {
-                    remember(sig);
+                    flag.store(sig, Ordering::SeqCst);
                     completed = true;
                     Ok(true)
                 },

@@ -7,6 +7,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::AtomicI32,
 };
 use ta_core::mission::{
     cli::{self, Args, Error, Result},
@@ -23,7 +24,7 @@ pub fn text(a: &Args) -> Result<String> {
     let terminal = || unsafe { libc::isatty(0) } == 1;
     send::text(a.args.get(1).copied(), terminal, read_stdin)
 }
-pub fn send(dir: &Path, a: &Args, author: &str, body: &str) -> Result<()> {
+pub fn send(dir: &Path, signal: &AtomicI32, a: &Args, author: &str, body: &str) -> Result<()> {
     let request = send::Request {
         mid: a.args[0],
         author,
@@ -32,7 +33,7 @@ pub fn send(dir: &Path, a: &Args, author: &str, body: &str) -> Result<()> {
         explicit: a.get("--base"),
         landing: a.has("--landing"),
     };
-    send::send(&mut Dispatch(dir), &request)
+    send::send(&mut Dispatch { dir, signal }, &request)
 }
 pub fn branch(name: &str) -> bool {
     Command::new("git")
@@ -70,19 +71,23 @@ fn os(text: &str) -> OsString {
     use std::os::unix::ffi::OsStringExt;
     OsString::from_vec(record::encode(text))
 }
-/// Send's files, locks and child commands for one mission directory.
-struct Dispatch<'a>(&'a Path);
+/// Send's files, locks and child commands for one mission directory;
+/// `signal` is the deferred-signal flag checked before locking and launching.
+struct Dispatch<'a> {
+    dir: &'a Path,
+    signal: &'a AtomicI32,
+}
 impl send::Io for Dispatch<'_> {
     type Guard = ta_store::lock::DirectoryLock;
     fn writer(&mut self) -> Result<Self::Guard> {
-        check_signal()?;
-        store::writer(self.0)
+        check_signal(self.signal)?;
+        store::writer(self.dir)
     }
     fn send_guard(&mut self, mid: &str) -> Result<Self::Guard> {
-        store::send_guard(self.0, mid)
+        store::send_guard(self.dir, mid)
     }
     fn existing(&mut self, mid: &str) -> Result<PathBuf> {
-        store::existing(self.0, mid)
+        store::existing(self.dir, mid)
     }
     fn is_file(&mut self, path: &Path) -> bool {
         path.is_file()
@@ -126,7 +131,7 @@ impl send::Io for Dispatch<'_> {
         now()
     }
     fn allocate(&mut self, root: &str) -> Result<String> {
-        store::allocate(self.0, root)
+        store::allocate(self.dir, root)
     }
     fn create(&mut self, path: &Path, edits: &record::Edits, docs: &[String]) -> Result<()> {
         use ta_store::{atomic, board_git};
@@ -175,8 +180,9 @@ impl send::Io for Dispatch<'_> {
         .map(|_| ())
     }
     fn run(&mut self, args: &[&str]) -> Result<bool> {
-        check_signal()?;
+        check_signal(self.signal)?;
         deliver(
+            self.signal,
             args[0],
             || {
                 Command::new(args[0])
