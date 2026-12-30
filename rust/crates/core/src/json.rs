@@ -123,47 +123,63 @@ impl Parser<'_> {
             return Some(Value::Bool(false));
         }
         if self.take("[") {
-            let mut items = Vec::new();
-            self.space();
-            if !self.take("]") {
-                loop {
-                    items.push(self.value(next)?);
-                    self.space();
-                    if self.take("]") {
-                        break;
-                    }
-                    self.take(",").then_some(())?;
-                }
-            }
-            return Some(Value::Array(items));
+            return self.array(next);
         }
         if self.take("{") {
-            let mut fields: Vec<(String, Value)> = Vec::new();
-            self.space();
-            if !self.take("}") {
-                loop {
-                    self.space();
-                    let key = self.string()?;
-                    self.space();
-                    self.take(":").then_some(())?;
-                    let value = self.value(next)?;
-                    if let Some(entry) = fields.iter_mut().find(|entry| entry.0 == key) {
-                        entry.1 = value;
-                    } else {
-                        fields.push((key, value));
-                    }
-                    self.space();
-                    if self.take("}") {
-                        break;
-                    }
-                    self.take(",").then_some(())?;
-                }
-            }
-            return Some(Value::Object(fields));
+            return self.object(next);
         }
         if self.0.starts_with('"') {
             return self.string().map(Value::String);
         }
+        self.number()
+    }
+
+    /// The rest of an array after its `[`.
+    fn array(&mut self, next: usize) -> Option<Value> {
+        let mut items = Vec::new();
+        self.space();
+        if !self.take("]") {
+            loop {
+                items.push(self.value(next)?);
+                self.space();
+                if self.take("]") {
+                    break;
+                }
+                self.take(",").then_some(())?;
+            }
+        }
+        Some(Value::Array(items))
+    }
+
+    /// The rest of an object after its `{`. A repeated key keeps its first
+    /// position and its last value.
+    fn object(&mut self, next: usize) -> Option<Value> {
+        let mut fields: Vec<(String, Value)> = Vec::new();
+        self.space();
+        if !self.take("}") {
+            loop {
+                self.space();
+                let key = self.string()?;
+                self.space();
+                self.take(":").then_some(())?;
+                let value = self.value(next)?;
+                if let Some(entry) = fields.iter_mut().find(|entry| entry.0 == key) {
+                    entry.1 = value;
+                } else {
+                    fields.push((key, value));
+                }
+                self.space();
+                if self.take("}") {
+                    break;
+                }
+                self.take(",").then_some(())?;
+            }
+        }
+        Some(Value::Object(fields))
+    }
+
+    /// A JSON number, kept as its source text.
+    fn number(&mut self) -> Option<Value> {
         let start = self.0;
         self.take("-");
         if !self.take("0") {

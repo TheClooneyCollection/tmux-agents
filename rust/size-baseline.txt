@@ -2,7 +2,6 @@
 # kind	path	name	lines
 fn	crates/cli/src/cmd/mission.rs	execute	100
 fn	crates/core/src/config/chain.rs	parse	107
-fn	crates/core/src/json.rs	value	68
 fn	crates/core/src/list/width.rs	charwidth	67
 fn	crates/core/src/message.rs	parse_ask	100
 fn	crates/core/src/mission/cli.rs	parse	133
