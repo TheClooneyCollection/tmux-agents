@@ -50,6 +50,7 @@ units! {
     "dismiss" => dismiss, Script("tmux-dismiss");
     "open" => open, Script("tmux-agents-open");
     "notes" => notes, Script("tmux-notes");
+    "notes-digest" => notes_digest, Script("tmux-agents-notes-digest.sh");
     "report" => report, Script("tmux-agent-report");
     "ask" => ask, Script("tmux-ask");
     "spawn" => spawn, Script("tmux-spawn");

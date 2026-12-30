@@ -20,6 +20,7 @@ pub mod main_sequence;
 pub mod mcp;
 pub mod mission;
 pub mod notes;
+pub mod notes_digest;
 pub mod open;
 pub mod peek;
 pub mod peers;
