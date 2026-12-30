@@ -162,7 +162,12 @@ impl<H: Host> Panes<'_, H> {
         if self.find_pane(name).is_empty() {
             for closed in self.closed_names(pane).split_whitespace() {
                 if self.host.name_by_id(closed) == name {
-                    return die(format!("'{name}' was closed by the user. Don't reopen it on your own; if the user asks for it back, tmux-spawn --resume {name} brings it back with its conversation. Otherwise, if you still need it, spawn a new sub agent and pass along any report paths it gave you."));
+                    return die(format!(
+                        "'{name}' was closed by the user. Don't reopen it on your own; \
+                         if the user asks for it back, tmux-spawn --resume {name} brings it back \
+                         with its conversation. Otherwise, if you still need it, spawn a new \
+                         sub agent and pass along any report paths it gave you."
+                    ));
                 }
             }
         }

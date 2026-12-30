@@ -32,7 +32,10 @@ pub fn separator_warning(a: &Args) -> Option<&'static str> {
         return None;
     };
     let old = a.agent_args_given && a.task.is_empty() && a.message_file.is_empty();
-    (old && !arg.as_bytes().starts_with(b"-") && has_space(arg)).then_some("tmux-spawn: warning: arguments after -- go to the agent; this looks like old task text. Supply task text separately as positional text, stdin or --message-file.")
+    (old && !arg.as_bytes().starts_with(b"-") && has_space(arg)).then_some(
+        "tmux-spawn: warning: arguments after -- go to the agent; this looks like old task text. \
+         Supply task text separately as positional text, stdin or --message-file.",
+    )
 }
 
 pub fn check_sub_exit(value: &OsStr) -> Result<(), String> {

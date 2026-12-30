@@ -269,7 +269,14 @@ pub fn show(path: &Path, count: usize, limit: &str) -> Result<Vec<u8>> {
 /// Dispatch holds this guard independently of the short project write lock.
 pub fn send_guard(dir: &Path, mid: &str) -> Result<lock::DirectoryLock> {
     let path = dir.join(format!(".send-{mid}.lock"));
-    lock::directory_lock(&path,false).map_err(|_|format!("mission send already in progress ({}); remove a stale lock only after verifying no writer remains",path.display()).into())
+    lock::directory_lock(&path, false).map_err(|_| {
+        format!(
+            "mission send already in progress ({}); \
+             remove a stale lock only after verifying no writer remains",
+            path.display()
+        )
+        .into()
+    })
 }
 
 #[cfg(test)]

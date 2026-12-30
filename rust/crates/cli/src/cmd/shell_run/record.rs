@@ -69,7 +69,12 @@ impl Record {
         origin: &str,
         cwd: &str,
     ) -> io::Result<()> {
-        let mut raw=format!("command_id={}\nname={name}\npane={pane}\nparent={parent}\nparent_name={label}\norigin_window={origin}\ndir={cwd}\ncommand=",self.id).into_bytes();
+        let mut raw = format!(
+            "command_id={}\nname={name}\npane={pane}\nparent={parent}\nparent_name={label}\n\
+             origin_window={origin}\ndir={cwd}\ncommand=",
+            self.id
+        )
+        .into_bytes();
         raw.extend(self.display.as_bytes());
         let created = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

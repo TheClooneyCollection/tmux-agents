@@ -25,7 +25,10 @@ struct Pane {
 fn candidates(scope: &[&str], project: bool) -> Result<Vec<Pane>> {
     let mut args = vec!["list-panes"];
     args.extend(scope);
-    args.extend(["-F","#{pane_id}\t#{pane_current_command}\t#{?@agent,#{@agent},-}\t#{session_name}\t#{pane_current_path}\t#{?@parent,1,0}\t#{?@shell,#{@shell},0}"]);
+    args.extend([
+        "-F",
+        "#{pane_id}\t#{pane_current_command}\t#{?@agent,#{@agent},-}\t#{session_name}\t#{pane_current_path}\t#{?@parent,1,0}\t#{?@shell,#{@shell},0}",
+    ]);
     let mut seen = HashSet::new();
     let mut panes = vec![];
     let raw = if project {
@@ -147,8 +150,18 @@ pub(super) fn resolve(me: &str, t: &str) -> Result<String> {
     }
     match panes.as_slice() {
         [p] => Ok(p.id.clone()),
-        [] if !q.is_empty() => fail(&format!("no {base} in {place}. See every window with: tmux-connect --from <you> --list")),
-        [] => fail(&format!("no '{t}' in this window. Other panes here:\n{here}\nFor another window: {base}@<project or window number>, or see every window with tmux-connect --from <you> --list")),
-        _ => fail(&format!("several panes in {place} match '{t}'; ask the user which, then pass its name or pane id:\n{}",describe(&panes)))
+        [] if !q.is_empty() => fail(&format!(
+            "no {base} in {place}. See every window with: tmux-connect --from <you> --list"
+        )),
+        [] => fail(&format!(
+            "no '{t}' in this window. Other panes here:\n{here}\nFor another window: \
+             {base}@<project or window number>, or see every window with \
+             tmux-connect --from <you> --list"
+        )),
+        _ => fail(&format!(
+            "several panes in {place} match '{t}'; ask the user which, \
+             then pass its name or pane id:\n{}",
+            describe(&panes)
+        )),
     }
 }

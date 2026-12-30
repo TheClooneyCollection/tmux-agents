@@ -124,7 +124,15 @@ impl<P: Panes> Server<P> {
                 || env::var("TMUX_AGENTS_ID").as_deref() != Ok(id)
                 || self.bound.as_ref().is_some_and(|b| b != id)
             {
-                return Err(ToolError::new("untrusted_pane","untrusted pane",&format!("Check [mcp_servers.tmux-agents] in the active Codex config.toml or Claude ID forwarding, then relaunch with tmux-agents start claude|codex in a fresh pane; {REGISTER_HINT}")));
+                return Err(ToolError::new(
+                    "untrusted_pane",
+                    "untrusted pane",
+                    &format!(
+                        "Check [mcp_servers.tmux-agents] in the active Codex config.toml or \
+                         Claude ID forwarding, then relaunch with tmux-agents start claude|codex \
+                         in a fresh pane; {REGISTER_HINT}"
+                    ),
+                ));
             }
             if current.is_none_or(|r| field(r, "name").is_empty()) {
                 return Err(ToolError::new(

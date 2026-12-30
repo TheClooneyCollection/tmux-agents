@@ -291,9 +291,11 @@ pub fn owns_terminal(stdin_tty: &[u8], pane_tty: &[u8]) -> bool {
     !pane_tty.is_empty() && stdin_tty == pane_tty
 }
 
+const ALREADY_NAMED: &str = "is already named and start is not running from its own terminal; quit the agent and run start from this pane's shell, or use a fresh pane";
+
 pub fn check_named(name: &str, own_tty: bool) -> Result<(), String> {
     if !name.is_empty() && !own_tty {
-        return Err(format!("pane '{name}' is already named and start is not running from its own terminal; quit the agent and run start from this pane's shell, or use a fresh pane"));
+        return Err(format!("pane '{name}' {ALREADY_NAMED}"));
     }
     Ok(())
 }
@@ -316,9 +318,12 @@ pub fn check_wrapper(
     Ok(())
 }
 
+const ROTATION_GUARD: &str = "#{==:#{@agent_id}:#{@codex_wrapper_id}:#{@agent}#{@tracked}#{@shell}#{@launch_hooks}#{@parent}#{@role}#{@state},";
+
 /// Pass this condition to tmux if-shell -F immediately before rotating the ID.
 pub fn rotation_guard(pane: &str, id: &str, owners: &str, record: bool) -> Option<String> {
-    (owners==pane && !record && valid_agent_id(id.as_bytes())).then(||format!("#{{==:#{{@agent_id}}:#{{@codex_wrapper_id}}:#{{@agent}}#{{@tracked}}#{{@shell}}#{{@launch_hooks}}#{{@parent}}#{{@role}}#{{@state}},{id}:{id}:}}"))
+    (owners == pane && !record && valid_agent_id(id.as_bytes()))
+        .then(|| format!("{ROTATION_GUARD}{id}:{id}:}}"))
 }
 
 #[cfg(test)]

@@ -3,6 +3,8 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::process::{Command, Output};
 
+const PERMISSION_DENIED: &str = "permission denied connecting to the tmux server; retry with stdin or one quoted argument, or use narrow escalation if the sandbox requires it";
+
 const INACTIVE: &str = "the tmux server socket is missing or inactive; check TMUX and start or reconnect to the intended server";
 
 #[derive(Debug)]
@@ -79,7 +81,7 @@ impl Tmux {
         let error = String::from_utf8_lossy(&output.stderr);
         let error = error.trim_end_matches('\n');
         if error.contains("Operation not permitted") || error.contains("Permission denied") {
-            return Err("permission denied connecting to the tmux server; retry with stdin or one quoted argument, or use narrow escalation if the sandbox requires it".into());
+            return Err(PERMISSION_DENIED.into());
         }
         if [
             "No such file or directory",

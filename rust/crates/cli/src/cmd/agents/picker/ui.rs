@@ -1,6 +1,13 @@
 use super::*;
 use std::os::unix::fs::OpenOptionsExt;
 const DEFAULTS: &str = "#{?client_name,#{client_name},-}\t#{?@tmux_agents_list_mode,#{@tmux_agents_list_mode},-}\t#{prefix}";
+const SELECT_ON_LOAD: &str = r#"load:transform:if [ -s "$TMUX_AGENTS_SELECT_FILE" ]; then read -r n < "$TMUX_AGENTS_SELECT_FILE"; printf 'pos(%s)+unbind(load)' "$n"; fi"#;
+const START: &str = r#"start:reload('$self' --initial-list)+execute-silent(mkdir -m 700 "$TMUX_AGENTS_PREVIEW_DIR" && { '$self' --preview-loop >/dev/null 2>&1 & printf '%s\n' "$!" >"$TMUX_AGENTS_PREVIEW_DIR/loop"; })"#;
+const PAUSE: &str = r#"f12:unbind(f11)+execute-silent(printf 1 > "$TMUX_AGENTS_PREVIEW_DIR/paused")+change-preview-window(right,55%,nofollow,~7)+unbind(f12)"#;
+const FOCUS: &str = r#"focus:execute-silent([ ! -d "$TMUX_AGENTS_PREVIEW_DIR" ] || : > "$TMUX_AGENTS_PREVIEW_DIR/paused")+rebind(f11,f12)+change-preview-window(right,55%,follow,~7)+refresh-preview"#;
+const FOLLOW: &str = r#"ctrl-f:execute-silent(: > "$TMUX_AGENTS_PREVIEW_DIR/paused")+rebind(f11,f12)+change-preview-window(right,55%,follow,~7)+preview-bottom+refresh-preview"#;
+const FOOTER: &str = "--footer=enter open · ^o jump (prefix+L back) · ^x dismiss\n^d clean done · ^a all/sub · ^t this/all windows · ^r refresh · prefix+d close\npreview: wheel/shift-alt arrows scroll · ^f follow";
+const PREVIEW: &str = r#"case {1} in command:*) '$self' --command-info {1} ;; closed:*) '$self' --closed-info {1} ;; *) '$self' --preview-info {1} ;; esac"#;
 
 #[derive(Default)]
 
@@ -112,7 +119,7 @@ fn choose(opt: &Picker, prefix: &str) -> Result<String> {
         cmd.env("TMUX_AGENTS_SELECT", opt.select)
             .env("TMUX_AGENTS_SELECT_FILE", &p);
         files.select = Some(p);
-        cmd.args(["--bind",r#"load:transform:if [ -s "$TMUX_AGENTS_SELECT_FILE" ]; then read -r n < "$TMUX_AGENTS_SELECT_FILE"; printf 'pos(%s)+unbind(load)' "$n"; fi"#]);
+        cmd.args(["--bind", SELECT_ON_LOAD]);
     }
     bindings(&mut cmd, prefix);
     match cmd.stdin(Stdio::null()).stderr(Stdio::inherit()).output() {
@@ -152,10 +159,10 @@ fn bindings(cmd: &mut Command, prefix: &str) {
             .arg(format!("d:transform:'{exe}' --prefix-d"));
     }
     cmd.args(["--with-shell", "bash -c", "--listen"]);
-    cmd.arg("--bind").arg(r#"start:reload('$self' --initial-list)+execute-silent(mkdir -m 700 "$TMUX_AGENTS_PREVIEW_DIR" && { '$self' --preview-loop >/dev/null 2>&1 & printf '%s\n' "$!" >"$TMUX_AGENTS_PREVIEW_DIR/loop"; })"#.replace("$self",&exe));
+    cmd.arg("--bind").arg(START.replace("$self", &exe));
     cmd.arg("--bind").arg(r#"f11:refresh-preview"#);
-    cmd.arg("--bind").arg(r#"f12:unbind(f11)+execute-silent(printf 1 > "$TMUX_AGENTS_PREVIEW_DIR/paused")+change-preview-window(right,55%,nofollow,~7)+unbind(f12)"#);
-    cmd.arg("--bind").arg(r#"focus:execute-silent([ ! -d "$TMUX_AGENTS_PREVIEW_DIR" ] || : > "$TMUX_AGENTS_PREVIEW_DIR/paused")+rebind(f11,f12)+change-preview-window(right,55%,follow,~7)+refresh-preview"#);
+    cmd.arg("--bind").arg(PAUSE);
+    cmd.arg("--bind").arg(FOCUS);
     cmd.arg("--bind")
         .arg(r#"shift-up:trigger(f12)+preview-up,shift-down:trigger(f12)+preview-down"#);
     cmd.arg("--bind").arg(
@@ -165,9 +172,9 @@ fn bindings(cmd: &mut Command, prefix: &str) {
     cmd.arg("--bind").arg(
         r#"shift-scroll-up:trigger(f12)+preview-up,shift-scroll-down:trigger(f12)+preview-down"#,
     );
-    cmd.arg("--bind").arg(r#"ctrl-f:execute-silent(: > "$TMUX_AGENTS_PREVIEW_DIR/paused")+rebind(f11,f12)+change-preview-window(right,55%,follow,~7)+preview-bottom+refresh-preview"#);
-    cmd.args(["--footer=enter open · ^o jump (prefix+L back) · ^x dismiss\n^d clean done · ^a all/sub · ^t this/all windows · ^r refresh · prefix+d close\npreview: wheel/shift-alt arrows scroll · ^f follow","--footer-border=rounded"]);
-    cmd.arg("--preview").arg(r#"case {1} in command:*) '$self' --command-info {1} ;; closed:*) '$self' --closed-info {1} ;; *) '$self' --preview-info {1} ;; esac"#.replace("$self",&exe));
+    cmd.arg("--bind").arg(FOLLOW);
+    cmd.args([FOOTER, "--footer-border=rounded"]);
+    cmd.arg("--preview").arg(PREVIEW.replace("$self", &exe));
     cmd.arg("--preview-window=right,55%,follow,~7");
     cmd.arg("--bind").arg(
         r#"ctrl-x:execute-silent('$self' --dismiss {1})+reload('$self' --list)"#

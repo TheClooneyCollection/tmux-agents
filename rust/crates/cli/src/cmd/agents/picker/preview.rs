@@ -87,7 +87,8 @@ fn header(line: &str) -> Result<()> {
 }
 
 pub(super) fn live(p: &str) -> Result<()> {
-    let projection = "V\t#{@agent}\t#{@started}\t#{@worked}\t#{@last_turn}\t#{@turns}\t#{@turn_start}\t#{@state}\t#{@perm_since}\t#{@msg_waiting_since}\t#{pane_dead}\t#{?@tracked,#{@tracked},0}\t#{@activity}";
+    let projection =
+        "V\t#{@agent}\t#{@started}\t#{@worked}\t#{@last_turn}\t#{@turns}\t#{@turn_start}\t#{@state}\t#{@perm_since}\t#{@msg_waiting_since}\t#{pane_dead}\t#{?@tracked,#{@tracked},0}\t#{@activity}";
     let line = tm(&["display-message", "-p", "-t", p, projection])?;
     header(&line)?;
     check(Command::new("tmux").args(["capture-pane", "-ep", "-J", "-t", p, "-S", "-300"]))

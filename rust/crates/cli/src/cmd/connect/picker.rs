@@ -242,7 +242,11 @@ impl Picker {
     }
 }
 fn numbered(scope: &str, p: &str) -> Result<String> {
-    let raw=panes(scope,p,"#{pane_id}\t#{?@agent,#{@agent},-}\t#{pane_current_command}\t#{b:pane_current_path}\t#{session_name}:#{window_index}.#{pane_index}\t#{?@shell,#{@shell},0}")?;
+    let raw = panes(
+        scope,
+        p,
+        "#{pane_id}\t#{?@agent,#{@agent},-}\t#{pane_current_command}\t#{b:pane_current_path}\t#{session_name}:#{window_index}.#{pane_index}\t#{?@shell,#{@shell},0}",
+    )?;
     let mut seen = HashSet::new();
     let mut ids = vec![];
     let mut text = "ID\tNAME\tCOMMAND\tDIR\tWHERE\n".to_owned();

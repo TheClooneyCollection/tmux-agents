@@ -57,7 +57,11 @@ pub fn helper_limit(tmux: &Tmux, sh: &Shell, a: &Args, c: &Caller, p: &Plan) {
     if helpers <= limit {
         return;
     }
-    let warning = format!("{mission}: helpers {helpers}/{limit} after spawning {}. Ask main to send follow-ups via mission send so a sub-mission takes over.", p.name);
+    let warning = format!(
+        "{mission}: helpers {helpers}/{limit} after spawning {}. \
+         Ask main to send follow-ups via mission send so a sub-mission takes over.",
+        p.name
+    );
     warn(&warning);
     let mut log = Command::new(sh.bin().join("tmux-agents"));
     log.args([
@@ -111,7 +115,14 @@ fn told(
 ) -> Result<(), Fail> {
     let (agent, name, owner) = (lossy(&ch.agent), &p.name, &c.owner_name);
     let label = if a.member { "member" } else { "sub agent" };
-    let mut msg = format!("I spawned {name} ({agent}) for you: it is your {label} now, connected to you (not to me), and it has no task yet. Introduce yourself to it (who you are, your role, how you'll work together), then send it its first task: tmux-ask --from {owner} {name}. It replies to you; close it with tmux-dismiss --from {owner} {name} when you're done with it. Spawn helpers with tmux-spawn --role <role>; never a bare agent name.").into_bytes();
+    let mut msg = format!(
+        "I spawned {name} ({agent}) for you: it is your {label} now, connected to you \
+         (not to me), and it has no task yet. Introduce yourself to it (who you are, your role, \
+         how you'll work together), then send it its first task: tmux-ask --from {owner} {name}. \
+         It replies to you; close it with tmux-dismiss --from {owner} {name} when you're done \
+         with it. Spawn helpers with tmux-spawn --role <role>; never a bare agent name."
+    )
+    .into_bytes();
     if !full {
         msg.extend_from_slice(b" Wait until it is at its prompt before sending; no skill or initial task was supplied.");
     }
@@ -127,8 +138,18 @@ fn told(
         ));
     }
     let line = match full {
-        true => format!("spawned {agent} ({}) as {name} for {owner}, {place}. Told {owner} to introduce itself and send the first task; {name} replies to {owner}, not to you. View: tmux-agents or prefix + a.\n", p.pane),
-        false => format!("spawned {agent} ({}) as {name} for {owner}, {place}; task was not sent to it. Told {owner} to send it with tmux-ask once the agent is at its prompt. View: tmux-agents or prefix + a.\n", p.pane),
+        true => format!(
+            "spawned {agent} ({}) as {name} for {owner}, {place}. Told {owner} to introduce \
+             itself and send the first task; {name} replies to {owner}, not to you. \
+             View: tmux-agents or prefix + a.\n",
+            p.pane
+        ),
+        false => format!(
+            "spawned {agent} ({}) as {name} for {owner}, {place}; task was not sent to it. \
+             Told {owner} to send it with tmux-ask once the agent is at its prompt. \
+             View: tmux-agents or prefix + a.\n",
+            p.pane
+        ),
     };
     out(line.as_bytes());
     Ok(())
@@ -168,11 +189,24 @@ pub fn report(
     }
     let (agent, name) = (lossy(&ch.agent), &p.name);
     let line = if full {
-        format!("spawned {agent} ({}) as {name}, {place}; it will reply via tmux-ask. View: tmux-agents or prefix + a.\n", p.pane)
+        format!(
+            "spawned {agent} ({}) as {name}, {place}; it will reply via tmux-ask. \
+             View: tmux-agents or prefix + a.\n",
+            p.pane
+        )
     } else if p.manual {
-        format!("spawned {agent} ({}) as {name}, {place}; task was not sent: send it with tmux-ask --from {} {name} once the agent is at its prompt. View: tmux-agents or prefix + a.\n", p.pane, c.me)
+        format!(
+            "spawned {agent} ({}) as {name}, {place}; task was not sent: send it with \
+             tmux-ask --from {} {name} once the agent is at its prompt. \
+             View: tmux-agents or prefix + a.\n",
+            p.pane, c.me
+        )
     } else {
-        format!("spawned {agent} ({}) as {name}, {place}; send its first task with tmux-ask once it is at its prompt. View: tmux-agents or prefix + a.\n", p.pane)
+        format!(
+            "spawned {agent} ({}) as {name}, {place}; send its first task with tmux-ask \
+             once it is at its prompt. View: tmux-agents or prefix + a.\n",
+            p.pane
+        )
     };
     out(line.as_bytes());
     finish(sh, a, c, ch, p)

@@ -201,7 +201,11 @@ fn notice(me: &str, peer: &str) {
     let dest = get("pane_name \"$2\"");
     let cmd = get("pane_command \"$1\"");
     let project = get("pane_project \"$1\"");
-    let msg=format!("{name} ({cmd}, project {project}, window {here}) is now connected to you, at the user's request. It may send you requests with tmux-ask; you can message it too: tmux-ask --from {dest} {name} ...");
+    let msg = format!(
+        "{name} ({cmd}, project {project}, window {here}) is now connected to you, \
+         at the user's request. It may send you requests with tmux-ask; \
+         you can message it too: tmux-ask --from {dest} {name} ..."
+    );
     let _ = Command::new(bin_dir().join("tmux-ask"))
         .args(["--from", me, "--notice", &dest, &msg])
         .stdout(Stdio::null())

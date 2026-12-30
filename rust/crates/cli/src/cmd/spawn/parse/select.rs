@@ -69,7 +69,14 @@ pub fn select_role(
         name: if a.name_given { &a.name } else { &a.role }.clone(),
         homes: homes.into(),
         source,
-        warning: dropped.then(|| format!("tmux-spawn: warning: {} overrides role {}; role args dropped (pass -- ARGS to supply them)", lossy(agent), lossy(&a.role))),
+        warning: dropped.then(|| {
+            format!(
+                "tmux-spawn: warning: {} overrides role {}; \
+                 role args dropped (pass -- ARGS to supply them)",
+                lossy(agent),
+                lossy(&a.role)
+            )
+        }),
     })
 }
 

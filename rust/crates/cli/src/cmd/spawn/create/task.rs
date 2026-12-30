@@ -66,7 +66,14 @@ pub fn write_task(
     agent: &OsStr,
 ) -> Result<(), Fail> {
     let mut task = a.task.as_bytes().to_vec();
-    task.extend_from_slice(format!("\n\n(Progress: when you start, and at each major step, run tmux-agent-report --from {name} \"<what you're doing, a few words>\". It shows in the user's status bar.)").as_bytes());
+    task.extend_from_slice(
+        format!(
+            "\n\n(Progress: when you start, and at each major step, run \
+             tmux-agent-report --from {name} \"<what you're doing, a few words>\". \
+             It shows in the user's status bar.)"
+        )
+        .as_bytes(),
+    );
     let formats = Formats::parse(&fs::read(bin.join("tmux_agents_messages.txt")).map_err(|_| 1u8)?);
     let envelope = Envelope {
         kind: "request",

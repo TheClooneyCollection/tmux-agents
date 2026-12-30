@@ -10,6 +10,8 @@ use ta_core::ids::valid_message_id;
 use ta_store::mailbox::META;
 use ta_tmux::deliver::{self as pane, lib, ok, text, Settings};
 
+const SCAN: &str = r#"find "$(dirname "$1")" "${2%/*/*}"/*/mailbox/*/new -type f \( -name '*.msg' -o -name '*.sending' -o -name '*.undelivered' \) 2>/dev/null | sort -t/ -k1 || true"#;
+
 fn status(cmd: &mut Command) -> ExitCode {
     ExitCode::from(cmd.status().ok().and_then(|s| s.code()).unwrap_or(1) as u8)
 }
@@ -134,8 +136,7 @@ fn files(cfg: &Settings, script: &str) -> Vec<String> {
 
 fn pending(cfg: &Settings) {
     println!("time\tsender\treceiver\tstate\tpath");
-    let scan = r#"find "$(dirname "$1")" "${2%/*/*}"/*/mailbox/*/new -type f \( -name '*.msg' -o -name '*.sending' -o -name '*.undelivered' \) 2>/dev/null | sort -t/ -k1 || true"#;
-    for path in files(cfg, scan) {
+    for path in files(cfg, SCAN) {
         if !Path::new(&path).is_file() {
             continue;
         }

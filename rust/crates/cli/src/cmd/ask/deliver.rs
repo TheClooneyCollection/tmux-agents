@@ -3,6 +3,8 @@ use std::{ffi::OsString, fs, path::Path, process::ExitCode};
 use ta_store::mailbox;
 use ta_tmux::deliver::{self as pane, lib, ok, text, Settings};
 
+const BOUNCE: &str = r#"printf '%s' "$4" | agents_core publish "$1" "" "$2" "" tmux-ask "$3" "$(agent_get "$3" @agent)" notice "$(date +%s)" "$(new_message_id)" "" """#;
+
 pub fn run(args: &[OsString]) -> Outcome {
     let args = args
         .iter()
@@ -209,7 +211,7 @@ fn bounce(cfg: &Settings, file: &Path, m: &Meta, reason: &str) -> bool {
         pane::toast("10000", &format!("tmux-ask: {msg}"));
         return true;
     }
-    let path=text(lib(&bin,r#"printf '%s' "$4" | agents_core publish "$1" "" "$2" "" tmux-ask "$3" "$(agent_get "$3" @agent)" notice "$(date +%s)" "$(new_message_id)" "" """#).args([&cfg.root,&m["from_id"],&sender,&msg]));
+    let path = text(lib(&bin, BOUNCE).args([&cfg.root, &m["from_id"], &sender, &msg]));
     if path.is_empty() {
         eprintln!(
             "bounce could not be queued; original retained at {}",
