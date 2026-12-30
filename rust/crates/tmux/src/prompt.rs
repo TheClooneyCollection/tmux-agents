@@ -142,24 +142,9 @@ pub fn prompt_input_matches(
     else {
         return false;
     };
-    // `printf '%s\n' "$screen"`: trailing newlines were already removed.
-    let mut screen = screen;
-    while screen.last() == Some(&b'\n') {
-        screen = &screen[..screen.len() - 1];
-    }
-    let mut dim = false;
-    let mut cells: Vec<(char, bool)> = Vec::new();
-    for (number, line) in (1u128..).zip(screen.split(|&b| b == b'\n')) {
-        let Ok(line) = std::str::from_utf8(line) else {
-            return false;
-        };
-        if scan_line(line, &mut dim, number == row + 1, &mut cells).is_none() {
-            return false;
-        }
-        if number == row + 1 {
-            break;
-        }
-    }
+    let Some(cells) = cursor_cells(screen, row) else {
+        return false;
+    };
     let chars: Vec<char> = cells.iter().map(|&(c, _)| c).collect();
     let blank = |c: char| c == ' ' || c == '\u{a0}';
     let lead_max = chars.iter().take_while(|&&c| blank(c)).count();
@@ -193,6 +178,26 @@ pub fn prompt_input_matches(
         }
     }
     input == expected
+}
+
+/// The cells of the cursor's line, `row` counted from 0, with whether each
+/// is dim; `None` when a line is not UTF-8 or does not scan.
+fn cursor_cells(screen: &[u8], row: u128) -> Option<Vec<(char, bool)>> {
+    // `printf '%s\n' "$screen"`: trailing newlines were already removed.
+    let mut screen = screen;
+    while screen.last() == Some(&b'\n') {
+        screen = &screen[..screen.len() - 1];
+    }
+    let mut dim = false;
+    let mut cells: Vec<(char, bool)> = Vec::new();
+    for (number, line) in (1u128..).zip(screen.split(|&b| b == b'\n')) {
+        let line = std::str::from_utf8(line).ok()?;
+        scan_line(line, &mut dim, number == row + 1, &mut cells)?;
+        if number == row + 1 {
+            break;
+        }
+    }
+    Some(cells)
 }
 
 /// `chain_prompt_input PANE IDENTITY GLYPH [EXPECTED]`. Checks the cursor's

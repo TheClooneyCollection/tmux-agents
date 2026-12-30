@@ -1,5 +1,4 @@
 # Size-limit violators that may only shrink. See ci/rust_sizes.py.
 # kind	path	name	lines
 fn	crates/core/src/roles.rs	resolve	64
-fn	crates/tmux/src/prompt.rs	prompt_input_matches	54
 fn	crates/tmux/src/snapshot.rs	parse	56
