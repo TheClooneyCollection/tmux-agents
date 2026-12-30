@@ -1,104 +1,23 @@
 //! Bounded local Git reads and document paths shared by board and mission.
+mod paths;
+mod process;
+mod record;
+
+pub use paths::{document, expand, realpath};
+pub use process::bounded;
+pub use record::{Commit, Doc, History};
+
 use crate::{atomic, sha256::sha256};
+use record::cached;
 use std::{
     collections::HashMap,
-    env,
-    ffi::OsString,
     fs,
-    io::{ErrorKind, Read, Write},
-    os::fd::AsRawFd,
-    path::{Component, Path, PathBuf},
-    process::{Child, Command, Stdio},
+    path::Path,
     sync::{Mutex, OnceLock},
-    thread,
-    time::{Duration, Instant},
 };
 use ta_core::json::{self, Value};
 
 const FORMAT: &str = "--format=COMMIT%x09%H%x09%ct%x09%s";
-const LIMIT: usize = 1048576;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Commit {
-    pub sha: String,
-    pub subject: String,
-    pub time: u64,
-}
-
-/// A document the branch changed. Its source is always `branch`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Doc {
-    pub path: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct History {
-    pub commits: Vec<Commit>,
-    pub docs: Vec<Doc>,
-}
-
-impl History {
-    pub fn to_json(&self) -> Value {
-        let s = |v: &str| Value::String(v.to_owned());
-        let commits = self.commits.iter().map(|c| {
-            Value::Object(vec![
-                ("sha".into(), s(&c.sha)),
-                ("subject".into(), s(&c.subject)),
-                ("time".into(), Value::Number(c.time.to_string())),
-            ])
-        });
-        let docs = self.docs.iter().map(|d| {
-            Value::Object(vec![
-                ("path".into(), s(&d.path)),
-                ("source".into(), s("branch")),
-            ])
-        });
-        Value::Object(vec![
-            ("commits".into(), Value::Array(commits.collect())),
-            ("docs".into(), Value::Array(docs.collect())),
-        ])
-    }
-
-    /// A cache record this module did not write counts as a miss.
-    fn from_json(value: &Value) -> Option<Self> {
-        let mut out = History::default();
-        for c in list(field(value, "commits"))? {
-            let time = match field(c, "time")? {
-                Value::Number(n) => n.parse().ok()?,
-                _ => return None,
-            };
-            let (sha, subject) = (text(field(c, "sha"))?, text(field(c, "subject"))?);
-            out.commits.push(Commit { sha, subject, time });
-        }
-        for d in list(field(value, "docs"))? {
-            let path = text(field(d, "path"))?;
-            out.docs.push(Doc { path });
-        }
-        Some(out)
-    }
-}
-
-/// Python dicts keep the last duplicate key.
-fn field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
-    match value {
-        Value::Object(f) => f.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v),
-        _ => None,
-    }
-}
-
-fn text(value: Option<&Value>) -> Option<String> {
-    match value? {
-        Value::String(s) => Some(s.clone()),
-        _ => None,
-    }
-}
-
-fn list(value: Option<&Value>) -> Option<&Vec<Value>> {
-    match value? {
-        Value::Array(items) => Some(items),
-        _ => None,
-    }
-}
 
 pub type Run = dyn Fn(&str, &[&str], Option<&[u8]>) -> Option<String> + Send + Sync;
 type Key = (String, Vec<String>, Option<Vec<u8>>);
@@ -111,7 +30,7 @@ pub struct Reader {
 
 impl Default for Reader {
     fn default() -> Self {
-        Self::new(Box::new(run))
+        Self::new(Box::new(process::run))
     }
 }
 
@@ -171,28 +90,7 @@ impl Reader {
         if head.is_empty() {
             return History::default();
         }
-        let top = self.read(repo, &["rev-parse", "--show-toplevel"], None);
-        let top = top.filter(|t| !t.is_empty()).unwrap_or_else(|| "/".into());
-        let config = Path::new(&top).join(".tmux-agents.conf");
-        let name = if config.is_file() {
-            let file = config.to_string_lossy();
-            let args = ["config", "--file", &file, "--get", "chain.baseBranch"];
-            self.read(repo, &args, None)
-        } else {
-            None
-        };
-        let name = name
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| "main".into());
-        let reference = format!("refs/heads/{name}");
-        let mut base = String::new();
-        let normal = ["check-ref-format", "--normalize", &reference];
-        if self.read(repo, &normal, None).as_deref() == Some(&reference) {
-            base = self.revision(repo, &reference);
-            if base.is_empty() {
-                base = self.revision(repo, &format!("refs/remotes/origin/{name}"));
-            }
-        }
+        let base = self.base(repo);
         let mentions = mentions(texts);
 
         let mut parts = vec![repo, branch, &head, &base];
@@ -221,51 +119,89 @@ impl Reader {
             out.parse(self.read(repo, &args, None).as_deref(), true);
         }
         if !mentions.is_empty() && out.keys.len() < 50 {
-            let request: String = mentions
-                .iter()
-                .map(|m| format!("{m}^{{commit}}\n"))
-                .collect();
-            let check = "--batch-check=%(objectname) %(objecttype)";
-            let resolved = self.read(repo, &["cat-file", check], Some(request.as_bytes()));
-            let output = resolved.and_then(|resolved| {
-                let refs: Vec<&str> = resolved
-                    .split('\n')
-                    .filter_map(|line| line.strip_suffix(" commit").filter(|s| is_sha(s)))
-                    .collect();
-                if refs.is_empty() {
-                    return Some(String::new());
-                }
-                let mut args = vec!["show", "-s", FORMAT];
-                args.extend(refs);
-                args.push("--");
-                self.read(repo, &args, None)
-            });
-            match output {
-                Some(output) => out.parse(Some(&output), false),
-                // One oversized object must not suppress its neighbours.
-                None => {
-                    for mention in &mentions {
-                        if out.keys.len() == 50 {
-                            break;
-                        }
-                        let spec = format!("{mention}^{{commit}}");
-                        let args = ["show", "-s", FORMAT, &spec, "--"];
-                        out.parse(self.read(repo, &args, None).as_deref(), false);
-                    }
-                }
-            }
+            self.mentioned(repo, &mentions, &mut out);
         }
-        let record = Value::Object(vec![
-            ("key".into(), Value::String(key)),
-            ("data".into(), out.history.to_json()),
-        ]);
-        if let Some(parent) = path.parent() {
-            if fs::create_dir_all(parent).is_ok() {
-                let text = json::dumps(&record, json::Style::Default);
-                let _ = replace(&path, text.as_bytes());
-            }
-        }
+        store(&path, key, &out.history);
         out.history
+    }
+
+    /// The base branch commit: `chain.baseBranch` or `main`, local first,
+    /// then `origin`.
+    fn base(&self, repo: &str) -> String {
+        let top = self.read(repo, &["rev-parse", "--show-toplevel"], None);
+        let top = top.filter(|t| !t.is_empty()).unwrap_or_else(|| "/".into());
+        let config = Path::new(&top).join(".tmux-agents.conf");
+        let name = if config.is_file() {
+            let file = config.to_string_lossy();
+            let args = ["config", "--file", &file, "--get", "chain.baseBranch"];
+            self.read(repo, &args, None)
+        } else {
+            None
+        };
+        let name = name
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "main".into());
+        let reference = format!("refs/heads/{name}");
+        let mut base = String::new();
+        let normal = ["check-ref-format", "--normalize", &reference];
+        if self.read(repo, &normal, None).as_deref() == Some(&reference) {
+            base = self.revision(repo, &reference);
+            if base.is_empty() {
+                base = self.revision(repo, &format!("refs/remotes/origin/{name}"));
+            }
+        }
+        base
+    }
+
+    /// The commits the texts mention, in one batch when it can be read.
+    fn mentioned(&self, repo: &str, mentions: &[String], out: &mut Builder) {
+        let request: String = mentions
+            .iter()
+            .map(|m| format!("{m}^{{commit}}\n"))
+            .collect();
+        let check = "--batch-check=%(objectname) %(objecttype)";
+        let resolved = self.read(repo, &["cat-file", check], Some(request.as_bytes()));
+        let output = resolved.and_then(|resolved| {
+            let refs: Vec<&str> = resolved
+                .split('\n')
+                .filter_map(|line| line.strip_suffix(" commit").filter(|s| is_sha(s)))
+                .collect();
+            if refs.is_empty() {
+                return Some(String::new());
+            }
+            let mut args = vec!["show", "-s", FORMAT];
+            args.extend(refs);
+            args.push("--");
+            self.read(repo, &args, None)
+        });
+        match output {
+            Some(output) => out.parse(Some(&output), false),
+            // One oversized object must not suppress its neighbours.
+            None => {
+                for mention in mentions {
+                    if out.keys.len() == 50 {
+                        break;
+                    }
+                    let spec = format!("{mention}^{{commit}}");
+                    let args = ["show", "-s", FORMAT, &spec, "--"];
+                    out.parse(self.read(repo, &args, None).as_deref(), false);
+                }
+            }
+        }
+    }
+}
+
+/// Write the cache record; a failure only costs the next read.
+fn store(path: &Path, key: String, history: &History) {
+    let record = Value::Object(vec![
+        ("key".into(), Value::String(key)),
+        ("data".into(), history.to_json()),
+    ]);
+    if let Some(parent) = path.parent() {
+        if fs::create_dir_all(parent).is_ok() {
+            let text = json::dumps(&record, json::Style::Default);
+            let _ = replace(path, text.as_bytes());
+        }
     }
 }
 
@@ -359,223 +295,9 @@ fn is_doc(line: &str) -> bool {
         .is_some_and(|stem| stem == "CHANGELOG" || stem.starts_with("docs/"))
 }
 
-fn cached(path: &Path, key: &str) -> Option<History> {
-    let text = String::from_utf8(fs::read(path).ok()?).ok()?;
-    let record = json::parse(&text)?;
-    match field(&record, "key")? {
-        Value::String(k) if k == key => History::from_json(field(&record, "data")?),
-        _ => None,
-    }
-}
-
 /// tmux_agents_core.replace: a private 0600 staging file renamed over the record.
 fn replace(path: &Path, data: &[u8]) -> Result<(), atomic::ReplaceError> {
     atomic::replace(path, data, None, None)
-}
-
-fn run(repo: &str, args: &[&str], stdin: Option<&[u8]>) -> Option<String> {
-    if repo.is_empty() || !Path::new(repo).is_dir() {
-        return None;
-    }
-    let mut command = Command::new("git");
-    command
-        .args(["--no-pager", "-C", repo])
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0");
-    let data = bounded(command, stdin.unwrap_or_default(), Duration::from_secs(2))?;
-    let text = String::from_utf8_lossy(&data).into_owned();
-    Some(match text.strip_suffix('\n') {
-        Some(stripped) => stripped.to_owned(),
-        None => text,
-    })
-}
-
-/// Run to a zero exit within `timeout`, reading stdout while it stays within 1 MiB.
-/// A spawn or read failure, timeout, oversized output or nonzero exit gives `None`.
-pub fn bounded(mut command: Command, stdin: &[u8], timeout: Duration) -> Option<Vec<u8>> {
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let deadline = Instant::now() + timeout;
-    let result = collect(&mut child, stdin, deadline);
-    if !matches!(child.try_wait(), Ok(Some(_))) {
-        let _ = child.kill();
-    }
-    let _ = child.wait();
-    result
-}
-
-fn collect(child: &mut Child, stdin: &[u8], deadline: Instant) -> Option<Vec<u8>> {
-    let mut input = child.stdin.take()?;
-    input.write_all(stdin).ok()?;
-    drop(input);
-    let mut stdout = child.stdout.take()?;
-    let mut data = Vec::new();
-    let mut chunk = [0; 8192];
-    while data.len() <= LIMIT {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() || !readable(stdout.as_raw_fd(), remaining)? {
-            return None;
-        }
-        match stdout.read(&mut chunk) {
-            Ok(0) => return wait(child, deadline)?.then_some(data),
-            Ok(n) => data.extend_from_slice(&chunk[..n]),
-            Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(_) => return None,
-        }
-    }
-    None
-}
-
-/// Some(false) on timeout, None on a poll error.
-fn readable(fd: i32, remaining: Duration) -> Option<bool> {
-    let ms = remaining.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32;
-    let mut poll = libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    loop {
-        // SAFETY: one valid pollfd for the duration of the call.
-        match unsafe { libc::poll(&mut poll, 1, ms) } {
-            0 => return Some(false),
-            n if n > 0 => return Some(true),
-            _ if std::io::Error::last_os_error().kind() == ErrorKind::Interrupted => {}
-            _ => return None,
-        }
-    }
-}
-
-/// Popen.wait(timeout): whether it exited zero, or None once the deadline passes.
-fn wait(child: &mut Child, deadline: Instant) -> Option<bool> {
-    let mut delay = Duration::from_micros(500);
-    loop {
-        if let Some(status) = child.try_wait().ok()? {
-            return Some(status.success());
-        }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return None;
-        }
-        thread::sleep(delay.min(remaining));
-        delay = (delay * 2).min(Duration::from_millis(50));
-    }
-}
-
-/// os.path.realpath without strict mode: missing components stay as written.
-pub fn realpath(path: &Path) -> PathBuf {
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        env::current_dir().unwrap_or_default().join(path)
-    };
-    let mut pending = Vec::new();
-    push_components(&mut pending, &absolute);
-    let mut resolved = PathBuf::from("/");
-    let mut links = 0;
-    while let Some(name) = pending.pop() {
-        if name == ".." {
-            resolved.pop();
-            continue;
-        }
-        let candidate = resolved.join(&name);
-        match fs::read_link(&candidate) {
-            Ok(target) if links < 40 => {
-                links += 1;
-                if target.is_absolute() {
-                    resolved = PathBuf::from("/");
-                }
-                push_components(&mut pending, &target);
-            }
-            // A symlink loop is returned unresolved from here on.
-            Ok(_) => return pending.iter().rev().fold(candidate, |p, n| p.join(n)),
-            Err(_) => resolved = candidate,
-        }
-    }
-    resolved
-}
-
-/// Push in reverse so the next component pops first.
-fn push_components(pending: &mut Vec<OsString>, path: &Path) {
-    let parts: Vec<OsString> = path
-        .components()
-        .filter_map(|c| match c {
-            Component::Normal(n) => Some(n.to_owned()),
-            Component::ParentDir => Some("..".into()),
-            _ => None,
-        })
-        .collect();
-    pending.extend(parts.into_iter().rev());
-}
-
-fn home() -> Option<String> {
-    env::var("HOME").ok().filter(|h| !h.is_empty())
-}
-
-pub fn expand(path: &str) -> PathBuf {
-    expand_with(path, home().as_deref())
-}
-
-fn expand_with(path: &str, home: Option<&str>) -> PathBuf {
-    match (path.strip_prefix('~'), home) {
-        (Some(rest), Some(home)) if rest.starts_with('/') => PathBuf::from(format!("{home}{rest}")),
-        _ => PathBuf::from(path),
-    }
-}
-
-/// Classify a document as (`worktree` or `repo`, display path).
-pub fn document(
-    path: &str,
-    repo: &str,
-    worktree: &str,
-    existing: bool,
-) -> Option<(&'static str, String)> {
-    let cwd = env::current_dir().unwrap_or_default();
-    document_in(path, repo, worktree, existing, home().as_deref(), &cwd)
-}
-
-fn document_in(
-    path: &str,
-    repo: &str,
-    worktree: &str,
-    existing: bool,
-    home: Option<&str>,
-    cwd: &Path,
-) -> Option<(&'static str, String)> {
-    let mut roots: Vec<(&'static str, PathBuf)> = [("worktree", worktree), ("repo", repo)]
-        .into_iter()
-        .filter(|(_, base)| !base.is_empty())
-        .map(|(label, base)| (label, PathBuf::from(base)))
-        .collect();
-    if roots.is_empty() {
-        roots.push(("repo", cwd.to_path_buf()));
-    }
-    // Strictly inside: the root itself is not one of its own parents.
-    let inside = |resolved: &Path, root: &Path| {
-        let rest = resolved.strip_prefix(realpath(root)).ok()?;
-        (!rest.as_os_str().is_empty()).then(|| rest.to_string_lossy().into_owned())
-    };
-    for (_, base) in &roots {
-        let absolute = base.join(expand_with(path, home));
-        if existing && !absolute.is_file() {
-            continue;
-        }
-        let resolved = realpath(&absolute);
-        for (label, root) in &roots {
-            if let Some(rest) = inside(&resolved, root) {
-                return Some((label, rest));
-            }
-        }
-        if let Some(rest) = home.and_then(|home| inside(&resolved, Path::new(home))) {
-            return Some(("repo", format!("~/{rest}")));
-        }
-        return Some(("repo", resolved.to_string_lossy().into_owned()));
-    }
-    None
 }
 
 pub fn digest(parts: &[&str]) -> String {
@@ -586,8 +308,17 @@ pub fn digest(parts: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     //! The cases of tests/helpers/board-git.py, one board snapshot per fresh Reader.
+    use super::paths::{document_in, expand_with};
+    use super::process::{run, LIMIT};
     use super::*;
-    use std::sync::{Arc, Mutex};
+    use std::{
+        env,
+        io::Write,
+        path::PathBuf,
+        process::{Command, Stdio},
+        sync::{Arc, Mutex},
+        time::{Duration, Instant},
+    };
 
     fn git(repo: &Path, args: &[&str], input: Option<&str>) -> String {
         let mut child = Command::new("git")
