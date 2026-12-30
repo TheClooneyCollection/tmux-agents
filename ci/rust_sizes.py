@@ -190,8 +190,8 @@ def function_sizes(messages: Iterable[str], root: Path) -> Sizes:
         lines = int(count.group(1))
         rel = _relative(span["file_name"], root)
         head = " ".join(t["text"] for t in span.get("text", [])[:1])
-        name = re.search(r"\bfn\s+(\w+)", head)
-        found[(rel, span["line_start"])] = (name.group(1) if name else "?", lines)
+        fn = re.search(r"\bfn\s+(\w+)", head)
+        found[(rel, span["line_start"])] = (fn.group(1) if fn else "?", lines)
     sizes: Sizes = {}
     for (rel, _line), (name, lines) in sorted(found.items()):
         key = ("fn", rel, name)
