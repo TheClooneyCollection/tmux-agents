@@ -216,7 +216,7 @@ pub(super) fn pins(kind: &str) -> Result<()> {
     if !ta_core::state::valid_pane(pane.as_bytes()) {
         return Err(Error::Fail);
     }
-    let tmux = Tmux::from_env().map_err(|_| Error::Fail)?;
+    let tmux = Tmux::from_env_or_plain();
     let id = crate::adapters::ensure_agent_id(&tmux, &pane, true).ok_or(Error::Fail)?;
     let homes = options::codex_homes(None, &mut options::settings(None));
     for (key, v) in [

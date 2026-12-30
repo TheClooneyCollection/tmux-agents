@@ -264,7 +264,8 @@ pub fn detect(pane: &OsStr) -> i32 {
         record_kind: |_: &str| String::new(),
         codex_homes: || options::codex_homes(None, &mut options::settings(None)),
     };
-    prompt::pane_agent_command(&server(), pane, true, &mut processes).map_or_else(|code| code, |_| 0)
+    prompt::pane_agent_command(&server(), pane, true, &mut processes)
+        .map_or_else(|code| code, |_| 0)
 }
 
 /// `_agent_work PANE ACTION VALUE ""` through the Rust unit.

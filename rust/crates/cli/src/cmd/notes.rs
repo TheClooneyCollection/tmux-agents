@@ -126,12 +126,13 @@ fn parse(args: &[OsString]) -> Result<Options, ExitCode> {
 }
 
 /// `require_tmux`, `ensure_agent_ids`, `self_pane`, `require_agent_pane`
-/// and `ensure_agent_id`. `None` declines: without a server, or with a
-/// non-UTF-8 `--from`, the shell entry point decides.
+/// and `ensure_agent_id`, on `TMUX`'s server or the default one. `None`
+/// declines: with a non-UTF-8 `--from`, the shell entry point decides.
 fn identity(from: &OsStr) -> Result<Option<String>, ExitCode> {
-    let (Ok(tmux), Some(from)) = (Tmux::from_env(), from.to_str()) else {
+    let Some(from) = from.to_str() else {
         return Ok(None);
     };
+    let tmux = Tmux::from_env_or_plain();
     let program = "tmux-notes";
     tmux.require_tmux().map_err(|m| die(&m))?;
     let dir = sessions_dir();

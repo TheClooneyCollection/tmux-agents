@@ -88,12 +88,10 @@ pub fn run(args: &[OsString]) -> Outcome {
     let Ok(pane) = env::var("TMUX_PANE") else {
         return Some(ExitCode::FAILURE);
     };
-    if let Ok(t) = Tmux::from_env() {
-        let mut cmd = t.command();
-        cmd.args(["set-option", "-p", "-t", &pane, "@shell_status", &status]);
-        cmd.args([";", "set-option", "-p", "-t", &pane, "@shell_exit_code"]);
-        let _ = cmd.arg(code.to_string()).status();
-    }
+    let mut cmd = Tmux::from_env_or_plain().command();
+    cmd.args(["set-option", "-p", "-t", &pane, "@shell_status", &status]);
+    cmd.args([";", "set-option", "-p", "-t", &pane, "@shell_exit_code"]);
+    let _ = cmd.arg(code.to_string()).status();
     if let Err(e) = finish(dir, id, &status, code) {
         eprintln!("{e}")
     }
@@ -163,7 +161,7 @@ pub(super) struct Setup<'a> {
 }
 impl Setup<'_> {
     pub fn install(&self) -> Result<()> {
-        let mut cmd = Tmux::from_env().map_err(fail)?.command();
+        let mut cmd = Tmux::from_env_or_plain().command();
         let p = &self.pane;
         cmd.args(["set-option", "-p", "-t", p, "@shell", "1"]);
         let mut set = |key: &str, value: &OsStr| {

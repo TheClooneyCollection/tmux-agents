@@ -47,9 +47,7 @@ fn caller_pane(from: &OsStr) -> Result<OsString, String> {
 
 pub(super) fn caller(from: &OsStr) -> Result<OsString, String> {
     let pane = caller_pane(from)?;
-    if trusted(&server()).is_some()
-        && env::var_os("TMUX_PANE").as_deref() != Some(&pane)
-    {
+    if trusted(&server()).is_some() && env::var_os("TMUX_PANE").as_deref() != Some(&pane) {
         return Err("can only switch your own root main".into());
     }
     Ok(pane)

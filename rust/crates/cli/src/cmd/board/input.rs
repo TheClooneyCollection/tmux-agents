@@ -7,8 +7,8 @@ use ta_tmux::{cmd::Tmux, snapshot as panes};
 struct Live(Tmux);
 impl Panes for Live {
     fn rows(&mut self, projection: &str, pane: &str) -> reg::Result<Vec<Row>> {
-        let rows = panes::pane_rows(&self.0, projection, pane)
-            .map_err(|e| Error::Tmux(e.to_string()))?;
+        let rows =
+            panes::pane_rows(&self.0, projection, pane).map_err(|e| Error::Tmux(e.to_string()))?;
         Ok(rows
             .into_iter()
             .map(|r| {
@@ -33,13 +33,8 @@ impl Panes for Live {
         unset: bool,
     ) -> reg::Result<Vec<(String, String)>> {
         let changes: Vec<_> = changes.iter().map(String::as_str).collect();
-        let updated = panes::set_options(
-            &self.0,
-            target,
-            &changes,
-            unset,
-        )
-        .map_err(|e| Error::Tmux(e.to_string()))?;
+        let updated = panes::set_options(&self.0, target, &changes, unset)
+            .map_err(|e| Error::Tmux(e.to_string()))?;
         Ok(updated.into_iter().map(|(k, v)| (k.into(), v)).collect())
     }
 }

@@ -87,7 +87,7 @@ fn output(cmd: &mut Command) -> Result<String> {
         .to_owned())
 }
 fn tm(args: &[&str]) -> Result<String> {
-    let tmux = Tmux::from_env().map_err(|_| 1)?;
+    let tmux = Tmux::from_env_or_plain();
     output(tmux.command().args(args))
 }
 fn display(p: &str, fmt: &str) -> String {
@@ -104,11 +104,9 @@ struct Opt<'a> {
 }
 pub fn run(args: &[OsString]) -> Outcome {
     let args: Vec<_> = args.iter().map(|a| a.to_str()).collect::<Option<_>>()?;
-    // Without TMUX bash may still locate a default server. The adapter
-    // requires an explicit socket, so leave this case to the shim.
-    if (Tmux::from_env().is_err() && !matches!(args.first(), Some(&"-h" | &"--help")))
-        || (matches!(args.first(), Some(&"--rows" | &"--toggle")) && args.len() < 3)
-    {
+    // A picker callback missing its arguments hits bash's unbound-variable
+    // error, with the script's line number, so the shell entry point keeps it.
+    if matches!(args.first(), Some(&"--rows" | &"--toggle")) && args.len() < 3 {
         return None;
     }
     Some(ExitCode::from(dispatch(&args).err().unwrap_or(0)))
@@ -116,7 +114,7 @@ pub fn run(args: &[OsString]) -> Outcome {
 fn dispatch(args: &[&str]) -> Result<()> {
     match args {
         ["--rows", scope, p, ..] => {
-            let tmux = Tmux::from_env().map_err(|_| 1)?;
+            let tmux = Tmux::from_env_or_plain();
             require(&tmux)?;
             print!("{}", picker::rows(&mut panes(&tmux, ""), scope, p)?);
             return Ok(());
@@ -164,7 +162,7 @@ fn finish(o: &Opt, result: Result<()>) -> Result<()> {
     result
 }
 fn connect(o: &Opt) -> Result<()> {
-    let tmux = Tmux::from_env().map_err(|_| 1)?;
+    let tmux = Tmux::from_env_or_plain();
     let p = &mut panes(&tmux, o.from);
     require(&tmux)?;
     identity::ensure_agent_ids(&mut adapters::Real(&tmux), &adapters::sessions_dir(), None)

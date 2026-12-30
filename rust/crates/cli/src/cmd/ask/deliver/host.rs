@@ -22,8 +22,6 @@ use ta_tmux::{cmd::Tmux, deliver as pane};
 /// `Err` is the exit status, after any message was printed.
 pub(crate) type R<T> = Result<T, ExitCode>;
 
-const PERMISSION_DENIED: &str = "permission denied connecting to the tmux server; retry with stdin or one quoted argument, or use narrow escalation if the sandbox requires it";
-
 pub(crate) fn die<T>(message: impl std::fmt::Display) -> R<T> {
     eprintln!("tmux-ask: {message}");
     Err(ExitCode::FAILURE)
@@ -140,25 +138,7 @@ pub(crate) fn initialize(args: &[&str], locked_mode: &str) -> Option<ExitCode> {
 
 /// `require_tmux`, against the server in `TMUX` or the default one.
 pub(crate) fn require_tmux() -> R<()> {
-    if let Ok(tmux) = Tmux::from_env() {
-        return tmux.require_tmux().or_else(die);
-    }
-    let out = Command::new("tmux")
-        .arg("list-sessions")
-        .stdin(Stdio::null())
-        .output();
-    let out = match out {
-        Ok(out) if out.status.success() => return Ok(()),
-        Ok(out) => out,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return die("tmux not found"),
-        Err(e) => return die(e),
-    };
-    let mut error = String::from_utf8_lossy(&out.stdout).into_owned();
-    error.push_str(&String::from_utf8_lossy(&out.stderr));
-    match error.contains("Operation not permitted") || error.contains("Permission denied") {
-        true => die(PERMISSION_DENIED),
-        false => die("no tmux server running"),
-    }
+    Tmux::from_env_or_plain().require_tmux().or_else(die)
 }
 
 /// `tmux display-message -p -t PANE FORMAT 2>/dev/null` as `$(...)`.

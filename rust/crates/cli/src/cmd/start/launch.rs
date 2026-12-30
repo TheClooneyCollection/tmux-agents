@@ -155,4 +155,3 @@ fn resolve(cx: &mut Ctx, role: &str) -> Res<roles::Resolved> {
         ..row
     })
 }
-

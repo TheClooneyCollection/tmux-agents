@@ -156,10 +156,7 @@ fn sweep() -> Result<()> {
     })
 }
 pub(super) fn require_tmux() -> Result<()> {
-    match Tmux::from_env() {
-        Ok(tmux) => tmux.require_tmux().map_err(Error::Die),
-        Err(_) => HOST.call("require_tmux", &[]).map(drop),
-    }
+    Tmux::from_env_or_plain().require_tmux().map_err(Error::Die)
 }
 
 fn prefix() -> Result<()> {

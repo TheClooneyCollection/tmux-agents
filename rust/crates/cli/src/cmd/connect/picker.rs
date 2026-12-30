@@ -161,10 +161,9 @@ pub(super) fn toggle(prompt: &str, p: &str) -> Result<()> {
     Ok(())
 }
 fn reset(ids: &str) {
-    if let Ok(t) = Tmux::from_env() {
-        for id in ids.split_whitespace() {
-            let _ = t.run(&["set-option", "-pu", "-t", id, "window-style"]);
-        }
+    let t = Tmux::from_env_or_plain();
+    for id in ids.split_whitespace() {
+        let _ = t.run(&["set-option", "-pu", "-t", id, "window-style"]);
     }
 }
 pub(super) fn clear() {
@@ -172,7 +171,7 @@ pub(super) fn clear() {
 }
 pub(super) fn highlight(p: &str) -> Result<()> {
     clear();
-    let tmux = Tmux::from_env().map_err(|_| 1)?;
+    let tmux = Tmux::from_env_or_plain();
     let mut settings = options::settings(Some(&tmux));
     let key = "@tmux_agents_connect_highlight";
     let style = options::get(&mut settings, "TMUX_CONNECT_HIGHLIGHT", key, "bg=colour24");

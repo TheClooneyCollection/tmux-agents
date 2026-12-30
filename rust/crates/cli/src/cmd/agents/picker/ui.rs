@@ -139,11 +139,34 @@ Other tmux-agents commands still work without fzf."
     );
     if io::stdin().is_terminal() && io::stderr().is_terminal() {
         eprintln!("\nPress any key to close.");
-        let _ = Command::new("/bin/bash")
-            .args(["-c", "IFS= read -r -s -n 1 </dev/tty"])
-            .status();
+        read_key();
     }
     Err(Error::Fail)
+}
+
+/// `IFS= read -r -s -n 1 </dev/tty`: one key, not echoed.
+fn read_key() {
+    use std::io::Read;
+    use std::os::unix::io::AsRawFd;
+    let Ok(mut tty) = fs::File::open("/dev/tty") else {
+        return;
+    };
+    let fd = tty.as_raw_fd();
+    // SAFETY: a zeroed termios is valid; tcgetattr fills it.
+    let mut saved: libc::termios = unsafe { std::mem::zeroed() };
+    // SAFETY: fd is open for the call and saved is writable.
+    let got = unsafe { libc::tcgetattr(fd, &mut saved) } == 0;
+    let mut raw = saved;
+    raw.c_lflag &= !(libc::ICANON | libc::ECHO);
+    raw.c_cc[libc::VMIN] = 1;
+    raw.c_cc[libc::VTIME] = 0;
+    // SAFETY: fd is open and raw is a valid mode.
+    let set = got && unsafe { libc::tcsetattr(fd, libc::TCSANOW, &raw) } == 0;
+    let _ = tty.read(&mut [0u8; 1]);
+    if set {
+        // SAFETY: as above; saved is the mode read before.
+        unsafe { libc::tcsetattr(fd, libc::TCSANOW, &saved) };
+    }
 }
 
 fn bindings(cmd: &mut Command, prefix: &str) {

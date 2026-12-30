@@ -16,7 +16,7 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     io::IsTerminal,
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::ffi::OsStrExt,
     path::Path,
     process::{Command, ExitCode, Stdio},
 };
@@ -79,13 +79,10 @@ pub fn run(args: &[OsString]) -> Outcome {
         Ok(Ask::Send(fields)) => Some(request(fields)?),
         _ => None,
     };
-    // Without a tmux socket the bash path would reach the default server.
-    let tmux = Tmux::from_env().ok();
-    if req.is_some() && tmux.is_none() && !direct() {
-        return None;
-    }
+    // Without `TMUX` bash's plain `tmux` reaches the default server.
+    let tmux = Tmux::from_env_or_plain();
     // `require_python3`, which bash checks before parsing.
-    if !python3() {
+    if !crate::adapters::python3_on_path() {
         return Some(status(die(
             "Python 3.9+ is required (python3 not found on PATH)",
         )));
@@ -96,7 +93,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     Some(match (parsed, req) {
         (Ok(Ask::Help), _) => usage(true),
         (Ok(Ask::Usage), _) => usage(false),
-        (_, Some(req)) => send(req, tmux.as_ref()).unwrap_or_else(|code| code),
+        (_, Some(req)) => send(req, &tmux).unwrap_or_else(|code| code),
         (Err(error), _) => {
             eprintln!("tmux-ask: {error}");
             ExitCode::FAILURE
@@ -138,7 +135,7 @@ fn request(f: &[Vec<u8>]) -> Option<Req> {
     Some(req)
 }
 
-fn send(mut req: Req, tmux: Option<&Tmux>) -> R<ExitCode> {
+fn send(mut req: Req, tmux: &Tmux) -> R<ExitCode> {
     if !req.mission.is_empty() {
         let from = if req.from.is_empty() {
             "tmux-ask"
@@ -153,16 +150,14 @@ fn send(mut req: Req, tmux: Option<&Tmux>) -> R<ExitCode> {
         })?;
     }
     input(&mut req, tmux)?;
-    match tmux {
-        Some(tmux) if !direct() => locked::send(req, tmux),
-        _ => {
-            let from = req.from.clone();
-            send_direct(&req, &from)
-        }
+    if !direct() {
+        return locked::send(req, tmux);
     }
+    let from = req.from.clone();
+    send_direct(&req, &from)
 }
 
-fn input(req: &mut Req, tmux: Option<&Tmux>) -> R<()> {
+fn input(req: &mut Req, tmux: &Tmux) -> R<()> {
     if req.file_given {
         let path = Path::new(OsStr::from_bytes(&req.file));
         req.full = read_message_file(path).map_err(fail)?;
@@ -192,7 +187,7 @@ fn input(req: &mut Req, tmux: Option<&Tmux>) -> R<()> {
 }
 
 /// Validate a named recipient before reading a pipe that may never close.
-fn recipient(req: &Req, tmux: Option<&Tmux>) -> R<()> {
+fn recipient(req: &Req, tmux: &Tmux) -> R<()> {
     let t = &req.target;
     if t.chars().count() > 256 || (!valid_name(t) && !is_target(t)) {
         if req.reply {
@@ -200,9 +195,9 @@ fn recipient(req: &Req, tmux: Option<&Tmux>) -> R<()> {
         }
         die("missing recipient: supply a known agent name before the message")?
     }
-    let Some(tmux) = tmux.filter(|_| !direct()) else {
+    if direct() {
         return Ok(());
-    };
+    }
     let p = locked::panes(tmux, &req.from);
     if is_target(t) {
         let out = tmux
@@ -258,19 +253,6 @@ pub(super) fn direct_target(name: &str) -> bool {
     cmd.status().is_ok_and(|s| s.success())
 }
 
-/// `require_python3`: `command -v python3`.
-fn python3() -> bool {
-    let path = env::var_os("PATH").unwrap_or_default();
-    env::split_paths(&path).any(|dir| {
-        let file = dir.join("python3").into_os_string().into_vec();
-        let Ok(c) = std::ffi::CString::new(file) else {
-            return false;
-        };
-        // SAFETY: c is a valid NUL-terminated path for the duration of the call.
-        unsafe { libc::access(c.as_ptr(), libc::X_OK) == 0 }
-    })
-}
-
 /// `"$here/tmux-agents-mission" show --from FROM --log 0 -- MISSION`.
 pub(super) fn mission_show(from: &str, mission: &str) -> R<String> {
     let mut cmd = Command::new(bin_dir().join("tmux-agents-mission"));
@@ -280,7 +262,7 @@ pub(super) fn mission_show(from: &str, mission: &str) -> R<String> {
 
 /// Internal sends share the identity lock with their delivery attempts.
 fn internal(args: &[OsString]) -> Outcome {
-    let tmux = Tmux::from_env().ok()?;
+    let tmux = Tmux::from_env_or_plain();
     let args = args
         .iter()
         .map(|s| s.to_str())

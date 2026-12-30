@@ -20,7 +20,7 @@ use crate::cmd;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::io::{AsRawFd, IntoRawFd};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
@@ -205,6 +205,19 @@ pub fn work(args: &[&OsStr]) -> Status {
         Some(code) => Err(exit_code(code)),
         None => Err(1),
     }
+}
+
+/// `command -v python3`, as `require_python3` checks it.
+pub fn python3_on_path() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|dir| {
+        let file = dir.join("python3").into_os_string().into_vec();
+        let Ok(c) = std::ffi::CString::new(file) else {
+            return false;
+        };
+        // SAFETY: c is a valid NUL-terminated path for the duration of the call.
+        unsafe { libc::access(c.as_ptr(), libc::X_OK) == 0 }
+    })
 }
 
 /// An `ExitCode`'s status, read through its `Debug` form.
