@@ -2,7 +2,6 @@
 # kind	path	name	lines
 file	crates/cli/src/cmd/shell_run.rs	-	307
 fn	crates/cli/src/cmd/mission.rs	execute	100
-fn	crates/cli/src/cmd/render/small.rs	preview_header	64
 fn	crates/cli/src/cmd/work.rs	transaction	66
 fn	crates/core/src/config/chain.rs	parse	107
 fn	crates/core/src/json.rs	value	68

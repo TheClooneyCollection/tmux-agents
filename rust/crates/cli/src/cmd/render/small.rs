@@ -54,12 +54,9 @@ fn fields(record: &[u8]) -> Vec<&[u8]> {
     record.split(|&b| b == b'\t').collect()
 }
 
-fn preview_header(input: &[u8], now: f64, columns: &OsStr) -> Vec<u8> {
-    let records = records(input);
-    let first = records.first().map(|r| fields(r)).unwrap_or_default();
+/// The worked time, and whether awk would print it as a number.
+fn work(first: &[&[u8]], now: f64) -> (bool, f64) {
     let field = |i: usize| first.get(i - 1).copied().unwrap_or_default();
-    let (name, start, last, turns) = (field(2), field(3), field(5), field(6));
-    let tracked = field_is_one(field(12));
     // `work` stays the field text unless the running turn is added, which
     // makes it an awk number.
     let mut work_numeric = numeric(field(4));
@@ -75,10 +72,15 @@ fn preview_header(input: &[u8], now: f64, columns: &OsStr) -> Vec<u8> {
         work_value += if now > since { now - since } else { 0.0 };
         work_numeric = work_value >= 0.0 && work_value.fract() == 0.0;
     }
-    if !tracked {
+    if !field_is_one(field(12)) {
         work_numeric = false;
     }
-    let mut activity = field(13).to_vec();
+    (work_numeric, work_value)
+}
+
+/// The activity text: field 13 onwards, then every later record.
+fn activity(first: &[&[u8]], records: &[&[u8]]) -> Vec<u8> {
+    let mut activity = first.get(12).copied().unwrap_or_default().to_vec();
     for extra in first.iter().skip(13) {
         activity.push(b' ');
         activity.extend_from_slice(extra);
@@ -87,6 +89,17 @@ fn preview_header(input: &[u8], now: f64, columns: &OsStr) -> Vec<u8> {
         activity.push(b'\n');
         activity.extend_from_slice(record);
     }
+    activity
+}
+
+fn preview_header(input: &[u8], now: f64, columns: &OsStr) -> Vec<u8> {
+    let records = records(input);
+    let first = records.first().map(|r| fields(r)).unwrap_or_default();
+    let field = |i: usize| first.get(i - 1).copied().unwrap_or_default();
+    let (name, start, last, turns) = (field(2), field(3), field(5), field(6));
+    let tracked = field_is_one(field(12));
+    let (work_numeric, work_value) = work(&first, now);
+    let activity = activity(&first, &records);
 
     let columns = columns.as_bytes();
     let width = if numeric(columns) && number(columns) >= 2.0 {
