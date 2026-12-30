@@ -189,16 +189,16 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 PYTEST
 cp "$dir/M1.log" "$tmp/log-before"
 cp "$dir/M1.mission" "$tmp/record-before"
-TMUX_AGENTS_RUST=off check 'failed log publication rejected' reject log M1 'must not appear'
+TMUX_AGENTS_RUST=none check 'failed log publication rejected' reject log M1 'must not appear'
 check 'failed log leaves log unchanged' cmp -s "$dir/M1.log" "$tmp/log-before"
-TMUX_AGENTS_RUST=off check 'failed set publication rejected' reject set M1 --status active
+TMUX_AGENTS_RUST=none check 'failed set publication rejected' reject set M1 --status active
 check 'failed set leaves log unchanged' cmp -s "$dir/M1.log" "$tmp/log-before"
 check 'failed publication leaves record unchanged' cmp -s "$dir/M1.mission" "$tmp/record-before"
 
 # Deterministic contention: release the holder only when the writer polls.
 export MISSION_LOCK="$dir/.lock" MISSION_POLLS="$tmp/polls"
 mkdir "$dir/.lock"
-check 'writer retries then acquires released lock' test "$(TMUX_AGENTS_RUST=off mission add Contended)" = M16
+check 'writer retries then acquires released lock' test "$(TMUX_AGENTS_RUST=none mission add Contended)" = M16
 check 'contention reached retry boundary' test -s "$MISSION_POLLS"
 check 'retried writer releases lock' test ! -d "$dir/.lock"
 rm "$tmp/stubs/python3"
