@@ -35,6 +35,7 @@ pub mod shell_history;
 pub mod shell_run;
 pub mod spawn;
 pub mod start;
+pub mod startup;
 pub mod status;
 pub mod term_replay;
 pub mod work;

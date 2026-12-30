@@ -1,3 +1,4 @@
+mod adapters;
 pub mod cmd;
 mod fallback;
 mod trace;

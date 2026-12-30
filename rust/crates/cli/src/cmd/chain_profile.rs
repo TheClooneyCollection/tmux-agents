@@ -1,3 +1,4 @@
+mod scope;
 use crate::{fallback, units::Outcome};
 use std::{
     env,

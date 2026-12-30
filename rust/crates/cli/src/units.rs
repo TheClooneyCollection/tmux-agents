@@ -54,6 +54,7 @@ units! {
     "ask" => ask, Script("tmux-ask");
     "spawn" => spawn, Script("tmux-spawn");
     "start" => start, Script("tmux-agents-start");
+    "startup" => startup, Script("tmux-agents-startup.sh");
     "status" => status, Script("tmux-agents-status");
     "ci" => ci, Script("tmux-agents-ci");
     "shell" => shell, Script("tmux-shell");

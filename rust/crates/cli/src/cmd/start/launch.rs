@@ -9,6 +9,7 @@ mod host;
 mod inner;
 mod outside;
 mod record;
+mod resume;
 mod shell;
 mod window;
 
