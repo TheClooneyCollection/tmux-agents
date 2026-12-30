@@ -29,7 +29,12 @@ for(view of ['running','project','all'])for(mode of ['lanes','list','timeline'])
  check(summary.includes('Alpha / alpha-main')&&summary.includes('Alpha / review'),'permission and needs you');
  check(!summary.includes('Gamma / gamma-main')&&!board.querySelector('div.ask-button'),'no duplicate or fake button');
  if(view!=='project')check(summary.includes('Gamma / M1'),'mission covers main');
- check(!board.querySelector('.project-head')?.parentElement.querySelector('.lanes,.timeline,.empty'),'empty layout');
+ const section=board.querySelector('.project-head').parentElement;
+ check(section.innerText.includes('Live agents')&&section.querySelector('.agent-tree')?.innerText.includes('alpha-main'),'live agents');
+ if(mode==='lanes'){
+  const lane=section.querySelector('.lane-needs')?.innerText||'';
+  check(lane.includes('Needs you · 2')&&lane.includes('Alpha / alpha-main')&&lane.includes('Alpha / review'),'unassigned requests');
+ }else check(!section.querySelector('.lanes,.timeline,.empty'),'empty layout');
  for(const value of ['alpha-main','needs you','helper','working','permission','message waiting'])check(text.includes(value),value);
  check(text.includes('ad-hoc')===(view!=='running'),'idle parent');
  check(text.includes('Beta')===(view==='all'),'idle project');

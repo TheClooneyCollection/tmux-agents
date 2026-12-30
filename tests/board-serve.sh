@@ -304,6 +304,8 @@ for(const button of modes){
 modes[1].events.click();
 const pendingAgent={name:'solo',status:'permission',activity:'Approve access'};
 for(const [missions,agents,label,request] of [
+ [[],[pendingAgent],'0 missions','Approve access'],
+ [[{...old,needs_you:false}],[pendingAgent],'0 missions','Approve access'],
  [[ready],[pendingAgent],'1 mission','Approve access'],
  [[ready,{...old,needs_you:true}],[],'2 missions','Old completion'],
  [[{...active,crew:[{name:'solo',status:'needs you'}]}],[{...pendingAgent,status:'needs you'}],'1 mission','Build the board']
