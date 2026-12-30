@@ -216,10 +216,7 @@ pub fn adopt(
     shell_exit: bool,
 ) -> Result<(), Fail> {
     let pane = p.pane.as_str();
-    sh.call(
-        r#"ensure_agent_id "$1" "$2" >/dev/null"#,
-        &[pane.as_ref(), p.id.as_ref()],
-    )?;
+    native::bind(tmux, pane, &p.id)?;
     let split = !c.split.is_empty();
     tm::adopt_options(tmux, pane, split, shell_exit, a.member)?;
     let mut panes = panes(tmux, &lossy(&a.from));
@@ -242,5 +239,5 @@ pub fn adopt(
             .arg(&a.mission);
         status(log.args([line.as_str(), "--kind", "spawn"]))?;
     }
-    sh.pass("registry sync", &[])
+    crate::adapters::registry_sync()
 }

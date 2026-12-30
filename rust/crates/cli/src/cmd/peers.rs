@@ -1,3 +1,5 @@
+pub(super) mod native;
+
 use crate::units::Outcome;
 use std::{
     env,
@@ -54,23 +56,39 @@ impl Host for Adapter {
         .map_err(|_| Error::Fail)
     }
     fn get(&mut self, p: &str, k: &str) -> String {
-        self.call(r#"registry get "$@""#, &[p, k])
-            .unwrap_or_default()
+        match native::registry_get(p, k) {
+            Some(got) => got.unwrap_or_default(),
+            None => self
+                .call(r#"registry get "$@""#, &[p, k])
+                .unwrap_or_default(),
+        }
     }
     fn ensure_id(&mut self, p: &str) -> Result<()> {
-        self.call(r#"ensure_agent_ids; ensure_agent_id "$1""#, &[p])
-            .map(|_| ())
+        match native::tmux() {
+            Some(t) => native::ensure_id(&t, p).map_err(|()| Error::Fail),
+            None => self
+                .call(r#"ensure_agent_ids; ensure_agent_id "$1""#, &[p])
+                .map(drop),
+        }
     }
     fn name_kind(&mut self, p: &str) -> String {
-        self.call(r#"pane_name_kind "$1""#, &[p])
-            .unwrap_or_default()
+        match native::tmux() {
+            Some(t) => native::name_kind(&t, p),
+            None => self
+                .call(r#"pane_name_kind "$1""#, &[p])
+                .unwrap_or_default(),
+        }
     }
     fn name_by_id(&mut self, id: &str) -> String {
-        self.call(r#"agent_name_by_id "$1""#, &[id])
-            .unwrap_or_default()
+        match native::tmux() {
+            Some(t) => native::name_by_id(&t, id),
+            None => self
+                .call(r#"agent_name_by_id "$1""#, &[id])
+                .unwrap_or_default(),
+        }
     }
     fn pause(&mut self) {
-        let _ = self.call(r#"sleep "0.$((RANDOM % 5))$((RANDOM % 10))""#, &[]);
+        native::pause()
     }
 }
 pub(super) fn wrapper() -> bool {
@@ -119,7 +137,7 @@ fn local(p: &mut Panes<Adapter>, ids: bool, me: bool, refresh: bool) -> Result<(
     if refresh {
         return p.refresh_labels(true);
     }
-    HOST.call("ensure_agent_ids", &[])?;
+    native::ensure_ids(p.tmux).map_err(|()| Error::Fail)?;
     let pane = p.self_pane("locator")?;
     let mut name = p.pane_name(&pane);
     if shell(p.tmux, &pane) {
@@ -184,16 +202,22 @@ fn closed(p: &mut Panes<Adapter>, pane: &str, peers: &[String], ids: bool) {
 }
 
 fn wrapped(from: &str, ids: bool, me: bool) -> Result<()> {
-    let output = HOST.call(
-        r#"agents_core wrapper-peers "" "$@""#,
-        &[from, flag(ids), flag(me)],
-    )?;
+    let output = wrapper_peers(&["", from, flag(ids), flag(me)])?;
     let (first, extra) = output.split_once('\n').unwrap_or((&output, ""));
     println!("{first}");
     if me {
         return Ok(());
     }
     table(None, &[], extra, ids)
+}
+/// `agents_core wrapper-peers PANE SENDER IDS ONLY_ME`.
+fn wrapper_peers(args: &[&str]) -> Result<String> {
+    let mut argv = vec!["wrapper-peers"];
+    argv.extend_from_slice(args);
+    match native::core(&argv) {
+        Some(out) => out.map_err(|()| Error::Fail),
+        None => HOST.call(r#"agents_core wrapper-peers "$@""#, args),
+    }
 }
 fn flag(b: bool) -> &'static str {
     if b {
@@ -221,10 +245,7 @@ fn extra(pane: &str, ids: bool) -> Result<String> {
             continue;
         };
         if marked(&s, "\"address\"", "\"unix:") && marked(&s, "\"alive\"", "true") {
-            return HOST.call(
-                r#"agents_core wrapper-peers "$1" "" "$2" 0"#,
-                &[pane, flag(ids)],
-            );
+            return wrapper_peers(&[pane, "", flag(ids), "0"]);
         }
     }
     Ok(String::new())
@@ -250,9 +271,7 @@ fn table(p: Option<&Panes<Adapter>>, peers: &[String], extra: &str, ids: bool) -
             if ids {
                 rows.push_str(&format!("{}\t", p.pane_agent_id(peer)))
             }
-            let command = HOST
-                .call(r#"pane_agent_command "$1""#, &[peer])
-                .unwrap_or_default();
+            let command = native::agent_command(p.tmux, peer);
             rows.push_str(&format!(
                 "{}\t{peer}\t{command}\t{}\n",
                 p.pane_name(peer),

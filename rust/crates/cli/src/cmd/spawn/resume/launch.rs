@@ -30,11 +30,6 @@ fn unset(tmux: &Tmux, pane: &str, key: &str) {
     let _ = cmd.stdin(Stdio::null()).stderr(Stdio::null()).status();
 }
 
-fn bind(sh: &Shell, pane: &str, id: &str) -> Result<(), Fail> {
-    let body = r#"ensure_agent_id "$1" "$2" >/dev/null"#;
-    sh.call(body, &[pane.as_ref(), id.as_ref()]).map(|_| ())
-}
-
 /// `adopt PANE PARENT NAME [split]`: options, name, connection, labels.
 fn adopt(
     tmux: &Tmux,
@@ -68,7 +63,7 @@ fn here(tmux: &Tmux, sh: &Shell, p: &mut P, t: &Target, sub_exit: &str) -> Resul
     };
     unset(tmux, &back.pane, "@shell");
     unset(tmux, &back.pane, "@resume_shell");
-    bind(sh, &back.pane, &t.id)?;
+    native::bind(tmux, &back.pane, &t.id)?;
     adopt(tmux, sh, p, &back.pane, t, Some(sub_exit == "shell"))?;
     Ok(back)
 }
@@ -113,7 +108,7 @@ fn hidden(tmux: &Tmux, sh: &Shell, p: &mut P, t: &Target) -> Result<String, Fail
     };
     let env = tm::launch_env(&launch, |k: &str| std::env::var_os(k));
     let pane = tm::open_window(tmux, &session, &t.name, &launch, env).ok_or(1u8)?;
-    bind(sh, &pane, &t.id)?;
+    native::bind(tmux, &pane, &t.id)?;
     adopt(tmux, sh, p, &pane, t, None)?;
     Ok(pane)
 }

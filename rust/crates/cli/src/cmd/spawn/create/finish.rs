@@ -9,15 +9,35 @@ use super::pane::Plan;
 use super::profile::Choice;
 use super::shell::Shell;
 use super::{die, lossy, status, Fail};
+use crate::cmd::peers::native::capture;
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::{Command, Stdio};
 use ta_tmux::cmd::Tmux;
 use ta_tmux::spawn::show;
 
-const USAGE: &str = r#"mission_dir="$(mission_directory)" || mission_dir=""
-if [ -z "$mission_dir" ]; then exit 3; fi
-read -r helpers limit < <(agents_module mission usage "$mission_dir/$1.log") || true
-printf '%s\n%s\n' "${helpers:-0}" "${limit:-5}""#;
+/// `read -r helpers limit < <(agents_module mission usage LOG) || true`,
+/// printed as `${helpers:-0}` and `${limit:-5}`; `None` when the mission
+/// directory is unknown.
+fn usage(mission: &str) -> Option<String> {
+    let dir = crate::cmd::mission::mission_directory(None).ok()?;
+    let log = dir.join(format!("{mission}.log"));
+    let argv: Vec<OsString> = vec!["usage".into(), log.into_os_string()];
+    let out = capture(|| crate::cmd::mission::run(&argv)).map_or_else(|_| Vec::new(), |(_, o)| o);
+    let out = String::from_utf8_lossy(&out);
+    let line = out.split('\n').next().unwrap_or_default();
+    let line = line.trim_matches([' ', '\t']);
+    let (helpers, limit) = line.split_once([' ', '\t']).unwrap_or((line, ""));
+    let limit = limit.trim_matches([' ', '\t']);
+    let or = |v: &str, d: &str| {
+        if v.is_empty() {
+            d.to_owned()
+        } else {
+            v.to_owned()
+        }
+    };
+    Some(format!("{}\n{}\n", or(helpers, "0"), or(limit, "5")))
+}
 
 fn warn(text: &str) {
     eprintln!("tmux-spawn: warning: {text}");
@@ -47,9 +67,8 @@ pub fn helper_limit(tmux: &Tmux, sh: &Shell, a: &Args, c: &Caller, p: &Plan) {
     if mission.is_empty() || a.role == "interface" {
         return;
     }
-    let usage = match sh.raw(USAGE, &[a.mission.as_ref()]) {
-        Ok(out) => String::from_utf8_lossy(&out).into_owned(),
-        Err(_) => return warn(&format!("could not locate helper usage for {mission}")),
+    let Some(usage) = usage(&mission) else {
+        return warn(&format!("could not locate helper usage for {mission}"));
     };
     let mut nums = usage.lines().map(|n| n.trim().parse::<i64>().ok());
     let (Some(Some(helpers)), Some(Some(limit))) = (nums.next(), nums.next()) else {

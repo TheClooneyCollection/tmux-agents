@@ -11,6 +11,7 @@ Legacy --waiting and --local are progress reports; --local-done is a no-op.
 "#;
 
 mod hooks;
+mod native;
 use crate::{fallback::bin_dir, units::Outcome};
 use std::{
     ffi::OsString,
@@ -20,30 +21,8 @@ use std::{
 use ta_core::turn::{self, Tool, ToolStep};
 type Result<T> = std::result::Result<T, u8>;
 
-// Keep the shared identity, turn locking and work accounting helpers
-// authoritative during the rollout. Payloads are positional arguments.
-fn lib(body: &str, args: &[&str]) -> Result<String> {
-    let out = Command::new("/bin/bash")
-        .arg("-c")
-        .arg(format!(
-            r#"set -euo pipefail; . "$1/lib.sh"; shift; {body}"#
-        ))
-        .arg(bin_dir().join("tmux-agent-report"))
-        .arg(bin_dir())
-        .args(args)
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(|_| 127)?;
-    if !out.status.success() {
-        return Err(out.status.code().unwrap_or(1) as u8);
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .trim_end_matches('\n')
-        .to_owned())
-}
-
 fn get(p: &str, key: &str) -> Result<String> {
-    lib(r#"tmux show-options -pqv -t "$1" "@$2""#, &[p, key])
+    native::get(p, key)
 }
 
 fn fail(msg: &str) -> u8 {
@@ -71,7 +50,11 @@ struct Options<'a> {
 }
 
 pub fn run(args: &[OsString]) -> Outcome {
-    // Preserve non-UTF-8 arguments through the original entry point.
+    // Preserve non-UTF-8 arguments through the original entry point, and
+    // leave a call without `TMUX` to it too.
+    if !native::init() {
+        return None;
+    }
     let args = args
         .iter()
         .map(|a| a.to_str())
@@ -169,9 +152,9 @@ fn process(o: &Options, hook: bool, mode: &str, text: &str) -> Result<()> {
     if !o.json.is_empty() && !hooks::live() {
         return Ok(());
     }
-    lib("ensure_agent_ids", &[])?;
+    native::ensure_ids()?;
     if o.perm.is_empty() {
-        lib("migrate_turn_state", &[])?;
+        native::migrate_turn_state()?;
     }
     let (pane, rebound, user_input) = if o.json.is_empty() {
         (o.pane.to_owned(), "", false)
@@ -181,10 +164,7 @@ fn process(o: &Options, hook: bool, mode: &str, text: &str) -> Result<()> {
         };
         target
     };
-    let p = lib(
-        r#"FROM_PANE=$1; require_tmux; if [[ -n $2 ]]; then pane_alive "$2" || exit 0; echo "$2"; else self_pane; fi"#,
-        &[o.from, &pane],
-    )?;
+    let p = native::target(o.from, &pane)?;
     if p.is_empty() {
         return Ok(());
     }
@@ -198,10 +178,10 @@ fn process(o: &Options, hook: bool, mode: &str, text: &str) -> Result<()> {
         return Ok(());
     }
     if o.save {
-        return lib(r#"agent_save_work "$1""#, &[&p]).map(drop);
+        return native::save_work(&p);
     }
     if !o.turn.is_empty() {
-        lib(r#"tmux set-option -p -t "$1" @tracked 1"#, &[&p])?;
+        native::track(&p)?;
     }
     match o.turn {
         "start" => hooks::start(&p),
@@ -218,12 +198,12 @@ fn report(p: &str, perm: &str, text: &str) -> Result<()> {
     match perm {
         "on" => {
             if turn::perm_on_applies(&get(p, "asking")?) {
-                lib(r#"agent_set_wait "$1" perm "$(date +%s)""#, &[p])?;
+                native::set_perm(p, true)?;
             }
         }
         "off" => {
             let since = get(p, "perm_since")?;
-            lib(r#"agent_set_wait "$1" perm """#, &[p])?;
+            native::set_perm(p, false)?;
             if !since.is_empty()
                 && turn::perm_off_resumes(
                     &since,
@@ -232,7 +212,7 @@ fn report(p: &str, perm: &str, text: &str) -> Result<()> {
                     &get(p, "asking")?,
                 )
             {
-                lib(r#"agent_set_state "$1" working"#, &[p])?;
+                native::set_working(p)?;
             }
         }
         _ => {
@@ -240,10 +220,8 @@ fn report(p: &str, perm: &str, text: &str) -> Result<()> {
                 return Err(usage());
             }
             let text = clean(text);
-            lib(
-                r#"agent_set "$1" @activity "$2"; turn_progress "$1""#,
-                &[p, &text],
-            )?;
+            native::set_activity(p, &text)?;
+            native::progress(p)?;
             println!("reported: {text}");
         }
     }
@@ -260,7 +238,7 @@ fn mission(p: &str, id: &str, text: &str) -> Result<()> {
     if id.is_empty() {
         return Ok(());
     }
-    let name = lib(r#"require_agent_pane "$1"; pane_name "$1""#, &[p])?;
+    let name = native::agent_name(p)?;
     let line: String = text
         .split(['\r', '\n'])
         .next()
@@ -291,14 +269,7 @@ fn attention(p: &str, text: &str) -> Result<()> {
     if text.trim().is_empty() {
         return Err(usage());
     }
-    lib(
-        r#"name="$(pane_name "$1")"; role="$(tmux show-option -pqv -t "$1" @role)"
-warn_launch_hooks 1 "$(tmux show-option -pqv -t "$1" @launch_hooks)" "$name" "$role" >&2
-warn_missing_role 1 "$role" "$name" >&2
-turn_needs_you "$1" "$2"
-"${0%/*}/tmux-agents" --chip-layout on >/dev/null 2>&1 || true"#,
-        &[p, text],
-    )?;
+    native::needs_you(p, text)?;
     println!("needs you: {text}");
     Ok(())
 }

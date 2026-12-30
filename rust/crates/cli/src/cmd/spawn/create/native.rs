@@ -1,8 +1,9 @@
 //! The `lib.sh` helpers the spawn create and resume paths called through
 //! [`Shell`], in Rust: `require_tmux`, `ensure_agent_ids`,
 //! `migrate_turn_state`, `agents_session_for`, `pane_project`,
-//! `pane_command`, `new_agent_id` and the `--here` shell check. Each keeps
-//! the bash statement's `set -e` exit, its `die` text and its stderr.
+//! `pane_command`, `new_agent_id`, `ensure_agent_id PANE ID` and the
+//! `--here` shell check. Each keeps the bash statement's `set -e` exit,
+//! its `die` text and its stderr.
 //!
 //! `agent_set_state` runs the Rust `work` unit in this process, and the
 //! lib.sh function through [`Shell`] only when the unit declines.
@@ -105,6 +106,17 @@ pub fn pane_command(tmux: &Tmux, pane: &str) -> Result<String, Fail> {
 /// `new_agent_id`: an ID with no session record and no live pane.
 pub fn new_agent_id(tmux: &Tmux) -> Result<String, Fail> {
     identity::new_agent_id(&mut Real(tmux), &sessions_dir()).map_err(|_| 1u8)
+}
+
+/// `ensure_agent_id PANE ID >/dev/null`: bind `pane` to `id`, which must
+/// not be another identity's or live elsewhere; status 1 when refused.
+pub fn bind(tmux: &Tmux, pane: &str, id: &str) -> Result<(), Fail> {
+    let dir = sessions_dir();
+    match identity::ensure_agent_id(&mut Real(tmux), &dir, pane.as_bytes(), id, false) {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err(1),
+        Err(e) => Err(failed(&e)),
+    }
 }
 
 /// `settings_get AGENTS_PREFIX TMUX_AGENTS_PREFIX ... agents`.
