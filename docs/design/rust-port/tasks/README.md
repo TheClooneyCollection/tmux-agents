@@ -1,6 +1,6 @@
 # Rust port tasks
 
-Tasks for the [Rust port](../../rust-port.md) (M151). One file per task. 107 tasks: 100 work tasks and 7 phase gates.
+Tasks for the [Rust port](../../rust-port.md) (M151). One file per task. 120 tasks: 113 work tasks and 7 phase gates.
 
 ## How to take a task
 
@@ -16,7 +16,7 @@ If you cannot finish, `tmux-agents mission task release M151 T<n> "why" --from M
 ## Rules for every task
 
 - **No behaviour change.** Same arguments, output bytes, exit statuses, files, locks and lock order as the code being ported, quirks included. A bug you find goes to the interface; it is fixed in bash on `dev` first.
-- **Dependencies.** Only the standard library, `libc` and `lexopt`. Use `lexopt` only to split arguments: write help text, error messages and exit statuses by hand so they match bash byte for byte. Do not add `clap` or any other crate; `clap` waits for T99 after cutover, and the user approves any other crate one at a time ([decision](../../../decisions/2026-12-29-rust-port.md)).
+- **Dependencies.** Only the standard library and `libc`. The [decision](../../../decisions/2026-12-29-rust-port.md) also allows `lexopt`, but the port did not adopt it: commands split arguments with hand-written parsers. Write help text, error messages and exit statuses by hand so they match bash byte for byte. Do not add `clap` or any other crate; `clap` waits for T99 after cutover, and the user approves any other crate one at a time.
 - **Own files only.** Write only what the task lists under "Write". Never edit `Cargo.toml`, `Cargo.lock`, `main.rs`, the unit table, a `mod` list, or another task's files. If you need one of them changed, ask the interface.
 - **Suites are the bar.** Change a suite only to remove a direct call into the old implementation, never an assertion. A suite you cannot pass without changing an assertion is a finding to report.
 - **Both legs.** A parity suite passes without `TMUX_AGENTS_IMPL` (bash) and with `TMUX_AGENTS_IMPL=rust`. The Rust leg needs `cargo build --release` in `rust/` first.
@@ -45,21 +45,27 @@ Gates (G0 to G6) are run by the interface with a fresh runner, not claimed by po
 | [T0](T0.md) | Mission tasks: claim, done, release | 0 | none | M | none (a tmux-agents feature, built in the current Python) |
 | [T1](T1.md) | Workspace scaffold and unit table | 0 | none | M | none |
 | [T2](T2.md) | Switch shim and module call routing | 0 | none | M | none (adds the switch; nothing selected by default) |
+| [T2a](T2a.md) | Rust leg passes hermetic-env.sh | 0 | T2 | S | none |
 | [T3](T3.md) | CI: Rust checks and the Rust suite leg | 0 | T1, T2 | M | none |
 | [T3a](T3a.md) | Keep Rust tests off the user's tmux server | 0 | T1 | S | none |
 | [T4](T4.md) | Install links a local build | 0 | T1, T2 | S | none |
+| [T6](T6.md) | Docs: lexopt exception and clap plan | 0 | none | S | none |
 | [G0](G0.md) | Gate: phase 0 | 0 | T0, T1, T2, T3, T4 | S | none |
 | [T10](T10.md) | Record primitives: key=value, TSV, JSON, cleaning | 1 | T1 | M | none |
 | [T11](T11.md) | Locks, atomic replace and state paths | 1 | T1 | M | none |
+| [T11a](T11a.md) | Lock interop test flake: CLOEXEC lock fds | 1 | T11 | S | none |
+| [T11b](T11b.md) | Lock interop test flake: WouldBlock after T11a | 1 | T11a | S | none |
 | [T12](T12.md) | IDs and names | 1 | T1 | S | none |
 | [T13](T13.md) | Registry: records, reconcile, snapshot | 1 | T10, T11, T16, T2 | M | `core` registry actions |
 | [T16](T16.md) | tmux command runner and pane snapshot | 1 | T1 | S | none |
+| [T16a](T16a.md) | Call tmux exactly as bash does | 1 | T16 | S | none |
 | [T17](T17.md) | Mission records, tasks and CLI | 1 | T0, T10, T11, T2 | L | `mission` except `send` |
 | [T18](T18.md) | Mission send and sub-missions | 1 | T17 | M | `mission send` |
 | [T19](T19.md) | Config: project rows | 1 | T10 | M | none |
 | [T20](T20.md) | Config: main sequence snapshot and diff | 1 | T10, T16, T19 | M | none |
 | [T21](T21.md) | Config: profiles, chain parse, unit switch | 1 | T11, T19, T20, T2 | M | `config` |
 | [T22](T22.md) | Board: git history and documents | 1 | T10, T11 | S | none |
+| [T22a](T22a.md) | Share board git atomic replace and SHA-256 in ta-store | 1 | T22 | S | none |
 | [T23](T23.md) | Board: model | 1 | T13, T17, T22 | M | none |
 | [T24](T24.md) | Board: snapshot, JSON and unit switch | 1 | T23, T2 | L | `board` |
 | [T5](T5.md) | Size limits in CI with a shrink-only baseline | 1 | T3 | M | none |
@@ -92,6 +98,7 @@ Gates (G0 to G6) are run by the interface with a fresh runner, not claimed by po
 | [T5aa](T5aa.md) | Size cleanup: `store/src/sha256.rs` | 1 | T5 | S | none |
 | [T5ab](T5ab.md) | Size cleanup: `tmux/src/prompt.rs` | 1 | T5 | S | none |
 | [T5ac](T5ac.md) | Size cleanup: `tmux/src/snapshot.rs` | 1 | T5 | S | none |
+| [T7](T7.md) | Docs: lexopt wording and added task rows | 1 | T6 | S | none |
 | [G1](G1.md) | Gate: phase 1 | 1 | T13, T18, T21, T24 | S | none |
 | [T25](T25.md) | Board: terminal renderer | 2 | T10, T31, T2 | M | `render` board mode |
 | [T30](T30.md) | List: records and graph | 2 | T10, T13, T2 | M | `list` |
@@ -104,10 +111,13 @@ Gates (G0 to G6) are run by the interface with a fresh runner, not claimed by po
 | [T40](T40.md) | Work accounting and state transitions | 3 | T10, T11, T16, T2 | L | `work` |
 | [T41](T41.md) | Turn state rules | 3 | T10 | S | none |
 | [T42](T42.md) | Message format, ask arguments, retained messages | 3 | T10, T11, T12, T2 | M | `ask-parse` |
+| [T42a](T42a.md) | ask-parse marker suites reach the Rust path | 3 | T42, T3 | S | none |
+| [T42b](T42b.md) | Register ask-parse.sh in CI shards | 3 | T42a | S | none |
 | [T43](T43.md) | Ask: delivery worker and kick | 3 | T14, T40, T42 | L | `ask` modes `--deliver` and `--kick` |
 | [T44](T44.md) | Ask: pending, retry and bounce | 3 | T43 | M | `ask` modes `--pending` and `--retry` |
 | [T45](T45.md) | Pane lookup, peers and labels | 3 | T12, T13, T16 | M | none |
 | [T46](T46.md) | Identity and state migrations | 3 | T11, T40, T45 | M | none |
+| [T46a](T46a.md) | Identity crash-recovery test flake | 3 | T46 | S | none |
 | [T47](T47.md) | Settings, chain roles and Codex homes | 3 | T10, T16 | M | none |
 | [T48](T48.md) | Launch command building and prompt checks | 3 | T12, T47 | L | none |
 | [T49](T49.md) | Lifecycle: close, subtree, rename, sweep, shell records | 3 | T40, T45 | M | none |
@@ -115,10 +125,12 @@ Gates (G0 to G6) are run by the interface with a fresh runner, not claimed by po
 | [G3](G3.md) | Gate: phase 3 | 3 | T14, T41, T44, T46, T48, T49, T50, G2 | S | none |
 | [T60](T60.md) | Commands: read, peek, peers | 4 | T42, T45, T2 | S | `read`, `peek`, `peers` |
 | [T61](T61.md) | Commands: rename, disconnect, role | 4 | T47, T49 | S | `rename`, `disconnect`, `role` |
+| [T61a](T61a.md) | Cover tmux-disconnect in the Rust leg | 4 | T61 | S | none |
 | [T62](T62.md) | Command: connect | 4 | T45, T47, T2 | M | `connect` |
 | [T63](T63.md) | Commands: dismiss, open | 4 | T49 | M | `dismiss`, `open` |
 | [T64](T64.md) | Command: report | 4 | T40, T41, T47, T50 | M | `report` |
 | [T65](T65.md) | Ask: send path | 4 | T43, T44, T45, T47 | M | `ask` (all modes) |
+| [T65a](T65a.md) | Ask: remaining modes in Rust | 4 | T65 | M | none |
 | [T66](T66.md) | Spawn: arguments, names, profiles | 4 | T12, T47, T48 | M | none |
 | [T67](T67.md) | Spawn: create path | 4 | T40, T45, T66 | L | `spawn` except `--resume` |
 | [T68](T68.md) | Spawn: resume | 4 | T44, T67 | M | `spawn --resume` |
@@ -137,6 +149,7 @@ Gates (G0 to G6) are run by the interface with a fresh runner, not claimed by po
 | [T81](T81.md) | MCP: board, mission, status, notes tools and ask hand-off | 5 | T17, T24, T50, T80 | M | `mcp` |
 | [G5](G5.md) | Gate: phase 5 | 5 | T81, G4 | S | none |
 | [T85](T85.md) | Terminal emulator | 6 | T31 | L | none |
+| [T85a](T85a.md) | Static: mypy error in agents_terminal.py | 6 | T85 | S | none |
 | [T86](T86.md) | Pty wrapper: run and registration | 6 | T13, T85 | L | none |
 | [T87](T87.md) | Pty wrapper: injection, queries, snapshots | 6 | T14, T86, T2 | M | `run` |
 | [T88](T88.md) | Attach | 6 | T87, T2 | S | `attach` |
