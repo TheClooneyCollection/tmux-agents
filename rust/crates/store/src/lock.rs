@@ -140,13 +140,8 @@ mod tests {
         let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFD) };
         flags & libc::FD_CLOEXEC != 0
     }
-    /// Other tests in this binary spawn children from their own threads. Until such a
-    /// child execs, it still references every open lock description, so a lock dropped
-    /// here can stay held for a moment. Takes that follow a release therefore block.
-    #[test]
-    fn python_interop() {
-        let path = std::env::temp_dir().join(format!("ta-flock-{}", std::process::id()));
-        let guard = locked(&path, true).unwrap();
+    fn python_holder(path: &Path) -> std::process::Child {
+        let guard = locked(path, true).unwrap();
         assert!(cloexec(&guard));
         let mut python = Command::new("python3");
         python
@@ -155,21 +150,30 @@ mod tests {
                 "-c",
                 r#"import fcntl,sys
 f=open(sys.argv[1],"a")
-try: fcntl.flock(f,fcntl.LOCK_EX|(0 if sys.argv[2:] else fcntl.LOCK_NB))
+try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
 except BlockingIOError: sys.exit(75)
 print("!",flush=True)
 sys.stdin.read()"#,
             ])
-            .arg(&path);
+            .arg(path);
         assert_eq!(python.status().unwrap().code(), Some(75));
+        // A concurrent fork can retain the open description until exec.
+        // Unlock it explicitly so the next nonblocking take cannot race exec.
+        guard.unlock().unwrap();
         drop(guard);
         let mut child = python
-            .arg("wait")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
         child.stdout.take().unwrap().read_exact(&mut [0]).unwrap();
+        child
+    }
+
+    #[test]
+    fn python_interop() {
+        let path = std::env::temp_dir().join(format!("ta-flock-{}", std::process::id()));
+        let mut child = python_holder(&path);
         assert_eq!(
             locked(&path, false).unwrap_err().kind(),
             io::ErrorKind::WouldBlock
@@ -193,8 +197,13 @@ sys.stdin.read()"#,
             with_lock(&path, false).unwrap_err().kind(),
             io::ErrorKind::WouldBlock
         );
+        // Model a concurrent fork retaining both shared descriptions past drop.
+        let inherited = (file.try_clone().unwrap(), second.try_clone().unwrap());
+        file.unlock().unwrap();
+        second.unlock().unwrap();
         drop((file, second));
-        let guard = with_lock(&path, true).unwrap();
+        let guard = with_lock(&path, false).unwrap();
+        drop(inherited);
         assert!(!cloexec(&guard));
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
