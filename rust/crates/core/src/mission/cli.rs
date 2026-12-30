@@ -112,67 +112,92 @@ pub fn parse<'a>(
             literal = true;
             continue;
         }
-        let required = match opt {
-            "--landing" | "--from-parent" | "--base" => "send",
-            "--notice" => "set",
-            "--all" | "--tsv" => "list",
-            "--kind" => "log",
-            "--log" => "show",
-            "--from" | "--title" | "--owner" | "--status" | "--branch" | "--worktree"
-            | "--goal" | "--doc" | "--remove-doc" | "--notify" => "",
-            _ => return Err("unknown mission option".into()),
-        };
-        let value = if matches!(
-            opt,
-            "--landing" | "--from-parent" | "--notice" | "--all" | "--tsv"
-        ) {
-            "1"
-        } else {
-            let v = it
-                .next()
-                .ok_or_else(|| format!("missing value for {opt}"))?;
-            valid(v, opt)?;
-            v
-        };
-        if !required.is_empty() && command != required {
-            return Err(format!("{opt} requires {required}").into());
-        }
-        if opt == "--base" && (value.is_empty() || value.starts_with('-') || !branch(value)) {
-            return Err("invalid --base branch".into());
-        }
-        if required.is_empty() {
-            match opt {
-                "--from" => {}
-                "--doc" | "--remove-doc" => {
-                    if command != "set" && !(command == "add" && opt == "--doc") {
-                        return Err(format!("{opt} requires set").into());
-                    }
-                    if value.is_empty() {
-                        return Err(format!("{opt} needs a path").into());
-                    }
-                    a.docs.push((opt.into(), value.into()));
-                }
-                "--notify" => {
-                    if !matches!(command, "set" | "done") {
-                        return Err("--notify requires set or done".into());
-                    }
-                    if value.is_empty() {
-                        return Err("--notify needs a name".into());
-                    }
-                    if value.starts_with('-') {
-                        return Err("--notify needs a peer name, not an option".into());
-                    }
-                }
-                _ => {
-                    if command != "set" && (command != "add" || opt == "--title") {
-                        return Err(format!("invalid option {opt}").into());
-                    }
-                    a.edits.push((opt[2..].into(), value.into()));
-                }
-            }
+        let (value, general) = option_value(command, opt, &mut it, &mut branch)?;
+        if general {
+            general_option(&mut a, opt, value)?;
         }
         a.options.insert(opt, value);
     }
+    check_options(&a)?;
+    check_edits(&mut a.edits, &mut resolve)?;
+    check_arguments(&a, arity)?;
+    Ok(a)
+}
+/// The value of an option that applies to one command (or `""` for any),
+/// and whether it is one of the general options.
+fn option_value<'a>(
+    command: &str,
+    opt: &str,
+    it: &mut impl Iterator<Item = &'a str>,
+    branch: &mut impl FnMut(&str) -> bool,
+) -> Result<(&'a str, bool)> {
+    let required = match opt {
+        "--landing" | "--from-parent" | "--base" => "send",
+        "--notice" => "set",
+        "--all" | "--tsv" => "list",
+        "--kind" => "log",
+        "--log" => "show",
+        "--from" | "--title" | "--owner" | "--status" | "--branch" | "--worktree" | "--goal"
+        | "--doc" | "--remove-doc" | "--notify" => "",
+        _ => return Err("unknown mission option".into()),
+    };
+    let value = if matches!(
+        opt,
+        "--landing" | "--from-parent" | "--notice" | "--all" | "--tsv"
+    ) {
+        "1"
+    } else {
+        let v = it
+            .next()
+            .ok_or_else(|| format!("missing value for {opt}"))?;
+        valid(v, opt)?;
+        v
+    };
+    if !required.is_empty() && command != required {
+        return Err(format!("{opt} requires {required}").into());
+    }
+    if opt == "--base" && (value.is_empty() || value.starts_with('-') || !branch(value)) {
+        return Err("invalid --base branch".into());
+    }
+    Ok((value, required.is_empty()))
+}
+/// `--from`, `--doc`, `--remove-doc`, `--notify` and the field edits.
+fn general_option(a: &mut Args<'_>, opt: &str, value: &str) -> Result<()> {
+    let command = a.command;
+    match opt {
+        "--from" => {}
+        "--doc" | "--remove-doc" => {
+            if command != "set" && !(command == "add" && opt == "--doc") {
+                return Err(format!("{opt} requires set").into());
+            }
+            if value.is_empty() {
+                return Err(format!("{opt} needs a path").into());
+            }
+            a.docs.push((opt.into(), value.into()));
+        }
+        "--notify" => {
+            if !matches!(command, "set" | "done") {
+                return Err("--notify requires set or done".into());
+            }
+            if value.is_empty() {
+                return Err("--notify needs a name".into());
+            }
+            if value.starts_with('-') {
+                return Err("--notify needs a peer name, not an option".into());
+            }
+        }
+        _ => {
+            if command != "set" && (command != "add" || opt == "--title") {
+                return Err(format!("invalid option {opt}").into());
+            }
+            a.edits.push((opt[2..].into(), value.into()));
+        }
+    }
+    Ok(())
+}
+/// Option combinations and the `--kind` and `--log` values.
+fn check_options(a: &Args<'_>) -> Result<()> {
+    let command = a.command;
     if a.has("--landing") && a.has("--from-parent") {
         return Err("--landing cannot be combined with --from-parent".into());
     }
@@ -201,7 +226,11 @@ pub fn parse<'a>(
     if a.get("--log").is_empty() || !a.get("--log").bytes().all(|c| c.is_ascii_digit()) {
         return Err("--log must be a nonnegative integer".into());
     }
-    check_edits(&mut a.edits, &mut resolve)?;
+    Ok(())
+}
+/// The argument count and the arguments that must not be empty.
+fn check_arguments(a: &Args<'_>, arity: usize) -> Result<()> {
+    let command = a.command;
     if a.args.len() != arity && !(command == "send" && a.args.len() == 1) {
         return Err("wrong number of mission arguments".into());
     }
@@ -215,7 +244,7 @@ pub fn parse<'a>(
     if command == "set" && a.edits.is_empty() && a.docs.is_empty() {
         return Err("set requires at least one field".into());
     }
-    Ok(a)
+    Ok(())
 }
 /// Field checks that run after every option is read.
 fn check_edits(edits: &mut Edits, resolve: &mut impl FnMut(&str) -> Result<String>) -> Result<()> {

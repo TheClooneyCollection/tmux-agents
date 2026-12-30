@@ -1,7 +1,6 @@
 # Size-limit violators that may only shrink. See ci/rust_sizes.py.
 # kind	path	name	lines
 fn	crates/core/src/message.rs	parse_ask	100
-fn	crates/core/src/mission/cli.rs	parse	133
 fn	crates/core/src/roles.rs	resolve	64
 fn	crates/store/src/sha256.rs	sha256	67
 fn	crates/tmux/src/prompt.rs	prompt_input_matches	54
