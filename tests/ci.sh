@@ -67,6 +67,7 @@ grep -qx 'LateCancelled: cancelled (10)' "$tmp/out"
 echo 'ok CI success, failure, pending, watch, empty and offline'
 
 # Exercise the real suite runner in a disposable repository with tiny suites.
+unset TMUX_AGENTS_IMPL
 mkdir -p "$tmp/runner/ci" "$tmp/runner/tests/helpers"
 cp "$here/ci/suites.sh" "$tmp/runner/ci/"
 cp "$here/tests/helpers/environment.sh" "$tmp/runner/tests/helpers/"
