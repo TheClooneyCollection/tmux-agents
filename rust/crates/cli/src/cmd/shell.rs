@@ -140,7 +140,7 @@ fn open(p: &mut Panes<Adapter>, mut o: Options) -> Result<()> {
     }
     launch(p, o, owner)
 }
-fn launch(p: &Panes<Adapter>, mut o: Options, owner: String) -> Result<()> {
+fn launch(p: &mut Panes<Adapter>, mut o: Options, owner: String) -> Result<()> {
     let fmt =
         "#{pane_current_path}\n#{window_id}\n#{default-shell}\n#{@tmux_agents_shell_close_secs}";
     let metadata = tmux(&["display-message", "-p", "-t", &o.opener, fmt])?;
@@ -212,7 +212,7 @@ fn pick(client: &str, shell: &str) -> Result<Option<Vec<u8>>> {
     fs::read(path).map(Some).map_err(fail)
 }
 impl Setup<'_> {
-    fn start(mut self, p: &Panes<Adapter>, raw: Option<Vec<u8>>, client: &str) -> Result<()> {
+    fn start(mut self, p: &mut Panes<Adapter>, raw: Option<Vec<u8>>, client: &str) -> Result<()> {
         tmux(&["wait-for", "-L", LOCK])?;
         traps(true);
         let result = self.create(p, raw);
@@ -238,8 +238,9 @@ impl Setup<'_> {
             q(&view)
         );
         tmux(&["run-shell", "-b", &popup])?;
-        let refresh = format!("{} --refresh", script("tmux-peers"));
-        tmux(&["run-shell", "-b", &refresh]).map(drop)
+        // bash ran refresh_labels without set -e: a window that closes
+        // mid-refresh (a zero-second command pane) must not fail the open.
+        p.refresh_labels(false)
     }
     fn create(&mut self, p: &Panes<Adapter>, raw: Option<Vec<u8>>) -> Result<()> {
         let names = tmux(&["list-panes", "-a", "-F", "#{@agent}"])?;
