@@ -43,7 +43,6 @@ python3 - "$here" "$tmp" <<'PY'
 import os
 import pty
 import shlex
-import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -174,11 +173,19 @@ assert (tmp / 'clients').read_text().splitlines() == ['attach-session -t =root']
 print('ok    root session: attach only with both ttys; failure never switches another client')
 
 # Parent rollback must find the actual wrapper-routed socket namespace when
-# TMUX is absent, including a child that exits without running its EXIT trap.
-copied = tmp / 'failed-bin'
-shutil.copytree(repo / 'bin', copied)
-library = copied / 'tmux-agents-chain-profile.sh'
-library.write_text(library.read_text() + '\nchain_profile_publish() { trap - EXIT; exit 1; }\n')
+# TMUX is absent.
+# Fail only publication's live root recheck, in either implementation, through
+# a tmux stub ahead of the socket wrapper on PATH.
+failing = tmp / 'failing-tmux'
+failing.mkdir()
+(failing / 'tmux').write_text(
+    '#!/bin/bash\n'
+    'case "$*" in\n'
+    "  *'#{pane_id}\t#{@agent_id}\t#{@agent}\t#{@role}\t#{@parent}\t#{pane_dead}\t#{@shell}'*) exit 1 ;;\n"
+    'esac\n'
+    f'exec {shlex.quote(str(tmp / "bin/tmux"))} "$@"\n')
+(failing / 'tmux').chmod(0o755)
+failed_env = dict(env, PATH=str(failing) + os.pathsep + env['PATH'])
 state = tmp / 'state'
 sentinel = state / 'tmux-agents/default/sessions/a000000000000'
 sentinel.parent.mkdir(parents=True, exist_ok=True)
@@ -188,10 +195,10 @@ for placement in ('outside', 'target'):
     # Registration happens before publication. Rollback removes session records
     # immediately, while the next registry snapshot prunes stale pane IDs.
     records_before = {str(p): p.read_bytes() for p in state.rglob('sessions/a*') if p.is_file()}
-    command = [str(copied / 'tmux-agents-start'), 'chain', str(project), '--profile', 'cold']
+    command = [str(repo / 'bin/tmux-agents-start'), 'chain', str(project), '--profile', 'cold']
     if placement == 'target':
         command += ['--target', session]
-    result = subprocess.run(command, env=env, cwd=project, capture_output=True, text=True)
+    result = subprocess.run(command, env=failed_env, cwd=project, capture_output=True, text=True)
     assert result.returncode != 0 and not result.stdout, result
     assert 'could not publish' in result.stderr, result.stderr
     assert tmux('list-windows', '-a', '-F', '#{window_id}') == windows_before
