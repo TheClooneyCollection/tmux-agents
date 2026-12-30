@@ -20,6 +20,7 @@ If you cannot finish, `tmux-agents mission task release M151 T<n> "why" --from M
 - **Own files only.** Write only what the task lists under "Write". Never edit `Cargo.toml`, `Cargo.lock`, `main.rs`, the unit table, a `mod` list, or another task's files. If you need one of them changed, ask the interface.
 - **Suites are the bar.** Change a suite only to remove a direct call into the old implementation, never an assertion. A suite you cannot pass without changing an assertion is a finding to report.
 - **Both legs.** A parity suite passes without `TMUX_AGENTS_IMPL` (bash) and with `TMUX_AGENTS_IMPL=rust`. The Rust leg needs `cargo build --release` in `rust/` first.
+- **Cargo.** Run `cargo` only from `rust/` or through `ci/rust.sh`; both use the test runner in `rust/.cargo/config.toml` (`ci/rust-test-runner.sh`), which keeps tests off the user's tmux server.
 - **Markers.** A task that switches a unit adds its `rust/ported/` file listing the suites that prove it. One suite name per line.
 - **Stubs only.** Private `tmux -L <name>` sockets, stub `claude` and `codex` through `TMUX_SPAWN_BIN`, never the user's tmux server, never a real agent run. Run suites with `</dev/null`.
 - **No loops, no load.** A flaky test is diagnosed from its output and the code. Wait on explicit conditions, never on added sleeps.
