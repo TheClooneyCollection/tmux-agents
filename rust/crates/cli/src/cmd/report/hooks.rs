@@ -1,5 +1,6 @@
 use super::*;
 use ta_core::json::{self, Style, Value};
+use ta_store::notes;
 
 fn input() -> Vec<u8> {
     let mut buf = vec![];
@@ -191,12 +192,7 @@ pub(super) fn start(p: &str) -> Result<()> {
         sync(p, &session, true)?;
     }
     lib(r#"turn_begin "$1" "$2" prompt"#, &[p, kind.as_str()])?;
-    let summary = lib(
-        r#". "${0%/*}/notes-lib.sh"
-id="$(pane_agent_id "$1")"
-if [[ $(record_get "$id" kind) == claude ]]; then notes_summary "$id" "$(pane_name "$1")"; fi"#,
-        &[p],
-    )?;
+    let summary = notes_summary(p)?;
     if !summary.is_empty() {
         let context = json::dumps(&Value::String(summary), Style::Compact);
         println!(
@@ -208,17 +204,68 @@ if [[ $(record_get "$id" kind) == claude ]]; then notes_summary "$id" "$(pane_na
 
 pub(super) fn end(p: &str, o: &Options, rebound: &str, user_input: bool) -> Result<()> {
     if user_input {
-        lib(
-            r#"tmux set-option -pu -t "$1" @notes_digest_at \; set-option -p -t "$1" @notes_idle_since "$(date +%s)""#,
-            &[p],
-        )?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+            .to_string();
+        let reset = Command::new("tmux")
+            .args(["set-option", "-pu", "-t", p, "@notes_digest_at", ";"])
+            .args(["set-option", "-p", "-t", p, "@notes_idle_since", &now])
+            .status()
+            .map_err(|_| 127u8)?;
+        if !reset.success() {
+            return Err(reset.code().unwrap_or(1) as u8);
+        }
     }
-    lib(
-        r#"turn_end "$1" "$2" "$3"
-"${0%/*}/tmux-agents-notes-digest.sh" --start "$(pane_agent_id "$1")" >/dev/null 2>&1 || true"#,
-        &[p, o.json, rebound],
+    lib(r#"turn_end "$1" "$2" "$3""#, &[p, o.json, rebound])?;
+    let id = pane_agent_id(p).unwrap_or_default();
+    crate::cmd::notes::start_digest(&bin_dir(), &id);
+    Ok(())
+}
+
+/// `pane_agent_id`: `None` when tmux fails, as `$(...)` under `set -e`.
+fn pane_agent_id(p: &str) -> Option<String> {
+    let out = Command::new("tmux")
+        .args(["display-message", "-p", "-t", p, "#{@agent_id}"])
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())?;
+    Some(
+        String::from_utf8_lossy(&out.stdout)
+            .trim_end_matches('\n')
+            .to_owned(),
     )
-    .map(drop)
+}
+
+/// The prompt hook's `notes_summary` for a Claude receiver, else empty.
+fn notes_summary(p: &str) -> Result<String> {
+    let id = pane_agent_id(p).ok_or(1u8)?;
+    let dir = crate::adapters::sessions_dir();
+    let kind = ta_store::identity::record_get(&dir, &id, b"kind").unwrap_or_default();
+    if kind != b"claude" {
+        return Ok(String::new());
+    }
+    let name = Command::new("tmux")
+        .args(["display-message", "-p", "-t", p, "#{@agent}"])
+        .stderr(Stdio::null())
+        .output()
+        .map(|out| out.stdout)
+        .unwrap_or_default();
+    let name = String::from_utf8_lossy(&name);
+    let paths = ta_store::paths::Paths::from_env();
+    match notes::unread(&paths, &id, "0") {
+        Ok(found) => Ok(notes::summary(&found, name.trim_end_matches('\n'))
+            .trim_end_matches('\n')
+            .to_owned()),
+        Err(e) => {
+            if let Some(message) = e.message() {
+                eprintln!("{message}");
+            }
+            Err(e.status())
+        }
+    }
 }
 
 fn binding_change(thread: &str, known: &str, recorded: &str) -> (&'static str, String) {

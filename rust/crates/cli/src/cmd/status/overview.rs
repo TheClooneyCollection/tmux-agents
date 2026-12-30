@@ -118,9 +118,8 @@ pub(super) fn overview(me: &Row, o: &Options) -> Result<()> {
     }
     if valid_agent_id(me[13]) {
         if o.notes {
-            let mut read =
-                HOST.command(r#". "${0%/*}/notes-lib.sh"; _notes_store read "$1" 0 0 0 ''"#);
-            if !read.arg(me[13]).status().is_ok_and(|s| s.success()) {
+            if let Err(e) = crate::cmd::notes::read(me[13], "0", false, false) {
+                let _ = crate::cmd::notes::failed(e);
                 return Err(Error::Fail);
             }
         } else {

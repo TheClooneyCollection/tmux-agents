@@ -2,10 +2,11 @@ use crate::{
     identity::{field, unique, Result, ToolError},
     protocol::{object, s, words, Tool},
 };
+mod note;
+use note::Action;
 use std::{
-    io::Write,
     path::Path,
-    process::{Command, Stdio},
+    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 use ta_core::{ids, json::Value as V};
@@ -44,26 +45,20 @@ pub fn inbox(root: &Path, me: &mut Map, args: &Map) -> Result<V> {
 }
 
 pub struct Delivery {
-    command: Option<Command>,
+    command: Option<Action>,
     id: String,
 }
 impl Delivery {
     pub fn finish(self, text: &str) -> Result<V> {
-        if let Some(mut cmd) = self.command {
-            let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::null()).spawn()?;
-            let result = child.stdin.take().unwrap().write_all(text.as_bytes());
-            let status = child.wait()?;
-            if !status.success() {
-                return Err(ToolError::refused(&format!(
-                    "Command '{cmd:?}' returned non-zero exit status {}.",
-                    status.code().unwrap_or(-1)
-                )));
-            }
-            if let Err(e) = result {
-                if e.kind() != std::io::ErrorKind::BrokenPipe {
-                    return Err(e.into());
-                }
-            }
+        match self.command {
+            Some(Action::Run(cmd)) => note::run(cmd, text)?,
+            Some(Action::Note {
+                bin,
+                to_id,
+                from_id,
+                from_name,
+            }) => note::note(&bin, &to_id, &from_id, &from_name, &self.id, text)?,
+            None => (),
         }
         Ok(object(&[("sent", V::Bool(true)), ("id", s(&self.id))]))
     }
@@ -99,17 +94,14 @@ pub fn send(root: &Path, bin: &Path, me: &mut Map, live: &[Map], args: &Map) -> 
             cmd.arg(format!("--{kind}"));
         }
         cmd.arg(name);
-        Some(cmd)
+        Some(Action::Run(cmd))
     } else if target && kind == "note" {
-        let mut cmd = Command::new("bash");
-        let script = r#"here=$1; . "$1/lib.sh"; . "$1/notes-lib.sh"; notes_write "$2" "$3" "$4" "$5" "$(cat)"; notes_start_digest "$2""#;
-        cmd.args(["-ec", script, "mcp"]).arg(bin).args([
-            field(&dest, "agent_id"),
-            field(me, "agent_id"),
-            field(me, "name"),
-            &id,
-        ]);
-        Some(cmd)
+        Some(Action::Note {
+            bin: bin.to_owned(),
+            to_id: field(&dest, "agent_id").into(),
+            from_id: field(me, "agent_id").into(),
+            from_name: field(me, "name").into(),
+        })
     } else {
         publish(root, bin, me, &mut dest, args, &id)?
     };
@@ -143,7 +135,7 @@ fn publish(
     dest: &mut Map,
     args: &Map,
     id: &str,
-) -> Result<Option<Command>> {
+) -> Result<Option<Action>> {
     let address = field(dest, "address").to_owned();
     let pane = address.strip_prefix("tmux:");
     let stamp = timestamp();
@@ -169,7 +161,7 @@ fn publish(
     if let Some(pane) = pane {
         let mut cmd = Command::new(bin.join("tmux-ask"));
         cmd.args(["--mcp-deliver", pane]).arg(path);
-        return Ok(Some(cmd));
+        return Ok(Some(Action::Run(cmd)));
     }
     mailbox::pending(root, dest, None, None, false)?;
     if address.starts_with("unix:") {

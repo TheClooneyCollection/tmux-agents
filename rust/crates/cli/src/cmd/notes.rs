@@ -156,7 +156,8 @@ fn identity(from: &OsStr) -> Result<String, ExitCode> {
     Ok(id.trim_end_matches('\n').into())
 }
 
-fn failed(error: notes::Error) -> ExitCode {
+/// A notes store failure: its message, then the shell helper's status.
+pub(crate) fn failed(error: notes::Error) -> ExitCode {
     if let Some(message) = error.message() {
         eprintln!("{message}");
     }
@@ -164,20 +165,24 @@ fn failed(error: notes::Error) -> ExitCode {
 }
 
 fn slow(args: &[OsString]) -> Result<ExitCode, ExitCode> {
-    let mut o = parse(args)?;
+    let o = parse(args)?;
     let id = identity(&o.from)?;
     // Count always means unread and never advances the read cursor.
     if o.count {
-        o.all = false;
-        o.keep = true;
-    }
-    let dir = notes::prepare(&Paths::from_env(), &id).map_err(failed)?;
-    let mut inbox = notes::Inbox::open(dir).map_err(failed)?;
-    let selected = inbox.select(&o.after, o.all);
-    if o.count {
-        println!("{}", selected.len());
+        let dir = notes::prepare(&Paths::from_env(), &id).map_err(failed)?;
+        let inbox = notes::Inbox::open(dir).map_err(failed)?;
+        println!("{}", inbox.select(&o.after, false).len());
         return Ok(ExitCode::SUCCESS);
     }
+    read(&id, &o.after, o.all, o.keep).map_err(failed)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `_notes_store read`: print the selection, then mark exactly it read.
+pub(crate) fn read(id: &str, after: &str, all: bool, keep: bool) -> notes::Result<()> {
+    let dir = notes::prepare(&Paths::from_env(), id)?;
+    let mut inbox = notes::Inbox::open(dir)?;
+    let selected = inbox.select(after, all);
     let mut out = io::stdout().lock();
     let printed = out
         .write_all(notes::listing(&selected).as_bytes())
@@ -192,35 +197,29 @@ fn slow(args: &[OsString]) -> Result<ExitCode, ExitCode> {
                 libc::raise(libc::SIGPIPE);
             }
         }
-        return Err(failed(notes::died("notes output", e)));
+        return Err(notes::died("notes output", e));
     }
-    if let Some(last) = selected.last().filter(|_| !o.keep) {
-        inbox.advance(&notes::perl_num(last.id)).map_err(failed)?;
+    match selected.last().filter(|_| !keep) {
+        Some(last) => inbox.advance(&notes::perl_num(last.id)),
+        None => Ok(()),
     }
-    Ok(ExitCode::SUCCESS)
 }
 
 /// `notes_start_digest`: start the receiver's idle observer after a publish.
+/// The observer is this binary's `notes-digest` unit, quiet as the shell
+/// helper ran it; the script must still be installed and executable.
 pub fn start_digest(bin: &Path, receiver: &str) {
     let script = bin.join("tmux-agents-notes-digest.sh");
     let executable = script
         .metadata()
         .is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
-    if !executable || !ta_core::ids::valid_agent_id(receiver) {
+    if !executable || crate::cmd::notes_digest::find_pane(receiver).is_empty() {
         return;
     }
-    let panes = Command::new("tmux")
-        .args(["list-panes", "-a", "-F", "#{pane_id} #{@agent_id}"])
-        .output();
-    let panes = panes.map(|o| o.stdout).unwrap_or_default();
-    let live = String::from_utf8_lossy(&panes)
-        .lines()
-        .any(|line| line.split_whitespace().nth(1) == Some(receiver));
-    if live {
-        let _ = Command::new(script)
-            .args(["--start", receiver])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
+    let Ok(exe) = env::current_exe() else { return };
+    let _ = Command::new(exe)
+        .args(["notes-digest", "--start", receiver])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }

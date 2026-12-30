@@ -13,7 +13,7 @@ use std::{
     process::{Command, ExitCode},
 };
 use ta_core::ids::valid_agent_id;
-use ta_store::{identity, paths::Paths};
+use ta_store::{identity, notes, paths::Paths};
 use ta_tmux::cmd::Tmux;
 use ta_tmux::deliver::{self as pane, lib};
 
@@ -127,11 +127,18 @@ fn log(req: &Req, me: &str, report: &[u8]) -> R<()> {
     Ok(())
 }
 
+/// `notes_write` then `notes_start_digest`; Perl decoded the bytes as UTF-8.
 fn note(req: &Req, r: &Route) -> R<ExitCode> {
-    let script = r#". "$here/notes-lib.sh"; notes_write "$@"; notes_start_digest "$1""#;
-    let mut cmd = lib(&bin_dir(), script);
-    cmd.args([&r.to_id, &r.from_id, &r.me, &req.id]);
-    call(cmd.arg(OsStr::from_bytes(&req.msg)))?;
+    let text = String::from_utf8_lossy(&req.msg);
+    let new = notes::NewNote {
+        from_id: &r.from_id,
+        from_name: &r.me,
+        message_id: &req.id,
+        at: None,
+        text: &text,
+    };
+    notes::write(&Paths::from_env(), &r.to_id, &new).map_err(crate::cmd::notes::failed)?;
+    crate::cmd::notes::start_digest(&bin_dir(), &r.to_id);
     let peer = if r.peer.is_empty() { "closed" } else { &r.peer };
     println!("noted to {} ({peer})", r.to_name);
     Ok(ExitCode::SUCCESS)
@@ -210,9 +217,8 @@ pub(super) fn digest(tmux: &Tmux, mode: &str, args: &[&str]) -> R<()> {
 
 fn finish_digest(tmux: &Tmux, peer: &str, receiver: &str, cutoff: &str, id: &str) -> R<()> {
     let bin = bin_dir();
-    call(
-        lib(&bin, r#". "$here/notes-lib.sh"; notes_mark_read "$1" "$2""#).args([receiver, cutoff]),
-    )?;
+    let marked = notes::mark_read(&Paths::from_env(), receiver, cutoff);
+    marked.map_err(crate::cmd::notes::failed)?;
     let now = pane::now().to_string();
     call(tmux.command().args([
         "set-option",
