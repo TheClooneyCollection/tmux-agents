@@ -80,6 +80,7 @@
 2 tracking.sh
 3 agents-core.sh
 3 agents-mcp-tools.sh
+3 ask-parse.sh
 3 ask-queue.sh
 3 board-hidden-review.sh
 3 board.sh
