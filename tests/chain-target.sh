@@ -12,6 +12,19 @@ export TEST_TMUX="$real_tmux" TEST_SOCKET="$sock" TEST_LAUNCHER="$here/bin/tmux-
 # All commands, including children with TMUX unset, are confined to this socket.
 cat > "$tmp/bin/tmux" <<'WRAPPER'
 #!/bin/sh
+# Race the first inner tmux call after the outer terminal checks.
+if [ "${TEST_HANDOFF:-}" = 1 ] && [ "${TMUX_START_CHAIN_ROLE:-}" = main ] &&
+   [ ! -e "$TEST_LOG/handoff.options" ]; then
+  set -e
+  real() { "$TEST_TMUX" -L "$TEST_SOCKET" "$@"; }
+  real set-option -p -t "$TMUX_PANE" @agent_id a222222222222
+  real set-option -p -t "$TMUX_PANE" @agent arrived-agent
+  sessions="$XDG_STATE_HOME/tmux-agents/$TEST_SOCKET/sessions"
+  mkdir -p "$sessions"
+  printf '%s\n' id=retained-session kind=codex name=arrived-agent > "$sessions/a222222222222"
+  real show-options -p -t "$TMUX_PANE" > "$TEST_LOG/handoff.options"
+  cp "$sessions/a222222222222" "$TEST_LOG/handoff.record"
+fi
 exec "$TEST_TMUX" -L "$TEST_SOCKET" "$@"
 WRAPPER
 chmod +x "$tmp/bin/tmux"
@@ -392,25 +405,10 @@ wait_for(status_file.exists)
 assert status_file.read_text().strip() != '0'
 # An identity arriving after the outer preflight must not enter the ordinary
 # inner-launcher takeover path, even though it has the correct terminal.
-copied = root / 'handoff-bin'
-shutil.copytree(Path(repo) / 'bin', copied)
 options_copy = root / 'handoff.options'
 record_copy = root / 'handoff.record'
-library = copied / 'lib.sh'
-library.write_text(library.read_text() + r'''
-if [ "${TMUX_START_CHAIN_ROLE:-}" = main ] && [ ! -e OPTIONS_PATH ]; then
-  pane="$TMUX_PANE"
-  tmux set-option -p -t "$pane" @agent_id a222222222222
-  tmux set-option -p -t "$pane" @agent arrived-agent
-  record_set a222222222222 name arrived-agent
-  record_set a222222222222 kind codex
-  record_set a222222222222 id retained-session
-  tmux show-options -p -t "$pane" > OPTIONS_PATH
-  cp "$(sessions_dir)/a222222222222" RECORD_PATH
-fi
-'''.replace('OPTIONS_PATH', shlex.quote(str(options_copy))).replace('RECORD_PATH', shlex.quote(str(record_copy))))
 status_file.unlink()
-send(current, shlex.join(['/bin/bash', str(copied / 'tmux-agents-start'), 'chain', '--main', 'codex']) +
+send(current, shlex.join(['env', 'TEST_HANDOFF=1', '/bin/bash', launcher, 'chain', '--main', 'codex']) +
      '; echo $? > ' + shlex.quote(str(status_file)))
 wait_for(status_file.exists)
 assert status_file.read_text().strip() != '0'

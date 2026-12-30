@@ -529,15 +529,22 @@ for entry in "$B/"*; do [ ! -f "$entry" ] || cp "$entry" "$tmp/failing-bin/"; do
 mkdir "$tmp/failing-tmux"
 cat >"$tmp/failing-tmux/tmux" <<FAILTMUX
 #!/bin/bash
+sessions="$(sessions_dir)"
 case "\$*" in
+  'if-shell -F -t '*" set-option -p -t \$4 @agent_id "*)
+    if [ -f "$tmp/failing-tmux/claim-hook.sh" ]; then
+      pane="\$4"
+      . "$tmp/failing-tmux/claim-hook.sh"
+    fi ;;
   *'#{pane_id}	#{@agent_id}	#{@agent}	#{@role}	#{@parent}	#{pane_dead}	#{@shell}'*)
-    [ ! -f "$tmp/failing-tmux/publish-hook.sh" ] || /bin/bash -c '. "\$1/lib.sh"
-      for f in "\$(sessions_dir)"/a*; do
+    if [ -f "$tmp/failing-tmux/publish-hook.sh" ]; then
+      for f in "\$sessions"/a*; do
         id="\${f##*/}"
-        [ "\$(record_get "\$id" chain_root)" = "\$id" ] && [ -z "\$(record_get "\$id" chain_active)" ] || continue
-        pane="\$(find_pane_by_id "\$id")"
+        grep -Fxq "chain_root=\$id" "\$f" && ! grep -q '^chain_active=.' "\$f" || continue
+        pane="\$(tmux list-panes -a -F '#{pane_id}' -f "#{==:#{@agent_id},\$id}")"
       done
-      . "\$2"' _ "$B" "$tmp/failing-tmux/publish-hook.sh"
+      . "$tmp/failing-tmux/publish-hook.sh"
+    fi
     exit 1 ;;
 esac
 exec $(command -v tmux) "\$@"
@@ -646,7 +653,6 @@ python3 - "$B" "$tmp" <<'PYRACES'
 import os
 from pathlib import Path
 import shlex
-import shutil
 import subprocess
 import sys
 import time
@@ -667,30 +673,22 @@ def send(pane, command):
 
 replacement = 'a111111111111'
 for mode in ('claim', 'window'):
-    copied = tmp / ('race-' + mode)
-    shutil.copytree(bin_dir, copied)
     observed = tmp / ('race-' + mode + '.options')
     record_copy = tmp / ('race-' + mode + '.record')
     hook = r'''tmux set-option -p -t "$pane" @agent_id a111111111111
   tmux set-option -p -t "$pane" @agent replacement-agent
-  record_set a111111111111 name replacement-agent
-  record_set a111111111111 kind codex
-  record_set a111111111111 id replacement-session
+  printf '%s\n' id=replacement-session kind=codex name=replacement-agent > "$sessions/a111111111111"
   tmux show-options -p -t "$pane" > "$M100_RACE_OPTIONS"
-  cp "$(sessions_dir)/a111111111111" "$M100_RACE_RECORD"
+  cp "$sessions/a111111111111" "$M100_RACE_RECORD"
 '''
     hook = hook.replace('"$M100_RACE_OPTIONS"', shlex.quote(str(observed)))
     hook = hook.replace('"$M100_RACE_RECORD"', shlex.quote(str(record_copy)))
-    if mode == 'claim':
-        library = copied / 'lib.sh'
-        library.write_text(library.read_text().replace('format_given_name() {', 'original_format_given_name() {') +
-                           '\nformat_given_name() {\n  ' + hook + '  original_format_given_name "$@"\n}\n')
-    environment = dict(os.environ, M100_RACE_OPTIONS=str(observed), M100_RACE_RECORD=str(record_copy))
+    stub = tmp / 'failing-tmux'
+    hook_file = stub / ('claim-hook.sh' if mode == 'claim' else 'publish-hook.sh')
+    hook_file.write_text(hook)
+    environment = dict(os.environ, PATH=str(stub) + ':' + os.environ['PATH'])
     if mode == 'window':
-        (tmp / 'failing-tmux' / 'publish-hook.sh').write_text(hook)
-        environment.update(PATH=str(tmp / 'failing-tmux') + ':' + os.environ['PATH'])
-    if mode == 'window':
-        result = subprocess.run([str(copied / 'tmux-agents-start'), 'chain', str(tmp / 'project'),
+        result = subprocess.run([str(bin_dir / 'tmux-agents-start'), 'chain', str(tmp / 'project'),
                                  '--profile', 'A', '--target', 'work'], env=environment, capture_output=True)
         assert result.returncode != 0 and not result.stdout, result
         panes = tmux('list-panes', '-a', '-F', '#{pane_id} #{@agent_id}').splitlines()
@@ -702,10 +700,10 @@ for mode in ('claim', 'window'):
         status = tmp / 'claim-status'
         forward = ['env']
         for key in ('HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'TMUX_AGENTS_CODEX_HOMES',
-                    'TMUX_SPAWN_BIN', 'SPAWN_ARGS_LOG', 'M100_RACE_OPTIONS', 'M100_RACE_RECORD'):
+                    'TMUX_SPAWN_BIN', 'SPAWN_ARGS_LOG', 'PATH'):
             forward.append(key + '=' + environment[key])
         command_file = tmp / 'claim-command.sh'
-        command_file.write_text(shlex.join(forward + [str(copied / 'tmux-agents-start'), 'chain', str(tmp / 'project'),
+        command_file.write_text(shlex.join(forward + [str(bin_dir / 'tmux-agents-start'), 'chain', str(tmp / 'project'),
                                                      '--profile', 'A']) + '; echo $? > ' + shlex.quote(str(status)) + '\n')
         send(pane, shlex.join(['/bin/bash', str(command_file)]))
         wait(status.exists)
@@ -715,7 +713,7 @@ for mode in ('claim', 'window'):
     assert len(records) == 1 and records[0].read_bytes() == record_copy.read_bytes(), mode
     assert not (tmp / 'args' / (pane[1:] + '.args')).exists(), mode
     records[0].unlink()
-    (tmp / 'failing-tmux' / 'publish-hook.sh').unlink(missing_ok=True)
+    hook_file.unlink()
     tmux('kill-pane', '-t', pane)
     print('ok    replacement identity and record survive', mode)
 PYRACES

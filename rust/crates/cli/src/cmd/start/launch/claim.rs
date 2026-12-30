@@ -98,17 +98,38 @@ fn locate(cx: &mut Ctx, inner: &mut Inner) -> Res<(OsString, OsString, OsString)
     Ok((pane, existing, wrapper_id))
 }
 
+fn given_name(cx: &Ctx, prefix: &OsStr, agent: &Agent) -> Res<OsString> {
+    let format = (!agent.exact).then(|| {
+        let tmux = Tmux::from_env().ok();
+        let mut settings = ta_tmux::options::settings(tmux.as_ref());
+        settings
+            .get(
+                cx.var("TMUX_AGENTS_NAME_FORMAT").as_deref(),
+                "@tmux_agents_name_format",
+                "prefixed",
+            )
+            .to_string_lossy()
+            .into_owned()
+    });
+    names::format_given_name(
+        &text(prefix),
+        &text(&cx.dir),
+        &text(&cx.var("HOME").unwrap_or_default()),
+        &text(&agent.name),
+        agent.exact,
+        format.as_deref(),
+    )
+    .map(OsString::from)
+    .or_else(|e| die(e.to_string()))
+}
+
 /// Lines 374 to 460, then the rest with `finish` on every exit.
 pub fn launch(cx: &mut Ctx, mut agent: Agent, inner: &mut Inner) -> Res<()> {
     let (pane, mut existing, wrapper_id) = locate(cx, inner)?;
     cx.pane.clone_from(&pane);
     let prefix = prefix(&agent.kind, &cx.codex_homes);
     if !agent.name.is_empty() && agent.name != existing {
-        // Still lib.sh: chain-snapshot.sh races an identity in by replacing
-        // format_given_name in lib.sh.
-        let exact = os(if agent.exact { "1" } else { "0" });
-        let body = r#"format_given_name "$1" "$2" "$3" "$4""#;
-        agent.name = cx.lib_line(body, &[&prefix, &cx.dir, &agent.name, exact])?;
+        agent.name = given_name(cx, &prefix, &agent)?;
         if !existing.is_empty() && agent.name != existing {
             host::rename(cx, &pane, &agent.name)?;
             existing = agent.name.clone();
@@ -162,9 +183,7 @@ fn take_current(cx: &Ctx, claim: &Claim, format: &str) -> Res<()> {
     if agent_id(cx, pane) != *id {
         return die("pane was claimed during chain startup; use --new-window");
     }
-    // Still lib.sh: chain-target.sh races an identity in with code appended
-    // to lib.sh, which runs when this sources it.
-    cx.call("ensure_agent_ids; migrate_turn_state", &[])
+    host::migrate(cx)
 }
 
 /// Lines 461 to 480: claim a clean pane or rotate a wrapper pin, then the identity.
