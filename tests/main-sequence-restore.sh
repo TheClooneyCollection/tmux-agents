@@ -76,13 +76,24 @@ STUB
 #!/bin/sh
 exec "$REAL_TMUX" -f "$TEST_LOG/cold.conf" "$@"
 STUB
+  # Rust launches the server directly. Capture that executable at the same boundary.
+  cold_rs="${TMUX_AGENTS_RS:-}"
+  if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
+    export REAL_RS="$TMUX_AGENTS_RS"
+    cold_rs="$tmp/cold-bin/tmux-agents-rs"
+    cat > "$cold_rs" <<'STUB'
+#!/bin/sh
+if [ "$1" = board-serve ]; then printf '%s\n' "$2" > "$TEST_LOG/cold-port"; exit 0; fi
+exec "$REAL_RS" "$@"
+STUB
+  fi
   chmod +x "$tmp/cold-bin/"*
   cat > "$tmp/cold.conf" <<CONF
 set -g default-shell /bin/sh
 set -g @tmux_agents_board_port $cold_port
 set -g @tmux_agents_main_sequence_startup 'echo started > "$tmp/cold-startup"'
 CONF
-  PATH="$tmp/cold-bin:$PATH" TMUX_MAIN_SEQUENCE_SOCKET="$sock" TMUX_MAIN_SEQUENCE_CONFIG="$tmp/cold-projects" \
+  PATH="$tmp/cold-bin:$PATH" TMUX_AGENTS_RS="$cold_rs" TMUX_MAIN_SEQUENCE_SOCKET="$sock" TMUX_MAIN_SEQUENCE_CONFIG="$tmp/cold-projects" \
     "$B/tmux-agents" main-sequence --no-attach
   wait_file "$tmp/cold-port"
   actual="$(cat "$tmp/cold-port")"
