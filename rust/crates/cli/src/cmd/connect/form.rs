@@ -1,7 +1,7 @@
 use super::{display, fail, ok, pane_command, tm, Result, P};
 use std::{
     io::{self, IsTerminal},
-    process::Command,
+    time::{Duration, Instant},
 };
 use ta_core::names;
 use ta_tmux::{
@@ -100,22 +100,98 @@ fn draw(fields: &[Field], cur: usize, prev: usize) {
         fields[cur].label.chars().count() + fields[cur].value.chars().count() + 4
     );
 }
-// Bash read restores the terminal after each key, including on interruption.
+// Defer termination and suspension until the original tty mode is restored.
 fn key(count: usize) -> String {
-    let args = if count == 1 {
-        "IFS= read -rsn1 k && printf %s \"$k\""
-    } else {
-        "IFS= read -rsn2 -t 1 k && printf %s \"$k\""
-    };
-    let Ok(out) = Command::new("bash")
-        .args(["-c", args])
-        .stdin(std::process::Stdio::inherit())
-        .output()
-    else {
-        return String::new();
-    };
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    // SAFETY: all signal sets and terminal settings are local, initialized
+    // before use. The CLI is single threaded during interactive input.
+    unsafe {
+        let mut saved = std::mem::zeroed();
+        if libc::tcgetattr(0, &mut saved) != 0 {
+            return String::new();
+        }
+        let mut signals = std::mem::zeroed();
+        let mut previous = std::mem::zeroed();
+        libc::sigemptyset(&mut signals);
+        for sig in INTERRUPTS {
+            libc::sigaddset(&mut signals, sig);
+        }
+        if libc::pthread_sigmask(libc::SIG_BLOCK, &signals, &mut previous) != 0 {
+            return String::new();
+        }
+        let mut mode = saved;
+        mode.c_lflag &= !(libc::ICANON | libc::ECHO);
+        mode.c_cc[libc::VMIN] = 1;
+        mode.c_cc[libc::VTIME] = 0;
+        let mut result = String::new();
+        if libc::tcsetattr(0, libc::TCSANOW, &mode) == 0 {
+            result = read_key(0, count);
+            libc::tcsetattr(0, libc::TCSANOW, &saved);
+        }
+        libc::pthread_sigmask(libc::SIG_SETMASK, &previous, std::ptr::null_mut());
+        result
+    }
 }
+
+const INTERRUPTS: [i32; 5] = [
+    libc::SIGINT,
+    libc::SIGHUP,
+    libc::SIGTERM,
+    libc::SIGQUIT,
+    libc::SIGTSTP,
+];
+
+fn read_key(fd: i32, count: usize) -> String {
+    let mut input = Vec::new();
+    // Escape sequences share one deadline. Check blocked signals between polls.
+    let deadline = (count > 1).then(|| Instant::now() + Duration::from_secs(1));
+    let mut poll = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    loop {
+        let wait = match deadline {
+            Some(end) if Instant::now() >= end => return String::new(),
+            Some(end) => end
+                .saturating_duration_since(Instant::now())
+                .as_millis()
+                .clamp(1, 100) as i32,
+            None => 100,
+        };
+        let mut byte = 0u8;
+        // SAFETY: poll and read each receive a single writable element.
+        unsafe {
+            let mut pending = std::mem::zeroed();
+            libc::sigpending(&mut pending);
+            if INTERRUPTS
+                .iter()
+                .any(|&sig| libc::sigismember(&pending, sig) == 1)
+            {
+                return String::new();
+            }
+            match libc::poll(&mut poll, 1, wait) {
+                0 => continue,
+                -1 => return String::new(),
+                _ => {}
+            }
+            if libc::read(fd, (&mut byte as *mut u8).cast(), 1) != 1 {
+                return String::new();
+            }
+        }
+        if byte == b'\n' {
+            return String::from_utf8_lossy(&input).into_owned();
+        }
+        input.push(byte);
+        match std::str::from_utf8(&input) {
+            Ok(text) if text.chars().count() == count => return text.into(),
+            Err(e) if e.error_len().is_some() => {
+                return String::from_utf8_lossy(&input).into_owned()
+            }
+            _ => {}
+        }
+    }
+}
+
 fn edit(fields: &mut [Field]) -> Result<()> {
     if !io::stdin().is_terminal() {
         for f in fields {
@@ -156,4 +232,24 @@ fn edit(fields: &mut [Field]) -> Result<()> {
     }
     eprintln!();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io::Write,
+        os::unix::{io::AsRawFd, net::UnixStream},
+    };
+
+    #[test]
+    fn key_reads_one_character_or_an_arrow_suffix_without_reading_ahead() {
+        let (input, mut writer) = UnixStream::pair().unwrap();
+        writer.write_all("名\x1b[A\n".as_bytes()).unwrap();
+        let fd = input.as_raw_fd();
+        assert_eq!(read_key(fd, 1), "名");
+        assert_eq!(read_key(fd, 1), "\x1b");
+        assert_eq!(read_key(fd, 2), "[A");
+        assert_eq!(read_key(fd, 1), "");
+    }
 }

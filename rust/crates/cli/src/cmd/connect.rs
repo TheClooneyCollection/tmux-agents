@@ -156,9 +156,10 @@ fn finish(o: &Opt, result: Result<()>) -> Result<()> {
     if result.is_err() && o.popup {
         print!("\npress enter to close ");
         let _ = io::stdout().flush();
-        let _ = Command::new("bash")
-            .args(["-c", "read -r _ </dev/tty || true"])
-            .status();
+        if let Ok(tty) = std::fs::File::open("/dev/tty") {
+            use io::BufRead;
+            let _ = io::BufReader::with_capacity(1, tty).read_until(b'\n', &mut Vec::new());
+        }
     }
     result
 }

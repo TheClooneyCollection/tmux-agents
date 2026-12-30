@@ -88,13 +88,7 @@ fn frames(ctx: &Context, view: &str, boards: &[Value], selected: &str) -> Result
 }
 
 fn render(data: &[u8], selected: &str, time: &str) -> Result<(), String> {
-    let mut child = Command::new("bash")
-        .args([
-            "-c",
-            r#". "$1/impl.sh"; agents_module --exec render"#,
-            "board",
-        ])
-        .arg(bin_dir())
+    let mut child = renderer()?
         .env_remove("TMUX_AGENTS_RUST_SKIP")
         .env("BOARD_SELECTED", selected)
         .env("LIST_NOW", time)
@@ -109,4 +103,41 @@ fn render(data: &[u8], selected: &str, time: &str) -> Result<(), String> {
         return Err(format!("renderer exited with {status}"));
     }
     result.map_err(err)
+}
+
+// Preserve mixed unit selections without sourcing impl.sh.
+fn renderer() -> Result<Command, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let units = env::var("TMUX_AGENTS_RUST").unwrap_or_else(|_| {
+        let config = nonempty("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(var("HOME")).join(".config"));
+        fs::read_to_string(config.join("tmux-agents/rust"))
+            .unwrap_or_default()
+            .split('\n')
+            .next()
+            .unwrap_or_default()
+            .into()
+    });
+    let dir = bin_dir();
+    if units == "all" || units.split(' ').any(|name| name == "render") {
+        let exe = nonempty("TMUX_AGENTS_RS")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| dir.join("tmux-agents-rs"));
+        if exe
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        {
+            let mut cmd = Command::new(exe);
+            cmd.arg("render").env("TMUX_AGENTS_RUST_DIR", dir);
+            return Ok(cmd);
+        }
+        if var("TMUX_AGENTS_RUST_STRICT") == "1" {
+            eprintln!("tmux-agents: render requires executable {}", exe.display());
+            return Err("renderer exited with exit status: 1".into());
+        }
+    }
+    let mut cmd = Command::new("awk");
+    cmd.arg("-f").arg(dir.join("tmux-agents-list.awk"));
+    Ok(cmd)
 }
