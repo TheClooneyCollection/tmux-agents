@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deterministic retry-lock isolation across sockets and receivers, with no live locks.
+# Retry-lock isolation across sockets and receivers, on private per-socket queues.
 # RETRY_ISOLATION_BIN may select an old/frozen bin directory for red/green checks.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -29,62 +29,62 @@ import time
 
 source, temporary, socket_a, socket_b = sys.argv[1:]
 root = pathlib.Path(temporary)
-queue = root / 'isolated-queue'
-queue.mkdir()
+# Both legs keep the queue under /tmp/tmux-agents-UID/queue/SOCKET; the private
+# sockets keep it separate and cleanup_test_server removes it.
+queue = pathlib.Path(f'/tmp/tmux-agents-{os.getuid()}/queue')
 bins = root / 'bin'
 shutil.copytree(source, bins)
-# Redirect BOTH queue and identity locks. Never open the user's global root.
-for path in bins.iterdir():
-    if path.is_file():
-        raw = path.read_bytes()
-        redirected = raw
-        for prefix in (b'/tmp/tmux-agents-$(id -u)/queue', b'/tmp/tmux-agents-$EUID/queue'):
-            redirected = redirected.replace(prefix, str(queue).encode())
-        if redirected != raw:
-            path.write_bytes(redirected)
 print('source ask sha256=' + hashlib.sha256((pathlib.Path(source)/'tmux-ask').read_bytes()).hexdigest(), flush=True)
 tools = root / 'tools'
 tools.mkdir()
-hooks = root / 'hooks'
-hooks.mkdir()
 real_tmux = shutil.which('tmux')
-real_perl = shutil.which('perl')
-assert real_tmux and real_perl
-# Observe the actual lock call. The holder pauses AFTER obtaining its lock.
-# NB contenders report the failed flock before we release the holder; blocking
-# contenders report their attempt, then must wait for the explicit release.
-(hooks / 'RetryGate.pm').write_text(r'''
-package RetryGate;
-use strict;
-use warnings;
-use Fcntl qw(LOCK_NB);
-our ($path) = grep { /\/\.retry\.lock$/ } @ARGV;
-sub event {
-    my ($kind,$flags)=@_;
-    open my $f,'>>',$ENV{RETRY_EVENTS} or die $!;
-    print $f join("\t",$ENV{RETRY_LABEL},$kind,$path,$flags // 0),"\n";
-    close $f;
-}
-sub hooked_flock ($$) {
-    my ($fh,$flags)=@_;
-    return CORE::flock($fh,$flags) unless defined $path;
-    event('attempt',$flags);
-    my $ok=CORE::flock($fh,$flags);
-    event($ok ? 'acquired' : 'busy',$flags);
-    if ($ok && $ENV{RETRY_HOLD}) {
-        open my $gate,'<',$ENV{RETRY_RELEASE} or die $!;
-        my $release=<$gate>;
-        die 'release gate closed' unless defined $release;
-        close $gate;
-    }
-    return $ok;
-}
-BEGIN { *CORE::GLOBAL::flock = \&hooked_flock; }
-1;
+assert real_tmux
+# Observe the retry lock from the first tmux call on each side of it. Before
+# the lock (no --retry-locked ancestor) a caller reports 'attempt'; inside it
+# (a --retry-locked ancestor) 'acquired', with the .retry.lock whose recorded
+# PID is an ancestor. The holder then pauses until the release gate opens.
+# Both legs take the lock in-process (Rust) or in a Perl helper (bash), so the
+# LOCK_NB flag of the flock call can no longer be read directly: a retry that
+# blocks is one that gets inside the lock after the release instead of ending
+# outside it.
+(tools / 'retry-gate.py').write_text(r'''
+import os, pathlib, subprocess, sys
+label, phase = os.environ['RETRY_LABEL'], pathlib.Path(os.environ['RETRY_PHASE'])
+procs = {}
+for line in subprocess.run(['ps', '-axo', 'pid=,ppid=,command='], capture_output=True, text=True).stdout.splitlines():
+    fields = line.split(None, 2)
+    if len(fields) >= 2:
+        procs[int(fields[0])] = (int(fields[1]), fields[2] if len(fields) > 2 else '')
+chain, pid = [], os.getppid()
+while pid in procs and pid > 1 and pid not in chain:
+    chain.append(pid)
+    pid = procs[pid][0]
+inside = any('--retry-locked' in procs[p][1] for p in chain)
+kind = 'acquired' if inside else 'attempt'
+try:
+    os.close(os.open(phase / (label + '.' + kind), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+except FileExistsError:
+    sys.exit(0)
+path = ''
+for sock in os.environ['RETRY_SOCKETS'].split() if inside else ():
+    lock = pathlib.Path(os.environ['RETRY_QUEUE']) / sock / '.retry.lock'
+    try:
+        if int(lock.read_text().strip() or 0) in chain:
+            path = str(lock)
+    except (OSError, ValueError):
+        pass
+with open(os.environ['RETRY_EVENTS'], 'a') as f:
+    f.write('\t'.join((label, kind, path, '0')) + '\n')
+if inside and os.environ.get('RETRY_HOLD'):
+    with open(os.environ['RETRY_RELEASE']) as gate:
+        if not gate.readline():
+            sys.exit('release gate closed')
 ''')
-(tools/'perl').write_text('#!/bin/sh\nexec ' + shlex.quote(real_perl) + ' -I' + shlex.quote(str(hooks)) + ' -MRetryGate "$@"\n')
 # Capture the exact message buffer, without waiting for cat/PTY output timing.
 (tools/'tmux').write_text('''#!/bin/sh
+if [ -n "${RETRY_EVENTS:-}" ] && [ ! -e "$RETRY_PHASE/$RETRY_LABEL.acquired" ]; then
+  "$RETRY_PYTHON" "$RETRY_GATE" || exit 1
+fi
 if [ "$1" = paste-buffer ]; then
   shift
   previous=""
@@ -99,7 +99,7 @@ if [ "$1" = paste-buffer ]; then
 fi
 exec "$RETRY_REAL_TMUX" "$@"
 ''')
-for p in tools.iterdir():
+for p in (tools/'tmux',):
     p.chmod(0o755)
 runner = root/'run-retry'
 runner.write_text('''#!/bin/sh
@@ -132,7 +132,7 @@ for sock in (socket_a, socket_b):
         assert pane == '%' + str(index-1)
         tmux(sock, 'set', '-p', '-t', pane, '@agent', name)
         tmux(sock, 'set', '-p', '-t', pane, '@agent_id', f'a{index:012x}')
-    (queue/sock).mkdir()
+    (queue/sock).mkdir(parents=True, exist_ok=True)
 
 failed = 0
 checks = 0
@@ -174,7 +174,9 @@ def scenario(label, second_socket):
                       PATH=str(tools)+':'+env['PATH'], RETRY_REAL_TMUX=real_tmux,
                       RETRY_BIN=str(bins), RETRY_LABEL=who, RETRY_HOLD='1' if hold else '',
                       RETRY_EVENTS=str(event_path), RETRY_RELEASE=str(release),
-                      RETRY_CAPTURE=str(phase/(who+'.capture')))
+                      RETRY_CAPTURE=str(phase/(who+'.capture')), RETRY_PHASE=str(phase),
+                      RETRY_PYTHON=sys.executable, RETRY_GATE=str(tools/'retry-gate.py'),
+                      RETRY_QUEUE=str(queue), RETRY_SOCKETS=socket_a+' '+socket_b)
         log = open(phase/(who+'.log'), 'w')
         logs.append(log)
         p = subprocess.Popen([str(runner), receiver], env=runenv, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -211,46 +213,44 @@ def scenario(label, second_socket):
         while True:
             e = event()
             if e[0:2] == ['contender','attempt']:
-                contender_path, flags = e[2], int(e[3])
                 break
             if e[1] == 'done':
                 raise RuntimeError('contender exited before attempting retry lock')
-        # macOS/Linux LOCK_NB is 4; retrieve it through Python's fcntl constant.
-        import fcntl
-        blocking = not (flags & fcntl.LOCK_NB)
+        def contender_until(kinds):
+            while True:
+                e = event()
+                if e[0] == 'contender' and e[1] in kinds:
+                    return e
         if second_socket != socket_a:
-            separate = holder_path != contender_path
+            # A shared lock would hold the contender out until the deadline.
+            try:
+                e = contender_until(('acquired', 'done'))
+            except RuntimeError:
+                e = None
+            separate = e is not None and e[1] == 'acquired' and e[2] not in ('', holder_path)
             check('cross socket uses distinct retry locks', separate)
-            if not separate and blocking:
+            if not separate:
                 check('cross socket contender can finish while holder stays locked', False)
                 unlock()
             else:
-                while True:
-                    e = event()
-                    if e[0:2] == ['contender','done']:
-                        break
+                e = contender_until(('done',))
                 capture = phase/'contender.capture'
                 check('cross socket contender can finish while holder stays locked',
                       e[2] == '0' and not second.exists() and capture.exists()
                       and label+'-contender-message' in capture.read_text())
                 unlock()
         else:
-            check('same socket shares its retry lock', holder_path == contender_path)
+            # The contender is at the lock and cannot get inside while the
+            # holder pauses there. Release it, then see where it ends up.
+            unlock()
+            e = contender_until(('acquired', 'done'))
+            blocking = e[1] == 'acquired'
+            check('same socket shares its retry lock', blocking and e[2] == holder_path)
             check('same socket competing retry blocks instead of dropping work', blocking)
-            if blocking:
-                unlock()
-            else:
-                # Observe the failed nonblocking flock and the CLI success exit
-                # while the holder still owns the lock. Only then release it.
-                busy = False
-                while True:
-                    e = event()
-                    busy |= e[0:2] == ['contender','busy']
-                    if e[0:2] == ['contender','done']:
-                        break
+            if not blocking:
+                # A contender that ended outside the lock was turned away busy.
                 check('busy retry cannot return success with exact source undelivered',
-                      not (busy and e[2] == '0' and second.exists()))
-                unlock()
+                      not (e[2] == '0' and second.exists()))
         rc1 = holder.wait(timeout=30)
         rc2 = contender.wait(timeout=30)
         check(label+' holder completed retry', rc1 == 0 and not first.exists())
