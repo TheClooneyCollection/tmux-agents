@@ -4,6 +4,7 @@ _rust_saved=
 if [ -r "$_rust_file" ] && [ -f "$_rust_file" ]; then
   IFS= read -r _rust_saved <"$_rust_file" || :
 fi
+_rust_saved=${_rust_saved:-all}
 _rust_units=${TMUX_AGENTS_RUST-$_rust_saved}
 _impl_dir=${BASH_SOURCE[0]%/*}
 case $_impl_dir in /*) ;; *) _impl_dir="$PWD/$_impl_dir" ;; esac
@@ -92,7 +93,7 @@ agents_rust() {
     mkdir -p "${_rust_file%/*}"
     printf '%s\n' "$saved" >"$_rust_file"
   fi
-  printf 'configured: %s\nselected: %s\n' "${saved:-none}" "${TMUX_AGENTS_RUST-${saved:-none}}"
+  printf 'configured: %s\nselected: %s\n' "$saved" "${TMUX_AGENTS_RUST-$saved}"
   if [ -x "$_rust_bin" ] && [ -f "$_rust_bin" ]; then
     printf 'ported:\n'
     "$_rust_bin" --ported

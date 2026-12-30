@@ -12,6 +12,10 @@ printf '0 probe.sh\n' > "$tmp/runner/ci/shards.txt"
 cat > "$tmp/runner/tests/probe.sh" <<'PROBE'
 set -euo pipefail
 while IFS= read -r name; do
+  if [ "$name" = TMUX_AGENTS_RUST ] && [ "${TMUX_AGENTS_IMPL:-}" = bash ]; then
+    [ "$TMUX_AGENTS_RUST" = none ] || exit 1
+    continue
+  fi
   if [ "${!name+x}" = x ]; then echo "FAIL: inherited $name" >&2; exit 1; fi
 done < "$HERMETIC_NAMES"
 [ "$HERMETIC_UNRELATED" = preserved ]
@@ -54,7 +58,7 @@ export SHARD=0/4 TMUX_LIST_BUDGET_MS=1234 TMUX_LIST_BUDGET_SKIP_TIME=0
 export HERMETIC_LOGS="$tmp/logs" TMUX_CI_LOGS_DIR="$tmp/logs"
 # Probe the reset before opting into any implementation overrides. The real
 # ask-streamlined regression below still runs with the selected implementation.
-HERMETIC_SKIP_TIME=1 env -u TMUX_AGENTS_IMPL "${poison[@]}" /bin/bash "$tmp/runner/ci/suites.sh" > "$tmp/out"
+HERMETIC_SKIP_TIME=1 env -u TMUX_AGENTS_IMPL "${poison[@]}" TMUX_AGENTS_RUST=none /bin/bash "$tmp/runner/ci/suites.sh" > "$tmp/out"
 grep -q '1 passed; 0 failed' "$tmp/out"
 HERMETIC_SKIP_TIME=0 env -u TMUX_AGENTS_IMPL "${poison[@]}" /bin/bash "$tmp/runner/tests/helpers/run.sh" "$tmp/runner/tests/probe.sh"
 # The original depth-2 failure, with only stub agents on a private test server.

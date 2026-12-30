@@ -8,9 +8,11 @@ Exact settings, defaults and overrides.
 - [Chain roles](roles.md)
 - [Project launchers and base branch](projects.md)
 
-## Experimental Rust switch
+## Rust switch
 
-Bash remains the default. To try a local build, set `TMUX_AGENTS_RS` to its
+Rust is the default for all units unless you saved a selection. For one
+release, use `tmux-agents rust none` to return to Bash and `tmux-agents rust all`
+to restore the default. To try a local build, set `TMUX_AGENTS_RS` to its
 executable path. Otherwise the scripts look for `tmux-agents-rs` beside them.
 
 ```sh

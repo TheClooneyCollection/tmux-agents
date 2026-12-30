@@ -10,6 +10,12 @@ case "${SHARD:-}" in
   [0-3]/4) ;;
   *) echo 'ERROR: SHARD must be 0/4, 1/4, 2/4 or 3/4' >&2; exit 2 ;;
 esac
+if [ -z "${TMUX_AGENTS_IMPL:-}" ]; then
+  case ${TMUX_AGENTS_RUST:-} in
+    none) export TMUX_AGENTS_IMPL=bash ;;
+    *) export TMUX_AGENTS_IMPL=rust ;;
+  esac
+fi
 suites=("$here"/tests/*.sh)
 if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
   suites=()

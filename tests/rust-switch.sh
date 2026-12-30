@@ -22,7 +22,14 @@ expect() {
   actual="$("$@")"
   [ "$actual" = "$want" ] || { printf 'wanted %s, got %s\n' "$want" "$actual" >&2; exit 1; }
 }
+expect '<agents><list>' "$cli" list
+expect '<notes><--count>' "$notes" --count
+expect $'configured: all\nselected: all\nported:\n<--ported>' "$cli" rust status
+TMUX_AGENTS_RUST=none expect 0 "$notes" --count
+"$cli" rust disable notes >/dev/null
+expect '<read><arg>' "$here/bin/tmux-read" arg
 expect 0 "$notes" --count
+"$cli" rust none >/dev/null
 "$cli" rust enable notes read notes | grep 'configured: notes read' >/dev/null
 expect '<notes><a b><>' "$notes" 'a b' ''
 TMUX_AGENTS_RUST=none expect 0 "$notes" --count

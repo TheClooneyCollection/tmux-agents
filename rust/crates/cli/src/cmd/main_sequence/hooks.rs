@@ -1,8 +1,7 @@
 //! The session side of `tmux-agents-projects.sh`: `projects_enable`,
 //! `projects_hooks`, `projects_unhook` and `projects_services`.
-use super::{loose, or, os, status, var, warn, Ctx, Run};
+use super::{loose, os, status, var, warn, Ctx, Run};
 use std::{
-    env, fs,
     os::unix::{ffi::OsStrExt, fs::PermissionsExt},
     path::Path,
     process::Stdio,
@@ -146,20 +145,7 @@ impl Ctx {
 
     /// `_agents_argv board-serve`, from the same switch `impl.sh` reads.
     fn board_serve(&self) -> Run<Vec<Vec<u8>>> {
-        let file = Path::new(&or(
-            "XDG_CONFIG_HOME",
-            Path::new(&var("HOME")).join(".config"),
-        ))
-        .join("tmux-agents/rust");
-        let saved = fs::read(&file).ok().filter(|_| file.is_file());
-        let saved = saved.map(|d| d.split(|&b| b == b'\n').next().unwrap_or_default().to_vec());
-        let units = env::var_os("TMUX_AGENTS_RUST")
-            .map(|v| v.into_encoded_bytes())
-            .or(saved)
-            .unwrap_or_default();
-        let units = [b" ", &units[..], b" "].concat();
-        let selected = units.windows(5).any(|w| w == b" all ")
-            || units.windows(13).any(|w| w == b" board-serve ");
+        let selected = crate::adapters::module::selected("board-serve");
         let bin = Some(var("TMUX_AGENTS_RS")).filter(|v| !v.is_empty());
         let bin = bin.unwrap_or_else(|| self.here.join("tmux-agents-rs").into());
         if selected && executable_path(Path::new(&bin)) {

@@ -18,4 +18,6 @@ if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
   export TMUX_AGENTS_RS="$_test_root/rust/target/release/tmux-agents-rs"
   export TMUX_AGENTS_RUST_TRACE="${TMUX_AGENTS_RUST_TRACE:-${TMPDIR:-/tmp}/tmux-agents-rust-$$.trace}"
   unset _test_root
+elif [ "${TMUX_AGENTS_IMPL:-}" = bash ]; then
+  export TMUX_AGENTS_RUST=none
 fi

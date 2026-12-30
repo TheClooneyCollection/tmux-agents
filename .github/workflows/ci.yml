@@ -69,6 +69,7 @@ jobs:
         with:
           node-version: '22'
       - env:
+          TMUX_AGENTS_RUST: none
           SHARD: ${{ matrix.shard }}/4
         run: /bin/bash ci/suites.sh "$RUNNER_TEMP/suite-logs" </dev/null
       - uses: actions/upload-artifact@v7.0.1
@@ -124,7 +125,6 @@ jobs:
           path: rust/target/release
       - run: chmod +x rust/target/release/tmux-agents-rs
       - env:
-          TMUX_AGENTS_IMPL: rust
           SHARD: ${{ matrix.shard }}/4
         run: /bin/bash ci/suites.sh "$RUNNER_TEMP/suite-logs" </dev/null
       - uses: actions/upload-artifact@v7.0.1

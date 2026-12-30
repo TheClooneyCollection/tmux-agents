@@ -17,7 +17,14 @@ fn saved() -> String {
     let file = config.join("tmux-agents/rust");
     let text = std::fs::read(&file).ok().filter(|_| file.is_file());
     let text = text.unwrap_or_default();
+    configured(&text)
+}
+
+fn configured(text: &[u8]) -> String {
     let line = text.split(|&b| b == b'\n').next().unwrap_or_default();
+    if line.is_empty() {
+        return "all".into();
+    }
     String::from_utf8_lossy(line).into_owned()
 }
 
@@ -127,7 +134,15 @@ pub(crate) fn launcher(unit: &str, script: &str) -> Vec<OsString> {
 
 #[cfg(test)]
 mod tests {
-    use super::listed;
+    use super::{configured, listed};
+
+    #[test]
+    fn default_and_saved_selection() {
+        assert_eq!(configured(b""), "all");
+        assert_eq!(configured(b"\nnone"), "all");
+        assert_eq!(configured(b"none\nall"), "none");
+        assert_eq!(configured(b"core board"), "core board");
+    }
 
     #[test]
     fn all_must_stand_alone_and_units_match_whole_words() {

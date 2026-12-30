@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Rust now runs by default when installed. Existing selections still apply. For one release, use `tmux-agents rust none` to switch back to Bash and `tmux-agents rust all` to restore Rust.
+
 - The web board now uses correct singular and plural labels. Each Needs you lane includes the same requests as its project contributes to the banner.
 
 - Spawned Codex workers can claim tasks in the project’s existing mission directory under workspace-write sandboxing.
