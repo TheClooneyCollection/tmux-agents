@@ -4,7 +4,9 @@
 //! runs under the pane's `.turn-PANE.lock`, separately from accounting.
 //!
 //! The shell body ran in `bash -c` without `set -e`: a failed step does not
-//! stop the event, and its status is that of the last step that ran.
+//! stop the event, and its status is that of the last step that ran. Strict
+//! mode is a direct call under tmux-ask's `set -e`: the first failed step
+//! aborts with its status.
 use crate::adapters::sessions_dir;
 use std::{
     env,
@@ -52,7 +54,13 @@ pub(crate) fn event(pane: &str, event: &Event) -> Status {
 
 /// `_turn_event PANE EVENT ARGS...` for a caller already holding the lock.
 pub(crate) fn unlocked(pane: &str, event: &Event) -> Status {
-    Turn(pane).event(event)
+    Turn(pane, false).event(event)
+}
+
+/// `_turn_event PANE EVENT ARGS...` called at the top level of a `set -e`
+/// script, the caller holding the lock.
+pub(crate) fn unlocked_strict(pane: &str, event: &Event) -> Status {
+    Turn(pane, true).event(event)
 }
 
 impl<'a> Event<'a> {
@@ -168,16 +176,42 @@ fn display(pane: &str, format: &str) -> String {
     String::from_utf8_lossy(&out).trim_end_matches('\n').into()
 }
 
-struct Turn<'a>(&'a str);
+/// The pane, and whether `set -e` applies (strict).
+struct Turn<'a>(&'a str, bool);
 
 impl Turn<'_> {
-    /// `_turn_get KEY`.
-    fn get(&self, key: &str) -> String {
+    /// A step's status as `set -e` sees it: strict keeps a failure.
+    fn step(&self, s: Status) -> Status {
+        if self.1 {
+            s
+        } else {
+            Ok(())
+        }
+    }
+
+    /// `_turn_get KEY` and its status.
+    fn query(&self, key: &str) -> (Status, String) {
         let out = Command::new("tmux")
             .args(["show-options", "-pqv", "-t", self.0, &format!("@{key}")])
             .output();
-        let out = out.map(|o| o.stdout).unwrap_or_default();
-        String::from_utf8_lossy(&out).trim_end_matches('\n').into()
+        match out {
+            Ok(o) => {
+                let text = String::from_utf8_lossy(&o.stdout);
+                (status(Ok(o.status)), text.trim_end_matches('\n').into())
+            }
+            Err(e) => (status(Err(e)), String::new()),
+        }
+    }
+
+    /// `_turn_get KEY` in a test, where `set -e` does not apply.
+    fn get(&self, key: &str) -> String {
+        self.query(key).1
+    }
+
+    /// `VAR="$(_turn_get KEY)"`, which `set -e` checks.
+    fn read(&self, key: &str) -> Result<String, u8> {
+        let (ran, value) = self.query(key);
+        self.step(ran).map(|()| value)
     }
 
     /// `_turn_unset KEY...`: one tmux call per key.
@@ -187,6 +221,7 @@ impl Turn<'_> {
             let mut tmux = Command::new("tmux");
             tmux.args(["set-option", "-pu", "-t", self.0, &format!("@{key}")]);
             last = status(tmux.status());
+            self.step(last)?;
         }
         last
     }
@@ -207,7 +242,7 @@ impl Turn<'_> {
                 if !(self.get("tracked") == "1" && name_kind(self.0) == "codex") {
                     return Ok(());
                 }
-                let _ = self.set("last_delivered", token);
+                self.step(self.set("last_delivered", token))?;
                 self.begin(kind, "delivery")
             }
             Event::Start { kind, source } => self.begin(kind, source),
@@ -216,7 +251,7 @@ impl Turn<'_> {
                 let mut tmux = Command::new("tmux");
                 tmux.args(["set-option", "-p", "-t", self.0, "@explicit_needs_you", "1"])
                     .args([";", "set-option", "-p", "-t", self.0, "@activity", text]);
-                let _ = status(tmux.status());
+                self.step(status(tmux.status()))?;
                 work(self.0, "state", "needs_you", "")
             }
             Event::End { json, rebound } => self.end(json, rebound),
@@ -225,7 +260,7 @@ impl Turn<'_> {
 
     /// `_turn_begin KIND SOURCE`.
     fn begin(&self, kind: &str, source: &str) -> Status {
-        let (state, began) = (self.get("state"), self.get("turn_began"));
+        let (state, began) = (self.read("state")?, self.read("turn_began")?);
         // Only a notice reads the permission mark, as the shell does.
         let perm = if kind == "notice" {
             self.get("perm_since")
@@ -234,20 +269,20 @@ impl Turn<'_> {
         };
         let plan = turn::begin_plan(kind, source, &state, &began, &perm);
         if plan.unset_digest {
-            let _ = self.unset(&["notes_digest_at"]);
+            self.step(self.unset(&["notes_digest_at"]))?;
         }
         if plan.unset_activity {
-            let _ = self.unset(&["activity"]);
+            self.step(self.unset(&["activity"]))?;
         }
         if plan.set_began {
-            let _ = self.set("turn_began", &now());
+            self.step(self.set("turn_began", &now()))?;
         }
         match plan.end {
             BeginEnd::NeedsYou => work(self.0, "state", "needs_you", ""),
             BeginEnd::Keep => Ok(()),
             BeginEnd::Working => {
-                let _ = self.unset(&["explicit_needs_you", "asking"]);
-                let _ = work(self.0, "perm", "", "");
+                self.step(self.unset(&["explicit_needs_you", "asking"]))?;
+                self.step(work(self.0, "perm", "", ""))?;
                 work(self.0, "state", "working", "")
             }
         }
@@ -256,17 +291,17 @@ impl Turn<'_> {
     /// The `end` event: a stale notify leaves a newer delivery's turn open.
     fn end(&self, json: &str, rebound: &str) -> Status {
         if !json.is_empty() {
-            let latest = self.get("last_delivered");
+            let latest = self.read("last_delivered")?;
             match turn::end_guard(json.as_bytes(), latest.as_bytes(), rebound.as_bytes()) {
                 EndGuard::Skip => return Ok(()),
                 EndGuard::Proceed { forget_delivered } if forget_delivered => {
-                    let _ = self.unset(&["last_delivered"]);
+                    self.step(self.unset(&["last_delivered"]))?;
                 }
                 EndGuard::Proceed { .. } => (),
             }
         }
-        let _ = self.unset(&["turn_began"]);
-        let state = self.get("state");
+        self.step(self.unset(&["turn_began"]))?;
+        let state = self.read("state")?;
         let (parent, perm) = if state == "needs_you" {
             (false, self.get("perm_since"))
         } else {
@@ -274,9 +309,9 @@ impl Turn<'_> {
         };
         let plan = turn::end_plan(&state, parent, &perm);
         if plan.clear_perm {
-            let _ = work(self.0, "perm", "", "");
+            self.step(work(self.0, "perm", "", ""))?;
         }
-        let _ = work(self.0, plan.action, plan.state, "");
+        self.step(work(self.0, plan.action, plan.state, ""))?;
         self.set("notes_idle_since", &now())
     }
 }
@@ -315,5 +350,12 @@ mod tests {
         ));
         assert!(matches!(Event::parse(&["progress"]), Some(Event::Progress)));
         assert!(Event::parse(&["bogus"]).is_none());
+    }
+
+    #[test]
+    fn strict_steps_keep_the_first_failure() {
+        assert_eq!(Turn("%1", false).step(Err(3)), Ok(()));
+        assert_eq!(Turn("%1", true).step(Err(3)), Err(3));
+        assert_eq!(Turn("%1", true).step(Ok(())), Ok(()));
     }
 }

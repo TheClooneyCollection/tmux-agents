@@ -237,7 +237,7 @@ fn finish_digest(tmux: &Tmux, peer: &str, receiver: &str, cutoff: &str, id: &str
     ]))?;
     // The caller holds the turn lock: `_turn_event "$1" delivered notice "$2"`.
     let delivered = Event::parse(&["delivered", "notice", id]).ok_or(ExitCode::FAILURE)?;
-    turn_state::unlocked(peer, &delivered).map_err(ExitCode::from)
+    turn_state::unlocked_strict(peer, &delivered).map_err(ExitCode::from)
 }
 
 fn ready(tmux: &Tmux, peer: &str, receiver: &str, idle: f64) -> bool {
