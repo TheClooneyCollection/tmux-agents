@@ -126,7 +126,7 @@ pub fn run(args: &[OsString]) -> Outcome {
                 _ => display::chip(None, &mut options::settings(None)).map(|s| print!("{s}")),
             }))
         }
-        _ => None,
+        _ => HOST.finish(Err(super::unknown_argument(mode))),
     }
 }
 fn sweep() -> Result<()> {

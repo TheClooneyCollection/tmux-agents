@@ -16,3 +16,9 @@ pub fn run(args: &[OsString]) -> Outcome {
         _ => chip::run(args),
     }
 }
+
+fn unknown_argument(key: &str) -> ta_tmux::panes::Error {
+    ta_tmux::panes::Error::Die(format!(
+        "unknown argument: {key} (try tmux-agents status; run tmux-agents --help)"
+    ))
+}

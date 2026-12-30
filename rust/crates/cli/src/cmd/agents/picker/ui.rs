@@ -29,11 +29,7 @@ pub(super) fn open(args: &[&str]) -> Result<()> {
             "--select" => opt.select = v,
             "--mode" => opt.mode = if v.is_empty() { "sub" } else { v },
             "--scope" => opt.scope = v,
-            _ => {
-                return Err(Error::Die(format!(
-                    "unknown argument: {key} (try tmux-agents status; run tmux-agents --help)"
-                )))
-            }
+            _ => return Err(super::super::unknown_argument(key)),
         }
     }
     let defaults = tm(&["display-message", "-p", DEFAULTS])

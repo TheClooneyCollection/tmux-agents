@@ -46,6 +46,13 @@ fn stdin() -> Result<Bytes, Error> {
     Ok(buf)
 }
 
+pub(super) fn chain_fields(action: &[u8], args: &[Bytes]) -> Result<Vec<Bytes>, Error> {
+    chain::parse(action, args).map_err(|msg| Error {
+        code: 1,
+        stderr: [b"tmux-agents-", action, b": ", &msg, b"\n"].concat(),
+    })
+}
+
 fn dispatch(action: &[u8], args: &[Bytes]) -> Output {
     let out = match action {
         b"project" => return project::project(args),
@@ -55,10 +62,7 @@ fn dispatch(action: &[u8], args: &[Bytes]) -> Output {
             [model.as_slice(), b"|", &sid, b"\n"].concat()
         }
         _ => {
-            let mut fields = chain::parse(action, args).map_err(|msg| Error {
-                code: 1,
-                stderr: [b"tmux-agents-", action, b": ", &msg, b"\n"].concat(),
-            })?;
+            let mut fields = chain_fields(action, args)?;
             fields.extend([b"ok".to_vec(), Bytes::new()]);
             fields.join(&0)
         }

@@ -8,7 +8,7 @@ use std::{
     os::unix::ffi::{OsStrExt, OsStringExt},
     process::ExitCode,
 };
-use ta_core::{config::chain, kv, roles, settings::Settings};
+use ta_core::{kv, roles, settings::Settings};
 use ta_store::paths::Paths;
 use ta_tmux::{cmd::Tmux, options};
 
@@ -277,11 +277,13 @@ fn query(fields: &[Vec<u8>]) -> Result<Vec<u8>, String> {
 
 pub fn run(args: &[OsString]) -> Outcome {
     let args: Vec<_> = args.iter().map(|s| s.as_bytes().to_vec()).collect();
-    let fields = match chain::parse(b"chain-config", &args) {
+    // The config unit parses these fields in process, including usage errors.
+    let parsed = super::config::chain_fields(b"chain-config", &args);
+    crate::trace::record("config", true);
+    let fields = match parsed {
         Ok(f) => f,
-        Err(msg) => {
-            let _ = io::stderr()
-                .write_all(&[b"tmux-agents-chain-config: ", msg.as_slice(), b"\n"].concat());
+        Err(error) => {
+            let _ = io::stderr().write_all(&error.stderr);
             return Some(ExitCode::FAILURE);
         }
     };
@@ -319,7 +321,7 @@ mod tests {
                 .iter()
                 .map(|v| v.as_bytes().to_vec())
                 .collect::<Vec<_>>();
-            let fields = chain::parse(b"chain-config", &args).unwrap();
+            let fields = ta_core::config::chain::parse(b"chain-config", &args).unwrap();
             profile_rows(&active.blob, &fields, overrides).unwrap()
         };
         assert_eq!(query(&["worker"], &roles::Overrides::new()), b"codex\n");
