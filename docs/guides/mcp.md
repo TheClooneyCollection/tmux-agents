@@ -9,9 +9,9 @@ Run `tmux-agents mcp`. The client starts one stdio process per session. It only 
 
 ## Claude Desktop
 
-Merge this entry into `claude_desktop_config.json` and restart Desktop. Replace the absolute command path, socket and peer name. Desktop has a short PATH, so include the directories containing tmux and Python. Get the socket inside the target session with `tmux display-message -p '#{socket_path}'`. Omit TMUX and the peer list for an isolated client.
+Merge this entry into `claude_desktop_config.json` and restart Desktop. Replace the absolute command path, socket and peer name. Desktop has a short PATH, so include the directory containing tmux. Get the socket inside the target session with `tmux display-message -p '#{socket_path}'`. Omit TMUX and the peer list for an isolated client.
 
-将以下配置合并到 `claude_desktop_config.json` 后重启 Desktop。替换命令的绝对路径、套接字路径和对方名字。Desktop 的 PATH 较短，请包含 tmux 和 Python 所在的目录。在目标会话中运行 `tmux display-message -p '#{socket_path}'` 可查套接字路径。独立使用时可省略 TMUX 和连接名单。
+将以下配置合并到 `claude_desktop_config.json` 后重启 Desktop。替换命令的绝对路径、套接字路径和对方名字。Desktop 的 PATH 较短，请包含 tmux 所在的目录。在目标会话中运行 `tmux display-message -p '#{socket_path}'` 可查套接字路径。独立使用时可省略 TMUX 和连接名单。
 
 ```json
 {

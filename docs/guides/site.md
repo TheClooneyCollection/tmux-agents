@@ -8,7 +8,7 @@ python3 ci/site.py
 python3 -m http.server 8080 --directory site/_out
 ```
 
-Open `http://localhost:8080/` for English or `/zh.html` for Chinese. The generated `site/_out/` directory is ignored. Source, translations and sample data live in `site/build.py`; artwork lives in `site/assets/`. The demo extracts the current board HTML from `bin/tmux-agents-board-serve.py` without importing or running the server. It serves only sample mission data.
+Open `http://localhost:8080/` for English or `/zh.html` for Chinese. The generated `site/_out/` directory is ignored. Source, translations and sample data live in `site/build.py`; artwork lives in `site/assets/`. The demo uses the current board HTML from `rust/crates/cli/assets/board.html` without running the server. It serves only sample mission data.
 
 The Pages workflow builds and deploys when changes to `site/` or the board server reach `main`, or when manually dispatched on `main`. It publishes the `site/CNAME` domain. Repository Pages configuration and DNS are separate setup steps; this change does not enable either. Development branches do not deploy.
 

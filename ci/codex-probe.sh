@@ -6,7 +6,8 @@ checkout_version="$(git -C "$repo_root" describe --tags --always --dirty 2>/dev/
 usage() {
   cat <<'EOF'
 usage: ci/codex-probe.sh [--installed] [--binary PATH] [--profile NAME]... [--model MODEL] [--timeout SECONDS]
-By default, tests this checkout's bin/. Use --installed to test commands on PATH.
+By default, tests this checkout's release build through the bin/ links. Use
+--installed to test commands on PATH.
 Defaults to ~/.codex and configured codex-2nd. Requires authenticated Codex CLI,
 tmux and Bash 3.2+. Codex may need network access.
 Per-profile runtime is bounded (default 300s, maximum 900s). Not run in CI.
@@ -49,6 +50,7 @@ else
   spawn_cmd="$repo_root/bin/tmux-spawn"
   report_cmd="$repo_root/bin/tmux-agent-report"
   [ -x "$agents" ] && [ -x "$ask_cmd" ] && [ -x "$spawn_cmd" ] && [ -x "$report_cmd" ] || die "checkout commands are missing under $repo_root/bin"
+  [ -x "$repo_root/bin/tmux-agents-rs" ] || die "no release build: run cargo build --release in $repo_root/rust"
   tested_kind=checkout
   selected_bin="$repo_root/bin"
 fi

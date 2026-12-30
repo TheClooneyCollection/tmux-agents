@@ -39,7 +39,7 @@ Claude 和 Codex 支持完整功能；你的编程 agent 可以通过 tmux-agent
 
 ### 手动安装
 
-需要 tmux 3.2+；agent 列表与命令选择器还需要 fzf。安装器需要 bash 和 Perl。
+需要 tmux 3.2+；agent 列表与命令选择器还需要 fzf。安装器需要 bash；下载发布版二进制需要 curl，从源码构建需要 cargo。
 
 ```sh
 git clone https://github.com/TheClooneyCollection/tmux-agents.git

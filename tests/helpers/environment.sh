@@ -9,9 +9,7 @@ while IFS= read -r _test_env_name; do
 done < <(compgen -v)
 unset _test_env_name
 
-# The binary is the only implementation (M151 T97w2); suites still branch on
-# TMUX_AGENTS_IMPL until their bash halves go (T97x). bin/ stubs exec it.
+# The binary is the only implementation (M151 T97w2); bin/ stubs exec it.
 _test_root="$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
-export TMUX_AGENTS_IMPL=rust
 export TMUX_AGENTS_RS="$_test_root/rust/target/release/tmux-agents-rs"
 unset _test_root

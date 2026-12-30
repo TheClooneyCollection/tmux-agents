@@ -25,8 +25,6 @@ def latest_full_sha(repository, branch, api):
     required = {f'suites ({os_name}, {shard})'
                 for os_name in ('macos-latest', 'ubuntu-latest') for shard in range(4)}
     required |= {f'rust ({os_name})' for os_name in ('macos-latest', 'ubuntu-latest')}
-    required |= {f'suites-rust ({os_name}, {shard})'
-                 for os_name in ('macos-latest', 'ubuntu-latest') for shard in range(4)}
     required |= {'install (macos-latest)', 'install (ubuntu-latest)',
                  'skills-cli (ubuntu-latest)'}
     try:

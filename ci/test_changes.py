@@ -41,8 +41,6 @@ class Changes(unittest.TestCase):
                       ('install (macos-latest)', 'install (ubuntu-latest)', 'skills-cli (ubuntu-latest)')]
         rust_jobs = [{'name': f'rust ({os_name})', 'conclusion': 'success'}
                      for os_name in ('macos-latest', 'ubuntu-latest')]
-        rust_jobs += [{'name': f'suites-rust ({os_name}, {shard})', 'conclusion': 'success'}
-                      for os_name in ('macos-latest', 'ubuntu-latest') for shard in range(4)]
         full_jobs += rust_jobs
         for missing in rust_jobs:
             def partial(endpoint):

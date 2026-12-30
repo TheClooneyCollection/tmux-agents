@@ -10,7 +10,7 @@ cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 mkdir -p "$tmp/path" "$tmp/home/.codex" "$tmp/stubs"
 # An allowlist, not /usr/bin or a prepended stub: system fzf is truly invisible.
-for cmd in bash dirname basename mkdir ln cp rm date awk git stat sort tr sed cat tmux id od cut wc head tail mktemp perl column find grep; do
+for cmd in bash dirname basename mkdir ln cp rm date awk git stat sort tr sed cat tmux id od cut wc head tail mktemp column find grep; do
   ln -s "$(command -v "$cmd")" "$tmp/path/$cmd"
 done
 for agent in claude codex; do
@@ -22,26 +22,13 @@ if PATH="$tmp/path" /bin/bash -c 'command -v fzf'; then echo 'FAIL: fzf leaked i
 # A failing tmux stub prevents installation from looking at any live server.
 printf '#!/bin/sh\nexit 1\n' >"$tmp/stubs/tmux"
 chmod +x "$tmp/stubs/tmux"
-for entry in install list; do
-  if [ "$entry" = install ]; then
-    set -- /bin/bash "$here/install.sh" --home "$tmp/home"
-  else
-    set -- "$here/bin/tmux-agents" --list
-  fi
-  status=0
-  PATH="$tmp/stubs:$tmp/path" "$@" >"$tmp/error" 2>&1 || status=$?
-  # The Rust list needs no Python: it stops at the missing tmux server.
-  want='Python 3.9+ is required'
-  if [ "$entry" = list ] && [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
-    want='no tmux server running'
-    ! grep -Fq Python "$tmp/error" || { cat "$tmp/error"; exit 1; }
-  fi
-  if [ "$status" != 1 ] || ! grep -Fq "$want" "$tmp/error"; then
-    cat "$tmp/error"
-    exit 1
-  fi
-done
-ln -s "$(command -v python3)" "$tmp/path/python3"
+# The list needs no Python: without one it stops at the missing tmux server.
+status=0
+PATH="$tmp/stubs:$tmp/path" "$here/bin/tmux-agents" --list >"$tmp/error" 2>&1 || status=$?
+if [ "$status" != 1 ] || ! grep -Fq 'no tmux server running' "$tmp/error" || grep -Fq Python "$tmp/error"; then
+  cat "$tmp/error"
+  exit 1
+fi
 env PATH="$tmp/stubs:$tmp/path" HOME="$tmp/home" CODEX_HOME="$tmp/home/.codex" BIN_DIR="$tmp/home/bin" \
   /bin/bash "$here/install.sh" --home "$tmp/home" >"$tmp/install-output" 2>&1
 for text in 'fzf is required' 'brew install fzf' 'apt install fzf' 'Installation continues'; do

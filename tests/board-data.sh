@@ -56,10 +56,8 @@ from pathlib import Path
 here, tmp=map(Path,sys.argv[1:])
 repo=tmp/'project'; repo.mkdir()
 cli=str(here/'bin/tmux-agents')
-# The Rust leg runs the unit on the binary; the bash leg has no build, so the module.
-def unit(name,module):
- if os.environ.get('TMUX_AGENTS_IMPL')=='rust': return [os.environ['TMUX_AGENTS_RS'],name]
- return ['python3','-S',str(here/'bin'/module)]
+def unit(name):
+ return [os.environ['TMUX_AGENTS_RS'],name]
 def git(*args):
  return subprocess.check_output([os.environ['BOARD_REAL_GIT'],'-C',str(repo),*args],text=True).strip()
 def mission(*args):
@@ -216,7 +214,7 @@ for limit,expected in [('',5),('2',2),('1',1),('0',5),('bad',5),('05',5)]:
  label=f'interface (2/{expected} agents)'+(' full' if expected<=2 else '')
  assert label in board(),board()
  if expected==2:
-  coloured=subprocess.check_output(unit('board','tmux_agents_board.py'),cwd=repo,text=True,env=dict(os.environ,BOARD_MISSION_DIR=str(tmp/'state/tmux-agents/missions/project'),BOARD_HELPER_LIMIT='2',BOARD_COLOR='1'))
+  coloured=subprocess.check_output(unit('board'),cwd=repo,text=True,env=dict(os.environ,BOARD_MISSION_DIR=str(tmp/'state/tmux-agents/missions/project'),BOARD_HELPER_LIMIT='2',BOARD_COLOR='1'))
   assert '\x1b[1m (2/2 agents) full\x1b[0m' in coloured,coloured
  assert snapshot()['M2']['helpers']==0
 # Owner fallback supports older interfaces without role metadata or a mission tag.
@@ -246,8 +244,8 @@ for tag,expected in [('M1',2),('M2',0)]:
  assert f'interface ({expected}/5 agents)' in board()
 # A real tmux query against a nonexistent socket must silently use the default.
 os.environ['TEST_MISSING_SOCKET']=str(tmp/'nonexistent-socket')
-for args,expected in [([*unit('mission','tmux_agents_mission.py'),'--limit'],'5'),
-                      ([*unit('mission','tmux_agents_mission.py'),'usage',str(record.with_suffix('.log'))],'2 5'),
+for args,expected in [([*unit('mission'),'--limit'],'5'),
+                      ([*unit('mission'),'usage',str(record.with_suffix('.log'))],'2 5'),
                       ([cli,'mission','show','M1','--from','claude-project-main'],'helpers 2/5'),
                       ([cli,'board','--json'],'"helper_limit":5')]:
  result=subprocess.run(args,cwd=repo,text=True,capture_output=True)

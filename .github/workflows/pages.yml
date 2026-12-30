@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - 'site/**'
-      - 'bin/tmux-agents-board-serve.py'
+      - 'rust/crates/cli/assets/board.html'
   workflow_dispatch:
 permissions:
   contents: read

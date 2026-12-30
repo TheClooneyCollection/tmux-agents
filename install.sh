@@ -31,20 +31,36 @@ while [ "$#" -gt 0 ]; do
 done
 
 # Resolve existing symlink ancestors as well as missing paths, without writes.
-# realpath -m is unavailable on macOS.
+# realpath -m is unavailable on macOS. Callers run it in $(...), a subshell.
 resolved_path() {
-  perl -MCwd=abs_path -MFile::Spec -MFile::Basename=dirname,basename -e '
-    sub resolve {
-      my ($p) = @_;
-      if (-e $p || -l $p) { return abs_path($p) // die "Cannot resolve $p\n" }
-      my $parent = resolve(dirname($p));
-      my $name = basename($p);
-      return $parent if $name eq ".";
-      return dirname($parent) if $name eq "..";
-      return "$parent/$name";
-    }
-    print resolve(File::Spec->rel2abs($ARGV[0]));
-  ' "$1"
+  path="$1" tail='' hops=0
+  case "$path" in /*) ;; *) path="$PWD/$path" ;; esac
+  while :; do
+    if [ -L "$path" ]; then
+      hops=$((hops + 1))
+      [ "$hops" -le 40 ] || { echo "Cannot resolve $1" >&2; return 1; }
+      target="$(readlink "$path")" || return 1
+      case "$target" in /*) path="$target" ;; *) path="${path%/*}/$target" ;; esac
+    elif [ -d "$path" ]; then
+      path="$(cd -P "$path" && pwd -P)" || return 1; break
+    elif [ -e "$path" ]; then
+      dir="${path%/*}"
+      path="$(cd -P "${dir:-/}" && pwd -P)/${path##*/}" || return 1; break
+    else
+      # Keep the missing component; resolve what exists above it.
+      tail="${path##*/}${tail:+/$tail}" path="${path%/*}"
+      [ -n "$path" ] || path=/
+    fi
+  done
+  set -f; IFS=/
+  for part in $tail; do
+    case "$part" in
+      ''|.) ;;
+      ..) path="${path%/*}"; [ -n "$path" ] || path=/ ;;
+      *) path="${path%/}/$part" ;;
+    esac
+  done
+  printf '%s' "$path"
 }
 inside_home() {
   local resolved
@@ -113,7 +129,16 @@ rust_target() {
   esac
 }
 sha256_of() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'
+  local line
+  if command -v sha256sum >/dev/null 2>&1; then line="$(sha256sum "$1")"; else line="$(shasum -a 256 "$1")"; fi
+  printf '%s\n' "${line%% *}"
+}
+# The checksum SHA256SUMS lists for $2 (plain or binary-mode "*" name).
+listed_sum() {
+  local hash file
+  while read -r hash file || [ -n "$hash" ]; do
+    case "$file" in "$2"|"*$2") printf '%s\n' "$hash"; return 0 ;; esac
+  done <"$1"
 }
 # Build from source with cargo, or stop: no command runs without the binary.
 rust_fallback() {
@@ -151,7 +176,7 @@ fetch_rust() {
     rust_fallback "could not download $base/$name"
     return 0
   fi
-  sum="$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1 }' "$tmpd/SHA256SUMS")"
+  sum="$(listed_sum "$tmpd/SHA256SUMS" "$name")"
   if [ -z "$sum" ] || [ "$sum" != "$(sha256_of "$tmpd/$name")" ]; then
     rm -rf "$tmpd"
     echo "refusing install: $name does not match its SHA-256 in $base/SHA256SUMS" >&2

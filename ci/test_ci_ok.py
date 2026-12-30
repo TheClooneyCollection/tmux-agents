@@ -12,7 +12,7 @@ from changes import latest_full_sha
 
 def results(**overrides):
     return {name: {'result': overrides.get(name, 'success')}
-            for name in ('changes', 'static', 'suites', 'rust', 'suites-rust', 'install', 'skills-cli')}
+            for name in ('changes', 'static', 'suites', 'rust', 'install', 'skills-cli')}
 
 
 def jobs(**overrides):
@@ -29,11 +29,13 @@ class CiOk(unittest.TestCase):
         def unexpected():
             self.fail('Skipped suites must not query jobs')
         self.assertTrue(check_results(results(suites='skipped', rust='skipped', install='skipped',
-                                             **{'skills-cli': 'skipped', 'suites-rust': 'skipped'}), unexpected))
+                                             **{'skills-cli': 'skipped'}), unexpected))
 
-    def test_heavy_requires_both_rust_jobs(self):
-        for name in ('rust', 'suites-rust'):
-            for conclusion in ('failure', 'cancelled', 'skipped'):
+    def test_heavy_requires_rust_and_suites(self):
+        # Suite failures are judged per shard below; heavy CI must not skip them.
+        for name, conclusion in [('rust', 'failure'), ('rust', 'cancelled'), ('rust', 'skipped'),
+                                 ('suites', 'skipped')]:
+            with self.subTest(name=name, conclusion=conclusion):
                 data = results(**{name: conclusion})
                 data['changes']['outputs'] = {'heavy': 'true'}
                 self.assertFalse(check_results(data, jobs))
@@ -115,8 +117,6 @@ class CiOk(unittest.TestCase):
                  ('install (macos-latest)', 'install (ubuntu-latest)', 'skills-cli (ubuntu-latest)')]
         data += [{'name': f'rust ({os_name})', 'conclusion': 'success'}
                  for os_name in ('macos-latest', 'ubuntu-latest')]
-        data += [{'name': f'suites-rust ({os_name}, {shard})', 'conclusion': 'success'}
-                 for os_name in ('macos-latest', 'ubuntu-latest') for shard in range(4)]
         def api(endpoint):
             if '/workflows/' in endpoint:
                 return {'workflow_runs': [{'id': 1, 'conclusion': 'success', 'event': 'push',

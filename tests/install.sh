@@ -9,7 +9,7 @@ cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 . "$here/tests/helpers/environment.sh"
 export HOME="$tmp/home" CODEX_HOME="$tmp/home/selected home" BIN_DIR="$tmp/home/bin"
-export XDG_STATE_HOME="$tmp/state"
+export XDG_STATE_HOME="$tmp/state" XDG_CONFIG_HOME="$tmp/home/.config"
 mkdir -p "$HOME/.codex" "$CODEX_HOME" "$tmp/stubs"
 real_tmux="$(command -v tmux)"
 base_path="$PATH"
@@ -222,6 +222,7 @@ archive="$(sed -n "s|^would: download file://$tmp/release/v9.9.9/||p" "$tmp/fetc
 check 'dry run names the archive for this platform' test -n "$archive"
 check 'dry run names the installed binary' contains "$tmp/fetch-output" "would: install $tmp/fetch-dry/data/tmux-agents-rs/v9.9.9/"
 check 'fetch dry run writes nothing' test ! -e "$tmp/fetch-dry"
+# shellcheck disable=SC2016
 printf '#!/bin/sh\n[ "${1:-}" != --names ] || exec echo tmux-ask\necho prebuilt\n' >"$tmp/pkg/tmux-agents-rs"
 chmod +x "$tmp/pkg/tmux-agents-rs"
 tar -czf "$tmp/release/v9.9.9/$archive" -C "$tmp/pkg" tmux-agents-rs

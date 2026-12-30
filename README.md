@@ -39,7 +39,7 @@ To choose agents and model arguments for each role, ask for the [tmux-agents-rol
 
 ### By hand
 
-Requires tmux 3.2+ and, for the agent list and command picker, fzf. The installer needs bash and Perl.
+Requires tmux 3.2+ and, for the agent list and command picker, fzf. The installer needs bash, and curl for the release binary or cargo to build it.
 
 ```sh
 git clone https://github.com/TheClooneyCollection/tmux-agents.git

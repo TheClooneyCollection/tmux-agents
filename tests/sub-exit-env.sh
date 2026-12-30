@@ -47,12 +47,8 @@ set_name %0 main
 tmux set -g @tmux_agents_codex_homes "profile=$tmp/profile"
 # Preserve a deliberately unusual PATH exactly, including repeated entries.
 base_path="$PATH:/bin:/bin"
-# An agent gets its launcher's directory first: bin/ for bash, the binary's for Rust.
-if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
-  launch_dir="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)"
-else
-  launch_dir="$B"
-fi
+# An agent gets the binary's directory first.
+launch_dir="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)"
 export PATH="$base_path"
 tmux set-environment -g PATH "$base_path"
 tmux set-environment -t work PATH "$base_path"

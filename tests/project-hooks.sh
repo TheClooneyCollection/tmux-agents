@@ -45,7 +45,6 @@ other="$(tmux display -p -t other '#{session_id}')"
 # A user's own global hook, plus a legacy session-level project hook to recover from.
 tmux set-hook -g 'session-window-changed[719]' "run-shell -b 'echo user >> $USER_LOG'"
 tmux set-hook -t main 'session-window-changed[46]' 'run-shell true'
-here="$tmp/bin"
 . "$root/tests/helpers/fixtures.sh"
 TMUX_MAIN_SEQUENCE_SESSION=main "$TMUX_AGENTS_RS" fixture project-hooks "$owner" "$tmp/read" "$tmp/write"
 wait_for() { local i; for i in $(seq 100); do [ "$(wc -l < "$1")" -ge "$2" ] && return 0; sleep 0.1; done; return 1; }

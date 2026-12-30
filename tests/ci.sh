@@ -5,14 +5,6 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-ci.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/project"
-# Missing mypy is optional locally and fatal whenever CI is set.
-(
-  unset CI
-  PATH="$tmp/bin" /bin/bash "$here/ci/typecheck.sh" 2>"$tmp/err"
-  grep -q 'SKIP: mypy' "$tmp/err"
-  if CI=true PATH="$tmp/bin" /bin/bash "$here/ci/typecheck.sh" 2>"$tmp/err"; then exit 1; fi
-  grep -q 'ERROR: mypy' "$tmp/err"
-)
 git -C "$tmp/project" init -q
 git -C "$tmp/project" -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -qm initial --allow-empty
 cat > "$tmp/bin/gh" <<'STUB'
@@ -67,7 +59,6 @@ grep -qx 'LateCancelled: cancelled (10)' "$tmp/out"
 echo 'ok CI success, failure, pending, watch, empty and offline'
 
 # Exercise the real suite runner in a disposable repository with tiny suites.
-export TMUX_AGENTS_IMPL=bash
 mkdir -p "$tmp/runner/ci" "$tmp/runner/tests/helpers"
 cp "$here/ci/suites.sh" "$tmp/runner/ci/"
 cp "$here/tests/helpers/environment.sh" "$tmp/runner/tests/helpers/"
@@ -101,46 +92,22 @@ SHARD=3/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/empty" > "$tmp/out" 2> "$tm
 grep -q '0 passed; 0 failed' "$tmp/out"
 if SHARD=0/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/fallback" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
 grep -q '4 passed; 1 failed' "$tmp/out"
-# Rust-leg rows shard every suite on the Rust table; bash ignores them.
-printf '#!/bin/bash\necho a\n' > "$tmp/runner/tests/a.sh"
-printf '0 a.sh\n0 b.sh\nrust 2 a.sh\nrust 1 b.sh\n' > "$tmp/runner/ci/shards.txt"
-SHARD=0/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/bash-rows" > "$tmp/out" 2> "$tmp/err"
-grep -q '^PASS a.sh' "$tmp/bash-rows/summary.txt"
-grep -q '^PASS b.sh' "$tmp/bash-rows/summary.txt"
-rust_runs() {
-  env -u TMUX_AGENTS_IMPL SHARD="$1" /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/rust-${1%/*}" 2> "$tmp/err" |
-    sed -n 's/^RUN  //p' | tr '\n' ' '
-}
-[ "$(rust_runs 1/4)" = 'b.sh ' ]
-[ "$(rust_runs 2/4)" = 'a.sh ' ]
-[ "$(rust_runs 3/4)" = '' ]
-[ "$(rust_runs 0/4)" = 'c.sh d.sh unlisted.sh ' ]
-grep -q 'WARNING: unlisted Rust-leg suite c.sh; running in shard 0' "$tmp/err"
-printf 'rust 3 d.sh\n' >> "$tmp/runner/ci/shards.txt"
-rm "$tmp/runner/tests/d.sh"
-TMUX_AGENTS_IMPL=rust SHARD=3/4 /bin/bash "$tmp/runner/ci/suites.sh" "$tmp/rust-none" > "$tmp/out"
-grep -q '0 passed; 0 failed' "$tmp/out"
 # Ensure the committed map covers every real suite once and matches the matrix.
 python3 - "$here" <<'PYTEST'
 import pathlib
 import sys
 root = pathlib.Path(sys.argv[1])
-lines = [line.split() for line in (root / 'ci/shards.txt').read_text().splitlines() if line and not line.startswith('#')]
-rows = [row for row in lines if row[0] != 'rust']
-rust_rows = [row[1:] for row in lines if row[0] == 'rust']
+rows = [line.split() for line in (root / 'ci/shards.txt').read_text().splitlines() if line and not line.startswith('#')]
 suites = {path.name for path in (root / 'tests').glob('*.sh')}
-for table in (rows, rust_rows):
-    names = [row[1] for row in table]
-    assert all(len(row) == 2 for row in table), 'malformed shard row'
-    assert len(names) == len(set(names)), 'duplicate suite assignment'
-    assert set(names) <= suites, 'regenerate ci/shards.txt'
-    assert {row[0] for row in table} == {'0', '1', '2', '3'}
-assert {row[1] for row in rows} == suites, 'regenerate ci/shards.txt'
+names = [row[1] for row in rows]
+assert all(len(row) == 2 for row in rows), 'malformed shard row'
+assert len(names) == len(set(names)), 'duplicate suite assignment'
+assert set(names) == suites, 'regenerate ci/shards.txt'
+assert {row[0] for row in rows} == {'0', '1', '2', '3'}
 text = (root / '.github/workflows/ci.yml').read_text()
-for job, end, artifact in (('suites', 'rust', 'suite-logs-'), ('suites-rust', 'install', 'suite-logs-rust-')):
-    workflow = text.split(f'\n  {job}:\n', 1)[1].split(f'\n  {end}:\n', 1)[0]
-    for setting in ('fail-fast: false', 'shard: [0, 1, 2, 3]', 'SHARD: ${{ matrix.shard }}/4', 'timeout-minutes: 30',
-                    'name: ' + artifact + '${{ matrix.os }}-${{ matrix.shard }}'):
-        assert setting in workflow, (job, setting)
+workflow = text.split('\n  suites:\n', 1)[1].split('\n  rust:\n', 1)[0]
+for setting in ('fail-fast: false', 'shard: [0, 1, 2, 3]', 'SHARD: ${{ matrix.shard }}/4', 'timeout-minutes: 30',
+                'name: suite-logs-${{ matrix.os }}-${{ matrix.shard }}'):
+    assert setting in workflow, setting
 PYTEST
 echo 'ok suite shards cover every test once, preserve local runs and report failures'

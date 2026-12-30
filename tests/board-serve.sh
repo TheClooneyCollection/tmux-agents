@@ -50,11 +50,6 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 cli, tmp=sys.argv[1],Path(sys.argv[2])
-# Real child servers must start even when reverse DNS is unavailable. This
-# would fail in HTTPServer.server_bind before the numeric-loopback override.
-site=tmp/'python-site';site.mkdir()
-(site/'sitecustomize.py').write_text('import socket\ndef unavailable(*args):\n raise RuntimeError("reverse DNS must not be needed")\nsocket.getfqdn = unavailable\n')
-os.environ['PYTHONPATH']=str(site)+os.pathsep+os.environ.get('PYTHONPATH','')
 os.environ['PYTHONFAULTHANDLER']='1'
 missions=tmp/'state/tmux-agents/missions/tmux-agents'
 malicious='<script>alert("mission")</script> 汉字 & history'
@@ -606,11 +601,9 @@ initialized=false;responseData={view:'current',projects:[],start_project:'',proj
    a,b=sorted([luminance(tokens[fg]),luminance(tokens[bg])]);ratio=(b+.05)/(a+.05)
    assert ratio>=7,(fg,bg,ratio,tokens)
  # Registered Markdown and report reading use the same HTTP handler with a stub snapshot.
- # The Rust leg runs the binary's board-serve unit, which takes its snapshot
- # from the TMUX_AGENTS_STUB_DIR stub tmux-agents-board; the bash leg loads the module.
- import threading
+ # The binary's board-serve unit takes its snapshot from the
+ # TMUX_AGENTS_STUB_DIR stub tmux-agents-board.
  from urllib.parse import urlencode
- rust_doc=os.environ.get('TMUX_AGENTS_IMPL')=='rust'
  DOC_LIMIT=512*1024
  repo=tmp/'doc-repo';repo.mkdir();(repo/'docs').mkdir()
  outside=tmp/'outside.md';outside.write_text('outside secret')
@@ -659,20 +652,11 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
  doc_data=dict(projects=[dict(project='doc-fixture',repo=str(repo),missions=[doc_mission])])
  stub=tmp/'doc-bin/tmux-agents-board';stub.parent.mkdir()
  stub.write_text('#!/usr/bin/env python3\nprint('+repr(json.dumps(doc_data))+')\n');stub.chmod(0o755)
- if rust_doc:
-  doc_server=subprocess.Popen([os.environ['TMUX_AGENTS_RS'],'board-serve','0'],stdout=subprocess.PIPE,text=True,
-                              env=dict(os.environ,TMUX_AGENTS_STUB_DIR=str(stub.parent)))
-  assert select.select([doc_server.stdout],[],[],10)[0],'Rust doc server did not announce readiness'
-  doc_base=doc_server.stdout.readline().strip().split(' ',2)[2]
-  assert doc_base.startswith('http://127.0.0.1:'),doc_base
- else:
-  import importlib.util
-  sys.path.insert(0,str(Path(helper).parent))
-  spec=importlib.util.spec_from_file_location('board_serve',helper)
-  module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-  doc_server=module.BoardHTTPServer(('127.0.0.1',0),module.make_handler(stub))
-  thread=threading.Thread(target=doc_server.serve_forever,daemon=True);thread.start()
-  doc_base=f'http://127.0.0.1:{doc_server.server_port}'
+ doc_server=subprocess.Popen([os.environ['TMUX_AGENTS_RS'],'board-serve','0'],stdout=subprocess.PIPE,text=True,
+                             env=dict(os.environ,TMUX_AGENTS_STUB_DIR=str(stub.parent)))
+ assert select.select([doc_server.stdout],[],[],10)[0],'Rust doc server did not announce readiness'
+ doc_base=doc_server.stdout.readline().strip().split(' ',2)[2]
+ assert doc_base.startswith('http://127.0.0.1:'),doc_base
  def document_response(**values):
   url=doc_base+'/doc?'+urlencode(dict(project='doc-fixture',mission='M85-1',**values))
   try:
@@ -682,17 +666,10 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
   # Use a strict snapshot boundary to prove project names never become argv.
   # A failed assertion fails the snapshot, so the request would get a 503.
   stub.write_text('#!/usr/bin/env python3\nimport sys\nassert sys.argv[1:] in (["--json"], ["--json", "--projects"], ["--json", "--running"])\nprint('+repr(json.dumps(doc_data))+')\n')
-  # The in-process module also proves the name is never opened as a path.
-  opened_paths=[]
-  def audit(event,args):
-   if event=='open': opened_paths.append(str(args[0]))
-  if not rust_doc: sys.addaudithook(audit)
   for name in ('../doc-repo/docs/plan.md',str(outside)):
-   opened_paths.clear()
    with urlopen(doc_base+'/board.json?'+urlencode(dict(view='project',project=name))) as response:
     data=json.load(response)
    assert data['projects']==[] and data['known'] is False,data
-   assert not any(name in path for path in opened_paths),(name,opened_paths)
   # Counts agree with the page: explicit attention, decisions and nested crew.
   saved_data=json.loads(json.dumps(doc_data))
   doc_data['projects']=[dict(project='counts',missions=[dict(id='M1',status='done',needs_you=True),dict(id='M2',status='needs-decision'),dict(id='M3',status='active',crew=[dict(name='main',status='needs you')]),dict(id='M4',status='active')],agents=[dict(name='main',status='needs you',children=[dict(board_mission='M4',status='needs you')])]),dict(project='solo',missions=[],agents=[dict(name='main',status='permission',children=[dict(name='helper',status='needs you')])]),dict(project='empty',missions=[])]
@@ -774,8 +751,7 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
   (duplicate/(report+'.txt')).write_text('duplicate')
   assert document_response(report=report)[0]==404
  finally:
-  if rust_doc: doc_server.terminate();doc_server.communicate(timeout=5)
-  else: doc_server.shutdown();doc_server.server_close();thread.join(timeout=5)
+  doc_server.terminate();doc_server.communicate(timeout=5)
 
  # Like terminal labels, ambiguous short author names stay fully qualified.
  log=missions/'M1.log'; saved_log=log.read_text()
@@ -802,28 +778,17 @@ finally:
  process.communicate(timeout=5)
 for args in [('--serve','--running'),('--projects','--serve'),('--serve','--all'),('--serve','--log','0'),('--log','2','--serve'),('--serve','invalid'),('--serve','65536'),('--serve','-1'),('--serve','--watch','--json'),('--watch','--serve','--log','0'),('--serve','--json'),('--json','--watch')]:
  assert subprocess.run([cli,'board',*args],capture_output=True,timeout=5).returncode!=0,args
-# Observe the actual Python server PID through an executable boundary. The
-# process is still the real HTTP server, while tmux remains the fixture above.
-python=tmp/'bin/python3'
-# Gate Python startup on a test-owned FIFO. The PID marker proves the FIFO
-# writer opened; releasing the gate is an event, not a guessed startup sleep.
-python.write_text('#!/bin/sh\n'
-                  'case "$2" in */tmux_agents_core.py|*/tmux_agents_mission.py|*/tmux_agents_board.py) exec '+shlex.quote(sys.executable)+' "$@" ;; esac\n'
-                  'printf "%s\\n" "$$" >"$SERVE_PID"\n'
-                  'IFS= read -r go <"$SERVE_GATE"\n'
-                  'exec '+shlex.quote(sys.executable)+' "$@"\n')
-python.chmod(0o755)
-# Rust launches the server directly. Gate that executable at the same boundary.
-if os.environ.get('TMUX_AGENTS_IMPL')=='rust':
- rust=tmp/'bin/gated-rust'
- rust.write_text('#!/bin/sh\n'
-                 'if [ "$1" = board-serve ]; then\n'
-                 '  printf "%s\\n" "$$" >"$SERVE_PID"\n'
-                 '  IFS= read -r go <"$SERVE_GATE"\n'
-                 'fi\n'
-                 'exec '+shlex.quote(os.environ['TMUX_AGENTS_RS'])+' "$@"\n')
- rust.chmod(0o755)
- os.environ['TMUX_AGENTS_RS']=str(rust)
+# Gate the binary's server startup on a test-owned FIFO. The PID marker proves
+# the FIFO writer opened; releasing the gate is an event, not a guessed sleep.
+rust=tmp/'bin/gated-rust'
+rust.write_text('#!/bin/sh\n'
+                'if [ "$1" = board-serve ]; then\n'
+                '  printf "%s\\n" "$$" >"$SERVE_PID"\n'
+                '  IFS= read -r go <"$SERVE_GATE"\n'
+                'fi\n'
+                'exec '+shlex.quote(os.environ['TMUX_AGENTS_RS'])+' "$@"\n')
+rust.chmod(0o755)
+os.environ['TMUX_AGENTS_RS']=str(rust)
 stty=tmp/'bin/stty'
 stty.write_text('#!/bin/sh\nif [ "${WATCH_ERROR:-}" = 1 ]; then echo "fixture terminal failure" >&2; exit 1; fi\nexec '+shlex.quote(shutil.which('stty'))+' "$@"\n')
 stty.chmod(0o755)
@@ -885,19 +850,17 @@ def startup_diagnostics(child, pid_file):
  finally:
   for _,stream in errors: stream.close()
 
-def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current-running', expected_all=False, startup_signal=None, rust_hup=False):
+def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current-running', expected_all=False, rust_hup=False):
  master,slave=pty.openpty()
  fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',30,width,0,0))
  def terminal():
   os.setsid()
   # Startup cancellation needs no controlling terminal. Otherwise session
   # leader exit sends HUP to the child and can conceal missing server cleanup.
-  if not (startup_signal or rust_hup): fcntl.ioctl(0,termios.TIOCSCTTY,0)
+  if not rust_hup: fcntl.ioctl(0,termios.TIOCSCTTY,0)
  pid_file=tmp/'server.pid'
  pid_file.unlink(missing_ok=True)
- cleanup_file=tmp/'server.cleanup'
- cleanup_file.unlink(missing_ok=True)
- env=dict(os.environ, TMPDIR=str(tmp), SERVE_PID=str(pid_file), SERVE_CLEANUP=str(cleanup_file), NO_COLOR='1', TMUX_AGENTS_PREFIX='agents')
+ env=dict(os.environ, TMPDIR=str(tmp), SERVE_PID=str(pid_file), NO_COLOR='1', TMUX_AGENTS_PREFIX='agents')
  if terminal_error: env['WATCH_ERROR']='1'
  gate=tmp/'startup-gate'
  gate.unlink(missing_ok=True);os.mkfifo(gate)
@@ -906,24 +869,6 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
  command=[cli,'board',*args]
  if rust_hup:
   command=[env['TMUX_AGENTS_RS'],'board-ui',*args]
- if startup_signal:
-  # The injected kill and PID assignment below only run in the Bash launcher.
-  env['TMUX_AGENTS_RUST']='none'
-  # Inject at the fork/assignment boundary in a private script copy so
-  # startup cancellation never depends on scheduler timing.
-  fixture=tmp/'signal-bin'
-  if not fixture.exists(): shutil.copytree(Path(cli).parent,fixture)
-  source=Path(cli).with_name('tmux-agents-board').read_text()
-  # Record explicit server termination as well as its disappearance: the OS
-  # can reap a child on parent exit, masking omitted application cleanup.
-  source=source.replace('set -euo pipefail', """set -euo pipefail
-kill() {
-  case "$1" in -HUP|-TERM|-INT) ;; *) printf '%s\\n' "$*" >>"$SERVE_CLEANUP" ;; esac
-  builtin kill "$@"
-}""",1)
-  injection='printf "%s\\n" "$!" >"$SERVE_PID"\n    kill -'+startup_signal+' "$$"\n'
-  (fixture/'tmux-agents-board').write_text(source.replace('    serve_pid=$!',injection+'    serve_pid=$!',1))
-  command=[str(fixture/'tmux-agents-board'),*args]
  child=subprocess.Popen(command,stdin=slave,stdout=slave,stderr=subprocess.PIPE,env=env,preexec_fn=terminal)
  os.close(slave)
  data=b''
@@ -948,21 +893,6 @@ kill() {
    assert gone(server_pid),f'orphan during Rust startup: {server_pid}'
    os.close(master);master=None
    assert child.wait(timeout=8)==128+signal.SIGHUP,child.returncode
-   return
-  if startup_signal:
-   # Drain and close the PTY before wait, as in the normal shutdown cases.
-   # macOS may wait for terminal output to drain when its session leader exits.
-   deadline=time.monotonic()+8
-   while b'\x1b[?25h' not in data and time.monotonic()<deadline:
-    if select.select([master],[],[],.1)[0]: data+=os.read(master,65536)
-   assert b'\x1b[?25h' in data,(startup_signal,data)
-   server_pid=int(pid_file.read_text())
-   assert cleanup_file.exists() and str(server_pid) in cleanup_file.read_text().split(), ('server termination omitted',startup_signal,server_pid)
-   # Check before closing the PTY: its HUP could otherwise hide an orphan.
-   assert gone(server_pid),f'orphan before PID assignment: {server_pid}'
-   os.close(master);master=None
-   code=child.wait(timeout=8)
-   assert code==128+getattr(signal,'SIG'+startup_signal),(startup_signal,code)
    return
   assert not select.select([master],[],[],0)[0], 'watch painted before server readiness'
   os.write(gate_write,b'go\n')
@@ -1037,10 +967,8 @@ kill() {
 
 for n in range(3,7):
  (missions/f'M{n}.mission').write_text(f'id=M{n}\ntitle=Earlier done {n}\nowner=absent\nstatus=done\ncreated=1\nupdated={n}\n')
-if os.environ.get('TMUX_AGENTS_IMPL')=='rust':
- watch(['--watch','1','--serve','0'],rust_hup=True)
-# The TERM/INT/HUP startup injections patched the Bash launcher, which is
-# gone (M151 T97w2); rust_hup above covers the Rust parent's HUP.
+# HUP during startup reaches the parent before the server is ready.
+watch(['--watch','1','--serve','0'],rust_hup=True)
 watch(['--watch','1','--serve','0'])
 watch(['--serve','0','--watch','1','--running'],stop=signal.SIGTERM,expected_view='running')
 watch(['--watch','1','--projects','--serve','0'],stop=signal.SIGHUP,expected_view='projects')

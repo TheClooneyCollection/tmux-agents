@@ -14,7 +14,7 @@ def check_results(results, jobs, log=print):
     failed = [name for name, job in results.items()
               if job['result'] not in ('success', 'skipped') and name != 'suites']
     if results['changes'].get('outputs', {}).get('heavy') == 'true':
-        for name in ('rust', 'suites-rust'):
+        for name in ('rust', 'suites'):
             if results.get(name, {}).get('result') in (None, 'skipped'):
                 failed.append(name)
     if results['suites']['result'] != 'skipped':

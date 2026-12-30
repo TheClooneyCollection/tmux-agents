@@ -62,31 +62,20 @@ wait_file() { local i; for ((i=0;i<200;i++)); do [ ! -s "$1" ] || return 0; slee
   printf '%s shell\n' "$tmp/alpha" > "$tmp/cold-projects"
   cold_port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
   mkdir "$tmp/cold-bin"
-  export REAL_PYTHON REAL_TMUX
-  REAL_PYTHON="$(command -v python3)"
+  export REAL_TMUX
   REAL_TMUX="$(command -v tmux)"
-  cat > "$tmp/cold-bin/python3" <<'STUB'
-#!/bin/sh
-case "$1" in
-  */tmux-agents-board-serve.py) printf '%s\n' "$2" > "$TEST_LOG/cold-port" ;;
-  *) exec "$REAL_PYTHON" "$@" ;;
-esac
-STUB
   cat > "$tmp/cold-bin/tmux" <<'STUB'
 #!/bin/sh
 exec "$REAL_TMUX" -f "$TEST_LOG/cold.conf" "$@"
 STUB
   # Rust launches the server directly. Capture that executable at the same boundary.
-  cold_rs="${TMUX_AGENTS_RS:-}"
-  if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
-    export REAL_RS="$TMUX_AGENTS_RS"
-    cold_rs="$tmp/cold-bin/tmux-agents-rs"
-    cat > "$cold_rs" <<'STUB'
+  export REAL_RS="$TMUX_AGENTS_RS"
+  cold_rs="$tmp/cold-bin/tmux-agents-rs"
+  cat > "$cold_rs" <<'STUB'
 #!/bin/sh
 if [ "$1" = board-serve ]; then printf '%s\n' "$2" > "$TEST_LOG/cold-port"; exit 0; fi
 exec "$REAL_RS" "$@"
 STUB
-  fi
   chmod +x "$tmp/cold-bin/"*
   cat > "$tmp/cold.conf" <<CONF
 set -g default-shell /bin/sh
@@ -123,11 +112,9 @@ wait_for() {
 contains() { grep -q -- "$1" "$TMUX_MAIN_SEQUENCE_CONFIG"; }
 absent() { ! contains "$1"; }
 "$B/tmux-agents" chain-config set main claude -- --name '{name}' --remote-control '{name}' >/dev/null
-# A named future main does not change the adapter used by standalone start main.
+# A published future-codex profile selects the main adapter for this pane.
 . "$here/tests/helpers/fixtures.sh"
-. "$B/tmux-agents-projects.sh"
 (
-  here="$B"
   root_pane="$(tmux display -p -t test:0 '#{pane_id}')"
   root_id=a111111111111
   tmux set -p -t "$root_pane" @agent test-profile-main
@@ -143,43 +130,6 @@ absent() { ! contains "$1"; }
   chain_profile_publish "$root_id" "$(_chain_profile_encode)"
   export TMUX_PANE="$root_pane" TMUX_AGENTS_ID="$root_id"
   [ "$("$B/tmux-agents" chain-config main)" = codex ]
-  # Capture the launcher command without launching its board or agent process.
-  # Child chain-config commands still use the real private tmux socket.
-  # shellcheck disable=SC2329
-  tmux() {
-    case "$1" in
-      new-window) printf '%s\0' "$@" > "$tmp/project-main-command"; printf '%%fixture\n' ;;
-      split-window) printf '%%board\n' ;;
-      show-option|show-options) command tmux "$@" ;;
-    esac
-  }
-  projects_start_main "$tmp/alpha" test: fixture "$id" test >/dev/null
-  python3 - "$tmp/project-main-command" "$id" <<'PYTEST'
-import pathlib, sys
-command = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[-2].decode()
-assert "'--' '--resume' '%s'" % sys.argv[2] in command, command
-assert "'--' 'resume'" not in command, command
-PYTEST
-  TMUX_AGENTS_CHAIN_MAIN=resume-account TMUX_AGENTS_CODEX_HOMES="resume-account=$tmp/account" projects_start_main "$tmp/alpha" test: fixture "$id" test >/dev/null
-  python3 - "$tmp/project-main-command" "$id" <<'PYTEST'
-import pathlib, sys
-command = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[-2].decode()
-assert "'--' 'resume' '%s'" % sys.argv[2] in command, command
-PYTEST
-  # An explicit name= row passes --name NAME; a default row leaves it to start main.
-  projects_start_main "$tmp/alpha" test: random "$id" test 1 >/dev/null
-  python3 - "$tmp/project-main-command" <<'PYTEST'
-import pathlib, sys
-command = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[-2].decode()
-assert "'start' 'main' '--name' 'random'" in command, command
-PYTEST
-  projects_start_main "$tmp/alpha" test: alpha "$id" test 0 >/dev/null
-  python3 - "$tmp/project-main-command" <<'PYTEST'
-import pathlib, sys
-command = pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[-2].decode()
-assert "'--name'" not in command, command
-PYTEST
-  unset -f tmux
   for option in agent agent_id role; do tmux set -pu -t "$root_pane" "@$option"; done
 )
 "$B/tmux-agents" main-sequence --no-attach

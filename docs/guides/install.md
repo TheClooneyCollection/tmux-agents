@@ -10,7 +10,7 @@ To list the available skills without installing them, add `--list`. This preview
 
 ### Manual installation
 
-Needs tmux 3.2+; the installer needs bash and Perl. The agent list and command picker require `fzf`: install it with `brew install fzf` (macOS) or `apt install fzf` (Debian/Ubuntu). Plain shell mode and direct commands do not need fzf.
+Needs tmux 3.2+; the installer needs bash, and curl for the release binary or cargo to build it. No command needs Python, Perl or awk. The agent list and command picker require `fzf`: install it with `brew install fzf` (macOS) or `apt install fzf` (Debian/Ubuntu). Plain shell mode and direct commands do not need fzf.
 
 ```sh
 git clone https://github.com/TheClooneyCollection/tmux-agents.git

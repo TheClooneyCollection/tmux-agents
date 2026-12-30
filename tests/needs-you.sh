@@ -69,12 +69,8 @@ check() {
 }
 
 echo "Explicit user attention through the public CLI"
-# The chip command: the bash script, or the Rust binary's agents unit.
-if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
-  chip_cmd="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)/${TMUX_AGENTS_RS##*/} agents"
-else
-  chip_cmd="$B/tmux-agents"
-fi
+# The chip command is the binary's agents unit.
+chip_cmd="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)/${TMUX_AGENTS_RS##*/} agents"
 for role in top-level sub-agent; do
   reset
   if [ "$role" = top-level ]; then tmux set -pu -t %1 @parent; else tmux set -p -t %1 @parent %0; fi

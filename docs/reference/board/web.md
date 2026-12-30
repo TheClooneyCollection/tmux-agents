@@ -3,7 +3,7 @@
 ## Web server
 
 `tmux-agents board --serve [PORT]` serves a read-only, phone-friendly page and
-`/board.json?view=current|running|projects` or `view=project&project=NAME`. It requires Python 3, binds only
+`/board.json?view=current|running|projects` or `view=project&project=NAME`. It binds only
 `127.0.0.1`, and defaults to port `8765`; port `0` chooses a free port and prints
 its URL. Scope controls select a project, Running or All projects independently
 of the **List**, **Lanes** and **Timeline** layout control. The project button opens
