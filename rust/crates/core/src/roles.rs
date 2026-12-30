@@ -120,6 +120,52 @@ fn has_line_break(value: &OsStr) -> bool {
         .any(|b| matches!(b, b'\t' | b'\n' | b'\r'))
 }
 
+/// `@tmux_agents_chain_<role><suffix>`; the interface falls back to the
+/// old secondary option.
+fn chain_option<L: FnMut() -> Vec<u8>>(
+    settings: &mut Settings<L>,
+    role: &str,
+    suffix: &str,
+) -> OsString {
+    let value = settings.option(&format!("@tmux_agents_chain_{role}{suffix}"), "");
+    if role == "interface" && value.is_empty() {
+        return settings.option(&format!("@tmux_agents_chain_secondary{suffix}"), "");
+    }
+    value
+}
+
+/// The role's args option, else the built-in args when the agent is the default.
+fn option_args<L: FnMut() -> Vec<u8>>(
+    settings: &mut Settings<L>,
+    role: &str,
+    agent: &OsStr,
+) -> OsString {
+    let (default, default_args) = defaults(role);
+    let args = chain_option(settings, role, "_args");
+    if args.is_empty() && agent == default {
+        default_args.into()
+    } else {
+        args
+    }
+}
+
+fn check_agent(
+    role: &str,
+    agent: &OsStr,
+    source: Source,
+    known: impl Fn(&OsStr) -> bool,
+) -> Result<(), String> {
+    let shown = agent.to_string_lossy();
+    let source_name = source.as_str();
+    if !known(agent) {
+        return Err(format!("unknown {role} '{shown}' (source: {source_name})"));
+    }
+    if has_line_break(agent) {
+        return Err(format!("invalid {role} '{shown}' (source: {source_name})"));
+    }
+    Ok(())
+}
+
 /// `chain_roles_resolve`: every role (or the given ones) resolved before
 /// any is printed. `env` reads the environment after
 /// `load_codex_preferences` has applied; `known` is `name_kind_for`
@@ -138,7 +184,7 @@ pub fn resolve<L: FnMut() -> Vec<u8>>(
     let mut resolved = BTreeMap::new();
     for role in roles {
         let role = canon(role)?;
-        let (default, default_args) = defaults(role);
+        let default = defaults(role).0;
         let env_key = role_env(role);
         let env_value = env(&env_key).filter(|v| !v.is_empty());
         let override_value = overrides.get(role).filter(|v| !v.is_empty());
@@ -147,37 +193,18 @@ pub fn resolve<L: FnMut() -> Vec<u8>>(
         } else if let Some(value) = &env_value {
             (value.clone(), Source::Env)
         } else {
-            let mut value = settings.option(&format!("@tmux_agents_chain_{role}"), "");
-            if role == "interface" && value.is_empty() {
-                value = settings.option("@tmux_agents_chain_secondary", "");
-            }
+            let value = chain_option(settings, role, "");
             if value.is_empty() {
                 (default.into(), Source::Default)
             } else {
                 (value, Source::Option)
             }
         };
-        let shown = agent.to_string_lossy();
-        let source_name = source.as_str();
-        if !known(&agent) {
-            return Err(format!("unknown {role} '{shown}' (source: {source_name})"));
-        }
-        if has_line_break(&agent) {
-            return Err(format!("invalid {role} '{shown}' (source: {source_name})"));
-        }
+        check_agent(role, &agent, source, &known)?;
         let env_args = env(&format!("{env_key}_ARGS"));
         let mut args = match env_args {
             Some(args) if env_value.is_some() && override_value.is_none() => args,
-            _ => {
-                let mut args = settings.option(&format!("@tmux_agents_chain_{role}_args"), "");
-                if role == "interface" && args.is_empty() {
-                    args = settings.option("@tmux_agents_chain_secondary_args", "");
-                }
-                if args.is_empty() && agent == default {
-                    args = default_args.into();
-                }
-                args
-            }
+            _ => option_args(settings, role, &agent),
         };
         if args == "none" {
             args.clear();
