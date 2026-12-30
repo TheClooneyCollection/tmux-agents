@@ -1,10 +1,10 @@
 //! `bin/tmux-spawn` for a new agent: pane creation, the launch gate,
 //! splits, `--for`, members, mission tagging and the helper limit warning.
 //!
-//! `--run` (the child side inside the new pane) and `--list-closed` decline
-//! and stay in bash. The `lib.sh` helpers with a Rust port run from
-//! [`native`]; the rest run through [`shell::Shell`], as the script calls
-//! them.
+//! `--run`, the child side inside the new pane, lives in `spawn::run`;
+//! `--list-closed` takes the resume path. The `lib.sh` helpers with a Rust
+//! port run from [`native`]; the rest run through [`shell::Shell`], as the
+//! script calls them.
 
 pub(super) mod caller;
 mod finish;
@@ -75,15 +75,6 @@ pub(super) fn status(cmd: &mut Command) -> Result<(), Fail> {
         Some(0) => Ok(()),
         code => Err(code.map_or(1, |c| c as u8)),
     }
-}
-
-/// Invocations this port leaves to bash.
-pub(super) fn declines(args: &[OsString]) -> bool {
-    if args.first().is_some_and(|a| a == "--run") {
-        return true;
-    }
-    let options = args.iter().take_while(|a| *a != "--");
-    options.into_iter().any(|a| a == "--list-closed")
 }
 
 /// Parsing, or the exit it ends in.

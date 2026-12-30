@@ -1,6 +1,6 @@
-//! Which closed record to reopen: `closed_record`, `closed_row` and the
-//! name lookup that refuses ambiguity. Closed records are selected by
-//! identity, never by a live namesake.
+//! Which closed record to reopen: `closed_record`, `closed_row`, the name
+//! lookup that refuses ambiguity and `--list-closed`. Closed records are
+//! selected by identity, never by a live namesake.
 
 use super::super::create::caller::record;
 use super::super::create::{die, lossy, Fail};
@@ -105,4 +105,26 @@ pub fn closed(tmux: &Tmux, a: &Args) -> Result<String, Fail> {
         return die(format!("'{id}' has no closed record or is still open"));
     }
     Ok(id)
+}
+
+/// `--list-closed`: the header, then every resumable closed record's row in
+/// glob order. Rows print as they are read, as the script's loop does.
+pub fn list(tmux: &Tmux) -> Result<(), Fail> {
+    println!("id\tname\tclosed\tparent\tproject");
+    let dir = Paths::from_env().sessions_dir();
+    let entries = std::fs::read_dir(&dir).into_iter().flatten().flatten();
+    let mut ids: Vec<String> = entries
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    ids.sort();
+    for id in ids {
+        if !valid_agent_id(&id) || !closed_record(tmux, &id) {
+            continue;
+        }
+        if record(&id, "id").unwrap_or_default().is_empty() {
+            continue;
+        }
+        print!("{}", closed_row(tmux, &id)?);
+    }
+    Ok(())
 }

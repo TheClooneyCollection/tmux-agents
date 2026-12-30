@@ -2,9 +2,9 @@
 //! closed sub agent with its conversation, hidden or in this shell pane,
 //! then deliver what waited for it. `bin/tmux-spawn` lines 540 to 664.
 //!
-//! `--run` and `--list-closed` decline and stay in bash. The `lib.sh`
-//! helpers with a Rust port run from the create path's `native`; the rest
-//! run through its [`Shell`], as the script calls them.
+//! `--list-closed` takes this path too: it lists after the same checks.
+//! The `lib.sh` helpers with a Rust port run from the create path's
+//! `native`; the rest run through its [`Shell`], as the script calls them.
 
 mod launch;
 mod pick;
@@ -33,6 +33,9 @@ pub(super) fn resume(tmux: &Tmux, mut sh: Shell, pre: &Prelude, a: Args) -> Resu
         true => native::init_here(tmux, &sh, &self_name())?,
         false => native::init(tmux, &sh)?,
     };
+    if a.list_closed {
+        return pick::list(tmux);
+    }
     let id = pick::closed(tmux, &a)?;
     let sub_exit = pre.sub_exit.to_string_lossy().into_owned();
     reopen::reopen(tmux, &mut sh, &a, &id, &sub_exit)
