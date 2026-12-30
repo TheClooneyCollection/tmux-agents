@@ -5,6 +5,7 @@
 0 board-hidden.sh
 0 chain-snapshot.sh
 0 connect-list.sh
+0 disconnect.sh
 0 dismiss.sh
 0 lifecycle-ids.sh
 0 message-file-shared.sh
