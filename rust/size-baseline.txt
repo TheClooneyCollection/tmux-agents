@@ -7,7 +7,6 @@ file	crates/cli/src/cmd/shell_run.rs	-	307
 file	crates/core/src/board/model.rs	-	855
 file	crates/core/src/config/projects.rs	-	439
 file	crates/core/src/config/sequence.rs	-	681
-file	crates/core/src/launch.rs	-	792
 file	crates/core/src/mission/tasks.rs	-	467
 file	crates/core/src/state.rs	-	400
 file	crates/core/src/turn.rs	-	415
@@ -37,8 +36,6 @@ fn	crates/core/src/config/sequence.rs	live_windows	60
 fn	crates/core/src/config/sequence.rs	snapshot	137
 fn	crates/core/src/config/sequence.rs	windows	58
 fn	crates/core/src/json.rs	value	68
-fn	crates/core/src/launch.rs	build_agent_command	188
-fn	crates/core/src/launch.rs	pane_agent_command	61
 fn	crates/core/src/list/width.rs	charwidth	67
 fn	crates/core/src/message.rs	parse_ask	100
 fn	crates/core/src/mission/cli.rs	parse	133
