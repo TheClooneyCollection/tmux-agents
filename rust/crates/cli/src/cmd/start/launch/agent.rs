@@ -4,6 +4,7 @@ use super::super::plan::Agent;
 use super::claim::{agent_id, Claim};
 use super::host::Host;
 use super::inner::Inner;
+use super::resume::Delivery;
 use super::shell::{argv, die, Ctx, Res, PROGRAM};
 use std::{
     ffi::{OsStr, OsString},
@@ -93,26 +94,15 @@ fn build(cx: &Ctx, agent: &Agent, sid: &OsStr, resume: bool) -> Res<Launch> {
     }
 }
 
-const DELIVER: &str = r#". "$here/tmux-agents-chain-resume.sh"
-chain_resume_deliver "$1" "$2" "$3""#;
-
 /// Lines 559 to 570: the resumed chain's ordered delivery or the brief,
 /// then the bootstrap's ready signal.
-fn hand_over(
-    cx: &Ctx,
-    claim: &Claim,
-    agent: &mut Agent,
-    inner: &mut Inner,
-    with_env: &dyn Fn(&mut Command),
-) -> Res<()> {
+fn hand_over(claim: &Claim, agent: &mut Agent, inner: &mut Inner) -> Res<()> {
     if !inner.resume.is_empty() && agent.kind == "claude" {
         let prompt = match (&inner.brief, agent.args.first()) {
             (brief, _) if !brief.is_empty() => brief.clone(),
             (_, first) => first.cloned().unwrap_or_default(),
         };
-        let mut cmd = cx.lib_command(DELIVER, &[&claim.pane, &claim.agent_id, &prompt]);
-        with_env(&mut cmd);
-        inner.delivery = cmd.stdin(Stdio::null()).spawn().ok();
+        inner.delivery = Delivery::start(&claim.pane, &claim.agent_id, &prompt);
         if inner.frozen.is_none() {
             agent.args.clear();
         }
@@ -153,7 +143,7 @@ pub fn start(cx: &Ctx, claim: &Claim, agent: &mut Agent, inner: &mut Inner) -> R
             };
         }
     };
-    hand_over(cx, claim, agent, inner, &with_env)?;
+    hand_over(claim, agent, inner)?;
     let here = cx.here.as_os_str();
     let id = agent_id(cx, &claim.pane);
     let pid = std::process::id();
@@ -208,10 +198,8 @@ fn hint(cx: &Ctx, inner: &Inner, args: &[&OsStr]) -> Res<()> {
 /// `finish`: stop the delivery, then clear the identity only while this
 /// launch owns it. A frozen launch that never started drops its record.
 pub fn finish(cx: &Ctx, claim: &Claim, inner: &mut Inner) -> Res<()> {
-    if let Some(mut child) = inner.delivery.take() {
-        // SAFETY: kill takes no pointers; the child has not been reaped.
-        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
-        let _ = child.wait();
+    if let Some(delivery) = inner.delivery.take() {
+        delivery.stop();
     }
     let pane = &claim.pane;
     let dir = Paths::from_env().sessions_dir();

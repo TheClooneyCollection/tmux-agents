@@ -6,7 +6,6 @@ use super::shell::{argv, die, is_tty, tty, Ctx, Res};
 use std::{
     ffi::{OsStr, OsString},
     os::unix::ffi::OsStrExt,
-    process::Child,
 };
 
 /// A frozen profile: its blob, name, revision and main arguments.
@@ -32,7 +31,7 @@ pub struct Inner {
     pub brief: OsString,
     /// `$identity_format` from the terminal check.
     pub format: String,
-    pub delivery: Option<Child>,
+    pub delivery: Option<super::resume::Delivery>,
 }
 
 /// `X="${VAR:-}"` then `unset VAR`.
