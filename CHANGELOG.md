@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The web board now uses correct singular and plural labels. Each Needs you lane includes the same requests as its project contributes to the banner.
+
 - Spawned Codex workers can claim tasks in the project’s existing mission directory under workspace-write sandboxing.
 
 - Automatic mission task claims skip titles starting with `Gate:` and exclude them from failure counts. Claim gates by task ID.

@@ -300,6 +300,27 @@ for(const button of modes){
  if(button.dataset.mode==='lanes'){const lanes=all(target).filter(e=>e.className?.startsWith('lane lane-'));assert(texts(lanes[0]).includes('Build the board'));assert.equal(lanes[0].className,'lane lane-needs');assert(texts(lanes[0]).includes('Needs you · 1'));assert(!texts(lanes[0]).includes('Nothing needs you right now'));assert(texts(lanes[2]).includes('Ready mission'));assert(texts(lanes[3]).includes('Today completion'));}
  if(button.dataset.mode==='timeline'){assert(!all(target).some(e=>e.className==='agent-name'&&e.textContent==='reviewer'));doneToggle.checked=true;doneToggle.events.change();assert(all(target).some(e=>e.className==='agent-name'&&e.textContent==='reviewer'));doneToggle.checked=false;doneToggle.events.change();}
 }
+// The banner totals the same requests that each project's lane displays.
+modes[1].events.click();
+const pendingAgent={name:'solo',status:'permission',activity:'Approve access'};
+for(const [missions,agents,label,request] of [
+ [[ready],[pendingAgent],'1 mission','Approve access'],
+ [[ready,{...old,needs_you:true}],[],'2 missions','Old completion'],
+ [[{...active,crew:[{name:'solo',status:'needs you'}]}],[{...pendingAgent,status:'needs you'}],'1 mission','Build the board']
+]){
+ render({...fixture,projects:[{...project,missions,agents}]});
+ const lane=all(target).find(e=>e.className==='lane lane-needs');
+ assert.equal(texts(target).filter(t=>t==='Needs you · 1').length,2,label);
+ assert(lane&&texts(lane).includes(request),request);
+ assert(texts(target).includes(label),label);
+}
+render({...fixture,projects:[{...project,missions:[active],agents:[]},{project:'second',missions:[ready],agents:[pendingAgent]}]});
+assert(texts(target).includes('Needs you · 2'));
+assert.equal(texts(target).filter(t=>t==='Needs you · 1').length,2);
+assert(texts(pickerRows([{project:'second',active:2,needs_you:2}])).includes('2 need you'));
+const loneHelper={name:'lead',helpers:1,helper_limit:1};
+assert(texts(agentChip(loneHelper)).includes('(1/1 agent) full'));
+assert(texts(agents([loneHelper])).some(t=>t.includes('(1/1 agent) full')));
 // Clearing attention returns the needs lane to neutral without hiding its heading.
 modes[1].events.click();
 responseData={...fixture,projects:[{...fixture.projects[0],missions:[{...active,needs_you:false},ready,today]}]};await refresh();
