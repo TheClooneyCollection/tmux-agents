@@ -7,14 +7,25 @@ Two limits:
 - a non-test .rs file has at most 300 code lines: blank lines, comment-only
   lines and inline #[cfg(test)] modules are not counted.
 
+Test code is an inline #[cfg(test)] module, a file its parent module declares
+behind #[cfg(test)], or a file in a crate's tests/ directory. A #[path]
+attribute or a test-only module further up is not followed, so such a file
+counts as production code.
+
+rustfmt leaves a statement unformatted when it holds a string literal it
+cannot fit, and that statement then counts as one line. So a non-test line
+over 160 columns fails unless its code outside string literals (after a
+leading const or static head) is at most 16 characters: give the literal its
+own line, split it with a backslash continuation, or hoist it into a const.
+
 rust/size-baseline.txt lists the violators that existed when the limits came
 in. An entry may only shrink: a new violator, a grown entry, or an entry that
 is now smaller than recorded (or gone) fails the check. After shrinking one,
 run `update` to lower the baseline; `update` refuses to add or grow entries.
 
 rust/size-allow.txt lists approved exceptions, one per line with a maximum
-and a reason. A listed item passes up to its maximum. Inline allow or expect
-attributes for too_many_lines are forbidden.
+and a reason. A listed item passes up to its maximum. Any allow or expect
+attribute in the sources (cfg_attr forms included, test code too) fails.
 
 Usage (from the repo root or anywhere):
   cargo clippy --workspace --lib --bins --message-format=json -- \
@@ -28,13 +39,19 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Dict, Iterable, List, Tuple
+from typing import Dict, Iterable, Iterator, List, Tuple
+
+import rust_lex
 
 FILE_LIMIT = 300
 ROOT = Path(__file__).resolve().parent.parent / "rust"
 BASELINE = ROOT / "size-baseline.txt"
 ALLOW = "size-allow.txt"
-INLINE_ALLOW = re.compile(r"#!?\[\s*(allow|expect)\s*\([^]]*too_many_lines")
+WIDE_LINE = 160
+SHORT_CODE = 16
+CONST_HEAD = re.compile(r"^(pub(\([^)]*\))? )?(const|static) \w+ *: *[^=]+= *")
+LINT_ATTRIBUTE = re.compile(r"#!?\[\s*(cfg_attr\s*\([^\]]*\b)?(allow|expect)\s*\(")
+TEST_MOD = r"#!?\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(#\[[^\]]*\]\s*)*(pub(\([^)]*\))?\s+)?mod\s+{}\s*;"
 LINT = "clippy::too_many_lines"
 
 Key = Tuple[str, str, str]  # (kind, path, name)
@@ -42,33 +59,48 @@ Sizes = Dict[Key, int]
 
 
 def code_lines(text: str) -> int:
-    """Counts code lines, skipping blanks, comments and #[cfg(test)] modules."""
-    lines = text.splitlines()
-    count = 0
-    i = 0
-    in_block = False
-    while i < len(lines):
-        stripped = lines[i].strip()
-        if in_block:
-            if "*/" in stripped:
-                in_block = False
-            i += 1
+    """Counts code lines: lines with code or string literal text, outside
+    inline #[cfg(test)] modules. Blank and comment-only lines do not count."""
+    return sum(1 for _, _, line in _non_test_lines(text) if line.code.strip() or line.literal)
+
+
+def wide_lines(text: str) -> List[str]:
+    """Returns a note for each non-test line wider than WIDE_LINE whose code
+    outside string literals (a leading const or static head aside) is longer
+    than SHORT_CODE. rustfmt leaves such a statement unformatted, so it would
+    count as one line however much code it holds."""
+    notes: List[str] = []
+    for number, raw, line in _non_test_lines(text):
+        if len(raw) <= WIDE_LINE:
             continue
-        if stripped == "#[cfg(test)]":
-            end = _test_module_end(lines, i)
+        code = CONST_HEAD.sub("", line.code.strip())
+        if len(code) > SHORT_CODE:
+            notes.append(f"{number}: {len(raw)} columns, {len(code)} outside string literals")
+    return notes
+
+
+def lint_attributes(text: str) -> List[int]:
+    """Returns the line of each allow, expect or cfg_attr(..., allow/expect)
+    attribute, wherever it is split, outside comments and string literals."""
+    code = "\n".join(line.code for line in rust_lex.scan(text))
+    return [code.count("\n", 0, m.start()) + 1 for m in LINT_ATTRIBUTE.finditer(code)]
+
+
+def _non_test_lines(text: str) -> Iterator[Tuple[int, str, rust_lex.Line]]:
+    """Yields (number, raw line, lexed line) outside #[cfg(test)] modules."""
+    raw = text.split("\n")
+    if text.endswith("\n"):
+        raw.pop()
+    lexed = rust_lex.scan(text)
+    i = 0
+    while i < len(raw):
+        if raw[i].strip() == "#[cfg(test)]":
+            end = _test_module_end(raw, i)
             if end is not None:
                 i = end + 1
                 continue
-        if not stripped or stripped.startswith("//"):
-            i += 1
-            continue
-        if stripped.startswith("/*"):
-            in_block = "*/" not in stripped[2:]
-            i += 1
-            continue
-        count += 1
+        yield i + 1, raw[i], lexed[i]
         i += 1
-    return count
 
 
 def _test_module_end(lines: List[str], attr: int) -> int | None:
@@ -93,22 +125,49 @@ def _test_module_end(lines: List[str], attr: int) -> int | None:
     return None
 
 
-def is_test_file(rel: str) -> bool:
+def is_test_file(rel: str, root: Path) -> bool:
+    """A file is test code when it sits in a crate's tests/ directory (cargo
+    integration tests) or its parent module declares it behind #[cfg(test)].
+    #[path] attributes and test-only ancestors further up are not followed."""
     parts = rel.split("/")
-    name = parts[-1]
-    return "tests" in parts[:-1] or name in ("tests.rs", "test.rs") or name.endswith("_tests.rs")
+    if len(parts) > 3 and parts[0] == "crates" and parts[2] == "tests":
+        return True
+    name = parts[-1][:-3]
+    folder = parts[:-1]
+    if name == "mod" and folder:
+        name, folder = folder[-1], folder[:-1]
+    if not folder:
+        return False
+    here = root.joinpath(*folder)
+    parents = [here.with_suffix(".rs")] + [here / f for f in ("mod.rs", "lib.rs", "main.rs")]
+    declared = re.compile(TEST_MOD.format(re.escape(name)))
+    for parent in parents:
+        if parent.is_file() and parent != root / rel:
+            code = "\n".join(line.code for line in rust_lex.scan(parent.read_text(encoding="utf-8")))
+            if declared.search(code):
+                return True
+    return False
 
 
-def file_sizes(root: Path) -> Sizes:
+def scan_sources(root: Path) -> Tuple[Sizes, List[str]]:
+    """Returns the oversized files and the wide-line and attribute errors."""
     sizes: Sizes = {}
+    errors: List[str] = []
     for path in sorted(root.rglob("*.rs")):
         rel = path.relative_to(root).as_posix()
-        if rel.startswith("target/") or is_test_file(rel):
+        if rel.startswith("target/"):
             continue
-        n = code_lines(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        errors += [f"lint attribute: {rel}:{n}; fix the lint instead; size exceptions go in rust/{ALLOW}"
+                   for n in lint_attributes(text)]
+        if is_test_file(rel, root):
+            continue
+        errors += [f"wide line: {rel}:{note}; put the literal on its own line or in a const"
+                   for note in wide_lines(text)]
+        n = code_lines(text)
         if n > FILE_LIMIT:
             sizes[("file", rel, "-")] = n
-    return sizes
+    return sizes, errors
 
 
 def function_sizes(messages: Iterable[str], root: Path) -> Sizes:
@@ -194,19 +253,6 @@ def read_allow(path: Path) -> Tuple[Dict[Key, int], List[str]]:
     return allowed, errors
 
 
-def inline_allows(root: Path) -> List[str]:
-    """Finds allow or expect attributes for too_many_lines in the sources."""
-    found: List[str] = []
-    for path in sorted(root.rglob("*.rs")):
-        rel = path.relative_to(root).as_posix()
-        if rel.startswith("target/"):
-            continue
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            if INLINE_ALLOW.search(line):
-                found.append(f"inline allow: {rel}:{number}; list exceptions in rust/{ALLOW}")
-    return found
-
-
 def compare(current: Sizes, baseline: Sizes) -> Tuple[List[str], List[str]]:
     """Returns (growth, stale): growth always fails; stale needs `update`."""
     growth: List[str] = []
@@ -239,10 +285,11 @@ def main(argv: List[str], stdin: Iterable[str], root: Path = ROOT, baseline: Pat
     if not any('"reason":"build-finished"' in m.replace(" ", "") for m in messages):
         print("rust sizes: no cargo clippy JSON on stdin; pipe in the clippy command from ci/rust.sh", file=sys.stderr)
         return 2
-    current = {**file_sizes(root), **function_sizes(messages, root)}
+    files, source_errors = scan_sources(root)
+    current = {**files, **function_sizes(messages, root)}
     recorded = read_baseline(baseline)
     allowed, errors = read_allow(root / ALLOW)
-    errors += inline_allows(root)
+    errors += source_errors
     for key, most in sorted(allowed.items()):
         lines = current.pop(key, 0)
         recorded.pop(key, None)

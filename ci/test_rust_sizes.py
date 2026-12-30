@@ -7,6 +7,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
+import rust_lex
 import rust_sizes
 
 
@@ -82,6 +83,10 @@ class CodeLines(unittest.TestCase):
                 '}\n')
         self.assertEqual(rust_sizes.code_lines(text), 3)
 
+    def test_lines_inside_a_multi_line_literal_count(self):
+        text = 'const S: &str = "a\n\n// not a comment\n";\nfn f() {}\n'
+        self.assertEqual(rust_sizes.code_lines(text), 5)
+
 
 class Check(unittest.TestCase):
     def test_new_file_and_function_violators_fail(self):
@@ -123,8 +128,9 @@ class Check(unittest.TestCase):
 
     def test_test_files_target_and_other_lints_are_ignored(self):
         ws = Workspace(self, {'crates/a/tests/big.rs': code(400),
-                        'crates/a/src/tests.rs': code(400),
-                        'target/debug/build/out.rs': code(400)}, baseline='')
+                              'crates/a/src/lib.rs': '#[cfg(test)]\nmod tests;\n',
+                              'crates/a/src/tests.rs': code(400),
+                              'target/debug/build/out.rs': code(400)}, baseline='')
         other = json.dumps({'reason': 'compiler-message',
                             'message': {'code': {'code': 'unused'}, 'message': '', 'spans': []}})
         self.assertEqual(ws.run('check', [other, 'not json', '{"reason":"build-finished"}'])[0], 0)
@@ -160,8 +166,8 @@ class Check(unittest.TestCase):
         status, out = ws.run('check')
         self.assertEqual(status, 1)
         self.assertIn('size-allow.txt:1: want kind<TAB>path<TAB>name<TAB>max<TAB>reason', out)
-        self.assertIn('inline allow: crates/a/src/lib.rs:1', out)
-        self.assertIn('inline allow: crates/a/src/m.rs:1', out)
+        self.assertIn('lint attribute: crates/a/src/lib.rs:1', out)
+        self.assertIn('lint attribute: crates/a/src/m.rs:1', out)
 
     def test_bad_usage_and_missing_clippy_output(self):
         ws = Workspace(self, {}, baseline='fn\tcrates/a/src/lib.rs\tlong\t60\n')
@@ -170,6 +176,108 @@ class Check(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertIn('no cargo clippy JSON on stdin', out)
         self.assertIn('long', ws.baseline.read_text())
+
+
+class Lexer(unittest.TestCase):
+    def codes(self, text):
+        return [line.code for line in rust_lex.scan(text)]
+
+    def test_literals_collapse_and_comments_drop(self):
+        text = ('let a = "x // y"; // note\n'
+                "let b = r##\"q \"# inside\"##; /* c /* nested */ */ f('\\'', 'z', b'\\n');\n"
+                "fn g<'a>(s: &'a str) -> &'a str { s }\n")
+        self.assertEqual(self.codes(text), [
+            'let a = ""; ',
+            "let b = r##\"\"##;  f('', '', b'');",
+            "fn g<'a>(s: &'a str) -> &'a str { s }",
+        ])
+
+    def test_multi_line_literals_mark_every_line(self):
+        lines = rust_lex.scan('let s = "one\n\n    // two \\" three";\nlet t = 1;\n')
+        self.assertEqual([(l.code, l.literal) for l in lines],
+                         [('let s = "', True), ('', True), ('";', True), ('let t = 1;', False)])
+
+    def test_raw_identifiers_and_byte_strings(self):
+        self.assertEqual(self.codes('r#type = br"a\\"; c"x"; bar("y");\n'),
+                         ['r#type = br""; c""; bar("");'])
+
+
+class WideLines(unittest.TestCase):
+    def test_long_literal_on_its_own_line_or_in_a_const_passes(self):
+        long = 'x' * 200
+        text = (f'const A: &str = "{long}";\n'
+                f'pub(crate) static B: &[u8] = b"{long}";\n'
+                f'    "{long}",\n'
+                f'    println!("{long}");\n')
+        self.assertEqual(rust_sizes.wide_lines(text), [])
+
+    def test_code_crammed_around_a_literal_fails(self):
+        long = 'x' * 150
+        text = (f'let msg=format!("{long}");\n'
+                f'lock(&path,false).map_err(|_|format!("{long}",path.display()).into())\n'
+                f'let ok = f({"a, " * 60});\n')
+        notes = rust_sizes.wide_lines(text)
+        self.assertEqual(len(notes), 3, notes)
+        self.assertTrue(notes[0].startswith('1: 170 columns, 20 outside string literals'), notes)
+
+    def test_test_modules_are_exempt(self):
+        long = 'x' * 200
+        text = f'#[cfg(test)]\nmod tests {{\n    fn t() {{ f(1, 2, "{long}"); }}\n}}\n'
+        self.assertEqual(rust_sizes.wide_lines(text), [])
+
+    def test_check_reports_wide_lines(self):
+        ws = Workspace(self, {'crates/a/src/lib.rs': f'fn f() {{ g(1, 2, 3, "{"x" * 200}"); }}\n'},
+                       baseline='')
+        status, out = ws.run('check')
+        self.assertEqual(status, 1)
+        self.assertIn('wide line: crates/a/src/lib.rs:1: 226 columns, 26 outside', out)
+
+
+class LintAttributes(unittest.TestCase):
+    def test_every_allow_or_expect_form_is_found(self):
+        text = ('#[allow(dead_code)]\n'
+                '#![allow(clippy::pedantic)]\n'
+                '#[cfg_attr(test, allow(clippy::too_many_lines))]\n'
+                '#[\n    expect(\n        warnings)]\n'
+                'fn f() {}\n')
+        self.assertEqual(rust_sizes.lint_attributes(text), [1, 2, 3, 4])
+
+    def test_literals_comments_and_other_attributes_are_not_attributes(self):
+        text = ('// #[allow(x)]\n'
+                'const S: &str = "#[allow(x)]";\n'
+                '#[cfg(test)]\n#[derive(Debug)]\n'
+                'fn allow(x: u8) {}\n')
+        self.assertEqual(rust_sizes.lint_attributes(text), [])
+
+
+class TestFiles(unittest.TestCase):
+    def ws(self, files):
+        return Workspace(self, files, baseline='').root
+
+    def test_declared_behind_cfg_test_in_the_parent(self):
+        root = self.ws({'crates/a/src/pty.rs': '#[cfg(test)]\nmod tests;\n',
+                        'crates/a/src/pty/tests.rs': '',
+                        'crates/a/src/lib.rs': '#[cfg(test)]\n#[path = "x"]\npub(crate) mod helpers;\n',
+                        'crates/a/src/helpers/mod.rs': '',
+                        'crates/a/src/main.rs': '#[cfg(test)] mod checks;\n',
+                        'crates/a/src/checks.rs': ''})
+        for rel in ('crates/a/src/pty/tests.rs', 'crates/a/src/helpers/mod.rs', 'crates/a/src/checks.rs',
+                    'crates/a/tests/flow.rs'):
+            self.assertTrue(rust_sizes.is_test_file(rel, root), rel)
+
+    def test_a_name_alone_or_an_unguarded_mod_is_production_code(self):
+        root = self.ws({'crates/a/src/lib.rs': 'mod tests;\n// #[cfg(test)] mod other_tests;\n',
+                        'crates/a/src/tests.rs': '', 'crates/a/src/other_tests.rs': '',
+                        'crates/a/src/x/test.rs': ''})
+        for rel in ('crates/a/src/tests.rs', 'crates/a/src/other_tests.rs', 'crates/a/src/x/test.rs',
+                    'crates/a/src/lib.rs'):
+            self.assertFalse(rust_sizes.is_test_file(rel, root), rel)
+
+    def test_undeclared_tests_file_counts_toward_the_limit(self):
+        ws = Workspace(self, {'crates/a/src/tests.rs': code(301)}, baseline='')
+        status, out = ws.run('check')
+        self.assertEqual(status, 1)
+        self.assertIn('new violator: crates/a/src/tests.rs (limit 300)', out)
 
 
 if __name__ == '__main__':
