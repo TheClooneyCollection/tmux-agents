@@ -97,27 +97,81 @@ fn author(a: &cli::Args) -> Result<String> {
         a.get("--from").into()
     })
 }
+fn task(words: &[String]) -> Result<()> {
+    let a = tasks::parse(words)?;
+    let directory = shell("mission_directory", &[])?;
+    let dir = Path::new(&directory);
+    if a.command == "list" {
+        let rows = store::read_tasks(&store::existing(dir, a.args[0])?)?;
+        let listing = tasks::list(
+            &rows,
+            &a,
+            &registration(),
+            &env::var("TMUX_AGENTS_ID").unwrap_or_default(),
+        )?;
+        io::stdout().write_all(&record::encode(&listing))?;
+    } else {
+        let result = store::change_tasks(dir, &a, now, registration)?;
+        if !result.is_empty() {
+            io::stdout().write_all(&record::encode(&format!("{result}\n")))?
+        }
+    }
+    Ok(())
+}
+/// Saves the change under the writer lock; `None` once `add` has printed the new mission.
+fn save(dir: &Path, a: &mut cli::Args, author: &str) -> Result<Option<(String, String)>> {
+    let _guard = store::writer(dir)?;
+    check_signal()?;
+    if a.command == "add" {
+        println!("{}", store::create(dir, author, a, &now()?)?);
+        return Ok(None);
+    }
+    let path = store::existing(dir, a.args[0])?;
+    if a.command == "done" {
+        a.edits.push(("status".into(), "done".into()))
+    }
+    let kind = match a.command {
+        "log" => a.get("--kind").to_owned(),
+        "done" => "done".into(),
+        _ => String::new(),
+    };
+    Ok(Some(
+        Update {
+            author,
+            now: &now()?,
+            kind: &kind,
+            body: a.args.get(1).copied().unwrap_or(""),
+            edits: std::mem::take(&mut a.edits),
+            docs: std::mem::take(&mut a.docs),
+        }
+        .save(&path)?,
+    ))
+}
+fn notify(a: &cli::Args, author: &str, text: &str) -> Result<()> {
+    check_signal()?;
+    let mode = if a.has("--notice") {
+        "--notice"
+    } else {
+        "--note"
+    };
+    let peer = a.get("--notify");
+    if !dispatch(|| {
+        Command::new(bin_dir().join("tmux-ask"))
+            .args(["--from", author, mode, peer, text])
+            .env("TMUX_ASK_SKIP_AUTO_LOG", "1")
+            .status()
+            .map(|s| s.success())
+    })? {
+        return Err(format!(
+            "mission saved, but notification to '{peer}' failed; retry the notification only"
+        )
+        .into());
+    }
+    Ok(())
+}
 fn execute(words: &[String]) -> Result<()> {
     if words.first().is_some_and(|w| w == "task") {
-        let a = tasks::parse(&words[1..])?;
-        let directory = shell("mission_directory", &[])?;
-        let dir = Path::new(&directory);
-        if a.command == "list" {
-            let rows = store::read_tasks(&store::existing(dir, a.args[0])?)?;
-            let listing = tasks::list(
-                &rows,
-                &a,
-                &registration(),
-                &env::var("TMUX_AGENTS_ID").unwrap_or_default(),
-            )?;
-            io::stdout().write_all(&record::encode(&listing))?;
-        } else {
-            let result = store::change_tasks(dir, &a, now, registration)?;
-            if !result.is_empty() {
-                io::stdout().write_all(&record::encode(&format!("{result}\n")))?
-            }
-        }
-        return Ok(());
+        return task(&words[1..]);
     }
     let mut a = cli::parse(words, store::worktree, dispatch::branch)?;
     let text = dispatch::text(&a)?;
@@ -141,61 +195,20 @@ fn execute(words: &[String]) -> Result<()> {
     if a.command == "send" {
         return dispatch::send(dir, &a, &author, &text);
     }
-    let body = a.args.get(1).copied().unwrap_or("");
-    let done = a.command == "done";
-    let (old, new) = {
-        let _guard = store::writer(dir)?;
-        check_signal()?;
-        if a.command == "add" {
-            println!("{}", store::create(dir, &author, &a, &now()?)?);
-            return Ok(());
-        }
-        let path = store::existing(dir, mid)?;
-        if done {
-            a.edits.push(("status".into(), "done".into()))
-        }
-        let kind = match a.command {
-            "log" => a.get("--kind").to_owned(),
-            "done" => "done".into(),
-            _ => String::new(),
-        };
-        Update {
-            author: &author,
-            now: &now()?,
-            kind: &kind,
-            body,
-            edits: std::mem::take(&mut a.edits),
-            docs: std::mem::take(&mut a.docs),
-        }
-        .save(&path)?
+    let Some((old, new)) = save(dir, &mut a, &author)? else {
+        return Ok(());
     };
-    let mut text = format!("{mid} status: {old} -> {new}");
+    let done = a.command == "done";
+    let text = if done {
+        format!("{mid} done: {}", a.args.get(1).copied().unwrap_or(""))
+    } else {
+        format!("{mid} status: {old} -> {new}")
+    };
     if a.command == "log" && old != new {
         println!("{text}")
     }
     if a.has("--notify") && (done || old != new) {
-        check_signal()?;
-        if done {
-            text = format!("{mid} done: {body}")
-        }
-        let mode = if a.has("--notice") {
-            "--notice"
-        } else {
-            "--note"
-        };
-        let peer = a.get("--notify");
-        if !dispatch(|| {
-            Command::new(bin_dir().join("tmux-ask"))
-                .args(["--from", &author, mode, peer, &text])
-                .env("TMUX_ASK_SKIP_AUTO_LOG", "1")
-                .status()
-                .map(|s| s.success())
-        })? {
-            return Err(format!(
-                "mission saved, but notification to '{peer}' failed; retry the notification only"
-            )
-            .into());
-        }
+        notify(&a, &author, &text)?;
     }
     Ok(())
 }
