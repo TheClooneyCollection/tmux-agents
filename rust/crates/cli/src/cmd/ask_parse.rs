@@ -93,6 +93,45 @@ const PERL_LEFTOVER: u8 = libc::ENOTTY as u8;
 
 /// `read_message_file`: one bounded text file, bytes kept literally.
 pub fn read_message_file(path: &Path) -> Result<Vec<u8>, InputError> {
+    check_message_path(path)?;
+    // Validate the one opened inode, so a concurrent path replacement cannot
+    // bypass the symlink or size checks.
+    let mut file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|e| InputError::perl_os("--message-file is not readable", &e))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| InputError::perl_os("--message-file is not readable", &e))?;
+    if !meta.file_type().is_file() {
+        return Err(InputError::perl(
+            "--message-file must name a regular file".into(),
+            PERL_LEFTOVER,
+        ));
+    }
+    if meta.len() > MESSAGE_FILE_LIMIT {
+        return Err(InputError::perl(too_big(), PERL_LEFTOVER));
+    }
+    let data = read_bounded(&mut file)?;
+    if data.len() as u64 > MESSAGE_FILE_LIMIT {
+        return Err(InputError::perl(too_big(), 255));
+    }
+    if data.contains(&0) {
+        return Err(InputError::perl(
+            "--message-file must contain text without NUL bytes".into(),
+            255,
+        ));
+    }
+    Ok(data)
+}
+
+fn too_big() -> String {
+    format!("--message-file exceeds the {MESSAGE_FILE_LIMIT}-byte limit")
+}
+
+/// The path checks before opening: present, no symlink, a readable file.
+fn check_message_path(path: &Path) -> Result<(), InputError> {
     if path.as_os_str().is_empty() {
         return Err(InputError::die("--message-file needs a path"));
     }
@@ -110,26 +149,11 @@ pub fn read_message_file(path: &Path) -> Result<Vec<u8>, InputError> {
     if !readable(path) {
         return Err(InputError::die("--message-file is not readable"));
     }
-    // Validate the one opened inode, so a concurrent path replacement cannot
-    // bypass the symlink or size checks.
-    let mut file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|e| InputError::perl_os("--message-file is not readable", &e))?;
-    let meta = file
-        .metadata()
-        .map_err(|e| InputError::perl_os("--message-file is not readable", &e))?;
-    let too_big = || format!("--message-file exceeds the {MESSAGE_FILE_LIMIT}-byte limit");
-    if !meta.file_type().is_file() {
-        return Err(InputError::perl(
-            "--message-file must name a regular file".into(),
-            PERL_LEFTOVER,
-        ));
-    }
-    if meta.len() > MESSAGE_FILE_LIMIT {
-        return Err(InputError::perl(too_big(), PERL_LEFTOVER));
-    }
+    Ok(())
+}
+
+/// Reads until EOF or just past the limit.
+fn read_bounded(file: &mut File) -> Result<Vec<u8>, InputError> {
     let mut data = Vec::new();
     let mut part = vec![0u8; 65536];
     while data.len() as u64 <= MESSAGE_FILE_LIMIT {
@@ -139,15 +163,6 @@ pub fn read_message_file(path: &Path) -> Result<Vec<u8>, InputError> {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(InputError::perl_os("--message-file could not be read", &e)),
         }
-    }
-    if data.len() as u64 > MESSAGE_FILE_LIMIT {
-        return Err(InputError::perl(too_big(), 255));
-    }
-    if data.contains(&0) {
-        return Err(InputError::perl(
-            "--message-file must contain text without NUL bytes".into(),
-            255,
-        ));
     }
     Ok(data)
 }
