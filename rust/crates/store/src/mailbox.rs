@@ -277,6 +277,19 @@ mod tests {
         }
     }
     #[test]
+    fn recover_releases_dotfiles_like_pathlib_glob() {
+        // Python's Path.glob('*-1.sending') matches names with a leading dot.
+        let root = Temp::new();
+        let dir = mailbox(&root.0, CHILD).unwrap().join("new");
+        for name in [".hidden-1.sending", "-1.sending", ".x-1.msg.sending"] {
+            fs::write(dir.join(name), b"original").unwrap();
+        }
+        transition(&dir.join("old-1.msg"), "recover", "").unwrap();
+        for name in [".hidden-1.msg", "-1.msg", ".x-1.msg"] {
+            assert_eq!(fs::read(dir.join(name)).unwrap(), b"original", "{name}");
+        }
+    }
+    #[test]
     fn locked_migration() {
         let root = Temp::new();
         let q = root.0.join("legacy");

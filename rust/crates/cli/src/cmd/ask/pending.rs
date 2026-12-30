@@ -87,36 +87,36 @@ fn info(path: &str) -> Info {
         .any(|k| m[*k].is_empty())
     {
         let body = fs::read_to_string(path).unwrap_or_default();
-        header(&mut m, body.lines().next().unwrap_or_default());
+        for (key, value) in header(body.lines().next().unwrap_or_default()) {
+            if let Some(value) = value.filter(|_| m[key].is_empty()) {
+                m.insert(key, value.into());
+            }
+        }
     }
     m
 }
 
-fn header(m: &mut Info, line: &str) {
+/// The `kind`, `from_name` and `to_name` a legacy body's first line names,
+/// as `queue_info`'s sed reads them: no value has a space, and the names
+/// need a `]` after ` via tmux-ask`.
+pub(super) fn header(line: &str) -> [(&'static str, Option<&str>); 3] {
+    let mut found = [("kind", None), ("from_name", None), ("to_name", None)];
     let Some(h) = line.strip_prefix('[') else {
-        return;
+        return found;
     };
-    if let Some((kind, _)) = h.split_once(" from ") {
-        if m["kind"].is_empty() && !kind.contains(' ') {
-            m.insert("kind", kind.into());
-        }
+    found[0].1 = h.split_once(" from ").and_then(|(kind, _)| word(kind));
+    let names = h
+        .rsplit_once(" via tmux-ask")
+        .filter(|(_, end)| end.contains(']'));
+    if let Some((left, to)) = names.and_then(|(names, _)| names.rsplit_once(" to ")) {
+        found[2].1 = word(to);
+        found[1].1 = left.rsplit_once(" from ").and_then(|(_, from)| word(from));
     }
-    let Some((names, end)) = h.rsplit_once(" via tmux-ask") else {
-        return;
-    };
-    if !end.contains(']') {
-        return;
-    }
-    if let Some((left, to)) = names.rsplit_once(" to ") {
-        if m["to_name"].is_empty() && !to.contains(' ') {
-            m.insert("to_name", to.into());
-        }
-        if let Some((_, from)) = left.rsplit_once(" from ") {
-            if m["from_name"].is_empty() && !from.contains(' ') {
-                m.insert("from_name", from.into());
-            }
-        }
-    }
+    found
+}
+
+fn word(s: &str) -> Option<&str> {
+    (!s.contains(' ')).then_some(s)
 }
 
 fn name(s: &str) -> &str {
@@ -264,4 +264,33 @@ fn replace(cfg: &Settings, path: &str, m: &Info) -> bool {
         println!("queued retry: {path} -> {file}")
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::header;
+
+    #[test]
+    fn legacy_header_names_need_the_closing_bracket_and_no_spaces() {
+        let full = "[request from a-b to c via tmux-ask · m0123456789ab]";
+        let got = [
+            ("kind", Some("request")),
+            ("from_name", Some("a-b")),
+            ("to_name", Some("c")),
+        ];
+        assert_eq!(header(full), got);
+        let open = "[request from a to c via tmux-ask and no bracket";
+        let kind_only = [
+            ("kind", Some("request")),
+            ("from_name", None),
+            ("to_name", None),
+        ];
+        assert_eq!(header(open), kind_only);
+        let spaced = "[a request from x y to c d via tmux-ask]";
+        assert_eq!(
+            header(spaced),
+            [("kind", None), ("from_name", None), ("to_name", None)]
+        );
+        assert_eq!(header("request from a to c via tmux-ask]")[0].1, None);
+    }
 }

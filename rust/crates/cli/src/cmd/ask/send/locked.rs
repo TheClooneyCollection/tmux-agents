@@ -5,10 +5,10 @@ use super::post::{self, Route};
 use super::{capture, die, direct_target, mission_show, pe, send_direct, Req, R};
 use crate::cmd::peers::Adapter;
 use crate::fallback::bin_dir;
-use std::{env, fs::File, fs::OpenOptions, path::Path, process::ExitCode};
+use std::{env, fs::File, path::Path, process::ExitCode};
 use ta_core::ids::valid_agent_id;
 use ta_core::names::is_target;
-use ta_store::{identity, lock, paths, paths::Paths};
+use ta_store::{identity, lock, paths::Paths};
 use ta_tmux::{
     cmd::Tmux,
     deliver::{self as pane, lib},
@@ -101,13 +101,10 @@ fn prepare(p: &mut P, me: &str, kind: &str) -> R<File> {
     if kind != "note" {
         import(&bin);
     }
-    let path = paths::identity_lock();
-    let file = OpenOptions::new().create(true).append(true).open(&path);
-    let file = file.or_else(|e| die(format!("{}: {e}", path.display())))?;
-    if let Err(e) = lock::identity_lock_fd(&file, &path, lock::Mode::Shared) {
+    let file = identity::identity_lock(lock::Mode::Shared).map_err(|e| {
         eprintln!("{e}");
-        return Err(ExitCode::FAILURE);
-    }
+        ExitCode::FAILURE
+    })?;
     env::set_var("TMUX_ASK_IDENTITY_LOCKED", "1");
     Ok(file)
 }

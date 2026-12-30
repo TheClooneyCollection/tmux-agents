@@ -10,9 +10,9 @@
 //! in through [`Hooks`].
 
 use crate::panes::{die, Error, Host, Panes, Result};
-use std::{collections::HashSet, fs, io};
+use std::{collections::HashSet, io};
 use ta_core::{ids::valid_agent_id, names::valid_name};
-use ta_store::{lock, paths, shellcmd};
+use ta_store::{identity, lock, shellcmd};
 
 mod sweep;
 pub use sweep::sweep_closed;
@@ -361,17 +361,7 @@ pub fn sub_agent_resume_hint(id: &str) -> Option<String> {
 /// `agent_identity_lock MODE CMD`: run `f` holding the queue identity lock,
 /// which serializes identity changes against publication and delivery.
 pub fn identity_locked<T>(mode: lock::Mode, f: impl FnOnce() -> T) -> io::Result<T> {
-    let path = paths::identity_lock();
-    if let Some(root) = path.parent() {
-        if let Err(e) = fs::create_dir_all(root) {
-            eprintln!("mkdir: {}: {e}", root.display());
-        }
-    }
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)?;
-    lock::identity_lock_fd(&file, &path, mode)?;
+    let _held = identity::identity_lock(mode)?;
     Ok(f())
 }
 
@@ -380,7 +370,7 @@ mod tests {
     use super::*;
     use crate::panes::tests::{panes, server, tmux, Fake, Server};
     use crate::panes::Env;
-    use std::{cell::RefCell, path::PathBuf, rc::Rc};
+    use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
 
     type Log = Rc<RefCell<Vec<String>>>;
 

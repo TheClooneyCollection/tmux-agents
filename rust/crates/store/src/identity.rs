@@ -144,13 +144,27 @@ pub fn identity_lock(mode: lock::Mode) -> io::Result<File> {
     let path = tests::identity_lock_path();
     #[cfg(not(test))]
     let path = crate::paths::identity_lock();
-    fs::create_dir_all(path.parent().unwrap())?;
+    identity_lock_at(&path, mode)
+}
+
+/// The lock at `path`, left open across exec like bash's `exec 9>>lock`
+/// before `exec "$@"`, so children hold it too. A failed `mkdir -p` fails
+/// the open, as it does in bash.
+pub fn identity_lock_at(path: &Path, mode: lock::Mode) -> io::Result<File> {
+    let root = path.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(root).map_err(|e| named(root, e))?;
     let file = fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&path)?;
-    lock::identity_lock_fd(&file, &path, mode)?;
+        .open(path)
+        .map_err(|e| named(path, e))?;
+    lock::identity_lock_fd(&file, path, mode)?;
+    lock::keep_across_exec(&file)?;
     Ok(file)
+}
+
+fn named(path: &Path, e: io::Error) -> io::Error {
+    io::Error::new(e.kind(), format!("{}: {e}", path.display()))
 }
 
 /// `ensure_agent_id PANE [ID [wrapper]]`: the pane's stable ID. An explicit
@@ -870,6 +884,28 @@ mod tests {
             t.calls.get(),
             calls + 1,
             "migration does not repeat on current server"
+        );
+    }
+
+    #[test]
+    fn identity_lock_is_inherited_by_children_and_fails_without_its_dir() {
+        use std::os::unix::io::AsRawFd;
+        let root = tree("inherit");
+        let path = root.0.join("queue/.identity.lock");
+        let file = identity_lock_at(&path, lock::Mode::Shared).unwrap();
+        let probe = format!("test -e /dev/fd/{}", file.as_raw_fd());
+        let status = std::process::Command::new("/bin/sh")
+            .args(["-c", &probe])
+            .status()
+            .unwrap();
+        assert!(status.success(), "child sees the lock fd");
+        let blocked = root.0.join("file");
+        write(&blocked, "");
+        let error = identity_lock_at(&blocked.join("q/.identity.lock"), lock::Mode::Shared);
+        let message = error.unwrap_err().to_string();
+        assert!(
+            message.starts_with(&format!("{}/q: ", blocked.display())),
+            "{message}"
         );
     }
 }

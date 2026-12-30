@@ -83,11 +83,18 @@ pub fn with_lock(path: &Path, blocking: bool) -> io::Result<File> {
     acquire(&file, path, Mode::Exclusive, blocking.then_some(TIMEOUT)).map_err(holder_error)?;
     file.set_len(0)?;
     writeln!(file, "{}", std::process::id())?;
-    // SAFETY: keep the lock across exec, like Perl's raised $^F.
+    keep_across_exec(&file)?;
+    Ok(file)
+}
+
+/// Clear `FD_CLOEXEC` so children inherit the lock, like Perl's raised `$^F`
+/// or a shell's `exec 9>>lock`.
+pub fn keep_across_exec(file: &File) -> io::Result<()> {
+    // SAFETY: the borrowed file owns this descriptor throughout the syscall.
     if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFD, 0) } < 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(file)
+    Ok(())
 }
 
 #[derive(Debug)]

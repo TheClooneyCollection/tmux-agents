@@ -155,19 +155,9 @@ fn metadata(file: &Path) -> Meta {
         .any(|k| m[*k].is_empty())
     {
         let body = fs::read_to_string(file).unwrap_or_default();
-        let line = body.lines().next().unwrap_or_default();
-        if let Some((head, _)) = line
-            .strip_prefix('[')
-            .and_then(|l| l.split_once(" via tmux-ask"))
-        {
-            if let Some((left, to)) = head.rsplit_once(" to ") {
-                if let Some((kind, from)) = left.rsplit_once(" from ") {
-                    for (key, value) in [("kind", kind), ("from_name", from), ("to_name", to)] {
-                        if m[key].is_empty() {
-                            m.insert(key.into(), value.into());
-                        }
-                    }
-                }
+        for (key, value) in super::pending::header(body.lines().next().unwrap_or_default()) {
+            if let Some(value) = value.filter(|_| m[key].is_empty()) {
+                m.insert(key.into(), value.into());
             }
         }
     }
@@ -301,4 +291,34 @@ fn submit(cfg: &Settings, p: &str, file: &Path, m: &Meta) -> bool {
         ]),
     );
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::metadata;
+    use std::fs;
+
+    #[test]
+    fn legacy_body_header_without_closing_bracket_names_nobody() {
+        let dir = std::env::temp_dir().join(format!("ta-deliver-meta-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let body = dir.join("100-x.msg");
+        fs::write(&body, "[request from a to c via tmux-ask no bracket\nhi\n").unwrap();
+        let m = metadata(&body);
+        let names = (
+            m["kind"].as_str(),
+            m["from_name"].as_str(),
+            m["to_name"].as_str(),
+        );
+        assert_eq!(names, ("request", "", ""));
+        fs::write(&body, "[note from a to c via tmux-ask]\nhi\n").unwrap();
+        let m = metadata(&body);
+        let names = (
+            m["kind"].as_str(),
+            m["from_name"].as_str(),
+            m["to_name"].as_str(),
+        );
+        assert_eq!(names, ("note", "a", "c"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
