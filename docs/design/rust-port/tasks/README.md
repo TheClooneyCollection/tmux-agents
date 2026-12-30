@@ -1,6 +1,6 @@
 # Rust port tasks
 
-Tasks for the [Rust port](../../rust-port.md) (M151). One file per task. 73 tasks: 66 work tasks and 7 phase gates.
+Tasks for the [Rust port](../../rust-port.md) (M151). One file per task. 74 tasks: 67 work tasks and 7 phase gates.
 
 ## How to take a task
 
@@ -113,3 +113,4 @@ Gates (G0 to G6) are run by the interface with a fresh runner, not claimed by po
 | [T96](T96.md) | Flip the default to Rust | 7 | T95 | S | all units on by default |
 | [T97](T97.md) | Remove the old implementations | 7 | T96 | M | none (removes the switch) |
 | [T98](T98.md) | Documentation after cutover | 7 | T97 | M | none |
+| [T99](T99.md) | Argument parsing with clap | 7 | T97 | M | none |

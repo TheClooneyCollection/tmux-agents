@@ -89,8 +89,8 @@ Rules that keep tasks apart:
 
 - The scaffold (T1) creates every module file named in the task list as a stub and declares it in its `lib.rs` or `mod.rs`. Later tasks write only the files they own and never edit a `mod` list, `main.rs`, the unit table or `Cargo.toml`.
 - Units ported by several tasks get a directory with one file per task: `cmd/core/{registry,mailbox}.rs`, `cmd/render/{board,small,rows}.rs`, `cmd/ask/{deliver,pending,send}.rs`, `cmd/spawn/{parse,create,resume}.rs`, `cmd/start/{plan,launch}.rs`, `cmd/agents/{chip,picker}.rs`.
-- Dependencies are declared once by T1: the standard library plus `libc`, as [decided](../decisions/2026-12-29-rust-port.md). The user approves any further crate one at a time, and the interface is the only writer of `Cargo.toml` and `Cargo.lock` after T1.
-- Argument parsing is written by hand per command. Usage text and error messages are part of the parity bar, so a generic parser would fight it.
+- Dependencies are declared once by T1: the standard library, `libc` and `lexopt`, as [decided](../decisions/2026-12-29-rust-port.md). The user approves any further crate one at a time, and the interface is the only writer of `Cargo.toml` and `Cargo.lock` after T1.
+- `lexopt` only splits arguments. Usage text, error messages and exit statuses are written by hand per command, because they are part of the parity bar and a generating parser would fight it. `clap` waits for T99 after cutover.
 - Only `ta-tmux` runs tmux. This is the adapter boundary from the v3 research, kept as a compile-time rule.
 
 ## Tests and the parity bar
@@ -145,7 +145,7 @@ The release steps in `docs/agents/releasing.md` and the install steps the author
 
 ## Phases
 
-There are 66 work tasks and 7 gates. Each phase ends with a gate task: all suites in both legs on both OSes, reviewed, and red becomes a fix task. A task may start before an earlier gate has passed once its own dependencies are done; gates are checkpoints for CI, review and rebasing, not locks on the whole pool.
+There are 67 work tasks and 7 gates. Each phase ends with a gate task: all suites in both legs on both OSes, reviewed, and red becomes a fix task. A task may start before an earlier gate has passed once its own dependencies are done; gates are checkpoints for CI, review and rebasing, not locks on the whole pool.
 
 | Phase | Content | Tasks |
 | --- | --- | --- |
@@ -156,7 +156,7 @@ There are 66 work tasks and 7 gates. Each phase ends with a gate task: all suite
 | 4 | CLI entry points, smallest first | T60 to T78, G4 |
 | 5 | MCP server | T80, T81, G5 |
 | 6 | Pty wrapper, emulator, attach, web board | T85 to T90, G6 |
-| 7 | Distribution, default flip, removal of the old code, docs | T95 to T98 |
+| 7 | Distribution, default flip, removal of the old code, docs, clap | T95 to T99 |
 
 Phases 1 and 3 are mostly library work behind module units. Phase 4 is where most suites start running against Rust, which is why its tasks are ordered smallest first: `read`, `peek` and `peers` exercise the library on little surface before `ask` and `spawn` do.
 
@@ -177,7 +177,7 @@ Phases 1 and 3 are mostly library work behind module units. Phase 4 is where mos
 
 ## Decisions
 
-The user settled five of the six choices this plan raised. They are recorded in [Port tmux-agents to Rust](../decisions/2026-12-29-rust-port.md): the `mission task` command shape, the environment and config file switch, the standard library plus `libc` dependency policy, landing on `dev` at each gate, and porting the web board server.
+The user settled five of the six choices this plan raised. They are recorded in [Port tmux-agents to Rust](../decisions/2026-12-29-rust-port.md): the `mission task` command shape, the environment and config file switch, the standard library, `libc` and `lexopt` dependency policy, landing on `dev` at each gate, and porting the web board server.
 
 One stays open:
 
