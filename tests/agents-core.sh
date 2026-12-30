@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the importable Python core and the Bash API on a private server.
+# Exercise the Bash API, mailbox migration and registry sweep on a private server.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/tests/helpers/environment.sh"
@@ -34,9 +34,9 @@ agent_set %0 @agent renamed
 agent_unset %1 @member
 [ "$(agent_get %1 @parent @peers @member @state)" = $'%0\t%0\t\tworking' ]
 [ "$(tmux display -p -t %0 '#{@agent}')" = renamed ]
-PYTHONPATH="$here/bin" python3 "$here/tests/agents_core.py" "$tmp/tmux-agents/$sock"
 # A legacy source stem can differ from the pane whose lock we hold.
 new="$(mailbox_root)/a000000000002/new"
+mkdir -p "$new"
 printf 'recover me\n' > "$new/old-1.sending"
 with_lock "$(message_queue_dir)/.pane-1.lock" "$here/bin/tmux-ask" --attempt %1 "$new/migrated-9.msg"
 grep -qx 'recover me' "$new/old-1.msg"

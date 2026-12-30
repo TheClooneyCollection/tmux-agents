@@ -4,16 +4,27 @@
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
 . "$here/tests/helpers/environment.sh"
-# Keep the board data module on the Python stub in both legs.
-if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
-  export TMUX_AGENTS_RUST="board-ui render"
-else
-  export TMUX_AGENTS_RUST=none
-fi
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-board-watch.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
-cp "$here/bin/tmux-agents-board" "$here/bin/tmux_agents_mission.py" "$here/bin/tmux_agents_core.py" "$here/bin/impl.sh" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux-agents-list.awk" "$tmp/bin/"
+cp "$here/bin/tmux-agents-board" "$here/bin/impl.sh" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux-agents-list.awk" "$tmp/bin/"
+# The stub renderer stands in for the board data unit: the binary's board unit
+# on the Rust leg, the Python module on the bash leg and in the bash-only
+# write-failure case below.
+printf 'import os, sys\nos.execlp("perl", "perl", sys.path[0] + "/../render.pl")\n' > "$tmp/bin/tmux_agents_board.py"
+if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
+  export TMUX_AGENTS_RUST="board-ui render board" TEST_REAL_RS="$TMUX_AGENTS_RS" TEST_RENDER="$tmp/render.pl"
+  export TMUX_AGENTS_RS="$tmp/tmux-agents-rs"
+  cat > "$TMUX_AGENTS_RS" <<'STUB'
+#!/bin/sh
+if [ "$1" = board ]; then exec perl "$TEST_RENDER"; fi
+exec "$TEST_REAL_RS" "$@"
+STUB
+  chmod +x "$TMUX_AGENTS_RS"
+else
+  export TMUX_AGENTS_RUST=none
+  cp "$here/bin/tmux_agents_mission.py" "$here/bin/tmux_agents_core.py" "$tmp/bin/"
+fi
 cat > "$tmp/bin/tmux" <<'STUB'
 #!/usr/bin/env bash
 if [ "$1" = show-option ] && [ "$3" = @tmux_agents_interface_limit ]; then printf '5\n'; exit 0; fi
@@ -24,9 +35,8 @@ fi
 printf 'Unexpected tmux call: %s\n' "$*" >&2
 exit 1
 STUB
-cat > "$tmp/bin/tmux_agents_board.py" <<'RENDER'
-import os
-os.execlp('perl', 'perl', '-e', r'''use strict;
+cat > "$tmp/render.pl" <<'RENDER'
+use strict;
 use warnings;
 if ($ENV{TEST_FAIL} && -f $ENV{TEST_FAIL}) {
     unlink $ENV{TEST_FAIL};
@@ -57,7 +67,6 @@ if ($ENV{TEST_VIEWS}) {
 if ($ENV{TEST_TOGGLE}) {
     print $ENV{BOARD_ALL} eq '1' ? "M1 Earlier mission\n  ✓ Shipped earlier mission\n" : "… 1 earlier done: M1\n";
 }
-''')
 RENDER
 chmod +x "$tmp/bin/tmux"
 # Read the stubbed tmux frame rate instead of the direct-mode default.

@@ -80,7 +80,6 @@
 2 sub-auto.sh
 2 tracking.sh
 3 agents-core.sh
-3 agents-mcp-tools.sh
 3 ask-parse.sh
 3 ask-queue.sh
 3 board-hidden-review.sh
@@ -159,7 +158,6 @@ rust 1 start-pick.sh
 rust 1 sub-auto.sh
 rust 1 work-checkpoints.sh
 rust 2 agents-core.sh
-rust 2 agents-mcp-tools.sh
 rust 2 agents-terminal.sh
 rust 2 ask-queue.sh
 rust 2 ask-streamlined.sh

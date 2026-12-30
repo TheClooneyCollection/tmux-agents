@@ -1,7 +1,10 @@
-"""Snapshots and end-to-end attach against the run suite's echo stub."""
+"""Snapshots and end-to-end attach against an echo stub."""
 import fcntl
 import os
+from pathlib import Path
 import pty
+import runpy
+import select
 import signal
 import socket
 import struct
@@ -11,16 +14,78 @@ import termios
 import time
 import unittest
 
-import agents_run as harness
+# The relay harness the deleted run suite shared. Snapshot still loads the
+# Python module until bin/ goes (T97w).
+BIN = Path(__file__).resolve().parents[1] / 'bin'
+CLI = BIN / 'tmux-agents'
+RUN = runpy.run_path(str(BIN / 'tmux-agents-run'))
+Terminal = RUN['Terminal']
+STUB = """
+import os, select, signal, sys, tty
+tty.setraw(0)
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(23))
+# A SIGWINCH arriving just before a blocking read can leave its Python
+# handler pending until the next keystroke. Queue it alongside input.
+events, writer = os.pipe()
+os.set_blocking(writer, False)
+signal.set_wakeup_fd(writer)
+signal.signal(signal.SIGWINCH, lambda *_: None)
+print('\\033[?2004h' + os.environ['TMUX_AGENTS_NAME'], os.environ['TMUX_AGENTS_SOCK'], flush=True)
+while True:
+    ready = select.select([events, 0], [], [])[0]
+    if events in ready:
+        os.read(events, 4096)
+        print(os.get_terminal_size().columns, flush=True)
+    if 0 not in ready:
+        continue
+    data = os.read(0, 4096)
+    if not data:
+        break
+    os.write(1, data)
+"""
+
+
+class Relay:
+    def start(self, name, peers='', stub=None):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        env = dict(os.environ, TMUX_AGENTS_NAME=name, TMUX_AGENTS_MCP_PEERS=peers,
+                   TMUX_ASK_ENTER_DELAY='0.15', TMUX_ASK_IDLE_SECS='0.5')
+        child = subprocess.Popen([CLI, 'run', *([stub] if stub else []), sys.executable, '-c', STUB],
+                                 stdin=slave, stdout=slave, env=env)
+        def stop():
+            if child.poll() is None:
+                child.terminate()
+                child.wait(4)
+        self.addCleanup(stop)
+        ready = self.until(master, b'\n')
+        self.assertIn(name.encode(), ready)
+        sock = Path(ready.split()[1].decode())
+        self.assertTrue(sock.is_socket())
+        self.assertEqual(sock.parent.stat().st_mode & 0o777, 0o700)
+        env['TMUX_AGENTS_SOCK'] = str(sock)
+        return child, master, slave, sock, env
+
+    def until(self, master, *tokens):
+        buf = b''
+        while missing := [token for token in tokens if token not in buf]:
+            if not select.select([master], [], [], 5)[0]:
+                self.fail(f'timeout waiting for {missing!r}, received {buf!r}')
+            data = os.read(master, 8192)
+            if not data:
+                self.fail(f'EOF waiting for {missing!r}, received {buf!r}')
+            buf += data
+        return buf
 
 
 class Snapshot(unittest.TestCase):
     def test_resume(self):
         for data, tail in [(b'\033[2mabc\033[22m\r\n\xe4', b'\xb8\xad'),
                            (b'12345678', b'9'), (b'x\033[2;', b'3Hy')]:
-            source = harness.Terminal(8, 4)
+            source = Terminal(8, 4)
             source.observe(data)
-            client = harness.Terminal(8, 4)
+            client = Terminal(8, 4)
             client.observe(source.repaint())
             for t in (source, client):
                 t.observe(tail)
@@ -28,8 +93,8 @@ class Snapshot(unittest.TestCase):
             self.assertEqual((client.x, client.y), (source.x, source.y))
 
     def test_sync_and_disconnect(self):
-        streams = harness.RUN['Streams']()
-        terminal = harness.Terminal()
+        streams = RUN['Streams']()
+        terminal = Terminal()
         terminal.sync_until = 12
         a, b = socket.socketpair()
         with a, b:
@@ -46,8 +111,8 @@ class Snapshot(unittest.TestCase):
             self.assertFalse(streams.pending)
 
     def test_exit_drain_and_hidden_cursor(self):
-        streams = harness.RUN['Streams']()
-        terminal = harness.Terminal()
+        streams = RUN['Streams']()
+        terminal = Terminal()
         terminal.observe(b'\033[?25l')
         a, b = socket.socketpair()
         with a, b:
@@ -60,17 +125,17 @@ class Snapshot(unittest.TestCase):
         self.assertIn(b'\033[?25h', terminal.repaint())
 
     def test_frames(self):
-        streams = harness.RUN['Streams']()
+        streams = RUN['Streams']()
         a, b = socket.socketpair()
         with a, b:
             streams.add(a, False)
-            streams.prepare([], [], harness.Terminal(), 0, True)
+            streams.prepare([], [], Terminal(), 0, True)
             b.sendall(b'\0\0\0\1x')
             self.assertFalse(streams.service([a], [], None, None))
             streams.add(a, True)
             b.sendall(b'\0\0\0\1z')
             self.assertFalse(streams.service([a], [], None, None))
-            streams.prepare([], [], harness.Terminal(), 0, True)
+            streams.prepare([], [], Terminal(), 0, True)
             self.assertEqual(streams.service([a], [], None, None), b'z')
             b.sendall(b'\0\0\0')
             self.assertFalse(streams.service([a], [], None, None))
@@ -79,14 +144,14 @@ class Snapshot(unittest.TestCase):
 
 
 class Attach(unittest.TestCase):
-    start = harness.Relay.start
-    until = harness.Relay.until
+    start = Relay.start
+    until = Relay.until
 
     def attach(self, cols=None):
         fd, slave = pty.openpty()
         self.addCleanup(os.close, fd)
         self.addCleanup(os.close, slave)
-        args = [harness.CLI, 'attach', 'desk']
+        args = [CLI, 'attach', 'desk']
         if cols:
             args.append('--input')
             self.size(slave, cols)
@@ -112,12 +177,12 @@ os.write(1, b'\\033[6n')
 os.write(1, b'answer=' + os.read(0, 32))
 """
         env = dict(os.environ, TMUX_AGENTS_NAME='headless')
-        wrapper = subprocess.Popen([harness.CLI, 'run', sys.executable, '-c', stub],
+        wrapper = subprocess.Popen([CLI, 'run', sys.executable, '-c', stub],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         self.addCleanup(wrapper.communicate, timeout=4)
         self.addCleanup(wrapper.terminate)
         self.until(wrapper.stdout.fileno(), b'ready')
-        client = subprocess.Popen([harness.CLI, 'attach', '--input', 'headless'],
+        client = subprocess.Popen([CLI, 'attach', '--input', 'headless'],
                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
         self.addCleanup(client.communicate, timeout=4)
         self.addCleanup(client.terminate)
@@ -189,7 +254,7 @@ os.write(1, b'answer=' + os.read(0, 32))
         typed = time.monotonic()
         os.write(fd, b'human')
         self.until(fd, b'human')
-        subprocess.check_call([harness.BIN / 'tmux-ask', '--from', 'sender', 'desk', 'hello'], env=env)
+        subprocess.check_call([BIN / 'tmux-ask', '--from', 'sender', 'desk', 'hello'], env=env)
         self.until(fd, b'\033[201~')
         self.assertGreaterEqual(time.monotonic() - typed, .5)
         os.write(fd, b'key')

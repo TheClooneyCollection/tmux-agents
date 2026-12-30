@@ -5,7 +5,6 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-mission.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 export XDG_STATE_HOME="$tmp/state"
-PYTHONPATH="$here/bin" python3 "$here/tests/mission_state.py"
 mkdir -p "$tmp/project/sub" "$tmp/stubs"
 # These commands must never run during filesystem-only mission operations.
 for name in codex claude; do
@@ -160,7 +159,12 @@ check 'operation help' mission add --help
 check 'option-like title' test "$("$here/bin/tmux-agents" mission add --from tester -- --title)" = M15
 check 'option-like title preserved' grep -qx title=--title "$dir/M15.mission"
 # Publish failure must not append either an explicit or implicit status log.
-# Inject failures at the Python filesystem boundary in this fixture only.
+# Inject failures at the Python filesystem boundary on the bash leg. Cargo
+# covers the Rust boundary (store atomic.rs publish_or_keep_old, lock.rs
+# directory_retries); the Rust leg only allocates the same next ID.
+if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
+  check 'next mission after skipped injection' test "$(mission add Contended)" = M16
+else
 export MISSION_PYTHON
 MISSION_PYTHON="$(command -v python3)"
 cat > "$tmp/stubs/python3" <<'STUB'
@@ -202,6 +206,7 @@ check 'writer retries then acquires released lock' test "$(TMUX_AGENTS_RUST=none
 check 'contention reached retry boundary' test -s "$MISSION_POLLS"
 check 'retried writer releases lock' test ! -d "$dir/.lock"
 rm "$tmp/stubs/python3"
+fi
 mkdir -p docs
 touch 'docs/a b.md' 'docs/c=d\literal.md'
 mission set M1 --worktree ..
@@ -593,7 +598,8 @@ printf 'spawned stub (%%99) as stub-%s-interface, hidden\n' "$malformed" > "$tmp
 check 'malformed UTF-8 produces no diagnostic' diff -u "$tmp/expected-malformed-stderr" "$tmp/malformed-stderr"
 # Notify uses a sibling executable; copy the command with a recording boundary.
 mkdir -p "$tmp/notify-bin"
-cp "$here/bin/tmux-agents" "$here/bin/tmux-agents-mission" "$here/bin/tmux_agents_core.py" "$here/bin/tmux_agents_mission.py" "$here/bin/impl.sh" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$here/bin/tmux_agents_board_git.py" "$tmp/notify-bin/"
+cp "$here/bin/tmux-agents" "$here/bin/tmux-agents-mission" "$here/bin/impl.sh" "$here/bin/lib.sh" "$here/bin/turn-state.sh" "$tmp/notify-bin/"
+[ "${TMUX_AGENTS_IMPL:-}" = rust ] || cp "$here/bin/tmux_agents_core.py" "$here/bin/tmux_agents_mission.py" "$here/bin/tmux_agents_board_git.py" "$tmp/notify-bin/"
 export MISSION_NOTICE="$tmp/notice"
 cat > "$tmp/notify-bin/tmux-ask" <<'STUB'
 #!/bin/sh

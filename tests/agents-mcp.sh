@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise MCP on a private server with cat as both agents.
+# Exercise the MCP tools over stdio on a private server with cat as both agents.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/tests/helpers/environment.sh"
@@ -32,4 +32,4 @@ tmux set -p -t %1 @agent_id a000000000002
 agent_set %0 @agent main @peers %1
 agent_set %1 @agent child @peers %0
 export TMUX_ASK_ENTER_DELAY=0 TMUX_ASK_IDLE_SECS=0
-PYTHONPATH="$here/bin" python3 "$here/tests/${1:-agents_mcp}.py" "$tmp/tmux-agents/$sock"
+python3 "$here/tests/agents_mcp_tools.py" "$tmp/tmux-agents/$sock"

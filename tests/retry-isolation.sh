@@ -44,9 +44,9 @@ assert real_tmux
 # (a --retry-locked ancestor) 'acquired', with the .retry.lock whose recorded
 # PID is an ancestor. The holder then pauses until the release gate opens.
 # Both legs take the lock in-process (Rust) or in a Perl helper (bash), so the
-# LOCK_NB flag of the flock call can no longer be read directly: a retry that
-# blocks is one that gets inside the lock after the release instead of ending
-# outside it.
+# LOCK_NB flag of the flock call is not read here: a retry that blocks is one
+# that stays outside the lock while the holder pauses, then gets inside after
+# the release.
 (tools / 'retry-gate.py').write_text(r'''
 import os, pathlib, subprocess, sys
 label, phase = os.environ['RETRY_LABEL'], pathlib.Path(os.environ['RETRY_PHASE'])
@@ -182,8 +182,8 @@ def scenario(label, second_socket):
         p = subprocess.Popen([str(runner), receiver], env=runenv, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         processes.append(p)
         return p
-    def event():
-        deadline = time.monotonic()+30
+    def event(timeout=30):
+        deadline = time.monotonic()+timeout
         while b'\n' not in buffered:
             remaining = deadline-time.monotonic()
             if remaining <= 0 or not select.select([event_fd], [], [], remaining)[0]:
@@ -216,9 +216,9 @@ def scenario(label, second_socket):
                 break
             if e[1] == 'done':
                 raise RuntimeError('contender exited before attempting retry lock')
-        def contender_until(kinds):
+        def contender_until(kinds, timeout=30):
             while True:
-                e = event()
+                e = event(timeout)
                 if e[0] == 'contender' and e[1] in kinds:
                     return e
         if second_socket != socket_a:
@@ -240,17 +240,24 @@ def scenario(label, second_socket):
                       and label+'-contender-message' in capture.read_text())
                 unlock()
         else:
-            # The contender is at the lock and cannot get inside while the
-            # holder pauses there. Release it, then see where it ends up.
+            # The contender is at the lock while the holder pauses inside it.
+            # Judge it before the release, as the flock flags once showed: a
+            # blocking retry stays quiet, a busy one gets inside or ends first.
+            # Cargo checks the Rust LOCK_NB and wait directly (cmd/ask/pending.rs).
+            try:
+                early = contender_until(('acquired', 'done'), timeout=1)
+            except RuntimeError:
+                early = None
+            blocking = early is None
+            if not blocking and early[1] == 'done':
+                # Observe the CLI exit while the holder still owns the lock.
+                busy_success = early[2] == '0' and second.exists()
             unlock()
-            e = contender_until(('acquired', 'done'))
-            blocking = e[1] == 'acquired'
-            check('same socket shares its retry lock', blocking and e[2] == holder_path)
+            e = early or contender_until(('acquired', 'done'))
+            check('same socket shares its retry lock', blocking and e[1] == 'acquired' and e[2] == holder_path)
             check('same socket competing retry blocks instead of dropping work', blocking)
-            if not blocking:
-                # A contender that ended outside the lock was turned away busy.
-                check('busy retry cannot return success with exact source undelivered',
-                      not (e[2] == '0' and second.exists()))
+            if not blocking and early[1] == 'done':
+                check('busy retry cannot return success with exact source undelivered', not busy_success)
         rc1 = holder.wait(timeout=30)
         rc2 = contender.wait(timeout=30)
         check(label+' holder completed retry', rc1 == 0 and not first.exists())

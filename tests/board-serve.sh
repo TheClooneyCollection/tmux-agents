@@ -75,7 +75,10 @@ try:
  port=int(base.rsplit(':',1)[1])
  # Automatic sequence startup reuses the actual board listener without owning it.
  helper=str(Path(cli).with_name('tmux-agents-board-serve.py'))
- ensured=subprocess.run([sys.executable,helper,str(port),'--ensure'],capture_output=True,text=True,timeout=5)
+ # The Rust leg runs the server unit on the binary; the bash leg has no build.
+ if os.environ.get('TMUX_AGENTS_IMPL')=='rust': ensure=[os.environ['TMUX_AGENTS_RS'],'board-serve']
+ else: ensure=[sys.executable,helper]
+ ensured=subprocess.run([*ensure,str(port),'--ensure'],capture_output=True,text=True,timeout=5)
  assert ensured.returncode==0,(ensured.stdout,ensured.stderr)
  assert process.poll() is None,'ensuring a board terminated the existing server'
 
@@ -1041,6 +1044,9 @@ with socket.socket() as occupied:
 print('PASS: board serve routes, views, readiness gate, startup signals, footer and q/INT/TERM/HUP/error server cleanup')
 PY
 # Snapshot cache: single flight, stale on slow refresh, 503 only without a good snapshot.
+# The module test runs on the bash leg only; cargo covers the Rust cache
+# (cmd/board_serve/http.rs: routes, slow_refresh_shares_flight_and_serves_stale).
+if [ "${TMUX_AGENTS_IMPL:-}" != rust ]; then
 python3 - "$here/bin/tmux-agents-board-serve.py" "$tmp" <<'PY'
 import sys
 sys.dont_write_bytecode=True
@@ -1086,3 +1092,4 @@ while any(e['flight'] is not None for e in cache.entries.values()):
  time.sleep(0.05)
 print('PASS: board snapshot cache single flight and stale fallback')
 PY
+fi
