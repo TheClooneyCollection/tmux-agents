@@ -39,6 +39,7 @@
 1 mission-dispatch.sh
 1 msg-waiting-ui.sh
 1 names.sh
+1 no-interpreters.sh
 1 notes.sh
 1 pane-pins.sh
 1 rename.sh
@@ -115,6 +116,7 @@ rust 0 chain-resume.sh
 rust 0 fzf-fields.sh
 rust 0 mission-composite.sh
 rust 0 names.sh
+rust 0 no-interpreters.sh
 rust 0 notes-count.sh
 rust 0 notes.sh
 rust 0 preview-header.sh
