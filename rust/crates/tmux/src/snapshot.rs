@@ -142,17 +142,7 @@ pub fn pane_rows(tmux: &Tmux, projection: &str, pane: &str) -> io::Result<Vec<Pa
 
 fn parse(raw: &[u8], sep: &str, projection: &str) -> io::Result<Vec<PaneRow>> {
     if !projection.is_empty() && raw.starts_with(b"P\t") {
-        return Ok(raw
-            .split_inclusive(|&b| b == b'\n')
-            .map(|line| {
-                let line = line.strip_suffix(b"\n").unwrap_or(line);
-                PaneRow {
-                    id: String::new(),
-                    live: BTreeMap::new(),
-                    view: line.strip_suffix(b"\r").unwrap_or(line).to_vec(),
-                }
-            })
-            .collect());
+        return Ok(view_rows(raw));
     }
     let invalid = || io::Error::other("invalid pane snapshot");
     let mut rows = Vec::new();
@@ -197,6 +187,20 @@ fn parse(raw: &[u8], sep: &str, projection: &str) -> io::Result<Vec<PaneRow>> {
         });
     }
     Ok(rows)
+}
+
+/// Rows of a projection-only snapshot: one view per line, no id or fields.
+fn view_rows(raw: &[u8]) -> Vec<PaneRow> {
+    raw.split_inclusive(|&b| b == b'\n')
+        .map(|line| {
+            let line = line.strip_suffix(b"\n").unwrap_or(line);
+            PaneRow {
+                id: String::new(),
+                live: BTreeMap::new(),
+                view: line.strip_suffix(b"\r").unwrap_or(line).to_vec(),
+            }
+        })
+        .collect()
 }
 
 fn split_once<'a>(bytes: &'a [u8], sep: &[u8]) -> (&'a [u8], Option<&'a [u8]>) {
