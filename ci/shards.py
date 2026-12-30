@@ -28,7 +28,7 @@ def balance(weights):
     return sorted(rows), loads
 
 
-legs = {}
+legs: dict[str, int] = {}
 for marker in sorted((root / "rust/ported").glob("*")):
     for name in marker.read_text().split():
         legs[name] = legs.get(name, 1) + (marker.name in SOLO_MARKERS)
