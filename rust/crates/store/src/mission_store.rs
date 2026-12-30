@@ -2,6 +2,8 @@ use crate::{
     atomic::{replace, ReplaceError},
     board_git, lock,
 };
+mod task_file;
+
 use std::{
     env, fs,
     io::{self, Write},
@@ -10,8 +12,8 @@ use std::{
 use ta_core::mission::{
     cli::{valid, Args, Error, Result},
     record::{self, field, lines, Edits},
-    tasks::{self, Live, Task},
 };
+pub use task_file::{change_tasks, read_tasks};
 
 pub fn read(path: &Path) -> Result<Vec<u8>> {
     match fs::read(path) {
@@ -237,13 +239,6 @@ pub fn listing(dir: &Path, all: bool, tsv: bool) -> Result<Vec<u8>> {
     rows.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(rows.into_iter().flat_map(|(_, v)| v).collect())
 }
-fn task_file(path: &Path) -> PathBuf {
-    let name = path.file_stem().unwrap().to_string_lossy();
-    path.with_file_name(format!("{}.tasks", name.split('-').next().unwrap()))
-}
-pub fn read_tasks(path: &Path) -> Result<Vec<Task>> {
-    tasks::read(&record::decode(&read(&task_file(path))?))
-}
 pub fn show(path: &Path, count: usize, limit: &str) -> Result<Vec<u8>> {
     let log = read(&path.with_extension("log"))?;
     let tasks = read_tasks(path)?;
@@ -270,67 +265,6 @@ pub fn show(path: &Path, count: usize, limit: &str) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
-pub fn change_tasks(
-    dir: &Path,
-    a: &Args,
-    now: impl Fn() -> Result<String>,
-    live: impl FnOnce() -> Live,
-) -> Result<String> {
-    transaction(dir, a, now, live, |p, data| {
-        replace(p, data, None, None).map_err(|_| "cannot publish mission tasks".into())
-    })
-}
-fn transaction(
-    dir: &Path,
-    a: &Args,
-    now: impl Fn() -> Result<String>,
-    live: impl FnOnce() -> Live,
-    write: impl FnOnce(&Path, &[u8]) -> Result<()>,
-) -> Result<String> {
-    let _guard = writer(dir)?;
-    let path = existing(dir, a.args[0])?;
-    existing(dir, a.args[0].split('-').next().unwrap())?;
-    let mut rows = read_tasks(&path)?;
-    let time = now()?;
-    let author = if a.has("--from") {
-        a.get("--from")
-    } else {
-        "user"
-    };
-    let (result, body) = if a.command == "import" {
-        let mut docs = vec![];
-        for p in files(Path::new(a.args[1]), ".md")? {
-            if p.file_name().unwrap() != "README.md" {
-                docs.push((p.display().to_string(), record::decode(&read(&p)?)))
-            }
-        }
-        let names = tasks::import(&mut rows, &time, docs)?;
-        (
-            String::new(),
-            format!("tasks imported by {author}: {names}"),
-        )
-    } else {
-        tasks::change(
-            &mut rows,
-            a,
-            author,
-            &record::decode(field(&read(&path)?, "owner")),
-            &time,
-            live,
-        )?
-    };
-    write(&task_file(&path), &record::encode(&tasks::encode(&rows)))?;
-    Update {
-        author,
-        now: &now()?,
-        edits: vec![],
-        docs: vec![],
-        kind: "progress",
-        body: &body,
-    }
-    .save(&path)?;
-    Ok(result)
-}
 
 /// Dispatch holds this guard independently of the short project write lock.
 pub fn send_guard(dir: &Path, mid: &str) -> Result<lock::DirectoryLock> {
@@ -340,7 +274,9 @@ pub fn send_guard(dir: &Path, mid: &str) -> Result<lock::DirectoryLock> {
 
 #[cfg(test)]
 mod tests {
+    use super::task_file::transaction;
     use super::*;
+    use ta_core::mission::tasks::{self, Live};
     const INITIAL: &[u8] = b"id=M1\nstatus=needs-decision\nfuture=a=\\b\xff\nupdated=1\n";
     struct Fixture(PathBuf);
     impl Fixture {

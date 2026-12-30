@@ -2,7 +2,6 @@
 # kind	path	name	lines
 file	crates/cli/src/cmd/core/registry.rs	-	332
 file	crates/cli/src/cmd/shell_run.rs	-	307
-file	crates/store/src/mission_store.rs	-	336
 fn	crates/cli/src/cmd/ask_parse.rs	read_message_file	55
 fn	crates/cli/src/cmd/core/registry.rs	registry_cli	69
 fn	crates/cli/src/cmd/core/registry.rs	wrapper_peers	78
