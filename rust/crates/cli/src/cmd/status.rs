@@ -52,7 +52,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     if wrapper() {
         return screen(&o, None);
     }
-    let tmux = Tmux::from_env().ok()?;
+    let tmux = Tmux::from_env_or_plain();
     match local(&tmux, &o) {
         Ok(Some(p)) => screen(&o, Some(p)),
         res => HOST.finish(res.map(|_| ())),

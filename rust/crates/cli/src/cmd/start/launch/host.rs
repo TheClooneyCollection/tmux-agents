@@ -206,12 +206,18 @@ fn env(cx: &Ctx) -> Env {
     }
 }
 
-/// `f` on this server's panes; `None` without `TMUX`.
+/// The server bash's `tmux` reaches: `TMUX`'s, else the default one.
+/// Always `Some`; the `None` arms keep the bash fallbacks until T97p.
+fn server() -> Option<Tmux> {
+    Some(Tmux::from_env_or_plain())
+}
+
+/// `f` on this server's panes.
 pub(super) fn panes<T>(
     cx: &Ctx,
     f: impl FnOnce(&mut Panes<Lib>) -> panes::Result<T>,
 ) -> Option<Res<T>> {
-    let tmux = Tmux::from_env().ok()?;
+    let tmux = server()?;
     let lib = Lib { cx, tmux: &tmux };
     let mut p = Panes::new(&tmux, lib, env(cx));
     Some(f(&mut p).or_else(fail))
@@ -254,7 +260,7 @@ pub fn clear(cx: &Ctx, pane: &OsStr, keep_connections: bool) -> Res<()> {
 
 /// `registry sync; refresh_labels`.
 pub fn sync_labels(cx: &Ctx) -> Res<()> {
-    if Tmux::from_env().is_err() {
+    if server().is_none() {
         return cx.call("registry sync; refresh_labels", &[]);
     }
     adapters::registry_sync()?;
@@ -273,7 +279,7 @@ pub fn resume_hint(cx: &Ctx, args: [&OsStr; 4]) -> Res<Vec<u8>> {
 
 /// `pane_agent_command PANE --detect >/dev/null`: its exit status.
 pub fn detect(cx: &Ctx, pane: &OsStr) -> i32 {
-    let Ok(tmux) = Tmux::from_env() else {
+    let Some(tmux) = server() else {
         return match cx.lib(r#"pane_agent_command "$1" --detect >/dev/null"#, &[pane]) {
             Ok(_) => 0,
             Err(code) => i32::from(code),
@@ -302,7 +308,7 @@ pub fn start_work(cx: &Ctx, pane: &OsStr, state: &str) -> Res<()> {
 
 /// `ensure_agent_ids; migrate_turn_state` under `set -e`.
 pub fn migrate(cx: &Ctx) -> Res<()> {
-    let Ok(tmux) = Tmux::from_env() else {
+    let Some(tmux) = server() else {
         return cx.call("ensure_agent_ids; migrate_turn_state", &[]);
     };
     let (dir, mut t) = (adapters::sessions_dir(), Real(&tmux));
@@ -320,7 +326,7 @@ pub fn migrate(cx: &Ctx) -> Res<()> {
 
 /// `new_agent_id`; `None` when no ID could be drawn.
 pub fn new_id(cx: &Ctx) -> Option<OsString> {
-    let Ok(tmux) = Tmux::from_env() else {
+    let Some(tmux) = server() else {
         return cx.lib_line("new_agent_id", &[]).ok();
     };
     let id = identity::new_agent_id(&mut Real(&tmux), &adapters::sessions_dir()).ok()?;
@@ -329,7 +335,7 @@ pub fn new_id(cx: &Ctx) -> Option<OsString> {
 
 /// `ensure_agent_id PANE ID >/dev/null` succeeds.
 pub fn claim_id(cx: &Ctx, pane: &OsStr, id: &OsStr) -> bool {
-    let Ok(tmux) = Tmux::from_env() else {
+    let Some(tmux) = server() else {
         return cx
             .lib(r#"ensure_agent_id "$1" "$2" >/dev/null"#, &[pane, id])
             .is_ok();

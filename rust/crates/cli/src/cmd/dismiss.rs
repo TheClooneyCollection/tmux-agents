@@ -53,7 +53,7 @@ pub fn run(args: &[OsString]) -> Outcome {
         usage();
         return Some(ExitCode::FAILURE);
     }
-    let t = Tmux::from_env().ok()?;
+    let t = Tmux::from_env_or_plain();
     let mut p = Panes::new(&t, HOST, Env::from_env(HOST.0, from));
     HOST.finish(dismiss(&mut p, target, keep))
 }

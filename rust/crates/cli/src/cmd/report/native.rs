@@ -24,10 +24,10 @@ const PROGRAM: &str = "tmux-agent-report";
 
 static TMUX: OnceLock<Tmux> = OnceLock::new();
 
-/// Remember the server in `TMUX`; `false` when there is none, so the
-/// command stays in bash, which runs plain `tmux` against the default one.
-pub(super) fn init() -> bool {
-    Tmux::from_env().map(|t| drop(TMUX.set(t))).is_ok()
+/// Remember the server in `TMUX`, else the default one bash's plain
+/// `tmux` reaches.
+pub(super) fn init() {
+    drop(TMUX.set(Tmux::from_env_or_plain()));
 }
 
 fn tmux() -> Result<&'static Tmux> {

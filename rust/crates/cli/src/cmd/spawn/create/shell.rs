@@ -57,9 +57,7 @@ impl Shell {
             "@tmux_agents_max_depth",
             "2",
         );
-        if let Ok(tmux) = Tmux::from_env() {
-            load_codex_preferences(&tmux)?;
-        }
+        load_codex_preferences(&Tmux::from_env_or_plain())?;
         self.homes = options::codex_homes(None, &mut s);
         let sub_exit = options::get(
             &mut s,

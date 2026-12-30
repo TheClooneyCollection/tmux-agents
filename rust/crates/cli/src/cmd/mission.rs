@@ -108,9 +108,8 @@ fn calling_pane() -> panes::Result<String> {
     let host = crate::adapters::Native("tmux-agents-mission");
     let env = Env::from_env("tmux-agents-mission", "");
     // Without TMUX the pane is never trusted, so bash stops at the first
-    // check before running tmux; the placeholder server is never called.
-    let tmux = Tmux::from_env().or_else(|_| Tmux::named("default"));
-    let tmux = tmux.map_err(|_| panes::Error::Fail)?;
+    // check before running tmux.
+    let tmux = Tmux::from_env_or_plain();
     let mut p = Panes::new(&tmux, host, env);
     p.require_trusted_pane("")?;
     tmux.require_tmux().map_err(panes::Error::Die)?;

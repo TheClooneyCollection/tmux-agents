@@ -50,8 +50,8 @@ pub fn run(args: &[OsString]) -> Outcome {
     let [pane, identity, launcher, rest @ ..] = args else {
         return None;
     };
-    // Without TMUX, bash's tmux uses the default server; leave that to bash.
-    let tmux = Tmux::from_env().ok()?;
+    // Without TMUX, bash's tmux uses the default server, as plain does.
+    let tmux = Tmux::from_env_or_plain();
     let kind = match rest.first() {
         Some(kind) if !kind.is_empty() => kind.as_os_str(),
         _ => OsStr::new("codex"),

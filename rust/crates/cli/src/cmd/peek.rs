@@ -35,7 +35,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     if wrapper() {
         return screen(from, target, lines, None);
     }
-    let tmux = Tmux::from_env().ok()?;
+    let tmux = Tmux::from_env_or_plain();
     let mut p = Panes::new(&tmux, HOST, Env::from_env(HOST.0, from));
     match resolve(&mut p, target) {
         Ok((pane, None)) => screen(from, target, lines, Some(&pane)),

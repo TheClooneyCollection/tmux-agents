@@ -19,9 +19,10 @@ use ta_store::identity;
 use ta_tmux::cmd::Tmux;
 use ta_tmux::{options, prompt};
 
-/// The server bash would reach, when this process can name it.
+/// The server bash would reach: `TMUX`'s, else the default one. Always
+/// `Some`; the `None` arms keep the bash fallbacks until T97p.
 pub(crate) fn tmux() -> Option<Tmux> {
-    Tmux::from_env().ok()
+    Some(Tmux::from_env_or_plain())
 }
 
 fn lossy(bytes: &[u8]) -> String {

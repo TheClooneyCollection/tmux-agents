@@ -29,7 +29,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     }
     let role = std::str::from_utf8(&fields[1]).ok()?;
     let from = std::str::from_utf8(&fields[2]).ok()?;
-    let tmux = Tmux::from_env().ok()?;
+    let tmux = Tmux::from_env_or_plain();
     let mut panes = Panes::new(&tmux, HOST, Env::from_env(HOST.0, from));
     HOST.finish(claim(&mut panes, role))
 }

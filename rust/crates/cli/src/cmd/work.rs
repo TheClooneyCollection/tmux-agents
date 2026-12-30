@@ -17,8 +17,8 @@ use ta_store::{paths::Paths, sessions};
 use ta_tmux::cmd::Tmux;
 
 pub fn run(args: &[OsString]) -> Outcome {
-    // Without TMUX, bash's tmux uses the default server; leave that to bash.
-    let tmux = Tmux::from_env().ok()?;
+    // Without TMUX, bash's tmux uses the default server, as plain does.
+    let tmux = Tmux::from_env_or_plain();
     let arg = |i: usize| args.get(i).map_or(&b""[..], |a| a.as_bytes());
     let (pane, op) = (arg(0), arg(1));
     if is_shell(&tmux, pane) {

@@ -26,9 +26,15 @@ fn message(e: Error) -> String {
     }
 }
 
+/// The server bash's `tmux` reaches: `TMUX`'s, else the default one.
+/// Always `Some`; the `None` arms keep the bash fallbacks until T97p.
+fn server() -> Option<Tmux> {
+    Some(Tmux::from_env_or_plain())
+}
+
 /// The pane `--from MAIN` (or this pane) names.
 fn caller_pane(from: &OsStr) -> Result<OsString, String> {
-    let Ok(tmux) = Tmux::from_env() else {
+    let Some(tmux) = server() else {
         let body = r#"
 FROM_PANE=$1
 [ -n "$FROM_PANE" ] || require_trusted_pane MAIN
@@ -52,7 +58,7 @@ self_pane"#;
 
 pub(super) fn caller(from: &OsStr) -> Result<OsString, String> {
     let pane = caller_pane(from)?;
-    if Tmux::from_env().ok().as_ref().and_then(trusted).is_some()
+    if trusted(&Tmux::from_env_or_plain()).is_some()
         && env::var_os("TMUX_PANE").as_deref() != Some(&pane)
     {
         return Err("can only switch your own root main".into());
@@ -62,7 +68,7 @@ pub(super) fn caller(from: &OsStr) -> Result<OsString, String> {
 
 /// `pane_alive PANE || die ...` then the pane's role fields.
 fn live(pane: &OsStr) -> Result<Vec<u8>, String> {
-    let Ok(t) = Tmux::from_env() else {
+    let Some(t) = server() else {
         let body = r#"
 pane=$1
 pane_alive "$pane" || die 'requires a live named root main'

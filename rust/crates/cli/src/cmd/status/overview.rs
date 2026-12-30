@@ -62,7 +62,7 @@ pub(super) fn profile(snapshot: &str, records: &str, me: &Row, p: &Row, peer: bo
 }
 /// `chain_roles_resolve; chain_roles_print '' 1 1` with no overrides.
 fn resolved_roles() -> Result<Vec<u8>> {
-    let tmux = Tmux::from_env().ok();
+    let tmux = Some(Tmux::from_env_or_plain());
     let mut settings = Settings::new(|| {
         tmux.as_ref()
             .map_or_else(Vec::new, |t| options::show_options(Some(t)))

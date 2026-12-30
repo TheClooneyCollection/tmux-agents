@@ -50,7 +50,7 @@ pub fn run(args: &[OsString]) -> Outcome {
         eprint!("{USAGE}");
         return Some(ExitCode::FAILURE);
     }
-    let tmux = Tmux::from_env().ok()?;
+    let tmux = Tmux::from_env_or_plain();
     let mut panes = Panes::new(&tmux, HOST, Env::from_env(HOST.0, from));
     HOST.finish(rename(&mut panes, target, new, exact))
 }
@@ -122,7 +122,7 @@ impl Hooks for Adapter {
         crate::adapters::registry_sync().map_err(|_| Error::Fail)
     }
     fn migrate_ids_locked(&mut self) -> Result<()> {
-        let t = Tmux::from_env().map_err(|_| Error::Fail)?;
+        let t = Tmux::from_env_or_plain();
         ta_store::identity::migrate_agent_ids_locked(
             &mut crate::adapters::Real(&t),
             &self.sessions_dir(),
@@ -134,7 +134,7 @@ impl Hooks for Adapter {
         })
     }
     fn ensure_id_locked(&mut self, pane: &str) -> Result<String> {
-        let t = Tmux::from_env().map_err(|_| Error::Fail)?;
+        let t = Tmux::from_env_or_plain();
         ta_store::identity::ensure_agent_id_locked(
             &mut crate::adapters::Real(&t),
             &self.sessions_dir(),
@@ -159,7 +159,7 @@ impl Hooks for Adapter {
         }
     }
     fn codex_home(&mut self, kind: &str) -> bool {
-        let t = Tmux::from_env().ok();
+        let t = Some(Tmux::from_env_or_plain());
         let homes =
             ta_tmux::options::codex_homes(t.as_ref(), &mut ta_tmux::options::settings(t.as_ref()));
         ta_core::codex_homes::home_for(&homes, kind.as_ref()).is_some()

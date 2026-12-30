@@ -32,7 +32,7 @@ pub fn run(args: &[OsString]) -> Outcome {
             s => target = s,
         }
     }
-    let tmux = Tmux::from_env().ok()?;
+    let tmux = Tmux::from_env_or_plain();
     let mut panes = Panes::new(&tmux, HOST, Env::from_env(HOST.0, from));
     HOST.finish(disconnect(&mut panes, target))
 }

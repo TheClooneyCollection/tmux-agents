@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use ta_tmux::cmd::Tmux;
 
 pub fn run(args: &[OsString]) -> Outcome {
-    let tmux = Tmux::from_env().ok()?;
+    let tmux = Tmux::from_env_or_plain();
     let code = spawn(&tmux, args).err().unwrap_or(0);
     let _ = io::stdout().flush();
     Some(ExitCode::from(code))

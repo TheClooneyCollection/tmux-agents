@@ -41,7 +41,7 @@ pub fn run(args: &[OsString]) -> Outcome {
         eprintln!("{USAGE}");
         return Some(ExitCode::FAILURE);
     }
-    let t = Tmux::from_env().ok()?;
+    let t = Tmux::from_env_or_plain();
     HOST.finish(open(&t, name, from))
 }
 

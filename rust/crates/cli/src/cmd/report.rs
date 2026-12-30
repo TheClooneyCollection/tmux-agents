@@ -50,11 +50,8 @@ struct Options<'a> {
 }
 
 pub fn run(args: &[OsString]) -> Outcome {
-    // Preserve non-UTF-8 arguments through the original entry point, and
-    // leave a call without `TMUX` to it too.
-    if !native::init() {
-        return None;
-    }
+    // Preserve non-UTF-8 arguments through the original entry point.
+    native::init();
     let args = args
         .iter()
         .map(|a| a.to_str())

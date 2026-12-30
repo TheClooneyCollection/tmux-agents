@@ -32,8 +32,7 @@ fn script(name: &str) -> String {
     q(&bin_dir().join(name).to_string_lossy())
 }
 pub(super) fn tmux(args: &[&str]) -> Result<String> {
-    let out = Tmux::from_env()
-        .map_err(fail)?
+    let out = Tmux::from_env_or_plain()
         .command()
         .args(args)
         .stderr(Stdio::inherit())
@@ -92,7 +91,7 @@ pub fn run(args: &[OsString]) -> Outcome {
             _ => return error(&format!("unknown option '{key}'")),
         }
     }
-    let t = Tmux::from_env().ok()?;
+    let t = Tmux::from_env_or_plain();
     let mut p = Panes::new(&t, HOST, Env::from_env(HOST.0, &o.from));
     let result = open(&mut p, o);
     match SIGNAL.load(Ordering::Relaxed) {

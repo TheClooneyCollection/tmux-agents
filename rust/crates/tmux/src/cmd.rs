@@ -32,6 +32,19 @@ impl Tmux {
         })
     }
 
+    /// Bare `tmux` on the default server, as bash runs it without `TMUX`.
+    pub fn plain() -> Self {
+        Self {
+            socket: OsString::new(),
+            named: false,
+        }
+    }
+
+    /// The server in `TMUX`, else the default one, as bash's bare `tmux`.
+    pub fn from_env_or_plain() -> Self {
+        Self::from_env().unwrap_or_else(|_| Self::plain())
+    }
+
     /// Explicit -L socket, independent of the calling pane.
     pub fn named(name: &str) -> io::Result<Self> {
         if name.is_empty() || name.contains('/') {
@@ -115,6 +128,10 @@ fn socket_selection() {
     assert_eq!(plain.get_program(), "tmux");
     assert_eq!(plain.get_args().count(), 0);
     assert!(plain.get_envs().next().is_none());
+    let bare = Tmux::plain().command();
+    assert_eq!(bare.get_program(), "tmux");
+    assert_eq!(bare.get_args().count(), 0);
+    assert!(bare.get_envs().next().is_none());
     let named = Tmux::named("ta-test").unwrap().command();
     let args: Vec<_> = named.get_args().collect();
     assert_eq!(args, ["-L", "ta-test"]);
