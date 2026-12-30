@@ -1,4 +1,7 @@
 use super::*;
+use std::{fs, path::PathBuf};
+use ta_core::launch::codex_mcp_pins;
+use ta_tmux::cmd::Tmux;
 fn warnings(settings: &mut ta_core::settings::Settings<impl FnMut() -> Vec<u8>>) {
     let home = env::var("HOME").unwrap_or_default();
     let mut dirs = vec![format!("{home}/.claude"), format!("{home}/.codex")];
@@ -207,4 +210,50 @@ fn animate(
         quiet(&["set-option", "-gu", k]);
     }
     Ok(())
+}
+pub(super) fn pins(kind: &str) -> Result<()> {
+    let pane = env::var("TMUX_PANE").unwrap_or_default();
+    if !ta_core::state::valid_pane(pane.as_bytes()) {
+        return Err(Error::Fail);
+    }
+    let tmux = Tmux::from_env().map_err(|_| Error::Fail)?;
+    let id = crate::adapters::ensure_agent_id(&tmux, &pane, true).ok_or(Error::Fail)?;
+    let homes = options::codex_homes(None, &mut options::settings(None));
+    for (key, v) in [
+        ("TMUX", env::var("TMUX").unwrap_or_default()),
+        ("TMUX_PANE", pane),
+        ("TMUX_AGENTS_ID", id.clone()),
+        (
+            "TMUX_AGENTS_CODEX_HOMES",
+            homes.to_string_lossy().into_owned(),
+        ),
+        (
+            "TMUX_AGENTS_KIND",
+            if kind.is_empty() { "codex" } else { kind }.into(),
+        ),
+    ] {
+        println!(
+            "-c\nshell_environment_policy.set.{key}={}",
+            dumps(&Value::String(v), Style::Default)
+        );
+    }
+    let home = env::var_os("CODEX_HOME").filter(|h| !h.is_empty());
+    let home = home.map_or_else(|| Path::new(&var("HOME")).join(".codex"), PathBuf::from);
+    let config = home.join("config.toml");
+    let config = config.is_file().then(|| fs::read(&config).ok()).flatten();
+    let tmux = env::var_os("TMUX");
+    let pane = env::var_os("TMUX_PANE");
+    let pins = codex_mcp_pins(
+        config.as_deref(),
+        tmux.as_deref(),
+        pane.as_deref(),
+        id.as_ref(),
+    );
+    for line in pins.ok_or(Error::Fail)? {
+        println!("{}", line.to_string_lossy());
+    }
+    Ok(())
+}
+fn var(name: &str) -> String {
+    env::var(name).unwrap_or_default()
 }

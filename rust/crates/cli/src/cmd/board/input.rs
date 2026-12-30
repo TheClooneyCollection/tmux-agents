@@ -122,26 +122,11 @@ pub(super) fn project(cache: &mut Value, path: &str) -> Result<String, String> {
     if let Some(Value::String(s)) = model::get(cache, path) {
         return Ok(s.clone());
     }
-    let out = Command::new("bash")
-        .args([
-            "-c",
-            r#"set -euo pipefail; . "$1/lib.sh"; shift; mission_directory "$1""#,
-            "tmux-agents-mission",
-        ])
-        .arg(bin_dir())
-        .arg(OsStr::from_bytes(&encode(path)))
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(err)?;
-    if !out.status.success() {
-        return Err("cannot resolve project".into());
-    }
-    let name = decode(&out.stdout)
-        .trim_end_matches('\n')
-        .rsplit('/')
-        .next()
-        .unwrap()
-        .to_owned();
+    let raw = encode(path);
+    let project = std::path::Path::new(OsStr::from_bytes(&raw));
+    let directory = crate::cmd::mission::mission_directory(Some(project));
+    let directory = directory.map_err(|_| "cannot resolve project".to_owned())?;
+    let name = decode(directory.file_name().unwrap_or_default().as_bytes());
     if let Value::Object(entries) = cache {
         entries.push((path.into(), string(&name)))
     }

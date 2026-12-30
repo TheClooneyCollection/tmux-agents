@@ -1,19 +1,22 @@
 //! `mission send` I/O: files, locks and child commands for `send::Io`.
-use super::{check_signal, deliver, limit, now, shell};
-use crate::fallback::bin_dir;
+use super::{check_signal, deliver, limit, now, pwd};
+use crate::cmd::ask_parse::read_message_stdin;
 use std::{
     env,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::{self, Write},
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::AtomicI32,
 };
+use ta_core::list::timefmt::{looks_numeric, number};
 use ta_core::mission::{
     cli::{self, Args, Error, Result},
     record, send,
 };
 use ta_store::mission_store::{self as store, Update};
+use ta_store::paths::mission_root;
 
 /// The send text, read before the author is resolved, as in Python.
 pub fn text(a: &Args) -> Result<String> {
@@ -43,29 +46,90 @@ pub fn branch(name: &str) -> bool {
         .status()
         .is_ok_and(|s| s.success())
 }
-// Keep trailing newlines and the shared two-second stdin timeout.
+// Keep trailing newlines and the shared two-second stdin timeout. Bash
+// variables cannot hold NUL, so those bytes are dropped.
 fn read_stdin() -> Result<String> {
-    let out = Command::new("bash")
-        .args([
-            "-c",
-            r#"set -euo pipefail; . "$1/lib.sh"; shift; text=''
-            read_message_stdin text 'supply text as an argument or on stdin (close stdin when finished)'
-            printf '%s.' "$text" "#,
-            "tmux-agents-mission",
-        ])
-        .arg(bin_dir())
-        .stdin(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .output()?;
-    if !out.status.success() {
-        return Err(Error::Exit(out.status.code().unwrap_or(1) as u8));
+    let hint = "supply text as an argument or on stdin (close stdin when finished)";
+    match read_message_stdin(hint) {
+        Ok(mut raw) => {
+            raw.retain(|&b| b != 0);
+            Ok(record::decode(&raw))
+        }
+        Err(e) => {
+            eprint!("{}", e.message("tmux-agents-mission"));
+            Err(Error::Exit(e.status))
+        }
     }
-    let mut raw = out.stdout;
-    while raw.last() == Some(&b'\n') {
-        raw.pop();
+}
+/// `$(git ARGS...)`: stdout without trailing newlines, and the status.
+fn git(args: &[&str], stderr: Stdio) -> io::Result<(Option<i32>, Vec<u8>)> {
+    let out = Command::new("git").args(args).stderr(stderr).output()?;
+    let mut text = out.stdout;
+    while text.last() == Some(&b'\n') {
+        text.pop();
     }
-    raw.pop();
-    Ok(record::decode(&raw))
+    Ok((out.status.code(), text))
+}
+/// `project_base_branch`: `chain.baseBranch` from the worktree's
+/// `.tmux-agents.conf`, else `main`.
+fn base_branch() -> Result<String> {
+    let top = git(&["rev-parse", "--show-toplevel"], Stdio::null());
+    let (status, root) = top.unwrap_or_default();
+    if status != Some(0) {
+        return Ok("main".into());
+    }
+    let conf = Path::new(OsStr::from_bytes(&root)).join(".tmux-agents.conf");
+    let mut base = "main".to_owned();
+    if conf.is_file() {
+        let conf = conf.to_string_lossy();
+        let args = ["config", "--file", &conf, "--get", "chain.baseBranch"];
+        match git(&args, Stdio::inherit()).unwrap_or_default() {
+            (Some(0), value) => base = String::from_utf8_lossy(&value).into_owned(),
+            (Some(1), _) => {}
+            _ => return Err(Error::Message("cannot read .tmux-agents.conf".into())),
+        }
+    }
+    if !branch(&base) {
+        return Err(Error::Message("invalid chain.baseBranch".into()));
+    }
+    Ok(base)
+}
+/// awk `$2 == n`: numeric when both sides look numeric.
+fn awk_eq(field: &str, value: &str) -> bool {
+    match looks_numeric(field.as_bytes()) && looks_numeric(value.as_bytes()) {
+        true => number(field.as_bytes()) == number(value.as_bytes()),
+        false => field == value,
+    }
+}
+/// `tmux ARGS... 2>/dev/null`: stdout without trailing newlines, if it ran.
+fn tmux_quiet(args: &[&str]) -> Option<String> {
+    let out = Command::new("tmux")
+        .args(args)
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    out.status
+        .success()
+        .then(|| text.trim_end_matches('\n').to_owned())
+}
+/// The owner is a live interface pane. Plain `tmux`, as bash runs it, so
+/// a shell without TMUX still reaches the default server.
+fn live_interface(owner: &str) -> bool {
+    let Some(rows) = tmux_quiet(&["list-panes", "-a", "-F", "#{pane_id} #{@agent}"]) else {
+        return false;
+    };
+    let hit = rows.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        let pane = words.next().unwrap_or("");
+        awk_eq(words.next().unwrap_or(""), owner).then_some(pane)
+    });
+    let Some(pane) = hit.filter(|p| !p.is_empty()) else {
+        return false;
+    };
+    let role = tmux_quiet(&["show-option", "-pqv", "-t", pane, "@role"]);
+    let dead = tmux_quiet(&["display-message", "-p", "-t", pane, "#{pane_dead}"]);
+    role.unwrap_or_default() == "interface" && dead.unwrap_or_default() == "0"
 }
 fn os(text: &str) -> OsString {
     use std::os::unix::ffi::OsStringExt;
@@ -96,23 +160,17 @@ impl send::Io for Dispatch<'_> {
         store::read(path)
     }
     fn base(&mut self) -> Result<String> {
-        shell("project_base_branch", &[])
+        base_branch()
     }
     fn repo(&mut self) -> Result<String> {
-        shell("mission_root", &[])
+        let root = mission_root(&pwd()).map_err(|_| Error::Exit(1))?;
+        Ok(root.to_string_lossy().into_owned())
     }
     fn limit(&mut self) -> String {
         limit()
     }
     fn live(&mut self, owner: &str) -> Result<bool> {
-        let script = r#"
-            pane="$(find_pane "$1" 2>/dev/null)" || exit 0
-            if [ -n "$pane" ] &&
-               [ "$(tmux show-option -pqv -t "$pane" @role 2>/dev/null)" = interface ] &&
-               [ "$(tmux display-message -p -t "$pane" '#{pane_dead}' 2>/dev/null)" = 0 ]; then
-              printf live
-            fi"#;
-        Ok(!shell(script, &[owner])?.is_empty())
+        Ok(live_interface(owner))
     }
     fn tip(&mut self, branch: &str) -> Option<String> {
         let mut spec = os(branch);

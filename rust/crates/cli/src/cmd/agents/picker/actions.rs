@@ -1,5 +1,7 @@
 use super::*;
+use crate::adapters::Plain;
 use std::os::unix::process::CommandExt;
+use ta_store::identity;
 
 pub(super) fn valid(id: &str) -> Result<()> {
     if ta_core::ids::valid_agent_id(id) {
@@ -10,10 +12,10 @@ pub(super) fn valid(id: &str) -> Result<()> {
 }
 
 pub(super) fn dismiss(target: &str) -> Result<()> {
-    HOST.call("require_tmux", &[])?;
+    crate::cmd::agents::chip::require_tmux()?;
     if let Some(id) = target.strip_prefix("closed:") {
         valid(id)?;
-        let dir = PathBuf::from(HOST.call("sessions_dir", &[])?);
+        let dir = crate::adapters::sessions_dir();
         for file in [dir.join(id), dir.join(format!(".record-{id}.lock"))] {
             if let Err(e) = fs::remove_file(&file) {
                 if e.kind() != io::ErrorKind::NotFound {
@@ -99,7 +101,23 @@ fn resume(id: &str, client: &str) -> Result<String> {
         ])?;
         return Err(Error::Fail);
     }
-    HOST.call(r#"find_pane_by_id "$1""#, &[id])
+    // An invalid ID or a failed listing leaves no pane, which accept refuses.
+    let pane = identity::find_pane_by_id(&mut Plain, id);
+    Ok(String::from_utf8_lossy(&pane).into_owned())
+}
+
+/// `is_agents_session SESSION`.
+fn is_agents_session(session: &str) -> bool {
+    let prefix = options::get(
+        &mut options::settings(None),
+        "TMUX_AGENTS_PREFIX",
+        "@tmux_agents_session_prefix",
+        "agents",
+    );
+    let prefix = prefix.to_string_lossy();
+    session
+        .strip_prefix(&*prefix)
+        .is_some_and(|rest| rest.starts_with('-'))
 }
 
 pub(super) fn accept(client: &str, key: &str, target: &str, view: View) -> Result<()> {
@@ -121,7 +139,7 @@ pub(super) fn accept(client: &str, key: &str, target: &str, view: View) -> Resul
     }
     let label = name(&pane)?;
     let session = tm(&["display-message", "-p", "-t", &pane, "#{session_name}"])?;
-    if key != "ctrl-o" && HOST.call(r#"is_agents_session "$1""#, &[&session]).is_ok() {
+    if key != "ctrl-o" && is_agents_session(&session) {
         let popup = format!(
             "sleep 0.2; tmux display-popup -c '{client}' -E -w 90% -h 90% \
              -T ' {label}  (prefix + d: back to the list) ' \

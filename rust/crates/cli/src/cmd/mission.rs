@@ -3,15 +3,21 @@ use std::{
     env,
     ffi::OsString,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
     sync::atomic::{AtomicI32, Ordering},
 };
+use ta_core::launch::shell_quote;
 use ta_core::mission::{
     cli::{self, Error, Result},
     record, tasks,
 };
 use ta_store::mission_store::{self as store, Update};
+use ta_store::paths::Paths;
+use ta_tmux::{
+    cmd::Tmux,
+    panes::{self, Env, Panes},
+};
 mod dispatch;
 
 fn output(cmd: &mut Command) -> Result<String> {
@@ -23,17 +29,23 @@ fn output(cmd: &mut Command) -> Result<String> {
         .trim_end_matches('\n')
         .into())
 }
-fn shell(script: &str, args: &[&str]) -> Result<String> {
-    output(
-        Command::new("bash")
-            .args([
-                "-c",
-                &format!(r#"set -euo pipefail; . "$1/lib.sh"; shift; {script}"#),
-                "tmux-agents-mission",
-            ])
-            .arg(bin_dir())
-            .args(args),
-    )
+/// `$PWD` as bash keeps it: the inherited value when it names the cwd.
+pub(crate) fn pwd() -> PathBuf {
+    let cwd = env::current_dir().unwrap_or_default();
+    let real = cwd.canonicalize().ok();
+    env::var_os("PWD")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && p.canonicalize().ok() == real)
+        .unwrap_or(cwd)
+}
+/// `mission_directory [PATH]`: an empty or missing PATH is `$PWD`.
+pub(crate) fn mission_directory(path: Option<&Path>) -> io::Result<PathBuf> {
+    let here = pwd();
+    let path = path.filter(|p| !p.as_os_str().is_empty()).unwrap_or(&here);
+    Paths::from_env().mission_directory(path)
+}
+fn directory() -> Result<PathBuf> {
+    mission_directory(None).map_err(|_| Error::Exit(1))
 }
 fn now() -> Result<String> {
     output(Command::new("date").arg("+%s"))
@@ -83,24 +95,38 @@ fn dispatch(flag: &AtomicI32, action: impl FnOnce() -> io::Result<bool>) -> Resu
 }
 /// `--from`, else the name of the calling pane.
 fn author(a: &cli::Args) -> Result<String> {
-    Ok(if a.get("--from").is_empty() {
-        shell(
-            r#"require_trusted_pane
- require_tmux
- FROM_PANE=''
- from="$(pane_name "$(self_pane)")"
- [ -n "$from" ] || die 'this pane has no name; pass --from ME'
- printf '%s' "$from""#,
-            &[],
-        )?
-    } else {
-        a.get("--from").into()
+    if !a.get("--from").is_empty() {
+        return Ok(a.get("--from").into());
+    }
+    calling_pane().map_err(|e| match e {
+        panes::Error::Die(s) => Error::Message(s),
+        panes::Error::Fail => Error::Exit(1),
     })
+}
+/// `require_trusted_pane; require_tmux; pane_name "$(self_pane)"`.
+fn calling_pane() -> panes::Result<String> {
+    let host = crate::adapters::Native("tmux-agents-mission");
+    let env = Env::from_env("tmux-agents-mission", "");
+    // Without TMUX the pane is never trusted, so bash stops at the first
+    // check before running tmux; the placeholder server is never called.
+    let tmux = Tmux::from_env().or_else(|_| Tmux::named("default"));
+    let tmux = tmux.map_err(|_| panes::Error::Fail)?;
+    let mut p = Panes::new(&tmux, host, env);
+    p.require_trusted_pane("")?;
+    tmux.require_tmux().map_err(panes::Error::Die)?;
+    let pane = p.self_pane("")?;
+    let from = p.pane_name(&pane);
+    if from.is_empty() {
+        return Err(panes::Error::Die(
+            "this pane has no name; pass --from ME".into(),
+        ));
+    }
+    Ok(from)
 }
 fn task(words: &[String]) -> Result<()> {
     let a = tasks::parse(words)?;
-    let directory = shell("mission_directory", &[])?;
-    let dir = Path::new(&directory);
+    let directory = directory()?;
+    let dir = directory.as_path();
     if a.command == "list" {
         let rows = store::read_tasks(&store::existing(dir, a.args[0])?)?;
         let listing = tasks::list(
@@ -176,8 +202,8 @@ fn execute(words: &[String]) -> Result<()> {
     let mut a = cli::parse(words, store::worktree, dispatch::branch)?;
     let text = dispatch::text(&a)?;
     let author = author(&a)?;
-    let directory = shell("mission_directory", &[])?;
-    let dir = Path::new(&directory);
+    let directory = directory()?;
+    let dir = directory.as_path();
     if a.command == "list" {
         io::stdout().write_all(&store::listing(dir, a.has("--all"), a.has("--tsv"))?)?;
         return Ok(());
@@ -262,7 +288,7 @@ pub fn run(args: &[OsString]) -> Outcome {
             2
         }
         Err(Error::Invalid(k, v)) => {
-            let quoted = shell(r#"printf "%q" "$1""#, &[&v]).unwrap_or(v);
+            let quoted = String::from_utf8_lossy(&shell_quote(v.as_bytes())).into_owned();
             eprintln!("tmux-agents-mission: {k} must not contain tab, LF or CR (got {quoted})");
             1
         }

@@ -263,6 +263,49 @@ impl Host for Native {
     }
 }
 
+/// `ensure_agent_id PANE "" [wrapper]`: the pane's agent ID, `None`
+/// where bash returns 1. A lock failure prints its error.
+pub fn ensure_agent_id(tmux: &Tmux, pane: &str, wrapper: bool) -> Option<String> {
+    let dir = sessions_dir();
+    match identity::ensure_agent_id(&mut Real(tmux), &dir, pane.as_bytes(), "", wrapper) {
+        Ok(id) => id,
+        Err(e) => {
+            eprintln!("{e}");
+            None
+        }
+    }
+}
+
+/// `command -v python3` succeeds.
+pub fn python3_on_path() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|dir| {
+        let file = dir.join("python3").into_os_string();
+        let Ok(c) = std::ffi::CString::new(file.as_bytes()) else {
+            return false;
+        };
+        // SAFETY: c is a valid NUL-terminated path for the duration of the call.
+        unsafe { libc::access(c.as_ptr(), libc::X_OK) == 0 }
+    })
+}
+
+/// Plain `tmux` for `ta_store::identity`, as bash runs it: `TMUX`, when
+/// set, picks the server, else the default server.
+pub struct Plain;
+
+impl identity::Tmux for Plain {
+    fn run(&mut self, args: &[&[u8]], quiet: bool) -> io::Result<(bool, Vec<u8>)> {
+        let err = match quiet {
+            true => Stdio::null(),
+            false => Stdio::inherit(),
+        };
+        let mut cmd = Command::new("tmux");
+        cmd.args(args.iter().map(|a| OsStr::from_bytes(a)));
+        let out = cmd.stdin(Stdio::null()).stderr(err).output()?;
+        Ok((out.status.success(), out.stdout))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

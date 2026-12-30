@@ -8,6 +8,7 @@ use std::{
 };
 use ta_core::json::{dumps, Style, Value};
 use ta_tmux::{
+    cmd::Tmux,
     options,
     panes::{Error, Result},
 };
@@ -94,9 +95,10 @@ pub fn run(args: &[OsString]) -> Outcome {
     if matches!(
         mode,
         "attach" | "run" | "list" | "mcp" | "board" | "--status"
-    ) && HOST.call("require_python3", &[]).is_err()
-    {
-        return Some(ExitCode::FAILURE);
+    ) {
+        if let Err(e) = require_python3() {
+            return HOST.finish(Err(e));
+        }
     }
     match mode {
         "attach" | "run" | "list" | "mcp" | "resume" | "status" | "role" | "ci" | "open"
@@ -118,13 +120,12 @@ pub fn run(args: &[OsString]) -> Outcome {
         }
         "--codex-pins" | "--shell-binding" | "--chip" | "--chip-layout" | "--chip-daemon"
         | "--sweep-closed" => {
-            let guard = if mode == "--chip" {
-                "require_python3; require_tmux"
-            } else {
-                "require_tmux"
+            let guard = match mode {
+                "--chip" => require_python3().and_then(|_| require_tmux()),
+                _ => require_tmux(),
             };
-            HOST.finish(HOST.call(guard, &[]).and_then(|_| match mode {
-                "--codex-pins" => pins(arg),
+            HOST.finish(guard.and_then(|_| match mode {
+                "--codex-pins" => bindings::pins(arg),
                 "--shell-binding" => bindings::install(),
                 "--chip-layout" => bindings::layout(matches!(arg, "" | "on")),
                 "--chip-daemon" => bindings::daemon(),
@@ -136,8 +137,8 @@ pub fn run(args: &[OsString]) -> Outcome {
     }
 }
 fn sweep() -> Result<()> {
-    let dir = HOST.call("sessions_dir", &[])?;
-    let dir = Path::new(&dir);
+    let dir = crate::adapters::sessions_dir();
+    let dir = dir.as_path();
     if !dir.is_dir() {
         return Ok(());
     }
@@ -156,42 +157,24 @@ fn sweep() -> Result<()> {
         Error::Fail
     })
 }
-fn pins(kind: &str) -> Result<()> {
-    let pane = env::var("TMUX_PANE").unwrap_or_default();
-    if !ta_core::state::valid_pane(pane.as_bytes()) {
-        return Err(Error::Fail);
-    }
-    let id = HOST.call(r#"ensure_agent_id "$1" "" wrapper"#, &[&pane])?;
-    let homes = options::codex_homes(None, &mut options::settings(None));
-    for (key, v) in [
-        ("TMUX", env::var("TMUX").unwrap_or_default()),
-        ("TMUX_PANE", pane),
-        ("TMUX_AGENTS_ID", id.clone()),
-        (
-            "TMUX_AGENTS_CODEX_HOMES",
-            homes.to_string_lossy().into_owned(),
-        ),
-        (
-            "TMUX_AGENTS_KIND",
-            if kind.is_empty() { "codex" } else { kind }.into(),
-        ),
-    ] {
-        println!(
-            "-c\nshell_environment_policy.set.{key}={}",
-            dumps(&Value::String(v), Style::Default)
-        );
-    }
-    if HOST
-        .command(r#"codex_mcp_pins "$1""#)
-        .arg(id)
-        .status()
-        .is_ok_and(|s| s.success())
-    {
-        Ok(())
-    } else {
-        Err(Error::Fail)
+/// `require_python3`.
+pub(super) fn require_python3() -> Result<()> {
+    match crate::adapters::python3_on_path() {
+        true => Ok(()),
+        false => Err(Error::Die(
+            "Python 3.9+ is required (python3 not found on PATH)".into(),
+        )),
     }
 }
+/// `require_tmux`. Without TMUX bash may still reach the default server,
+/// which only plain `tmux` finds, so that case stays with lib.sh.
+pub(super) fn require_tmux() -> Result<()> {
+    match Tmux::from_env() {
+        Ok(tmux) => tmux.require_tmux().map_err(Error::Die),
+        Err(_) => HOST.call("require_tmux", &[]).map(drop),
+    }
+}
+
 fn prefix() -> Result<()> {
     let at = get("@tmux_agents_prefix_at")?;
     quiet(&["set-option", "-gu", "@tmux_agents_prefix_at"]);

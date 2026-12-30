@@ -238,11 +238,7 @@ impl Setup<'_> {
             q(&view)
         );
         tmux(&["run-shell", "-b", &popup])?;
-        let refresh = format!(
-            "/bin/bash -c {} _ {}",
-            q(r#". "$1"; refresh_labels"#),
-            script("lib.sh")
-        );
+        let refresh = format!("{} --refresh", script("tmux-peers"));
         tmux(&["run-shell", "-b", &refresh]).map(drop)
     }
     fn create(&mut self, p: &Panes<Adapter>, raw: Option<Vec<u8>>) -> Result<()> {
@@ -255,7 +251,8 @@ impl Setup<'_> {
         let exec = if let Some(raw) = raw {
             self.record.create(&raw).map_err(fail)?;
             if !self.owner.is_empty() {
-                parent = HOST.call(r#"ensure_agent_id "$1""#, &[&self.owner])?;
+                parent = crate::adapters::ensure_agent_id(p.tmux, &self.owner, false)
+                    .ok_or(Error::Fail)?;
                 label = p.pane_name(&self.owner);
             }
             format!(

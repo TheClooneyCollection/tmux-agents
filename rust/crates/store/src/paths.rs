@@ -119,11 +119,31 @@ fn rev_parse(dir: &Path, flag: &str) -> Option<PathBuf> {
     Some(OsString::from_vec(path).into())
 }
 
+/// `mission_root`: `cd "$common/.." && pwd -P`. Bash's `cd` is logical,
+/// so `..` drops the previous component before symlinks resolve.
 pub fn mission_root(project: &Path) -> io::Result<PathBuf> {
     match rev_parse(project, "--git-common-dir") {
-        Some(common) => project.join(common).join("..").canonicalize(),
+        Some(common) => logical(&project.join(common).join("..")).canonicalize(),
         None => Ok(project.to_owned()),
     }
+}
+
+/// The path with `.` and `NAME/..` removed as text, as `cd -L` does.
+fn logical(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir
+                if matches!(out.components().next_back(), Some(Component::Normal(_))) =>
+            {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 pub fn identity_lock() -> PathBuf {
