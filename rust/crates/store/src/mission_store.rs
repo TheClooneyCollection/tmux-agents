@@ -282,6 +282,7 @@ mod tests {
     impl Fixture {
         fn new(name: &str) -> Self {
             let root = env::temp_dir().join(format!("ta-mission-{}-{name}", std::process::id()));
+            let _ = fs::remove_dir_all(&root); // a killed run's leftover under a reused pid
             fs::create_dir(&root).unwrap();
             fs::write(root.join("M1.mission"), INITIAL).unwrap();
             Self(root)

@@ -89,6 +89,7 @@ mod tests {
     #[test]
     fn publish_or_keep_old() {
         let dir = std::env::temp_dir().join(format!("ta-replace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir); // a killed run's leftover under a reused pid
         fs::create_dir(&dir).unwrap();
         let path = dir.join("record");
         replace(&path, b"old", None, Some(0o640)).unwrap();

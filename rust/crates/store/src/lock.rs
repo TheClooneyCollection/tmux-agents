@@ -173,6 +173,7 @@ sys.stdin.read()"#,
     #[test]
     fn python_interop() {
         let path = std::env::temp_dir().join(format!("ta-flock-{}", std::process::id()));
+        let _ = fs::remove_file(&path); // a killed run's leftover under a reused pid
         let mut child = python_holder(&path);
         assert_eq!(
             locked(&path, false).unwrap_err().kind(),
@@ -215,6 +216,7 @@ sys.stdin.read()"#,
     #[test]
     fn directory_retries() {
         let dir = std::env::temp_dir().join(format!("ta-mission-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir); // a killed run's leftover under a reused pid
         let guard = writer(&dir).unwrap();
         let mut elapsed = Duration::ZERO;
         let err = retry_directory(&dir.join(".lock"), true, |d| elapsed += d).unwrap_err();
