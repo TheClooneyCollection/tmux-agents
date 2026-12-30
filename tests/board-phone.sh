@@ -3,19 +3,33 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 - <<'PY'
-import html, runpy, shutil, subprocess, sys, tempfile
+import html, os, select, shutil, subprocess, sys, tempfile
 from pathlib import Path
 chrome = shutil.which('google-chrome') or shutil.which('chromium') or '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 if not Path(chrome).is_file():
     print('SKIP: board phone test requires Chrome or Chromium')
     sys.exit()
-sys.path.insert(0, 'bin')
-import os
-# The Rust leg checks the page the Rust binary embeds, not the Python copy.
-if os.environ.get('TMUX_AGENTS_IMPL') == 'rust':
-    page = Path('rust/crates/cli/assets/board.html').read_text()
-else:
-    page = runpy.run_path('bin/tmux-agents-board-serve.py')['PAGE']
+from urllib.request import urlopen
+# Fetch the page the board server really serves, so the Rust leg checks the
+# Rust binary's page. Stubbed tmux and state keep it off the user's server.
+cli = str(Path('bin/tmux-agents').resolve())
+with tempfile.TemporaryDirectory() as tmp:
+    stub = Path(tmp)/'bin'; stub.mkdir()
+    (stub/'tmux').write_text('#!/bin/sh\nexit 1\n'); (stub/'tmux').chmod(0o755)
+    env = dict(os.environ, PATH=str(stub)+os.pathsep+os.environ['PATH'], XDG_STATE_HOME=tmp+'/state')
+    env.pop('TMUX', None); env.pop('TMUX_PANE', None)
+    server = subprocess.Popen([cli,'board','--serve','0'],cwd=tmp,env=env,stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    try:
+        assert select.select([server.stdout],[],[],10)[0], 'board server did not announce readiness'
+        address = server.stdout.readline().strip()
+        assert address.startswith('Mission board: http://127.0.0.1:'), (address, server.poll())
+        with urlopen(address.split(' ',2)[2]+'/',timeout=10) as response:
+            page = response.read().decode()
+    finally:
+        server.terminate()
+        try: server.wait(timeout=5)
+        except subprocess.TimeoutExpired: server.kill(); server.wait()
 checks = """
 const agent=(name,status,children=[])=>({name,status,children,kind:'stub',model:'test',activity:'-',board_mission:''});
 const solo={project:'Alpha',missions:[],agents:[{...agent('alpha-main','needs you'),role:'main'},
