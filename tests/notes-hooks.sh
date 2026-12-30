@@ -23,8 +23,7 @@ tmux set -p -t %0 @agent main
 tmux set -p -t %1 @agent helper
 tmux set -p -t %0 @peers %1
 tmux set -p -t %1 @peers %0
-. "$B/lib.sh"
-. "$B/notes-lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids
 id="$(pane_agent_id %0)" helper_id="$(pane_agent_id %1)"
 record_set "$id" kind claude

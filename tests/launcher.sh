@@ -50,7 +50,7 @@ cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 tmux set -g default-shell /bin/sh
 tmux set -g @tmux_agents_name_format prefixed
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 fail=0
 check() { local label="$1"; shift; if "$@"; then echo "ok    $label"; else echo "FAIL  $label"; fail=1; fi; }
 wait_file() { local i; for ((i=0;i<100;i++)); do [ ! -s "$1" ] || return 0; sleep .05; done; return 1; }
@@ -457,7 +457,7 @@ tmux set -gu @tmux_agents_chain_worker
 tmux set-environment -gu TMUX_AGENTS_CHAIN_WORKER
 tmux set-environment -g TMUX_AGENTS_CODEX_HOMES "$TMUX_AGENTS_CODEX_HOMES"
 # A failed encoder must never produce an unpinned launch.
-if (here="$B"; python3() { return 1; }; build_agent_command codex start) 2>"$tmp/encoder-error"; then
+if (here="$B"; TMUX_PANE=$'%\377' build_agent_command codex start) 2>"$tmp/encoder-error"; then
   check 'failed encoder stops launch' false
 fi
 check 'failed encoder reports cause' grep -Fq 'cannot encode Codex environment' "$tmp/encoder-error"

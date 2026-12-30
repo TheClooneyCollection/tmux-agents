@@ -18,7 +18,7 @@ socket="$(tmux -L "$sock" display -p '#{socket_path}')"
 case "$socket" in ''|*/default) echo 'unsafe socket'; exit 1 ;; esac
 export TMUX="$socket,1,0" TMUX_PANE=%0
 tmux set -g default-shell /bin/sh
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 for n in 1 2 3 4 5 6; do tmux new-window -d cat; done
 for n in 0 1 2 3 4 5 6; do
   tmux set -p -t "%$n" @agent "agent$n"

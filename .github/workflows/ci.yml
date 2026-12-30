@@ -53,8 +53,8 @@ jobs:
       - run: python3 ci/docs.py
       - run: python3 ci/site.py
   suites:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.heavy == 'true' }}
+    needs: [changes, rust]
+    if: ${{ success() && needs.changes.outputs.heavy == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -68,6 +68,12 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: '22'
+      # Both legs use the internal fixture driver to seed test state.
+      - uses: actions/download-artifact@v7
+        with:
+          name: tmux-agents-rs-${{ matrix.os }}
+          path: rust/target/release
+      - run: chmod +x rust/target/release/tmux-agents-rs
       - env:
           TMUX_AGENTS_RUST: none
           SHARD: ${{ matrix.shard }}/4

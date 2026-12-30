@@ -53,7 +53,7 @@ done
 [ -n "$client" ] || { echo 'FAIL no test client'; exit 1; }
 export TMUX_AGENTS_LIST_CLIENT="$client" TMUX_PANE="$other"
 list() { FZF_PROMPT="$1" "$B/tmux-agents" --list | tr '\0' '\n' >"$2"; }
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/queue"
 list 'agents · this window> ' "$tmp/local"
 for p in "$split" "$hidden" "$grand"; do check "local includes descendant $p" has "$tmp/local" "$p"; done

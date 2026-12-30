@@ -21,7 +21,7 @@ tmux split-window -d -h -t %0 -c "$state/project" 'exec cat'
 tmux set -p -t %0 @agent caller
 tmux set -p -t %1 @agent codex-project-original
 tmux set -p -t %1 @parent %0
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 records="$(sessions_dir)"
 mkdir -p "$records" "$state/queue"
 printf 'kind=claude\nid=caller-conversation\n' > "$records/caller"

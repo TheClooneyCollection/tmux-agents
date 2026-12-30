@@ -43,7 +43,7 @@ tmux set-option -g default-shell /bin/sh
 # be called blog.example.io-1 is gone.
 tmux new-window -d -t work:1 -n blog.example.io "exec /bin/sh '$state_dir/bin/codex'"
 tmux set -p -t %0 @agent me; tmux set -p -t %1 @agent claude-blog.example.io-1
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$state_dir/empty-queue"
 TMUX_PANE=%0 "$B/tmux-connect" --from me claude-blog.example.io-1 >/dev/null
 
@@ -120,7 +120,7 @@ mkdir -p "$state_dir/prefixed-project"
 observer="$(tmux split-window -d -h -t %0 -c "$state_dir/prefixed-project" -P -F '#{pane_id}' "exec /bin/sh '$state_dir/bin/codex'")"
 tmux set -p -t "$observer" @agent codex-prefixed-project-review
 check "prefixed stub is ready" ok wait_for ready "$observer"
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 me_id="$(ensure_agent_id %0)"
 peer_id="$(ensure_agent_id %1)"
 child_id="$(new_agent_id)"

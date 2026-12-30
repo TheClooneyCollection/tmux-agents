@@ -33,7 +33,7 @@ export TMUX="$socket_path,1,0" TMUX_PANE=%0
 tmux set-option -g default-shell /bin/sh
 tmux set-environment -g SPAWN_ARGS_LOG "$SPAWN_ARGS_LOG"
 tmux set-option -p -t %0 @agent main
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids
 
 fail=0 count=0

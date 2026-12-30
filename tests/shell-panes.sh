@@ -41,7 +41,7 @@ tmux set-environment -g SHELL_TEST_TMUX "$real_tmux"
 tmux set-environment -g SHELL_TEST_POPUP "$tmp/popup"
 chmod +x "$tmp/bin/tmux"
 export PATH="$tmp/bin:$PATH"
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 fail=0
 check() { if "$@"; then printf 'ok %s\n' "$*"; else printf 'FAIL %s\n' "$*"; fail=1; fi; }
 # Observe a command executed by the interactive shell before checking cwd or

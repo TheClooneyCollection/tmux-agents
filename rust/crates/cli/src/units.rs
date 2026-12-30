@@ -70,6 +70,7 @@ units! {
     "agents" => agents, Script("tmux-agents");
     "list-build" => list_build, Internal;
     "term-replay" => term_replay, Internal;
+    "fixture" => fixture, Internal;
 }
 
 /// One installed command name: the unit it runs and the arguments its

@@ -33,8 +33,7 @@ for ((attempt=0; attempt<100; attempt++)); do
   sleep .02
 done
 [ "$ready" = 1 ] || fail 'stub not ready'
-. "$B/lib.sh"
-. "$B/notes-lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty"
 receiver="$(pane_agent_id %1)"
 NOTES_REAL_TMUX="$(command -v tmux)"

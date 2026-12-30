@@ -137,9 +137,11 @@ ln -s ../.local/share/tmux-agents/bin/tmux-agents "$internal_home/legacy/tmux-ag
 ln -s ../.local/share/tmux-agents/bin/lib.sh "$internal_home/legacy/lib.sh"
 "$internal_home/legacy/tmux-agents" rust status >"$tmp/legacy-output"
 check 'legacy links find checkout shim' contains "$tmp/legacy-output" 'configured:'
-# The child shell expands its positional argument.
-# shellcheck disable=SC2016
-check 'legacy library finds checkout shim' /bin/bash -c '. "$1" && declare -F agents_module >/dev/null' bash "$internal_home/legacy/lib.sh"
+# Run the legacy symlink as a script and check the shim in that shell.
+cat >"$tmp/check-shim" <<'CHECK'
+trap 'declare -F agents_module >/dev/null || exit 1' EXIT
+CHECK
+check 'legacy library finds checkout shim' env BASH_ENV="$tmp/check-shim" /bin/bash "$internal_home/legacy/lib.sh"
 mv "$checkout/bin/impl.sh" "$tmp/saved-shim"
 "$internal_home/legacy/tmux-agents" --help >"$tmp/legacy-output" 2>"$tmp/legacy-errors"
 check 'missing shim keeps bash help' contains "$tmp/legacy-output" 'usage: tmux-agents'
@@ -258,7 +260,7 @@ check 'no network and no cargo still installs' test -L "$tmp/fetch-none/.local/b
 check 'no cargo gives a clear message' contains "$tmp/fetch-output" 'tmux-agents-rs is not installed. Install Rust (https://rustup.rs) and rerun,'
 check 'no cargo leaves no Rust link' test ! -e "$tmp/fetch-none/.local/bin/tmux-agents-rs"
 # Direct calls must not print, must keep settings cache, and work without tmux.
-. "$here/bin/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 result=''
 resolve_codex_homes result >"$tmp/helper-output"
 check 'unavailable tmux yields empty mapping' test -z "$result"

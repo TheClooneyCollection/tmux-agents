@@ -51,7 +51,7 @@ unexpected_failure() {
 }
 trap 'unexpected_failure "$?" "$LINENO" "$BASH_COMMAND"' ERR
 tmux set -g default-shell /bin/sh
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 set_name %0 main
 tmux set -g @tmux_agents_chip_fps 1
 # Install the shipped hook verbatim, without starting the configuration's UI.

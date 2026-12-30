@@ -31,7 +31,7 @@ receiver="$(tmux new-window -d -t work -c "$tmp" -P -F '#{pane_id}' cat)"; agent
 unnamed="$(tmux new-window -d -t work -c "$tmp" -P -F '#{pane_id}' cat)"
 need="$(tmux new-session -d -s agents-remote -c "$tmp" -P -F '#{pane_id}' cat)"; agent "$need" needs %0
 perm="$(tmux new-window -d -t agents-remote -c "$tmp" -P -F '#{pane_id}' cat)"; agent "$perm" permission %0
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/queue"
 now="$(date +%s)"
 tmux set -p -t "$receiver" @msg_waiting_since "$((now-300))"

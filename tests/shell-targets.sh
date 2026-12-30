@@ -40,7 +40,7 @@ tmux set -p -t "$shell" @agent codex-shell
 tmux set -p -t "$shell" @shell 1
 tmux set -p -t "$shell" @parent %0
 tmux set -p -t "$other" @agent codex-peer
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty-queue"
 fail=0
 check() { local label="$1"; shift; if "$@"; then echo "ok    $label"; else echo "FAIL  $label"; fail=1; fi; }
@@ -91,6 +91,7 @@ check 'peers excludes shell' test "$(grep -c codex-shell "$tmp/peers" || true)" 
 check 'peers retains agent' grep -q codex-peer "$tmp/peers"
 check 'shell peers output is plain name' test "$("$B/tmux-peers" --from codex-shell)" = codex-shell
 "$B/tmux-peers" --refresh
+BORDER_FORMAT="$(_fixture fixture pane border-format)"
 border="$(tmux display-message -p -t "$shell" "$BORDER_FORMAT")"
 check 'shell border contains name' test "$(printf '%s' "$border" | grep -c codex-shell)" = 1
 check 'shell border has no peer arrow' test "$(printf '%s' "$border" | grep -c ⇄ || true)" = 0

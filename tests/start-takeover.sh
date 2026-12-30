@@ -34,7 +34,7 @@ Q="/tmp/tmux-agents-$(id -u)/queue/$sock"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 tmux set -g default-shell /bin/sh
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 fail=0
 check() { local label="$1"; shift; if "$@"; then echo "ok    $label"; else echo "FAIL  $label"; fail=1; fi; }
 info() { tmux display -p -t "$1" "#{@$2}"; }

@@ -87,7 +87,7 @@ check_scrolled() {
 
 # main (%0, depth 0) and secondary (%1, its depth-1 sub agent), connected.
 tmux set -p -t %0 @agent main
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty-queue"
 CLAUDECODE=1 TMUX_AGENTS_ID="$(pane_agent_id %0)" TMUX_PANE=%0 "$B/tmux-spawn" --exact --name secondary "assist" </dev/null >/dev/null
 coord="$(pane_of secondary)"

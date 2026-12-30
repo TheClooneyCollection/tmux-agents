@@ -8,7 +8,6 @@
 0 disconnect.sh
 0 dismiss.sh
 0 lifecycle-ids.sh
-0 message-file-shared.sh
 0 missing-role.sh
 0 mission.sh
 0 needs-you.sh

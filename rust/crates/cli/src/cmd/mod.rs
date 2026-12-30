@@ -14,6 +14,7 @@ pub mod connect;
 pub mod core;
 pub mod disconnect;
 pub mod dismiss;
+pub mod fixture;
 pub mod list;
 pub mod list_build;
 pub mod main_sequence;

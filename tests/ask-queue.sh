@@ -27,7 +27,7 @@ tmux set -p -t %0 @agent sender
 tmux set -p -t %1 @agent receiver
 tmux set -p -t %0 @peers %1
 tmux set -p -t %1 @peers %0
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$state_dir/empty-queue"
 receiver_id="$(pane_agent_id %1)"
 (tmux() { echo 'missing pane' >&2; return 1; }; agent_get %1 @agent_id || true) 2>"$state_dir/identity-error"

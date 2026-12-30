@@ -154,8 +154,7 @@ grep -q 'literal owner log' "$tmp/out"
 run --from "$caller" "$peer" > "$tmp/out"
 grep -Fq "peer: $peer" "$tmp/out"
 # A live chain reports frozen future rows separately from historical launches.
-. "$here/bin/lib.sh"
-. "$here/bin/tmux-agents-chain-profile.sh"
+. "$here/tests/helpers/fixtures.sh"
 tmux set -p -t %0 @role main
 record_set a000000000001 pane %0
 record_set a000000000002 pane %1

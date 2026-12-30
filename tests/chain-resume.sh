@@ -95,8 +95,8 @@ PYCOMMAND
 }
 # Input recognition also runs under C locale: UTF-8 and SGR are explicit.
 (
-  # shellcheck source=bin/lib.sh
-  . "$B/lib.sh"
+  # shellcheck source=tests/helpers/fixtures.sh
+  . "$here/tests/helpers/fixtures.sh"
   pane_agent_id() { printf '%s\n' identity; }
   tmux() {
     case "$1" in
@@ -144,7 +144,7 @@ PYCOMMAND
 echo 'PASS prompt input guards dim spans, extended colors, identity, cursor and exact commands'
 # Drive the real delivery helper with a three-poll budget and a gated stub.
 (
-  . "$B/lib.sh"
+  . "$here/tests/helpers/fixtures.sh"
   sed 's/attempt<600/attempt<3/' "$B/tmux-agents-chain-resume.sh" > "$tmp/short-resume.sh"
   # shellcheck source=bin/tmux-agents-chain-resume.sh
   . "$tmp/short-resume.sh"

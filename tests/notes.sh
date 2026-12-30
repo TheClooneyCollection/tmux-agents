@@ -30,8 +30,7 @@ tmux set -p -t %1 @agent receiver
 tmux set -p -t %2 @agent outsider
 tmux set -p -t %0 @peers %1
 tmux set -p -t %1 @peers %0
-. "$B/lib.sh"
-. "$B/notes-lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 for p in %1 %2; do

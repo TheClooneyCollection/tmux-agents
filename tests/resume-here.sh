@@ -26,7 +26,7 @@ cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 . "$here/tests/helpers/cleanup.sh"
 trap cleanup EXIT
 tmux set-option -g default-shell /bin/sh
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 tmux set-option -p -t %0 @agent main
 tmux set-option -p -t %0 @tracked 1
 parent_id="$(ensure_agent_id %0)"

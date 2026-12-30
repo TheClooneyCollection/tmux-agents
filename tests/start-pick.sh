@@ -69,7 +69,7 @@ pty 'read -r line' 0.2 && rc=0 || rc=$?
 check 'pty times out a blocked child' test "$rc" = 124
 rm -f "$tmp/pty.timeout"
 # shellcheck disable=SC2016
-fn='. "$1/bin/lib.sh"; . "$1/bin/tmux-agents-chain-profile.sh"; chain_profile_pick ${PICK_FORCE:-} || exit 7; printf "PICK=[%s]\n" "$chain_pick_name"'
+fn='. "$1/tests/helpers/fixtures.sh"; chain_profile_pick ${PICK_FORCE:-} || exit 7; printf "PICK=[%s]\n" "$chain_pick_name"'
 "$here/bin/tmux-agents-chain-profile" default set beta >/dev/null
 out="$(pty "set -- '$here'; $fn" 2>&1)"
 check 'saved default skips picker' sh -c "[ ! -e '$tmp/fzf.called' ] && printf '%s' '$out' | grep -q 'PICK=\[\]'"

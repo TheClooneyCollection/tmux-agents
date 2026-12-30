@@ -26,8 +26,8 @@ tmux set -p -t "$pane" @agent codex-garden-worker
 tmux set -p -t "$pane" @parent %0
 tmux set -p -t "$pane" @tracked 1; tmux set -p -t "$pane" @state needs_you
 tmux set -p -t "$pane" @activity activity-secret
-# shellcheck source=bin/lib.sh
-. "$here/bin/lib.sh"
+# shellcheck source=tests/helpers/fixtures.sh
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/queue"
 # Capture exactly the production picker arguments without starting a live UI.
 mkdir "$tmp/shim"

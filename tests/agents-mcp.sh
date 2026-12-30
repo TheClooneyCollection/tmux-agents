@@ -28,7 +28,7 @@ tmux set -g default-shell /bin/sh
 tmux new-window -d cat
 tmux set -p -t %0 @agent_id a000000000001
 tmux set -p -t %1 @agent_id a000000000002
-. "$here/bin/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 agent_set %0 @agent main @peers %1
 agent_set %1 @agent child @peers %0
 export TMUX_ASK_ENTER_DELAY=0 TMUX_ASK_IDLE_SECS=0

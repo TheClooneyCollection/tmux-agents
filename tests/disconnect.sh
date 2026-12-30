@@ -29,7 +29,7 @@ tmux respawn-pane -k -t %0 "$tmp/stubs/claude"
 tmux new-window -d "$tmp/stubs/codex"
 tmux new-window -d "$tmp/stubs/claude"
 tmux new-window -d "$tmp/stubs/codex"
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty-queue"
 check() { "$@" || { echo "FAIL: $*"; exit 1; }; echo "ok: $*"; }
 captured() { local content; content="$(tmux capture-pane -p -J -S -300 -t "$1")"; case "$content" in *"$2"*) return 0 ;; *) return 1 ;; esac; }

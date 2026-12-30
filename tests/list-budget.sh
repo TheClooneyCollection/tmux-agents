@@ -48,7 +48,7 @@ for ((i=1; i<=2*panes; i++)); do
   parent=main; [ "$i" -le "$panes" ] || parent="closed-$((i-panes))"
   printf 'kind=codex\nid=bench-%s\ndir=%s\nparent=%s\nclosed=%s\n' "$i" "$dir" "$parent" "$((now-i))" >"$records/closed-$i"
 done
-. "$here/bin/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/queue"
 # A control client establishes a real --client window, without a user server.
 mkfifo "$tmp/input"

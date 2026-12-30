@@ -73,7 +73,7 @@ export TMUX="$S,1,0" TMUX_PANE=%0
 tmux set -g default-shell /bin/sh
 tmux set -g @tmux_agents_chip_fps 1
 tmux set -p -t %0 @agent main
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty-queue"
 fail=0 count=0
 check() { local label="$1"; shift; count=$((count + 1)); if "$@"; then echo "ok    $label"; else echo "FAIL  $label"; fail=1; fi; }

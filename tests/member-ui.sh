@@ -121,7 +121,7 @@ tmux set -p -t "$member" @tracked 1; tmux set -p -t "$member" @state running
 tmux kill-pane -t "$helper"
 chip
 check 'member alone does not keep chip visible' test ! -s "$tmp/chip"
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/queue"
 records="$XDG_STATE_HOME/tmux-agents/${S##*/}/sessions"
 mkdir -p "$records"

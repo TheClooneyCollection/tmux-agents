@@ -73,7 +73,7 @@ STUB
 chmod +x "$tmp/bin/ps" "$tmp/bin/uname" "$tmp/bin/cat"
 export PATH="$tmp/bin:$PATH"
 root="$(tmux display-message -p -t %0 '#{pane_pid}')"
-. "$here/bin/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 sid=12345678-1234-1234-1234-123456789abc
 # A shell -> fish -> Claude process yields the actual kind, UUID and model.
 cat > "$tmp/tree" <<TREE

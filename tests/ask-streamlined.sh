@@ -41,7 +41,7 @@ tmux set -p -t %2 @agent other
 tmux set -p -t %0 @peers '%1 %2'
 tmux set -p -t %1 @peers '%0 %2'
 tmux set -p -t %2 @peers '%0 %1'
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty"
 ask() { "$B/tmux-ask" --from sender "$@"; }
 reply() { "$B/tmux-ask" --from receiver --reply "$@"; }
@@ -93,19 +93,19 @@ finally:
 # Test contention on our own file, never the user's shared identity lock.
 lock_path = tmp + "/test.identity.lock"
 holder = subprocess.Popen(["/bin/bash", "-c",
-    '. "$1/lib.sh"; exec 9>>"$2"; identity_lock_fd "$2" exclusive 9; printf "ready\n"; read -r release',
+    '. "$1/../tests/helpers/fixtures.sh"; exec 9>>"$2"; identity_lock_fd "$2" exclusive 9; printf "ready\n"; read -r release',
     "holder", bin_dir, lock_path], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 try:
     assert holder.stdout.readline() == b"ready\n"
     result = run(["/bin/bash", "-c",
-        '. "$1/lib.sh"; exec 9>>"$2"; identity_lock_fd "$2" shared 9',
+        '. "$1/../tests/helpers/fixtures.sh"; exec 9>>"$2"; identity_lock_fd "$2" shared 9',
         "contender", bin_dir, lock_path], input=b"")
     assert result.returncode != 0 and b"lock timeout" in result.stderr, result
     assert lock_path.encode() in result.stderr, result
 finally:
     holder.communicate(b"release\n", timeout=5)
 result = run(["/bin/bash", "-c",
-    '. "$1/lib.sh"; exec 9>>"$2"; identity_lock_fd "$2" shared 9',
+    '. "$1/../tests/helpers/fixtures.sh"; exec 9>>"$2"; identity_lock_fd "$2" shared 9',
     "after-release", bin_dir, lock_path], input=b"")
 assert result.returncode == 0, result
 PYTEST

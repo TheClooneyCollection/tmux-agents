@@ -25,7 +25,7 @@ case "$S" in ''|*/default) echo 'ABORT: unsafe socket'; exit 1 ;; esac
 export TMUX="$S,1,0" TMUX_PANE=%0
 tmux set -g default-shell /bin/sh
 tmux set -p -t %0 @agent main
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/queue"
 fail=0
 check() { local label="$1"; shift; if "$@"; then echo "ok    $label"; else echo "FAIL  $label"; fail=1; fi; }
@@ -225,7 +225,7 @@ cat >"$tmp/bin/claude" <<'STUB'
 #!/bin/bash
 set -eu
 # shellcheck disable=SC1091
-. "$WORK_RACE_BIN/lib.sh"
+. "$WORK_RACE_BIN/../tests/helpers/fixtures.sh"
 # These transitions simulate a resumed agent's immediate incoming work; the
 # following real report is deliberately before parent adoption/restore.
 agent_set_state "$TMUX_PANE" working 4000

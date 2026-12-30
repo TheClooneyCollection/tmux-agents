@@ -5,14 +5,14 @@
 mod agent;
 mod chain;
 mod claim;
-mod host;
+pub(in crate::cmd) mod host;
 mod inner;
 mod outside;
 mod pick;
 mod prepare;
 mod record;
 mod resume;
-mod shell;
+pub(in crate::cmd) mod shell;
 mod window;
 
 use super::plan::{self, Agent};

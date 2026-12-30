@@ -61,7 +61,7 @@ tmux set -p -t "$pinned" @tracked 1; tmux set -p -t "$pinned" @state needs_you
 tmux set -p -t "$pinned" @state_since "$((LAYOUT_NOW-7500))"
 tmux set -p -t "$pinned" @attention_since "$((LAYOUT_NOW-7500))"
 tmux set -p -t "$pinned" @worked 183600
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/queue"
 closed=a000000abcdef
 record_set "$closed" name "claude-$project-closed-tail"

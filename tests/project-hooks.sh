@@ -43,7 +43,7 @@ other="$(tmux display -p -t other '#{session_id}')"
 tmux set-hook -g 'session-window-changed[719]' "run-shell -b 'echo user >> $USER_LOG'"
 tmux set-hook -t main 'session-window-changed[46]' 'run-shell true'
 here="$tmp/bin"
-. "$root/bin/lib.sh"
+. "$root/tests/helpers/fixtures.sh"
 . "$root/bin/tmux-agents-projects.sh"
 projects_session=main projects_read="$tmp/read" projects_write="$tmp/write"
 projects_enable "$owner"

@@ -51,7 +51,7 @@ export TMUX="$S,1,0" TMUX_PANE=%0
 # Avoid personal startup files changing the isolated environment.
 tmux set-option -g default-shell /bin/sh
 tmux set-option -p -t %0 @agent main
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty-queue"
 # Optional diagnostics observe only this suite's socket queue and state tree.
 # Nanosecond timestamps are observation times, with a 20ms sampling interval.

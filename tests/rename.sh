@@ -35,7 +35,7 @@ tmux respawn-pane -k -t %0 "$state_dir/stubs/claude"
 tmux new-window -d "$state_dir/stubs/codex"
 tmux new-window -d "$state_dir/stubs/claude"
 tmux new-window -d "$state_dir/stubs/codex"
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$state_dir/empty-queue"
 check() { "$@" || { echo "FAIL: $*"; exit 1; }; echo "ok: $*"; }
 reject() { if "$@" > "$state_dir/rejected" 2>&1; then echo "unexpected success: $*"; return 1; fi; }

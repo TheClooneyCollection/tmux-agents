@@ -24,7 +24,7 @@ tmux set -g default-shell /bin/sh
 tmux set -p -t %0 @agent main
 other="$(tmux new-window -d -t work -c "$tmp" -P -F '#{pane_id}' cat)"
 tmux set -p -t "$other" @agent duplicate
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 # A cold picker must reach fzf without synchronously running migration.
 records="$(sessions_dir)"; mkdir -p "$records"
 printf 'name=legacy-label\nid=legacy-conversation\nparent=main\ndir=%s\nclosed=%s\n' "$tmp" "$(date +%s)" >"$records/legacy"

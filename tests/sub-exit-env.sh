@@ -42,7 +42,7 @@ export TMUX="$S,1,0"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 tmux set -g default-shell /bin/sh
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 set_name %0 main
 tmux set -g @tmux_agents_codex_homes "profile=$tmp/profile"
 # Preserve a deliberately unusual PATH exactly, including repeated entries.

@@ -124,8 +124,7 @@ contains() { grep -q -- "$1" "$TMUX_MAIN_SEQUENCE_CONFIG"; }
 absent() { ! contains "$1"; }
 "$B/tmux-agents" chain-config set main claude -- --name '{name}' --remote-control '{name}' >/dev/null
 # A named future main does not change the adapter used by standalone start main.
-. "$B/lib.sh"
-. "$B/tmux-agents-chain-profile.sh"
+. "$here/tests/helpers/fixtures.sh"
 . "$B/tmux-agents-projects.sh"
 (
   here="$B"

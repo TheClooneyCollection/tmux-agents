@@ -34,7 +34,7 @@ export TMUX="$socket_path,1,0" TMUX_PANE=%0
 tmux set-option -g default-shell /bin/sh
 tmux set-environment -g SPAWN_ARGS_LOG "$SPAWN_ARGS_LOG"
 tmux set-option -p -t %0 @agent main
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids
 
 fail=0 count=0
@@ -345,7 +345,7 @@ check 'quiet warning does not change main state' test "$(tmux show-option -pqv -
 "$B/tmux-spawn" --from "$limit_interface" --role interface --mission M85-1 --name over-interface </dev/null >"$tmp/spawn" 2>"$tmp/warning"
 check 'over-limit interface starts' wait_ready "$(pane_of claude-project-over-interface)"
 check 'over-limit interface never warns' test ! -s "$tmp/warning"
-check 'warning logs and interfaces do not count as helpers' test "$(python3 -S "$B/tmux_agents_mission.py" usage "$mission_dir/M85-1.log")" = '4 3'
+check 'warning logs and interfaces do not count as helpers' test "$(_fixture mission usage "$mission_dir/M85-1.log")" = '4 3'
 # If parent metadata is absent, use the project main name via existing peers.
 tmux set-option -p -t "$mission_interface" -u @parent
 tmux set-option -p -t %0 @agent project-main

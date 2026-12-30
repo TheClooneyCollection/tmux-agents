@@ -27,7 +27,7 @@ tmux set -p -t %1 @peers %0
 tmux set -p -t %1 @parent %0
 tmux set -p -t %0 @tracked 1
 tmux set -p -t %1 @tracked 1
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids
 migrate_turn_state
 receiver_id="$(pane_agent_id %1)"

@@ -56,7 +56,6 @@ unset CLAUDECODE TMUX_AGENTS_PINNED
 python3 - "$here" "$tmp" <<'PY'
 import concurrent.futures
 import fcntl
-import shutil
 import os
 import pathlib
 import subprocess
@@ -64,7 +63,7 @@ import sys
 
 root, tmp = map(pathlib.Path, sys.argv[1:])
 cli = [str(root / 'bin/tmux-agents'), 'chain-profile']
-store = [sys.executable, '-S', str(root / 'bin/tmux_agents_config.py'), 'profile']
+store = [str(root / 'rust/target/release/tmux-agents-rs'), 'config', 'profile']
 env = dict(os.environ, TMUX='')
 roles = ['main', 'designer', 'interface', 'worker', 'reviewer', 'runner', 'researcher']
 catalog = pathlib.Path(env['XDG_CONFIG_HOME']) / 'tmux-agents/chain-profiles'
@@ -154,8 +153,6 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
 # Hold validation at an explicit pipe barrier: readers and writers share one lock.
 harness = tmp / 'store-harness'
 harness.mkdir()
-for module in ('tmux_agents_config.py', 'tmux_agents_core.py'):
-    shutil.copy(root / 'bin' / module, harness)
 ready, release = tmp / 'validation-ready', tmp / 'validation-release'
 os.mkfifo(ready)
 os.mkfifo(release)
@@ -164,9 +161,8 @@ validator.write_text('#!/usr/bin/env python3\nimport os, sys\nsys.stdin.buffer.r
                      'with open(os.environ["READY"], "w") as f: f.write("ready")\n'
                      'with open(os.environ["RELEASE"]) as f: f.read()\n')
 validator.chmod(0o755)
-barrier_env = dict(env, READY=str(ready), RELEASE=str(release))
-held = subprocess.Popen([sys.executable, '-S', str(harness / 'tmux_agents_config.py'), 'profile',
-                         'save', 'barrier', '-'], stdin=subprocess.PIPE,
+barrier_env = dict(env, READY=str(ready), RELEASE=str(release), TMUX_AGENTS_RUST_DIR=str(harness))
+held = subprocess.Popen(store + ['save', 'barrier', '-'], stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=barrier_env)
 held.stdin.write(a)
 held.stdin.close()
@@ -212,8 +208,7 @@ IFS=$'\t' read -r root_id selected_name revision < "$tmp/selected"
 [ "$selected_name" = A ] && [ -n "$root_id" ] && [ -n "$revision" ]
 [ "$(run --args --sources)" = "$before" ]
 [ -z "$(profile default)" ]
-. "$here/bin/lib.sh"
-. "$here/bin/tmux-agents-chain-profile.sh"
+. "$here/tests/helpers/fixtures.sh"
 chain_profile_decode "$(record_get "$root_id" chain_active)"
 # Role variables are assigned dynamically by chain_profile_decode.
 # shellcheck disable=SC2154
@@ -224,7 +219,7 @@ chain_profile_decode "$(record_get "$root_id" chain_active)"
 profile use A --from catalog-main > "$tmp/selected"
 profile delete A
 # Runtime retains a frozen selection even after catalog deletion.
-. "$here/bin/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 active_before="$(record_get "$root_id" chain_active)"
 [ -n "$active_before" ]
 if profile use missing --from catalog-main > "$tmp/out" 2> "$tmp/err"; then exit 1; fi

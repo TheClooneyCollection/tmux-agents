@@ -37,7 +37,7 @@ case "$S" in ''|*/default) echo "ABORT: unsafe socket '$S'"; exit 1 ;; esac
 export TMUX="$S,1,0" TMUX_PANE=%0
 tmux set -g default-shell /bin/sh
 tmux set -p -t %0 @agent main
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty-queue"
 fail=0 count=0
 check() { local label="$1"; shift; count=$((count + 1)); if "$@"; then echo "ok    $label"; else echo "FAIL  $label"; fail=1; fi; }
@@ -69,7 +69,7 @@ for kind in claude codex; do
     expect "$kind-option-$value" "$kind" "$value"
     check 'tmux option does not become child env override' grep -Fq 'ENV=unset' "$tmp/screen"
     # A fresh helper invocation avoids reusing the sourced settings snapshot.
-    args="$(TMUX_AGENTS_SUB_AUTO="$value" bash -c 'here="$1"; . "$here/lib.sh"; build_agent_command "$2" start; printf "%s\n" "${agent_command[@]}"' _ "$B" "$kind")"
+    args="$(TMUX_AGENTS_SUB_AUTO="$value" bash -c 'here="$1"; . "$here/../tests/helpers/fixtures.sh"; build_agent_command "$2" start; printf "%s\n" "${agent_command[@]}"' _ "$B" "$kind")"
     check "$kind start ignores $value" test "$(printf '%s\n' "$args" | grep -Ec -- '^(--permission-mode|approvals_reviewer=)' || true)" = 0
   done
   tmux set -g @tmux_agents_sub_auto on

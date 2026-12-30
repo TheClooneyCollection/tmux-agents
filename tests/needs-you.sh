@@ -32,7 +32,7 @@ trap cleanup EXIT
 tmux set-option -g default-shell /bin/sh
 # Use the synchronous chip format; this suite tests state, not animation.
 tmux set-option -g @tmux_agents_chip_fps 1
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$state_dir/empty-queue"
 migrate_turn_state
 

@@ -21,7 +21,7 @@ tmux set -g default-shell /bin/sh
 tmux split-window cat
 TMUX_PANE=%0 "$B/tmux-connect" %1 --as boss <<< legacy >/dev/null
 tmux set -p -t %1 @parent %0
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 record_set "$(pane_agent_id %1)" kind codex
 opt() { tmux show -pqv -t %1 "@$1"; }
 rows() { FZF_PROMPT='all · all windows> ' "$B/tmux-agents" --list | tr '\0' '\n' | sed $'s/\033\\[[0-9;]*m//g'; }

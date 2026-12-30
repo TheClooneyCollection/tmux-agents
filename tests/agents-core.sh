@@ -18,7 +18,7 @@ tmux set -g default-shell /bin/sh
 tmux new-window -d cat
 tmux set -p -t %0 @agent_id a000000000001
 tmux set -p -t %1 @agent_id a000000000002
-. "$here/bin/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 # With no session candidates, even an existing registry needs no sweep.
 mkdir -p "$(sessions_dir)" "$tmp/tmux-agents/$sock/registry"
 (

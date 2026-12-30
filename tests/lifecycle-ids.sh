@@ -54,7 +54,7 @@ expect_spawn() {
   spawned="$(pane_of "$expected")"
   check "$expected has the $kind stub" ready "$spawned" "$kind"
 }
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty-queue"
 expect_spawn shared claude claude --exact --name shared
 first_id="$(pane_agent_id "$spawned")"

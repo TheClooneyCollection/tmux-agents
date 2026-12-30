@@ -123,8 +123,7 @@ check 'query leaves pane identity and tracking untouched' test "$(tmux list-pane
 check 'query creates no state directory' test ! -e "$XDG_STATE_HOME/tmux-agents"
 # A running legacy main opts into a named selection; descendants query the root,
 # even when their inherited role environment still describes the old launch.
-. "$B/lib.sh"
-. "$B/tmux-agents-chain-profile.sh"
+. "$here/tests/helpers/fixtures.sh"
 # Initialize no overrides for the runtime fixture.
 # shellcheck disable=SC2119
 chain_options_parse
@@ -181,7 +180,7 @@ check 'find root permits repairing malformed active' test "$chain_profile_root" 
 chain_profile_publish a000000000001 "$blob"
 # Expanded by the subprocess shell.
 # shellcheck disable=SC2016
-check 'invalid publication keeps previous selection' bash -c '. "$1/lib.sh"; . "$1/tmux-agents-chain-profile.sh"; ! chain_profile_publish a000000000001 broken' _ "$B"
+check 'invalid publication keeps previous selection' bash -c '. "$1/../tests/helpers/fixtures.sh"; ! chain_profile_publish a000000000001 broken' _ "$B"
 check 'failed publication preserved active' test "$(query --from renamed-interface worker)" = extra
 # Validation consumes canonical rows and emits no data, even for literal argv.
 # Literal shell syntax is profile data.

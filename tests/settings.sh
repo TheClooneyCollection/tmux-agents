@@ -26,19 +26,19 @@ absent() { ! contains "$@"; }
 while read -r key env default sample; do
   [ "$env" = - ] || unset "$env"
   tmux set -gu "@tmux_agents_$key" 2>/dev/null || true
-  value="$(/bin/bash -c '. "$1"; settings_get result "$2" "$3" "$4"; printf %s "$result"' settings "$B/lib.sh" "${env/-/}" "@tmux_agents_$key" "${default/NONE/}")"
+  value="$(/bin/bash -c '. "$1"; settings_get result "$2" "$3" "$4"; printf %s "$result"' settings "$here/tests/helpers/fixtures.sh" "${env/-/}" "@tmux_agents_$key" "${default/NONE/}")"
   check "$key default" test "$value" = "${default/NONE/}"
   tmux set -g "@tmux_agents_$key" "$sample"
-  value="$(/bin/bash -c '. "$1"; settings_get result "$2" "$3" "$4"; printf %s "$result"' settings "$B/lib.sh" "${env/-/}" "@tmux_agents_$key" "${default/NONE/}")"
+  value="$(/bin/bash -c '. "$1"; settings_get result "$2" "$3" "$4"; printf %s "$result"' settings "$here/tests/helpers/fixtures.sh" "${env/-/}" "@tmux_agents_$key" "${default/NONE/}")"
   check "$key option" test "$value" = "$sample"
   if [ "$env" != - ]; then
     # Expanded by the child shell, Perl, or generated script, not this shell.
     # shellcheck disable=SC2016
-    value="$(env "$env=override" /bin/bash -c '. "$1"; settings_get result "$2" "$3" "$4"; printf %s "$result"' settings "$B/lib.sh" "$env" "@tmux_agents_$key" "${default/NONE/}")"
+    value="$(env "$env=override" /bin/bash -c '. "$1"; settings_get result "$2" "$3" "$4"; printf %s "$result"' settings "$here/tests/helpers/fixtures.sh" "$env" "@tmux_agents_$key" "${default/NONE/}")"
     check "$key environment wins" test "$value" = override
   fi
   tmux set -g "@tmux_agents_$key" ''
-  value="$(/bin/bash -c '. "$1"; settings_get result "$2" "$3" "$4"; printf %s "$result"' settings "$B/lib.sh" "${env/-/}" "@tmux_agents_$key" "${default/NONE/}")"
+  value="$(/bin/bash -c '. "$1"; settings_get result "$2" "$3" "$4"; printf %s "$result"' settings "$here/tests/helpers/fixtures.sh" "${env/-/}" "@tmux_agents_$key" "${default/NONE/}")"
   check "$key empty option falls back" test "$value" = "${default/NONE/}"
   tmux set -gu "@tmux_agents_$key"
 done <<'MAP'
@@ -72,7 +72,7 @@ export SETTINGS_REAL_TMUX SETTINGS_CALLS="$tmp/calls"
   settings_get third "" @tmux_agents_blink_secs 60
   printf %s "$first" >"$2"
   test "$first" = "$second"
-' settings "$B/lib.sh" "$tmp/decoded"
+' settings "$here/tests/helpers/fixtures.sh" "$tmp/decoded"
 printf %s "$tricky" >"$tmp/expected"
 check 'quoted values decoded as data' cmp -s "$tmp/expected" "$tmp/decoded"
 check 'multiple reads use one option snapshot' test "$(wc -l <"$tmp/calls" | tr -d ' ')" = 1
@@ -94,7 +94,7 @@ tmux set -gu @tmux_agents_blink_secs
 check 'chip retains default blink threshold' contains "$tmp/chip" ',blink'
 records="$XDG_STATE_HOME/tmux-agents/${S##*/}/sessions"
 mkdir -p "$records"
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/queue"
 main_id="$(pane_agent_id %0)"
 record() { printf 'agent_id=a000000000001\nname=saved\nkind=codex\nid=saved-id\ndir=%s\nparent=%s\nclosed=%s\n' "$tmp" "$main_id" "$(( $(date +%s)-172800 ))" >"$records/a000000000001"; }
@@ -109,12 +109,12 @@ tmux set -gu @tmux_agents_resume_days
 "$B/tmux-agents" --list >"$tmp/list"
 check 'list retention default remains seven days' contains "$tmp/list" 'saved'
 tmux set -g @tmux_agents_session_prefix helpers
-value="$(/bin/bash -c '. "$1"; agents_session_for "$HOME"' settings "$B/lib.sh")"
+value="$(/bin/bash -c '. "$1"; agents_session_for "$HOME"' settings "$here/tests/helpers/fixtures.sh")"
 check 'session helper reads prefix option' test "$value" = helpers-home
-value="$(TMUX_AGENTS_PREFIX=override /bin/bash -c '. "$1"; agents_session_for "$HOME"' settings "$B/lib.sh")"
+value="$(TMUX_AGENTS_PREFIX=override /bin/bash -c '. "$1"; agents_session_for "$HOME"' settings "$here/tests/helpers/fixtures.sh")"
 check 'session helper prefix env override' test "$value" = override-home
 mkdir "$tmp/é proj"
-value="$(LC_ALL=en_US.UTF-8 /bin/bash -c '. "$1"; agents_session_for "$2"' settings "$B/lib.sh" "$tmp/é proj")"
+value="$(LC_ALL=en_US.UTF-8 /bin/bash -c '. "$1"; agents_session_for "$2"' settings "$here/tests/helpers/fixtures.sh" "$tmp/é proj")"
 check 'session helper replaces non-ASCII bytes one by one' test "$value" = helpers----proj
 tmux set -gu @tmux_agents_session_prefix
 tmux set -g @tmux_agents_chip_fps 1

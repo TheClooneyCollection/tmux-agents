@@ -36,7 +36,7 @@ tmux set -p -t %0 @agent caller
 peer="$(tmux split-window -d -h -t %0 -P -F '#{pane_id}' "/bin/sh '$tmp/fixture' '$tmp' claude")"
 tmux set -p -t "$peer" @agent helper
 tmux set -p -t "$peer" @tracked 1
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty-queue"
 record_set "$(pane_agent_id "$peer")" kind claude
 fail=0 count=0

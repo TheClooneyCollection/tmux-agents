@@ -45,7 +45,7 @@ tmux set -g default-shell /bin/sh
 mkdir "$tmp/caller-bin"
 mv "$tmp/bin/other-agent" "$tmp/caller-bin/other-agent"
 export PATH="$tmp/caller-bin:$PATH"
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 resolve_codex_homes codex_homes
 set_name %0 main
 ensure_agent_id %0 >/dev/null

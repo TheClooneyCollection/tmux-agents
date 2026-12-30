@@ -1,5 +1,5 @@
 mod main;
-mod scope;
+pub(super) mod scope;
 use crate::units::Outcome;
 use main::{caller, check_main};
 pub(super) use scope::{base64, lookup, parse_records, publish, read_records, records_text, Scope};
@@ -89,7 +89,7 @@ fn check_agents(
 }
 
 /// `chain_profile_validate_rows` with the Codex homes it resolves itself.
-fn validate(data: &[u8]) -> Result<(), String> {
+pub(super) fn validate(data: &[u8]) -> Result<(), String> {
     let rows = active::rows(data).map_err(profile_error)?;
     let tmux = Tmux::from_env().ok();
     let homes = codex_homes(tmux.as_ref());
@@ -97,7 +97,7 @@ fn validate(data: &[u8]) -> Result<(), String> {
 }
 
 /// `chain_options_parse` with no overrides, then `chain_profile_select NAME`.
-fn select(name: &OsStr) -> Result<Option<Active>, String> {
+pub(super) fn select(name: &OsStr) -> Result<Option<Active>, String> {
     let tmux = Tmux::from_env().ok();
     require(tmux.as_ref())?;
     let argv = [b"select".to_vec(), name.as_bytes().to_vec()];

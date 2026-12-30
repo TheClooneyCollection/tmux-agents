@@ -17,7 +17,7 @@ tmux set-option -g default-shell /bin/sh
 tmux new-window -d cat
 tmux set -p -t %0 @agent sender; tmux set -p -t %1 @agent receiver
 tmux set -p -t %0 @peers %1; tmux set -p -t %1 @peers %0
-. "$B/lib.sh"; ensure_agent_ids "$tmp/empty"
+. "$here/tests/helpers/fixtures.sh"; ensure_agent_ids "$tmp/empty"
 Q="$XDG_STATE_HOME/tmux-agents/$sock/mailbox"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 file="$tmp/body"

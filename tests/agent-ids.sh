@@ -20,14 +20,14 @@ socket="$(tmux -L "$test_sock" display-message -p '#{socket_path}')"
 case "$socket" in ''|*/default) echo 'unsafe test socket' >&2; exit 1 ;; esac
 export TMUX="$socket,1,0" XDG_STATE_HOME="$tmp_root/state"
 tmux set-option -g default-shell /bin/sh
-. "$here/bin/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 check() { "$@" || { echo "FAIL: $*" >&2; exit 1; }; }
 check valid_agent_id a123456789abc
 if valid_agent_id a123456789abz || valid_agent_id 123456789abcd || valid_agent_id a123; then exit 1; fi
 # Source must not invoke tmux (in particular no implicit live migration).
 # Invoked indirectly by test helpers or by commands under test.
 # shellcheck disable=SC2329
-( tmux() { echo 'unexpected tmux call while sourcing' >&2; exit 1; }; . "$here/bin/lib.sh" )
+( tmux() { echo 'unexpected tmux call while sourcing' >&2; exit 1; }; . "$here/tests/helpers/fixtures.sh" )
 d="$(sessions_dir)"
 q="$tmp_root/queue"
 mkdir -p "$d" "$q/$test_sock" "$q/foreign"
@@ -60,20 +60,12 @@ printf 'not a record\n' > "$d/nested/child"
 printf 'partial copy\n' > "$d/.pre-ids-v1.interrupted/live"
 # Interrupt backup publication after copying. No journal, records, pane
 # options or queue metadata may have changed when the backup is incomplete.
-mkdir -p "$tmp_root/perl"
-cat > "$tmp_root/perl/InterruptBackup.pm" <<'PERL'
-package InterruptBackup;
-BEGIN {
-  *CORE::GLOBAL::rename = sub {
-    die "injected backup interruption\n" if $_[1] =~ m{/\.pre-ids-v1$};
-    CORE::rename($_[0], $_[1]);
-  };
-}
-1;
-PERL
-if PERL5LIB="$tmp_root/perl" PERL5OPT=-MInterruptBackup ensure_agent_ids "$q"; then
+# A dangling link prevents rename of a directory over the destination.
+ln -s missing "$d/.pre-ids-v1"
+if ensure_agent_ids "$q"; then
   echo 'expected backup interruption' >&2; exit 1
 fi
+unlink "$d/.pre-ids-v1"
 check test ! -e "$d/.pre-ids-v1"
 check test ! -e "$d/.ids-journal"
 for f in "$tmp_root/original-records"/*; do check cmp "$f" "$d/${f##*/}"; done
@@ -157,7 +149,7 @@ cp -R "$q" "$tmp_root/before-queue"
 # Marker fast path must not invoke any external command, including tmux.
 # Invoked indirectly by test helpers or by commands under test.
 # shellcheck disable=SC2329
-( tmux() { return 99; }; agent_identity_lock() { return 98; }; ensure_agent_ids "$q" )
+( tmux() { return 99; }; _fixture() { return 98; }; ensure_agent_ids "$q" )
 check diff -r "$tmp_root/before-records" "$d"
 check diff -r "$tmp_root/before-queue" "$q"
 # A second server with matching names must also leave every flat file intact,
@@ -211,5 +203,10 @@ v="$(tmux new-window -d -P -F '#{pane_id}' -t test 'exec /bin/sh')"
 auto_name "$v" quiet >/dev/null
 check valid_agent_id "$(pane_agent_id "$v")"
 # A valid existing identity is safe to read inside a shared lock.
-( agent_identity_lock() { return 97; }; check test "$(ensure_agent_id %0)" = "$live_id" )
+(
+  lock="/tmp/tmux-agents-$(id -u)/queue/.identity.lock"
+  exec 9>>"$lock"
+  identity_lock_fd "$lock" shared 9
+  check test "$(ensure_agent_id %0)" = "$live_id"
+)
 echo 'ok: stable agent IDs, migration, crash recovery, metadata and rename'

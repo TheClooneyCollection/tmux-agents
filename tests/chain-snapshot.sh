@@ -49,7 +49,7 @@ export TMUX="$socket_path,1,0" TMUX_PANE=%0
 tmux set-option -g default-shell /bin/sh
 tmux set-environment -g SPAWN_ARGS_LOG "$SPAWN_ARGS_LOG"
 tmux set-option -p -t %0 @agent main
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids
 
 fail=0 count=0
@@ -164,6 +164,7 @@ for role in MAIN DESIGNER SECONDARY WORKER REVIEWER RUNNER RESEARCHER; do
   check "$role agent snapshot" grep -Fxq "TMUX_AGENTS_CHAIN_$role=$expected" "$SPAWN_ARGS_LOG/${chain#%}.env"
 done
 for role in main designer interface worker reviewer runner researcher; do
+  env_key=
   chain_role_env "$role" env_key
   check "$role args snapshot" grep -Fxq "${env_key}_ARGS=--model snapshot-$role" "$SPAWN_ARGS_LOG/${chain#%}.env"
 done

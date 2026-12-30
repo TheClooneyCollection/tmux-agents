@@ -19,7 +19,7 @@ tmux set -g default-shell /bin/sh
 tmux new-window -d -t test /bin/sh
 tmux set -p -t %0 @agent sender
 tmux set -p -t %1 @agent terminal
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty-queue"
 receiver_id="$(pane_agent_id %1)"
 Q="$(mailbox_root)/$receiver_id/new"

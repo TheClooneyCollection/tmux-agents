@@ -19,7 +19,7 @@ case "$S" in ''|*/default) echo 'ABORT: unsafe test socket'; exit 1 ;; esac
 export TMUX="$S,1,0" TMUX_PANE=%0
 tmux set -g default-shell /bin/sh
 tmux set -p -t %0 @agent sender
-. "$B/lib.sh"
+. "$here/tests/helpers/fixtures.sh"
 ensure_agent_ids "$tmp/empty-queue"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
