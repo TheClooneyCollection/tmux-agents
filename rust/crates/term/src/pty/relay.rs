@@ -33,19 +33,29 @@ pub trait Hooks {
         _now: Instant,
         _reads: &mut Vec<RawFd>,
         _writes: &mut Vec<RawFd>,
-    ) -> (Option<Instant>, bool) {
-        (None, true)
+    ) -> io::Result<(Option<Instant>, bool)> {
+        Ok((None, true))
     }
-    /// Serve ready descriptors, before the master is read.
-    fn service(&mut self, _io: &mut Io, _ready: &[RawFd], _writable: &[RawFd]) -> io::Result<()> {
-        Ok(())
+    /// Serve ready descriptors, before the master is read. Returns client
+    /// keys, queued after this turn's output and before stdin keys.
+    fn service(
+        &mut self,
+        _io: &mut Io,
+        _ready: &[RawFd],
+        _writable: &[RawFd],
+    ) -> io::Result<Vec<u8>> {
+        Ok(vec![])
     }
     /// Child output, after it reached stdout.
     fn output(&mut self, _io: &mut Io, _data: &[u8]) -> io::Result<()> {
         Ok(())
     }
-    /// A human key from stdin was queued.
+    /// Client or stdin keys were queued.
     fn typed(&mut self, _io: &mut Io) {}
+    /// The end of one loop turn, after the master write.
+    fn after(&mut self, _io: &mut Io) -> io::Result<()> {
+        Ok(())
+    }
     /// The tty size was copied to the master.
     fn sized(&mut self, _cols: u16, _rows: u16) {}
     /// A stream client owns the size, so SIGWINCH is ignored.
@@ -174,14 +184,11 @@ fn pump(io: &mut Io, hooks: &mut dyn Hooks, exited: bool, left: &mut isize) -> i
     Ok(true)
 }
 
-fn keyboard(io: &mut Io, hooks: &mut dyn Hooks) -> io::Result<()> {
+fn keyboard(io: &mut Io, keys: &mut Vec<u8>) -> io::Result<()> {
     let mut buf = [0; 4096];
     let n = read(0, &mut buf)?;
     io.keyboard = n > 0;
-    if n > 0 {
-        io.outgoing.extend_from_slice(&buf[..n]);
-        hooks.typed(io);
-    }
+    keys.extend_from_slice(&buf[..n]);
     Ok(())
 }
 
@@ -197,6 +204,27 @@ fn flush(io: &mut Io) -> io::Result<()> {
         },
     }
     Ok(())
+}
+
+/// Queue client then stdin keys, write the master, end the hooks' turn.
+fn end_turn(
+    io: &mut Io,
+    hooks: &mut dyn Hooks,
+    keys: &mut Vec<u8>,
+    ready: &[RawFd],
+    writable: &[RawFd],
+) -> io::Result<()> {
+    if ready.contains(&0) {
+        keyboard(io, keys)?;
+    }
+    if !keys.is_empty() {
+        io.outgoing.extend_from_slice(keys);
+        hooks.typed(io);
+    }
+    if writable.contains(&io.master) {
+        flush(io)?;
+    }
+    hooks.after(io)
 }
 
 /// The relay loop. Returns the child's wait status once it was reaped.
@@ -215,7 +243,7 @@ pub fn relay(child: &Child, events: RawFd, hooks: &mut dyn Hooks) -> io::Result<
     loop {
         let now = Instant::now();
         let (mut reads, mut writes) = (vec![io.master, events], vec![]);
-        let (mut deadline, accept) = hooks.prepare(&mut io, now, &mut reads, &mut writes);
+        let (mut deadline, accept) = hooks.prepare(&mut io, now, &mut reads, &mut writes)?;
         // Leave human bytes queued in the outer tty while the master is backed up.
         if io.keyboard && accept && io.outgoing.len() < 65536 {
             reads.push(0);
@@ -238,16 +266,11 @@ pub fn relay(child: &Child, events: RawFd, hooks: &mut dyn Hooks) -> io::Result<
         if status.is_some() && (!master || left <= 0) {
             break;
         }
-        hooks.service(&mut io, &ready, &writable)?;
+        let mut keys = hooks.service(&mut io, &ready, &writable)?;
         if master && !pump(&mut io, hooks, status.is_some(), &mut left)? {
             break;
         }
-        if ready.contains(&0) {
-            keyboard(&mut io, hooks)?;
-        }
-        if writable.contains(&io.master) {
-            flush(&mut io)?;
-        }
+        end_turn(&mut io, hooks, &mut keys, &ready, &writable)?;
     }
     hooks.finish();
     Ok(status)
