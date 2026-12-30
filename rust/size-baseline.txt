@@ -5,7 +5,6 @@ file	crates/cli/src/cmd/core/registry.rs	-	332
 file	crates/cli/src/cmd/shell_history.rs	-	309
 file	crates/cli/src/cmd/shell_run.rs	-	307
 file	crates/core/src/board/model.rs	-	855
-file	crates/core/src/board/render.rs	-	731
 file	crates/core/src/config/projects.rs	-	439
 file	crates/core/src/config/sequence.rs	-	681
 file	crates/core/src/launch.rs	-	792
