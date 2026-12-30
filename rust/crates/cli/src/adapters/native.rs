@@ -1,11 +1,12 @@
-//! The lib.sh lookups behind the shared pane host, in Rust (M151 T97g3):
+//! The lib.sh lookups behind the shared pane host, in Rust (M151 T97g3,
+//! shared by every unit since T97m):
 //! `registry get`, `ensure_agent_ids` and `ensure_agent_id`,
 //! `pane_name_kind`, `agent_name_by_id`, `pane_agent_command` and
 //! `agents_core wrapper-peers`. Without `TMUX`, or when the Rust core unit
 //! declines, the caller keeps its lib.sh call: bash runs plain `tmux`, which
 //! is the default server there.
 
-use crate::adapters::{sessions_dir, Real};
+use super::{sessions_dir, Real};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -19,7 +20,7 @@ use ta_tmux::cmd::Tmux;
 use ta_tmux::{options, prompt};
 
 /// The server bash would reach, when this process can name it.
-pub(super) fn tmux() -> Option<Tmux> {
+pub(crate) fn tmux() -> Option<Tmux> {
     Tmux::from_env().ok()
 }
 
@@ -48,13 +49,14 @@ pub(crate) fn core(args: &[&str]) -> Option<Result<String, ()>> {
 }
 
 /// `registry get PANE OPTION`, through the core unit.
-pub(super) fn registry_get(pane: &str, option: &str) -> Option<Result<String, ()>> {
+pub(crate) fn registry_get(pane: &str, option: &str) -> Option<Result<String, ()>> {
     tmux()?;
-    let dir = sessions_dir();
-    let root = dir
-        .parent()
-        .map_or_else(|| dir.clone(), |p| p.join("registry"));
-    core(&["get", &root.to_string_lossy(), pane, option])
+    core(&[
+        "get",
+        &super::registry_root().to_string_lossy(),
+        pane,
+        option,
+    ])
 }
 
 /// Run `f` with fd 1 on a pipe, as `$(...)` does, and return what it wrote.
@@ -100,7 +102,7 @@ pub(crate) fn ensure_ids(tmux: &Tmux) -> Result<(), ()> {
 }
 
 /// `ensure_agent_ids; ensure_agent_id PANE`.
-pub(super) fn ensure_id(tmux: &Tmux, pane: &str) -> Result<(), ()> {
+pub(crate) fn ensure_id(tmux: &Tmux, pane: &str) -> Result<(), ()> {
     ensure_ids(tmux)?;
     crate::adapters::ensure_agent_id(tmux, pane, false)
         .map(drop)
@@ -108,7 +110,7 @@ pub(super) fn ensure_id(tmux: &Tmux, pane: &str) -> Result<(), ()> {
 }
 
 /// `$(agent_name_by_id ID)`, empty on failure.
-pub(super) fn name_by_id(tmux: &Tmux, aid: &str) -> String {
+pub(crate) fn name_by_id(tmux: &Tmux, aid: &str) -> String {
     let name = identity::agent_name_by_id(&mut Real(tmux), &sessions_dir(), aid);
     name.map(|n| lossy(&n)).unwrap_or_default()
 }
@@ -142,7 +144,7 @@ fn display(tmux: &Tmux, pane: &str, format: &str) -> Option<String> {
 }
 
 /// `$(pane_name_kind PANE)` under `set -e`: empty when the pane is gone.
-pub(super) fn name_kind(tmux: &Tmux, pane: &str) -> String {
+pub(crate) fn name_kind(tmux: &Tmux, pane: &str) -> String {
     let Some(aid) = display(tmux, pane, "#{@agent_id}") else {
         return String::new();
     };
@@ -165,7 +167,7 @@ pub(super) fn name_kind(tmux: &Tmux, pane: &str) -> String {
 }
 
 /// `$(pane_agent_command PANE)`, empty on failure.
-pub(super) fn agent_command(tmux: &Tmux, pane: &str) -> String {
+pub(crate) fn agent_command(tmux: &Tmux, pane: &str) -> String {
     let mut host = prompt::LiveProcesses {
         record_kind,
         codex_homes: || codex_homes(tmux),
@@ -174,7 +176,7 @@ pub(super) fn agent_command(tmux: &Tmux, pane: &str) -> String {
 }
 
 /// The 0 to 0.49 s back-off, in 10 ms steps like `0.$((RANDOM % 5))$((RANDOM % 10))`.
-pub(super) fn pause() {
+pub(crate) fn pause() {
     let mut seed = [0u8; 2];
     let random = File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut seed));
     let steps = match random {

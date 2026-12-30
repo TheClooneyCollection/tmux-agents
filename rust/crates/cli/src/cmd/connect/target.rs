@@ -1,5 +1,5 @@
 use super::{display, fail, ok, tm, Result, Tmux, P};
-use std::{collections::HashSet, ffi::OsStr, process::Command, process::Stdio};
+use std::{collections::HashSet, ffi::OsStr};
 use ta_store::identity;
 use ta_tmux::{options, prompt};
 
@@ -16,55 +16,10 @@ pub(super) fn agent_command(tmux: &Tmux, id: &str) -> Result<String> {
 fn codex_homes(tmux: &Tmux) -> std::ffi::OsString {
     options::codex_homes(Some(tmux), &mut options::settings(Some(tmux)))
 }
-// `settings_get AGENTS_PREFIX TMUX_AGENTS_PREFIX @tmux_agents_session_prefix agents`.
-fn prefix(tmux: &Tmux) -> String {
-    let mut settings = options::settings(Some(tmux));
-    let key = "@tmux_agents_session_prefix";
-    let value = options::get(&mut settings, "TMUX_AGENTS_PREFIX", key, "agents");
-    value.to_string_lossy().into_owned()
-}
-// `basename` of a path with no trailing newline.
-fn basename(path: &str) -> &str {
-    let trimmed = path.trim_end_matches('/');
-    match (trimmed.is_empty(), path.is_empty()) {
-        (true, true) => "",
-        (true, false) => "/",
-        _ => trimmed.rsplit('/').next().unwrap_or(trimmed),
-    }
-}
-// `agents_session_for DIR` with the prefix already read.
-fn session_for(prefix: &str, dir: &str) -> String {
-    let git = Command::new("git")
-        .args(["-C", dir, "rev-parse", "--show-toplevel"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output();
-    let root = match git {
-        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
-            .trim_end_matches('\n')
-            .to_owned(),
-        _ => dir.to_owned(),
-    };
-    if root == std::env::var("HOME").unwrap_or_default() {
-        return format!("{prefix}-home");
-    }
-    let keep = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-';
-    let safe: String = basename(&root)
-        .bytes()
-        .map(|b| if keep(&b) { b as char } else { '-' })
-        .collect();
-    format!("{prefix}-{safe}")
-}
 // The project of a pane in `session` at `path`, and whether it is hidden.
 fn project(tmux: &Tmux, session: &str, path: &str) -> (String, bool) {
-    let prefix = prefix(tmux);
-    let lead = format!("{prefix}-");
-    let hidden = session.starts_with(&lead);
-    let p = match hidden {
-        true => session.to_owned(),
-        false => session_for(&prefix, path),
-    };
-    (p.strip_prefix(&lead).unwrap_or(&p).to_owned(), hidden)
+    let prefix = crate::adapters::project::prefix(tmux);
+    crate::adapters::project::project(&prefix, session.to_owned(), || path.to_owned())
 }
 // `pane_project PANE`, empty where bash's `set -e` stops.
 pub(super) fn pane_project(tmux: &Tmux, pane: &str) -> String {

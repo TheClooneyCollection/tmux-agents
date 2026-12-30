@@ -10,7 +10,6 @@ use std::{
     io,
     os::unix::{ffi::OsStrExt, fs::PermissionsExt},
     path::{Path, PathBuf},
-    process::ExitCode,
 };
 use ta_core::launch::LaunchHost;
 use ta_store::identity;
@@ -262,10 +261,8 @@ pub fn detect(cx: &Ctx, pane: &OsStr) -> i32 {
 /// `_agent_work PANE ACTION VALUE ""`, the Rust unit unless it declines.
 fn work(cx: &Ctx, pane: &OsStr, action: &str, value: &str) -> Res<()> {
     let args: [&OsStr; 4] = [pane, action.as_ref(), value.as_ref(), "".as_ref()];
-    let argv: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
-    match crate::trace::call("work", || crate::cmd::work::run(&argv)) {
-        Some(code) if code == ExitCode::SUCCESS => Ok(()),
-        Some(_) => Err(1),
+    match adapters::work_unit(&args) {
+        Some(done) => done.map_err(|_| 1),
         None => cx.call(r#"_agent_work "$@""#, &args),
     }
 }

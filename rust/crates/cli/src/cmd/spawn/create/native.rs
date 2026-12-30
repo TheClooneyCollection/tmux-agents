@@ -14,11 +14,11 @@ pub use records::{finish, record, set};
 
 use super::shell::Shell;
 use super::{die, env_text, Fail};
-use crate::adapters::{sessions_dir, Real};
-use std::ffi::{OsStr, OsString};
+use crate::adapters::{project, sessions_dir, Real};
+use std::ffi::OsStr;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use ta_store::identity;
 use ta_tmux::cmd::Tmux;
 
@@ -43,8 +43,8 @@ fn migrate_turn_state(tmux: &Tmux, sh: &Shell) -> Result<(), Fail> {
 /// `agent_set_state PANE STATE`, whose status the migration ignores.
 fn set_state(sh: &Shell, pane: &[u8], state: &str) {
     let pane = OsStr::from_bytes(pane);
-    let argv: Vec<OsString> = vec![pane.into(), "state".into(), state.into(), "".into()];
-    if crate::trace::call("work", || crate::cmd::work::run(&argv)).is_none() {
+    let args = [pane, "state".as_ref(), state.as_ref(), "".as_ref()];
+    if crate::adapters::work_unit(&args).is_none() {
         let _ = sh.call(r#"agent_set_state "$1" "$2""#, &[pane, state.as_ref()]);
     }
 }
@@ -119,115 +119,30 @@ pub fn bind(tmux: &Tmux, pane: &str, id: &str) -> Result<(), Fail> {
     }
 }
 
-/// `settings_get AGENTS_PREFIX TMUX_AGENTS_PREFIX ... agents`.
-fn prefix(tmux: &Tmux) -> String {
-    let mut settings = ta_tmux::options::settings(Some(tmux));
-    let key = "@tmux_agents_session_prefix";
-    let value = ta_tmux::options::get(&mut settings, "TMUX_AGENTS_PREFIX", key, "agents");
-    value.to_string_lossy().into_owned()
-}
-
-/// `basename PATH`.
-fn basename(path: &[u8]) -> &[u8] {
-    let end = path.len() - path.iter().rev().take_while(|&&b| b == b'/').count();
-    if end == 0 {
-        return if path.is_empty() { b"" } else { b"/" };
-    }
-    let path = &path[..end];
-    let start = path.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
-    &path[start..]
-}
-
-/// `tr -c 'A-Za-z0-9_-' '-'`, byte by byte.
-fn session_safe(name: &[u8]) -> String {
-    let keep = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
-    let safe = name.iter().map(|&b| if keep(b) { b as char } else { '-' });
-    safe.collect()
-}
-
-/// `git -C DIR rev-parse --show-toplevel 2>/dev/null`, else `DIR`.
-fn git_root(dir: &OsStr) -> Vec<u8> {
-    let mut git = Command::new("git");
-    git.arg("-C")
-        .arg(dir)
-        .args(["rev-parse", "--show-toplevel"]);
-    let out = git.stdin(Stdio::null()).stderr(Stdio::null()).output();
-    match out {
-        Ok(mut o) if o.status.success() => {
-            while o.stdout.last() == Some(&b'\n') {
-                o.stdout.pop();
-            }
-            o.stdout
-        }
-        _ => dir.as_bytes().to_vec(),
-    }
-}
-
-fn session_with(prefix: &str, dir: &OsStr) -> String {
-    let root = git_root(dir);
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    if root == home.as_bytes() {
-        return format!("{prefix}-home");
-    }
-    format!("{prefix}-{}", session_safe(basename(&root)))
-}
-
 /// `agents_session_for DIR`: the hidden agents session for a project.
 pub fn agents_session_for(tmux: &Tmux, dir: &OsStr) -> String {
-    session_with(&prefix(tmux), dir)
+    project::session_with(&project::prefix(tmux), dir)
 }
 
 /// `pane_project PANE`: a hidden sub agent's project from its session,
 /// any other pane's from its directory; `None` where bash's `set -e` exits.
 pub fn pane_project(tmux: &Tmux, pane: &str) -> Option<String> {
-    let prefix = prefix(tmux);
+    let prefix = project::prefix(tmux);
     let session = must(
         tmux,
         &["display-message", "-p", "-t", pane, "#{session_name}"],
         false,
     );
-    let session = session.ok()?;
-    let p = match session.starts_with(&format!("{prefix}-")) {
-        true => session,
-        false => {
-            let path = ["display-message", "-p", "-t", pane, "#{pane_current_path}"];
-            let dir = must(tmux, &path, false).unwrap_or_default();
-            session_with(&prefix, dir.as_ref())
-        }
+    let path = || {
+        let path = ["display-message", "-p", "-t", pane, "#{pane_current_path}"];
+        must(tmux, &path, false).unwrap_or_default()
     };
-    let project = p.strip_prefix(&format!("{prefix}-")).unwrap_or(&p);
-    Some(project.to_owned())
+    Some(project::project(&prefix, session.ok()?, path).0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn basename_follows_the_utility() {
-        assert_eq!(basename(b"/a/b"), b"b");
-        assert_eq!(basename(b"/a/b//"), b"b");
-        assert_eq!(basename(b"b"), b"b");
-        assert_eq!(basename(b"///"), b"/");
-        assert_eq!(basename(b""), b"");
-    }
-
-    #[test]
-    fn session_names_replace_unsafe_bytes() {
-        assert_eq!(session_safe(b"my.proj:x y"), "my-proj-x-y");
-        assert_eq!(session_safe(b"A_b-9"), "A_b-9");
-        assert_eq!(session_safe(b"/"), "-");
-    }
-
-    #[test]
-    fn a_failed_git_root_is_the_directory() {
-        let dir = std::env::temp_dir().join("ta-no-such-dir-for-session");
-        assert_eq!(git_root(dir.as_os_str()), dir.as_os_str().as_bytes());
-        assert_eq!(
-            session_with("agents", dir.as_os_str()),
-            "agents-ta-no-such-dir-for-session"
-        );
-    }
 
     #[test]
     fn perl_failures_exit_with_errno() {

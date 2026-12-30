@@ -10,7 +10,7 @@
 use crate::adapters::sessions_dir;
 use std::{
     env,
-    ffi::{CString, OsStr, OsString},
+    ffi::{CString, OsStr},
     fs,
     os::unix::ffi::OsStrExt,
     path::Path,
@@ -109,28 +109,10 @@ fn status(ran: std::io::Result<std::process::ExitStatus>) -> Status {
     }
 }
 
-/// `_agent_work PANE OP VALUE EXTRA` through the work unit, else lib.sh.
+/// `_agent_work PANE OP VALUE EXTRA` through the shared work route.
 pub(crate) fn work(pane: &str, op: &str, value: &str, extra: &str) -> Status {
-    let args = [pane, op, value, extra];
-    let argv: Vec<OsString> = args.iter().map(OsString::from).collect();
-    match crate::trace::call("work", || crate::cmd::work::run(&argv)) {
-        Some(code) if code == std::process::ExitCode::SUCCESS => Ok(()),
-        Some(code) => Err(exit_code(code)),
-        None => {
-            let mut bash = Command::new("/bin/bash");
-            bash.arg("-c")
-                .arg(r#"source "$0/lib.sh" && _agent_work "$@""#)
-                .arg(crate::fallback::bin_dir());
-            status(bash.args(args).status())
-        }
-    }
-}
-
-/// An `ExitCode`'s status, read through its `Debug` form.
-fn exit_code(code: std::process::ExitCode) -> u8 {
-    let text = format!("{code:?}");
-    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
-    digits.parse().unwrap_or(1)
+    let args = [pane, op, value, extra].map(OsStr::new);
+    crate::adapters::work(&args)
 }
 
 /// `pane_name_kind PANE`: the record's naming kind, else the foreground
@@ -319,12 +301,6 @@ impl Turn<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn exit_codes_keep_their_status() {
-        assert_eq!(exit_code(std::process::ExitCode::from(75)), 75);
-        assert_eq!(exit_code(std::process::ExitCode::FAILURE), 1);
-    }
 
     #[test]
     fn shell_form_events_default_missing_arguments_to_empty() {

@@ -4,7 +4,8 @@ use std::{
     env,
     ffi::OsString,
     fs,
-    io::{self, IsTerminal, Write},
+    io::{self, IsTerminal, Read, Write},
+    os::fd::OwnedFd,
     os::unix::process::CommandExt,
     process::{Command, ExitCode, Stdio},
 };
@@ -98,10 +99,11 @@ impl Board {
         Ok(())
     }
 
-    fn snapshot(&self, config: &Config) -> Command {
-        // Bash captures both streams together, including successful diagnostics.
-        let mut cmd =
-            shell(r#"set -euo pipefail; . "$0/impl.sh"; agents_module --exec board 2>&1"#);
+    /// The board module with both streams on `out`, as bash's `2>&1`
+    /// captured them, successful diagnostics included.
+    fn snapshot(&self, config: &Config, out: fs::File) -> io::Result<Command> {
+        let mut cmd = module("board");
+        cmd.stderr(out.try_clone()?).stdout(out);
         cmd.env("BOARD_VIEW", self.view)
             .env("BOARD_ALL", bit(self.all))
             .env("BOARD_JSON", bit(self.json))
@@ -120,7 +122,7 @@ impl Board {
             .env("TMUX_AGENTS_PREFIX", &config.prefix)
             .env("BOARD_COLOR", bit(config.color))
             .env("BOARD_SPIN", bit(config.color && self.interval != 0));
-        cmd
+        Ok(cmd)
     }
 }
 
@@ -140,9 +142,14 @@ fn shell(script: &str) -> Command {
     cmd
 }
 
+/// `agents_module --exec NAME`: the Rust unit directly when selected.
 fn module(name: &str) -> Command {
-    let mut cmd = shell(r#"set -euo pipefail; . "$0/impl.sh"; agents_module --exec "$@""#);
-    cmd.arg(name);
+    let mut cmd = crate::adapters::module::rust_module(name).unwrap_or_else(|| {
+        let mut cmd = shell(r#"set -euo pipefail; . "$0/impl.sh"; agents_module --exec "$@""#);
+        cmd.arg(name);
+        cmd
+    });
+    cmd.env_remove("TMUX_AGENTS_RUST_SCRIPT");
     cmd
 }
 
@@ -184,6 +191,8 @@ fn config() -> io::Result<Config> {
                     .to_owned()
             })
     };
+    // Stays on lib.sh: tests/board.sh injects an unresolved project through
+    // a `basename` PATH stub that only the bash body reaches (M151 T97m).
     let dir = output(&mut shell(
         r#"set -euo pipefail; . "$0/lib.sh"; mission_directory"#,
     ))?;
@@ -219,13 +228,18 @@ fn execute(board: Board) -> io::Result<u8> {
     if board.interval != 0 {
         return watch::run(board, &config);
     }
-    let frame = board.snapshot(&config).output()?;
-    let mut bytes = frame.stdout;
+    let (mut reader, writer) = io::pipe()?;
+    let mut snapshot = board.snapshot(&config, OwnedFd::from(writer).into())?;
+    let mut child = snapshot.stdin(Stdio::null()).spawn()?;
+    drop(snapshot);
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    let frame = child.wait()?;
     while bytes.last() == Some(&b'\n') {
         bytes.pop();
     }
     bytes.push(b'\n');
-    if frame.status.success() {
+    if frame.success() {
         io::stdout().write_all(&bytes)?;
         Ok(0)
     } else {

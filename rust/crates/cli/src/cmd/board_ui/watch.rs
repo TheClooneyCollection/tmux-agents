@@ -145,11 +145,10 @@ impl Screen {
         let next = format!("{}.selection-next", c.cache);
         let file = fs::File::create(&path)?;
         let mut job = Job(
-            b.snapshot(c)
+            b.snapshot(c, file)?
                 .env("BOARD_COLUMNS", columns)
                 .env("BOARD_SELECTION_FILE", &next)
                 .stdin(Stdio::null())
-                .stdout(file)
                 .spawn()?,
             false,
         );

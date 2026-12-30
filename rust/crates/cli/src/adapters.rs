@@ -5,8 +5,16 @@
 //!
 //! The registry and work actions run their Rust unit in this process. When
 //! a unit declines, the helper runs the lib.sh function as bash would, so
-//! the unit's fallback still applies. Each helper returns the exit status
+//! the unit's fallback still applies. [`work`] is the one `_agent_work`
+//! route every caller shares (T97m). Each helper returns the exit status
 //! the bash function would, with the same stderr.
+
+mod host;
+pub(crate) mod module;
+pub(crate) mod native;
+pub(crate) mod project;
+
+pub use host::Native;
 
 use crate::cmd;
 use std::ffi::{OsStr, OsString};
@@ -19,7 +27,7 @@ use std::process::{Command, ExitCode, Stdio};
 use ta_core::ids::valid_agent_id;
 use ta_store::{identity, paths::Paths, sessions};
 use ta_tmux::cmd::Tmux;
-use ta_tmux::panes::{self, Env, Error, Host, Panes};
+use ta_tmux::panes::{Env, Panes};
 
 /// `Err` is the helper's non-zero exit status; its message is printed.
 pub type Status = Result<(), u8>;
@@ -188,12 +196,34 @@ fn quiet<T>(f: impl FnOnce() -> T) -> T {
     out
 }
 
-/// `agent_save_work PANE`.
+/// `_agent_work ARGS...` through the work unit in this process, with its
+/// exit status; `None` when the unit declines (no `TMUX`, until T97p).
+pub fn work_unit(args: &[&OsStr]) -> Option<Status> {
+    let argv: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
+    let code = crate::trace::call("work", || cmd::work::run(&argv))?;
+    Some(match code == ExitCode::SUCCESS {
+        true => Ok(()),
+        false => Err(exit_code(code)),
+    })
+}
+
+/// `_agent_work ARGS...`: the work unit, else lib.sh's.
+pub fn work(args: &[&OsStr]) -> Status {
+    work_unit(args).unwrap_or_else(|| lib("_agent_work", args))
+}
+
+/// An `ExitCode`'s status, read through its `Debug` form.
+fn exit_code(code: ExitCode) -> u8 {
+    let text = format!("{code:?}");
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    digits.parse().unwrap_or(1)
+}
+
+/// `agent_save_work PANE`; a failed unit is status 1.
 pub fn save_work(pane: &str) -> Status {
     let args: [&OsStr; 4] = [pane.as_ref(), "save".as_ref(), "".as_ref(), "".as_ref()];
-    let argv: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
-    match crate::trace::call("work", || cmd::work::run(&argv)) {
-        Some(code) => status(code),
+    match work_unit(&args) {
+        Some(done) => done.map_err(|_| 1),
         None => lib("_agent_work", &args),
     }
 }
@@ -212,55 +242,6 @@ pub fn record_closed(tmux: &Tmux, pane: &str) -> Status {
 pub fn note_closed(tmux: &Tmux, program: &'static str, pane: &str, closer: &str) {
     let mut panes = Panes::new(tmux, Native(program), Env::from_env(program, ""));
     panes.note_closed(pane, closer);
-}
-
-/// A pane host whose option writes are the Rust helpers above. Lookups not
-/// yet ported run their lib.sh function under `set -euo pipefail`, with
-/// `$0` as `bin/PROGRAM`.
-pub struct Native(pub &'static str);
-
-impl Native {
-    fn call(&self, body: &str, args: &[&str]) -> Option<String> {
-        let script = format!("set -euo pipefail\n. \"${{0%/*}}/lib.sh\"\n{body}");
-        let mut bash = Command::new("/bin/bash");
-        bash.arg("-c")
-            .arg(script)
-            .arg(crate::fallback::bin_dir().join(self.0));
-        let out = bash.args(args).stderr(Stdio::inherit()).output().ok()?;
-        out.status.success().then(|| {
-            let text = String::from_utf8_lossy(&out.stdout);
-            text.trim_end_matches('\n').to_owned()
-        })
-    }
-}
-
-impl Host for Native {
-    fn set(&mut self, pane: &str, option: &str, value: Option<&str>) -> panes::Result<()> {
-        let done = match value {
-            Some(v) => agent_set(pane, &[option, v]),
-            None => agent_unset_quiet(pane, &[option]),
-        };
-        done.map_err(|_| Error::Fail)
-    }
-    fn get(&mut self, pane: &str, option: &str) -> String {
-        let got = self.call(r#"registry get "$@""#, &[pane, option]);
-        got.unwrap_or_default()
-    }
-    fn ensure_id(&mut self, pane: &str) -> panes::Result<()> {
-        let done = self.call(r#"ensure_agent_ids; ensure_agent_id "$1""#, &[pane]);
-        done.map(drop).ok_or(Error::Fail)
-    }
-    fn name_kind(&mut self, pane: &str) -> String {
-        self.call(r#"pane_name_kind "$1""#, &[pane])
-            .unwrap_or_default()
-    }
-    fn name_by_id(&mut self, aid: &str) -> String {
-        self.call(r#"agent_name_by_id "$1""#, &[aid])
-            .unwrap_or_default()
-    }
-    fn pause(&mut self) {
-        let _ = self.call(r#"sleep "0.$((RANDOM % 5))$((RANDOM % 10))""#, &[]);
-    }
 }
 
 /// `ensure_agent_id PANE "" [wrapper]`: the pane's agent ID, `None`
@@ -303,6 +284,12 @@ mod tests {
         assert_eq!(perl_die(&io::Error::other("x"), 3), 255);
         let timeout = io::Error::new(io::ErrorKind::TimedOut, "lock timeout after 5 seconds: x");
         assert_eq!(perl_die(&timeout, 3), libc::EINTR as u8);
+    }
+
+    #[test]
+    fn exit_codes_keep_their_status() {
+        assert_eq!(exit_code(std::process::ExitCode::from(75)), 75);
+        assert_eq!(exit_code(std::process::ExitCode::FAILURE), 1);
     }
 
     #[test]

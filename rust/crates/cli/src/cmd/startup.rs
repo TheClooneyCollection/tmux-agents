@@ -5,7 +5,6 @@
 //! going away clears it. Every exit runs the bash EXIT trap's guarded
 //! cleanup. The observer never sends keys.
 
-use crate::cmd;
 use crate::fallback::bin_dir;
 use crate::units::Outcome;
 use std::ffi::{OsStr, OsString};
@@ -319,26 +318,11 @@ impl Observer<'_> {
     }
 }
 
-/// `_agent_work ARGS...`: the work unit in this process, else lib.sh's.
+/// `_agent_work ARGS...` through the shared route; a failed unit is 1.
 fn work(args: &[&OsStr]) -> Result<(), u8> {
-    let argv: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
-    if let Some(code) = crate::trace::call("work", || cmd::work::run(&argv)) {
-        return if code == ExitCode::SUCCESS {
-            Ok(())
-        } else {
-            Err(1)
-        };
-    }
-    let ran = Command::new("/bin/bash")
-        .arg("-c")
-        .arg(r#"source "$0/lib.sh" && _agent_work "$@""#)
-        .arg(bin_dir())
-        .args(args)
-        .status();
-    match ran {
-        Ok(s) if s.success() => Ok(()),
-        Ok(s) => Err(s.code().map_or(1, |c| c as u8)),
-        Err(_) => Err(127),
+    match crate::adapters::work_unit(args) {
+        Some(done) => done.map_err(|_| 1),
+        None => crate::adapters::work(args),
     }
 }
 
