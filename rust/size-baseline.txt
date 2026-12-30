@@ -4,7 +4,6 @@ file	crates/cli/src/cmd/config.rs	-	406
 file	crates/cli/src/cmd/core/registry.rs	-	332
 file	crates/cli/src/cmd/shell_history.rs	-	309
 file	crates/cli/src/cmd/shell_run.rs	-	307
-file	crates/core/src/board/model.rs	-	855
 file	crates/core/src/config/projects.rs	-	439
 file	crates/core/src/mission/tasks.rs	-	467
 file	crates/core/src/state.rs	-	400
@@ -21,10 +20,6 @@ fn	crates/cli/src/cmd/core/registry.rs	wrapper_peers	78
 fn	crates/cli/src/cmd/mission.rs	execute	100
 fn	crates/cli/src/cmd/render/small.rs	preview_header	64
 fn	crates/cli/src/cmd/work.rs	transaction	66
-fn	crates/core/src/board/model.rs	enrich	58
-fn	crates/core/src/board/model.rs	hidden_locations	53
-fn	crates/core/src/board/model.rs	records	114
-fn	crates/core/src/board/model.rs	web_view	70
 fn	crates/core/src/config/chain.rs	parse	107
 fn	crates/core/src/config/projects.rs	edit	94
 fn	crates/core/src/config/projects.rs	parse_projects	63
