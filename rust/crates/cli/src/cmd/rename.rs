@@ -120,10 +120,10 @@ impl Hooks for Adapter {
         Paths::from_env().sessions_dir()
     }
     fn save_work(&mut self, pane: &str) -> Result<()> {
-        self.call(r#"agent_save_work "$1""#, &[pane]).map(drop)
+        crate::adapters::save_work(pane).map_err(|_| Error::Fail)
     }
     fn registry_sync(&mut self) -> Result<()> {
-        self.call("registry sync", &[]).map(drop)
+        crate::adapters::registry_sync().map_err(|_| Error::Fail)
     }
     fn migrate_ids_locked(&mut self) -> Result<()> {
         self.call("_migrate_agent_ids_locked", &[]).map(drop)
@@ -132,8 +132,7 @@ impl Hooks for Adapter {
         self.call(r#"_ensure_agent_id_locked "$1""#, &[pane])
     }
     fn record_set(&mut self, aid: &str, key: &str, value: &str) -> Result<()> {
-        self.call(r#"record_set "$@""#, &[aid, key, value])
-            .map(drop)
+        crate::adapters::record_set(aid, key.as_bytes(), value.as_bytes()).map_err(|_| Error::Fail)
     }
     fn notice(&mut self, pane: &str, text: &str) -> Result<()> {
         if Command::new(bin_dir().join("tmux-ask"))

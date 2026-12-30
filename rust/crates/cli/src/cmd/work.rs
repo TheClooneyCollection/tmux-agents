@@ -9,7 +9,7 @@ use std::{
     fs, io,
     os::unix::ffi::OsStrExt,
     path::Path,
-    process::{Command, ExitCode, Stdio},
+    process::{ExitCode, Stdio},
     time::{SystemTime, UNIX_EPOCH},
 };
 use ta_core::state::{self, Step};
@@ -79,19 +79,11 @@ fn is_shell(tmux: &Tmux, pane: &[u8]) -> bool {
     })
 }
 
-/// The registry sync goes through lib.sh so the `core` unit switch applies.
+/// `registry sync`, through the shared adapter.
 fn registry_sync() -> ExitCode {
-    let status = Command::new("/bin/bash")
-        .arg("-c")
-        .arg(r#"source "$0/lib.sh" && registry sync"#)
-        .arg(crate::fallback::bin_dir())
-        .status();
-    match status {
-        Ok(s) => ExitCode::from(s.code().map_or(1, |c| c as u8)),
-        Err(e) => {
-            eprintln!("tmux-agents-rs: work: {e}");
-            ExitCode::FAILURE
-        }
+    match crate::adapters::registry_sync() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => ExitCode::from(code),
     }
 }
 

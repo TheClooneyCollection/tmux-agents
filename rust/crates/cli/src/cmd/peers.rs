@@ -48,10 +48,10 @@ impl Adapter {
 impl Host for Adapter {
     fn set(&mut self, p: &str, k: &str, v: Option<&str>) -> Result<()> {
         match v {
-            Some(v) => self.call(r#"agent_set "$@""#, &[p, k, v]),
-            None => self.call(r#"agent_unset "$@" 2>/dev/null"#, &[p, k]),
+            Some(v) => crate::adapters::agent_set(p, &[k, v]),
+            None => crate::adapters::agent_unset_quiet(p, &[k]),
         }
-        .map(|_| ())
+        .map_err(|_| Error::Fail)
     }
     fn get(&mut self, p: &str, k: &str) -> String {
         self.call(r#"registry get "$@""#, &[p, k])

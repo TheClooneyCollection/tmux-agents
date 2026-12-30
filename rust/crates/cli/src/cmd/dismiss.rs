@@ -129,8 +129,8 @@ fn close(p: &mut Agents, id: &str, closer: &str, keep: bool) -> Result<()> {
             p.clear_owned_shell_commands(&aid)
                 .map_err(|_| Error::Fail)?
         }
-        p.note_closed(id, closer);
-        p.record_closed(id)?;
+        crate::adapters::note_closed(p.tmux, HOST.0, id, closer);
+        crate::adapters::record_closed(p.tmux, id).map_err(|_| Error::Fail)?;
     }
     query(p.tmux, &["kill-pane", "-t", id])?;
     println!(
