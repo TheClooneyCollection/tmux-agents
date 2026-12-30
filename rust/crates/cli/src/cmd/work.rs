@@ -136,16 +136,8 @@ impl Job<'_> {
         let _work = sessions::work_lock(self.dir, pane)
             .map_err(|e| perl_error(&e, state::LINE_WORK_LOCK))?;
         let now = state::clock(self.now, time).map_err(|d| d.to_string())?;
-        let row = self
-            .tmux
-            .command()
-            .args(["display-message", "-p", "-t"])
-            .arg(OsStr::from_bytes(pane))
-            .arg(state::format())
-            .stderr(Stdio::inherit())
-            .output()
-            .map_err(|e| perl_error(&e, state::LINE_TMUX_READ))?;
-        let Some((found, mut v)) = state::parse_row(&row.stdout) else {
+        let row = self.read_row()?;
+        let Some((found, mut v)) = state::parse_row(&row) else {
             eprintln!("{}", state::NO_ROW_WARNING);
             return Ok(false);
         };
@@ -166,16 +158,7 @@ impl Job<'_> {
         let cmd = state::updates(pane, &before, &v);
         let changed = !cmd.is_empty();
         if changed {
-            let ok = self
-                .tmux
-                .command()
-                .args(cmd.iter().map(|a| OsStr::from_bytes(a)))
-                .stdout(Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success());
-            if !ok {
-                return Err(state::UPDATE_FAILED.to_string());
-            }
+            self.set_options(&cmd)?;
         }
         if !state::persists(&op, &before, &v) {
             return Ok(changed);
@@ -183,14 +166,48 @@ impl Job<'_> {
         let Some(id) = state::record_id(&op, self.value, &v) else {
             return Ok(changed);
         };
-        let _record = sessions::record_lock(self.dir, &id)
+        self.save_record(&id, &op, now, &v)?;
+        Ok(changed)
+    }
+
+    /// The pane's state row from tmux.
+    fn read_row(&self) -> Result<Vec<u8>, String> {
+        let row = self
+            .tmux
+            .command()
+            .args(["display-message", "-p", "-t"])
+            .arg(OsStr::from_bytes(self.pane))
+            .arg(state::format())
+            .stderr(Stdio::inherit())
+            .output()
+            .map_err(|e| perl_error(&e, state::LINE_TMUX_READ))?;
+        Ok(row.stdout)
+    }
+
+    /// Runs the tmux option updates.
+    fn set_options(&self, cmd: &[Vec<u8>]) -> Result<(), String> {
+        let ok = self
+            .tmux
+            .command()
+            .args(cmd.iter().map(|a| OsStr::from_bytes(a)))
+            .stdout(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return Err(state::UPDATE_FAILED.to_string());
+        }
+        Ok(())
+    }
+
+    /// Updates the session record under its lock.
+    fn save_record(&self, id: &[u8], op: &[u8], now: u64, v: &state::Values) -> Result<(), String> {
+        let _record = sessions::record_lock(self.dir, id)
             .map_err(|e| perl_error(&e, state::LINE_RECORD_LOCK))?;
-        let mut record = sessions::read(self.dir, &id).unwrap_or_default();
-        state::update_record(&mut record, &id, pane, &op, now, &v);
-        sessions::write(self.dir, &id, &record).map_err(|e| match e {
+        let mut record = sessions::read(self.dir, id).unwrap_or_default();
+        state::update_record(&mut record, id, self.pane, op, now, v);
+        sessions::write(self.dir, id, &record).map_err(|e| match e {
             sessions::WriteError::Open(e) => perl_error(&e, state::LINE_RECORD_OPEN),
             sessions::WriteError::Close(e) => perl_error(&e, state::LINE_RECORD_CLOSE),
-        })?;
-        Ok(changed)
+        })
     }
 }
