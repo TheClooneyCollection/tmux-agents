@@ -4,7 +4,6 @@ file	crates/cli/src/cmd/config.rs	-	406
 file	crates/cli/src/cmd/core/registry.rs	-	332
 file	crates/cli/src/cmd/shell_history.rs	-	309
 file	crates/cli/src/cmd/shell_run.rs	-	307
-file	crates/core/src/state.rs	-	400
 file	crates/store/src/mission_store.rs	-	336
 fn	crates/cli/src/cmd/ask_parse.rs	read_message_file	55
 fn	crates/cli/src/cmd/config.rs	catalog	55
@@ -21,7 +20,6 @@ fn	crates/core/src/list/width.rs	charwidth	67
 fn	crates/core/src/message.rs	parse_ask	100
 fn	crates/core/src/mission/cli.rs	parse	133
 fn	crates/core/src/roles.rs	resolve	64
-fn	crates/core/src/state.rs	apply	157
 fn	crates/store/src/sha256.rs	sha256	67
 fn	crates/tmux/src/prompt.rs	prompt_input_matches	54
 fn	crates/tmux/src/snapshot.rs	parse	56
