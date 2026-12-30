@@ -122,7 +122,7 @@ fn locate(cx: &Ctx, place: &Place, name: &mut OsString) -> Res<(OsString, OsStri
             Ok((OsString::new(), target, true))
         }
         Place::Here => {
-            let pane = cx.lib_line("self_pane locator", &[])?;
+            let pane = super::host::self_pane(cx)?;
             let format = os("#{session_id}");
             let mut target = cx.must(&argv("display -p -t", &[&pane, format]), false)?;
             target.push(":");

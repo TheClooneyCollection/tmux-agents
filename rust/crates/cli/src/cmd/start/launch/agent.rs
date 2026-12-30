@@ -2,8 +2,9 @@
 //! then release the identity this launch still owns.
 use super::super::plan::Agent;
 use super::claim::{agent_id, Claim};
-use super::host::Host;
+use super::host::{self, Host};
 use super::inner::Inner;
+use super::record;
 use super::resume::Delivery;
 use super::shell::{argv, die, Ctx, Res, PROGRAM};
 use std::{
@@ -53,18 +54,17 @@ fn set_option(cx: &Ctx, pane: &OsStr, key: &str, value: &str) -> Res<()> {
 /// Lines 529 to 555: the session ID, project sync, tracking and labels.
 fn track(cx: &Ctx, claim: &Claim, agent: &Agent, sid: &OsStr, work: bool) -> Res<()> {
     let pane = &claim.pane;
-    cx.call(r#"record_set "$1" id "$2""#, &[&claim.agent_id, sid])?;
+    record::set(&claim.agent_id, "id", sid)?;
     let mut sync = cx.command(cx.here.join("tmux-agents-project-sync"));
     super::shell::run_status(sync.args([os("--pane"), pane, sid]));
     set_option(cx, pane, "@member", "0")?;
     if launch::full_agent_kind(&agent.kind, &cx.codex_homes) {
         set_option(cx, pane, "@tracked", "1")?;
-        let state = os(if work { "working" } else { "idle" });
-        cx.call(r#"agent_start_work "$1" "$2""#, &[pane, state])?;
+        host::start_work(cx, pane, if work { "working" } else { "idle" })?;
     } else {
         set_option(cx, pane, "@tracked", "0")?;
     }
-    cx.call("registry sync; refresh_labels", &[])
+    host::sync_labels(cx)
 }
 
 extern "C" fn ignore(_: libc::c_int) {}
@@ -165,22 +165,18 @@ pub fn start(cx: &Ctx, claim: &Claim, agent: &mut Agent, inner: &mut Inner) -> R
     Ok(super::shell::run_status(&mut cmd))
 }
 
-const HINT: &str = r#"print_top_level_resume_hint "$1" "$2" "$3" "$4""#;
-
 /// The hint, run from the chain's directory when the caller started elsewhere.
-fn hint(cx: &Ctx, inner: &Inner, args: &[&OsStr]) -> Res<()> {
+fn hint(cx: &Ctx, inner: &Inner, args: [&OsStr; 4]) -> Res<()> {
+    let mut hint = host::resume_hint(cx, args)?;
     if inner.caller_dir.is_empty() || inner.caller_dir == cx.dir {
-        return cx.call(HINT, args);
+        return std::io::Write::write_all(&mut std::io::stdout(), &hint).map_err(|_| 1);
     }
-    let hint = cx.lib_line(HINT, args)?;
+    hint.truncate(hint.len() - hint.iter().rev().take_while(|&&b| b == b'\n').count());
     if hint.is_empty() {
         return Ok(());
     }
     let prefix = b"Resume this session with: ";
-    let rest = hint
-        .as_bytes()
-        .strip_prefix(prefix)
-        .unwrap_or(hint.as_bytes());
+    let rest = hint.strip_prefix(prefix).unwrap_or(&hint);
     let mut out =
         b"Resume this session with: sh -c 'cd \"$1\" && shift && exec \"$@\"' sh '".to_vec();
     for &b in cx.dir.as_bytes() {
@@ -210,10 +206,10 @@ pub fn finish(cx: &Ctx, claim: &Claim, inner: &mut Inner) -> Res<()> {
         };
         let (kind, name, sid) = (get(b"kind"), get(b"name"), get(b"id"));
         let role = cx.must(&argv("show-option -pqv -t", &[pane, os("@role")]), false)?;
-        cx.call(r#"clear_agent "$1""#, &[pane])?;
+        host::clear(cx, pane, false)?;
         set_option(cx, pane, "@resume_shell", "1")?;
         if !inner.pending {
-            hint(cx, inner, &[&kind, &name, &sid, &role])?;
+            hint(cx, inner, [&kind, &name, &sid, &role])?;
         }
     }
     if inner.pending {

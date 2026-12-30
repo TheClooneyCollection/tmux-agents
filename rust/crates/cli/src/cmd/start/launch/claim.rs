@@ -1,13 +1,16 @@
 //! Lines 374 to 555: claim the current pane's identity and name, write the
 //! launch record, then hand over to the agent.
 use super::super::plan::{self, Agent};
+use super::host::{self, panes, text, Lib};
 use super::inner::{self, Inner};
 use super::shell::{argv, die, is_tty, tty, Ctx, Res};
 use super::{agent, record};
+use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
-use ta_core::launch::full_agent_kind;
+use ta_core::{launch::full_agent_kind, names};
 use ta_store::paths::Paths;
+use ta_tmux::{cmd::Tmux, panes::Panes};
 
 /// The pane and the identity this launch owns once allocated.
 pub struct Claim {
@@ -51,10 +54,7 @@ fn wrapper(cx: &Ctx, pane: &OsStr) -> Res<OsString> {
     let nested = ["CODEX_THREAD_ID", "CLAUDECODE", "TMUX_AGENTS_ID"]
         .iter()
         .any(|k| cx.nonempty(k));
-    let detect = || match cx.lib(r#"pane_agent_command "$1" --detect >/dev/null"#, &[pane]) {
-        Ok(_) => 0,
-        Err(code) => i32::from(code),
-    };
+    let detect = || host::detect(cx, pane);
     plan::check_wrapper(
         &pane.to_string_lossy(),
         id.as_bytes(),
@@ -82,7 +82,7 @@ fn locate(cx: &mut Ctx, inner: &mut Inner) -> Res<(OsString, OsString, OsString)
         inner.format = format;
         return Ok((pane, OsString::new(), OsString::new()));
     }
-    let pane = cx.lib_line("self_pane locator", &[])?;
+    let pane = host::self_pane(cx)?;
     let existing = display(cx, &pane, "#{@agent}", true)?;
     let wrapper_id = if existing.is_empty() {
         wrapper(cx, &pane)?
@@ -104,21 +104,23 @@ pub fn launch(cx: &mut Ctx, mut agent: Agent, inner: &mut Inner) -> Res<()> {
     cx.pane.clone_from(&pane);
     let prefix = prefix(&agent.kind, &cx.codex_homes);
     if !agent.name.is_empty() && agent.name != existing {
+        // Still lib.sh: chain-snapshot.sh races an identity in by replacing
+        // format_given_name in lib.sh.
         let exact = os(if agent.exact { "1" } else { "0" });
         let body = r#"format_given_name "$1" "$2" "$3" "$4""#;
         agent.name = cx.lib_line(body, &[&prefix, &cx.dir, &agent.name, exact])?;
         if !existing.is_empty() && agent.name != existing {
-            cx.call(r#"rename_agent "$1" "$2""#, &[&pane, &agent.name])?;
+            host::rename(cx, &pane, &agent.name)?;
             existing = agent.name.clone();
         }
     }
     if !inner.current {
-        cx.call("ensure_agent_ids; migrate_turn_state", &[])?;
+        host::migrate(cx)?;
     }
     cx.set("TMUX_AGENTS_DEPTH", Some(os("0")));
     cx.set("TMUX_AGENTS_KIND", Some(&agent.kind));
     let agent_id = if inner.attempt_id.is_empty() {
-        let Ok(id) = cx.lib_line("new_agent_id", &[]) else {
+        let Some(id) = host::new_id(cx) else {
             return die(format!(
                 "cannot allocate agent identity for pane {}",
                 pane.to_string_lossy()
@@ -129,7 +131,7 @@ pub fn launch(cx: &mut Ctx, mut agent: Agent, inner: &mut Inner) -> Res<()> {
         inner.attempt_id.clone()
     };
     if !existing.is_empty() {
-        cx.call(r#"clear_agent "$1" 1"#, &[&pane])?;
+        host::clear(cx, &pane, true)?;
     }
     let claim = Claim { pane, agent_id };
     let status = claimed(cx, &claim, agent, existing, &wrapper_id, &prefix, inner);
@@ -160,6 +162,8 @@ fn take_current(cx: &Ctx, claim: &Claim, format: &str) -> Res<()> {
     if agent_id(cx, pane) != *id {
         return die("pane was claimed during chain startup; use --new-window");
     }
+    // Still lib.sh: chain-target.sh races an identity in with code appended
+    // to lib.sh, which runs when this sources it.
     cx.call("ensure_agent_ids; migrate_turn_state", &[])
 }
 
@@ -192,10 +196,7 @@ fn take_identity(cx: &Ctx, claim: &Claim, wrapper_id: &OsStr, inner: &Inner) -> 
             return cannot_claim(pane);
         }
     }
-    if cx
-        .lib(r#"ensure_agent_id "$1" "$2" >/dev/null"#, &[pane, id])
-        .is_err()
-    {
+    if !host::claim_id(cx, pane, id) {
         return cannot_claim(pane);
     }
     Ok(())
@@ -212,14 +213,11 @@ fn claimed(
     inner: &mut Inner,
 ) -> Res<u8> {
     take_identity(cx, claim, wrapper_id, inner)?;
-    let name = if !existing.is_empty() {
-        existing
-    } else if !agent.name.is_empty() {
-        cx.lib_line(r#"unique_name "$1""#, &[&agent.name])?
-    } else {
-        cx.lib_line(r#"name_for "$1" "$2""#, &[prefix, &cx.dir])?
+    let name = match existing.is_empty() {
+        false => existing,
+        true => fresh_name(cx, &agent.name, prefix)?,
     };
-    cx.call(r#"set_name "$1" "$2""#, &[&claim.pane, &name])?;
+    host::set_name(cx, &claim.pane, &name)?;
     if agent.kind == "claude" {
         for arg in agent.args.iter_mut().take(agent.template_count) {
             let text = arg.as_bytes();
@@ -258,6 +256,32 @@ fn expand(text: &[u8], name: &[u8]) -> Option<Vec<u8>> {
     }
     out.extend_from_slice(rest);
     found.then_some(out)
+}
+
+/// `unique_name GIVEN`, or `name_for PREFIX "$PWD"` without a given name.
+fn fresh_name(cx: &Ctx, given: &OsStr, prefix: &OsStr) -> Res<OsString> {
+    if Tmux::from_env().is_err() {
+        return match given.is_empty() {
+            false => cx.lib_line(r#"unique_name "$1""#, &[given]),
+            true => cx.lib_line(r#"name_for "$1" "$2""#, &[prefix, &cx.dir]),
+        };
+    }
+    if !given.is_empty() {
+        let given = text(given);
+        let unique =
+            |p: &mut Panes<Lib>| Ok(names::unique_name(&given, |n| !p.find_pane(n).is_empty()));
+        return panes(cx, unique).unwrap_or(Err(1)).map(OsString::from);
+    }
+    let format = OsStr::new("#{@agent}");
+    let live = cx.tmux(&argv("list-panes -a -F", &[format]), false).1;
+    let taken: Vec<Cow<str>> = live
+        .as_bytes()
+        .split(|&b| b == b'\n')
+        .map(String::from_utf8_lossy)
+        .collect();
+    let home = cx.var("HOME").unwrap_or_default();
+    let name = names::name_for(&text(prefix), &text(&cx.dir), &text(&home), &taken);
+    Ok(name.into())
 }
 
 #[cfg(test)]

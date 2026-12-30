@@ -5,12 +5,7 @@ use super::claim::Claim;
 use super::inner::{Frozen, Inner};
 use super::shell::{Ctx, Res};
 use std::ffi::{OsStr, OsString};
-
-const RECORD: &str = r#"record_set "$1" name "$2"
-record_set "$1" kind "$3"
-record_set "$1" dir "$4"
-record_set "$1" launcher 1
-record_set "$1" depth 0"#;
+use std::os::unix::ffi::OsStrExt;
 
 const LEGACY: &str = r#"id=$1; shift
 record_set "$id" chain_legacy "$(/usr/bin/perl -MMIME::Base64=encode_base64 -e \
@@ -29,7 +24,12 @@ record_set "$id" cli_args_known 1
 chain_profile_publish "$id" "$blob" || die 'could not publish chain profile'"#;
 
 pub fn records(cx: &Ctx, claim: &Claim, agent: &Agent, name: &OsStr, inner: &Inner) -> Res<()> {
-    cx.call(RECORD, &[&claim.agent_id, name, &agent.kind, &cx.dir])?;
+    let id = &claim.agent_id;
+    set(id, "name", name)?;
+    set(id, "kind", &agent.kind)?;
+    set(id, "dir", &cx.dir)?;
+    set(id, "launcher", OsStr::new("1"))?;
+    set(id, "depth", OsStr::new("0"))?;
     if let Some(frozen) = &inner.frozen {
         return publish(cx, claim, agent, frozen);
     }
@@ -62,4 +62,10 @@ fn publish(cx: &Ctx, claim: &Claim, agent: &Agent, frozen: &Frozen) -> Res<()> {
     ];
     args.extend(agent.args.iter().map(OsString::as_os_str));
     cx.call(FROZEN, &args)
+}
+
+/// `record_set ID KEY VALUE` under `set -e`.
+pub fn set(id: &OsStr, key: &str, value: &OsStr) -> Res<()> {
+    let id = id.to_str().unwrap_or("");
+    crate::adapters::record_set(id, key.as_bytes(), value.as_bytes())
 }
