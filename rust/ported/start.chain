@@ -3,3 +3,4 @@ launcher.sh
 chain-target.sh
 chain-resume.sh
 chain-snapshot.sh
+sub-exit-env.sh

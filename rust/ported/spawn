@@ -1,3 +1,5 @@
 resume-messages.sh
 resume-here.sh
 lifecycle-ids.sh
+sub-exit.sh
+sub-exit-env.sh
