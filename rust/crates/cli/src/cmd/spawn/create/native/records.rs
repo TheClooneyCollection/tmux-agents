@@ -10,7 +10,6 @@ use super::{must, pane_command, sessions_dir, Real};
 use crate::adapters::{record_set, registry_sync};
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
-use std::process::ExitCode;
 use ta_store::identity;
 use ta_tmux::cmd::Tmux;
 
@@ -51,27 +50,6 @@ pub fn set(id: &str, rows: &[(&str, &OsStr)]) -> Result<(), Fail> {
         .try_for_each(|(key, value)| put(id, key, value.as_bytes()))
 }
 
-fn status(code: ExitCode) -> Result<(), Fail> {
-    match code == ExitCode::SUCCESS {
-        true => Ok(()),
-        false => Err(1),
-    }
-}
-
-/// `agent_restore_work PANE ID`.
-fn restore_work(sh: &Shell, pane: &str, id: &str) -> Result<(), Fail> {
-    let argv: Vec<OsString> = [pane, "restore", id, ""].map(OsString::from).into();
-    match crate::trace::call("work", || crate::cmd::work::run(&argv)) {
-        Some(code) => status(code),
-        None => sh
-            .call(
-                r#"agent_restore_work "$1" "$2""#,
-                &[pane.as_ref(), id.as_ref()],
-            )
-            .map(drop),
-    }
-}
-
 /// `remove_word PANE OPTION WORD`.
 fn remove_word(tmux: &Tmux, pane: &str, option: &str, word: &str) -> Result<(), Fail> {
     let cur = must(tmux, &["show-options", "-pqv", "-t", pane, option], true)?;
@@ -93,14 +71,14 @@ fn remove_word(tmux: &Tmux, pane: &str, option: &str, word: &str) -> Result<(), 
 /// live owner pane, if any; `here` is an in-place resume.
 pub fn finish(
     tmux: &Tmux,
-    sh: &Shell,
+    _sh: &Shell,
     pane: &str,
     id: &str,
     name: &str,
     parent: &str,
     here: bool,
 ) -> Result<(), Fail> {
-    restore_work(sh, pane, id)?;
+    super::work(pane, "restore", id)?;
     registry_sync()?;
     put(id, "name", name.as_bytes())?;
     put(id, "closed", b"")?;

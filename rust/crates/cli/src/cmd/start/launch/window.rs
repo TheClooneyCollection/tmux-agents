@@ -11,6 +11,7 @@ use std::{
         process::CommandExt,
     },
 };
+use ta_store::paths::Paths;
 
 pub enum Place {
     Outside,
@@ -164,7 +165,9 @@ fn mark(cx: &Ctx, pane: &OsStr, attempt: &OsStr) -> Res<OsString> {
         return Ok(OsString::new());
     }
     let socket = cx.must(&argv("display -p -t", &[pane, os("#{socket_path}")]), false)?;
-    let records = cx.lib_line(r#"TMUX="$1" sessions_dir"#, &[&socket])?;
+    let (home, state) = (cx.var("HOME").unwrap_or_default(), cx.var("XDG_STATE_HOME"));
+    let records = Paths::new(home.into(), state, socket).sessions_dir();
+    let records = records.into_os_string();
     cx.must(
         &argv("set-option -p -t", &[pane, os("@chain_start_id"), attempt]),
         false,

@@ -136,21 +136,17 @@ fn inherited(p: &P, t: &Target) -> Result<OsString, Fail> {
     .or_else(die)
 }
 
-const ROOT: &str = r#"chain_profile_find_root "$1" || die 'could not resolve resumed owner chain root'
-printf '%s\0%s' "$chain_profile_root" "$chain_profile_blob""#;
-
 /// A resumed cross-chain delegate keeps its future role source separately
 /// from its historical launch account: under the same owner root without
 /// a profile, its legacy snapshot becomes the chain overrides again.
-fn legacy(sh: &Shell, t: &Target) -> Result<(), Fail> {
+fn legacy(t: &Target) -> Result<(), Fail> {
     let root = record(&t.id, "chain_legacy_inherited")?;
     if root.is_empty() || t.parent.is_empty() {
         return Ok(());
     }
-    let out = sh.raw(ROOT, &[t.parent.as_ref()])?;
-    let mut fields = out.splitn(2, |&b| b == 0);
-    let (found, blob) = (fields.next().unwrap_or_default(), fields.next());
-    if found != root.as_bytes() || !blob.unwrap_or_default().is_empty() {
+    let found = native::find_root(&t.parent);
+    let (found, blob) = found.or_else(|()| die("could not resolve resumed owner chain root"))?;
+    if found != root.as_bytes() || !blob.is_empty() {
         return Ok(());
     }
     let snapshot = record(&root, "chain_legacy")?;
@@ -180,7 +176,7 @@ pub fn reopen(tmux: &Tmux, sh: &mut Shell, a: &Args, id: &str, sub_exit: &str) -
         ("chain_launch_codex_homes_known", "1".as_ref()),
     ];
     native::set(id, &rows)?;
-    legacy(sh, &t)?;
+    legacy(&t)?;
     t.name = unique_name(&t.name, |n| !p.find_pane(n).is_empty());
     if a.agent_args_given {
         let rows: [(&str, &OsStr); 2] = [

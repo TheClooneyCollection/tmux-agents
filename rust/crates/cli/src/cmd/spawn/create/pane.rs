@@ -178,7 +178,7 @@ pub fn open(
 }
 
 /// Role and mission tags, work state and the `--for` activity line.
-fn tag(tmux: &Tmux, sh: &Shell, a: &Args, c: &Caller, ch: &Choice, p: &Plan) -> Result<(), Fail> {
+fn tag(tmux: &Tmux, a: &Args, c: &Caller, ch: &Choice, p: &Plan) -> Result<(), Fail> {
     let pane = p.pane.as_str();
     if !a.role.is_empty() {
         tm::set_pane(tmux, pane, "@role", &a.role)?;
@@ -188,12 +188,8 @@ fn tag(tmux: &Tmux, sh: &Shell, a: &Args, c: &Caller, ch: &Choice, p: &Plan) -> 
     }
     match full_agent_kind(&ch.agent, &ch.homes) {
         true => {
-            let state: &OsStr = if p.task {
-                "working".as_ref()
-            } else {
-                "idle".as_ref()
-            };
-            sh.pass(r#"agent_start_work "$1" "$2""#, &[pane.as_ref(), state])?;
+            let state = if p.task { "working" } else { "idle" };
+            native::work(pane, "spawn", state)?;
         }
         false => tm::set_pane(tmux, pane, "@tracked", "0".as_ref())?,
     }
@@ -226,7 +222,7 @@ pub fn adopt(
     lift(panes.add_peer(pane, &c.owner))?;
     lift(panes.refresh_labels(true))?;
     status(std::process::Command::new(sh.bin().join("tmux-agents")).args(["--chip-layout", "on"]))?;
-    tag(tmux, sh, a, c, ch, p)?;
+    tag(tmux, a, c, ch, p)?;
     if !a.mission.is_empty() {
         let role = if a.role.is_empty() {
             "none".into()

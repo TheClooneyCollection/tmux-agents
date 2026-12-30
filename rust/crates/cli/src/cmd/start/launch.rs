@@ -24,7 +24,8 @@ use std::{
     os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
-use ta_core::launch::launch_env_names;
+use ta_core::{launch::launch_env_names, roles};
+use ta_store::identity::record_get;
 use ta_tmux::{cmd::Tmux, options};
 
 pub fn run(args: &[OsString]) -> Outcome {
@@ -113,6 +114,7 @@ fn parse(cx: &mut Ctx, args: &[OsString]) -> Res<Agent> {
     Ok(agent)
 }
 
+/// The no-`TMUX` form of [`resolve`]: lib.sh with bash's default server.
 const RESOLVE: &str = r#"chain_roles_resolve "$1"
 v="chain_$1" a="chain_$1_args"
 printf '%s\0%s\0%s\0' "${!v}" "${!a}" "$codex_homes"
@@ -122,9 +124,48 @@ for r in "${CHAIN_ENV_ROLES[@]}"; do
   done
 done"#;
 
+/// `load_codex_preferences` in the launcher's first lib.sh call: the role
+/// variables a trusted pane's record pins.
+fn preferences(tmux: &Tmux) -> Res<Vec<roles::EnvChange>> {
+    let Some(id) = crate::cmd::chain_profile::trusted(tmux) else {
+        return Ok(vec![]);
+    };
+    let dir = crate::adapters::sessions_dir();
+    let get = |key: &[u8]| record_get(&dir, &id, key).unwrap_or_default();
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    let (snapshot, kind) = (text(&get(b"codex_preferences")), text(&get(b"kind")));
+    let changes = roles::codex_preferences(&snapshot, &kind).or_else(die)?;
+    Ok(changes.unwrap_or_default())
+}
+
 /// `chain_roles_resolve ROLE`, with the Codex preferences it exports and
 /// the Codex homes it resolves again.
-fn resolve(cx: &mut Ctx, role: &str) -> Res<ta_core::roles::Resolved> {
+fn resolve(cx: &mut Ctx, role: &str) -> Res<roles::Resolved> {
+    let Ok(tmux) = Tmux::from_env() else {
+        return resolve_lib(cx, role);
+    };
+    let changes = preferences(&tmux)?;
+    let mut settings = options::settings(None);
+    let homes = options::codex_homes(None, &mut settings);
+    let read = |key: &str| match changes.iter().find(|(k, _)| k == key) {
+        Some((_, v)) => v.clone().map(OsString::from),
+        None => cx.var(key),
+    };
+    let known = |a: &OsStr| crate::cmd::chain_profile::known(a, &homes);
+    let none = roles::Overrides::new();
+    let rows = roles::resolve(&[role], &none, read, &mut settings, known).or_else(die)?;
+    let row = rows.into_values().next().ok_or(1u8)?;
+    for (key, value) in &changes {
+        cx.set(key, value.as_deref().map(OsStr::new));
+    }
+    cx.codex_homes = homes;
+    Ok(roles::Resolved {
+        source: roles::Source::Default,
+        ..row
+    })
+}
+
+fn resolve_lib(cx: &mut Ctx, role: &str) -> Res<roles::Resolved> {
     let out = cx.lib(RESOLVE, &[OsStr::new(role)])?;
     let mut fields = out.split(|&b| b == 0).map(OsStr::from_bytes);
     let mut next = || fields.next().unwrap_or_default().to_owned();
@@ -136,9 +177,9 @@ fn resolve(cx: &mut Ctx, role: &str) -> Res<ta_core::roles::Resolved> {
         let value = value.as_bytes().strip_prefix(b"=").map(OsStr::from_bytes);
         cx.set(key, value);
     }
-    Ok(ta_core::roles::Resolved {
+    Ok(roles::Resolved {
         agent,
-        source: ta_core::roles::Source::Default,
+        source: roles::Source::Default,
         args: role_args,
     })
 }

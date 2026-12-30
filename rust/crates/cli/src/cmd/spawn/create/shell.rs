@@ -1,19 +1,19 @@
-//! The `lib.sh` helpers the create path still calls, run the way
-//! `bin/tmux-spawn` runs them: `$0` is the script, so `die` says
-//! `tmux-spawn:`, and the caller's `codex_homes` and loaded Codex
-//! preferences carry over between calls.
+//! The script-level state the create path carries between steps, as
+//! `bin/tmux-spawn` keeps it: the script directory, the caller's
+//! `codex_homes`, and the settings and Codex preferences its top level
+//! reads before parsing.
 
-use super::Fail;
+use super::{die, Fail};
 use crate::fallback::bin_dir;
 use std::env;
-use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::ffi::OsString;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use ta_core::roles::ENV_ROLES;
+use ta_core::roles::{codex_preferences, ENV_ROLES};
+use ta_store::identity::record_get;
+use ta_tmux::cmd::Tmux;
+use ta_tmux::options;
 
 pub struct Shell {
-    script: PathBuf,
     bin: PathBuf,
     /// The bash global `codex_homes` each call starts with.
     pub homes: OsString,
@@ -26,26 +26,6 @@ pub struct Prelude {
     pub name_format: String,
 }
 
-const PRELUDE: &str = r#"unset _codex_preferences_loaded
-settings_get MAX_DEPTH TMUX_AGENTS_MAX_DEPTH @tmux_agents_max_depth 2
-load_codex_preferences
-resolve_codex_homes codex_homes
-settings_get sub_exit TMUX_AGENTS_SUB_EXIT @tmux_agents_sub_exit shell
-settings_get name_format TMUX_AGENTS_NAME_FORMAT @tmux_agents_name_format prefixed
-printf '%s\0%s\0%s\0%s\0' "$MAX_DEPTH" "$codex_homes" "$sub_exit" "$name_format"
-chain_env_dump"#;
-
-/// Print every chain override as `=VALUE` or, when unset, nothing, each
-/// NUL-terminated, in `CHAIN_ENV_ROLES` order.
-const DUMP: &str = r#"chain_env_dump() {
-  local r k
-  for r in "${CHAIN_ENV_ROLES[@]}"; do
-    for k in "TMUX_AGENTS_CHAIN_$r" "TMUX_AGENTS_CHAIN_${r}_ARGS"; do
-      if [ "${!k+x}" = x ]; then printf '=%s\0' "${!k}"; else printf '\0'; fi
-    done
-  done
-}"#;
-
 fn chain_keys() -> Vec<String> {
     let keys = ENV_ROLES.iter().flat_map(|r| {
         let key = format!("TMUX_AGENTS_CHAIN_{r}");
@@ -54,19 +34,10 @@ fn chain_keys() -> Vec<String> {
     keys.collect()
 }
 
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
-}
-
 impl Shell {
     pub fn new() -> Self {
-        let bin = absolute(bin_dir());
-        let script = env::var_os("TMUX_AGENTS_RUST_SCRIPT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| bin.join("tmux-spawn"));
         Self {
-            script,
-            bin,
+            bin: absolute(bin_dir()),
             homes: OsString::new(),
         }
     }
@@ -75,62 +46,59 @@ impl Shell {
         &self.bin
     }
 
-    fn command(&self, body: &str, args: &[&OsStr]) -> Command {
-        let mut cmd = Command::new("/bin/bash");
-        let program = format!(
-            "set -euo pipefail\n. \"$1/lib.sh\"\n. \"$1/tmux-agents-chain-profile.sh\"\n\
-             _codex_preferences_loaded=1\ncodex_homes=\"$2\"\nshift 2\n{DUMP}\n{body}"
-        );
-        cmd.arg("-c").arg(program).arg(&self.script).arg(&self.bin);
-        cmd.arg(&self.homes).args(args).stdin(Stdio::null());
-        cmd
-    }
-
-    /// Run `body` and return its raw stdout; a failure is its exit status,
-    /// with whatever it printed on stderr already shown.
-    pub fn raw(&self, body: &str, args: &[&OsStr]) -> Result<Vec<u8>, Fail> {
-        let out = self.command(body, args).stderr(Stdio::inherit()).output();
-        let out = out.map_err(|_| 127u8)?;
-        match out.status.code() {
-            Some(0) => Ok(out.stdout),
-            code => Err(code.map_or(1, |c| c as u8)),
-        }
-    }
-
-    /// `body` as a plain command: stdout stays ours.
-    pub fn pass(&self, body: &str, args: &[&OsStr]) -> Result<(), Fail> {
-        let _ = std::io::Write::flush(&mut std::io::stdout());
-        let status = self.command(body, args).status().map_err(|_| 127u8)?;
-        match status.code() {
-            Some(0) => Ok(()),
-            code => Err(code.map_or(1, |c| c as u8)),
-        }
-    }
-
-    /// `$(body)`: stdout without its trailing newlines.
-    pub fn call(&self, body: &str, args: &[&OsStr]) -> Result<String, Fail> {
-        let out = self.raw(body, args)?;
-        Ok(text(&out).trim_end_matches('\n').to_owned())
-    }
-
     /// The script's top level: depth limit, Codex preferences, accounts and
-    /// the settings read later. The chain overrides the preferences leave
-    /// become this process's environment, as bash exports them.
+    /// the settings read later, from one settings snapshot. The chain
+    /// overrides the preferences pin become this process's environment.
     pub fn prelude(&mut self) -> Result<Prelude, Fail> {
-        let out = self.raw(PRELUDE, &[])?;
-        let mut fields = out.split(|&b| b == 0);
-        let mut next = || fields.next().unwrap_or_default().to_vec();
-        let (max_depth, homes, sub_exit, format) = (next(), next(), next(), next());
-        for key in chain_keys() {
-            apply(&key, &next());
+        let mut s = options::settings(None);
+        let max_depth = options::get(
+            &mut s,
+            "TMUX_AGENTS_MAX_DEPTH",
+            "@tmux_agents_max_depth",
+            "2",
+        );
+        if let Ok(tmux) = Tmux::from_env() {
+            load_codex_preferences(&tmux)?;
         }
-        self.homes = OsString::from_vec(homes);
+        self.homes = options::codex_homes(None, &mut s);
+        let sub_exit = options::get(
+            &mut s,
+            "TMUX_AGENTS_SUB_EXIT",
+            "@tmux_agents_sub_exit",
+            "shell",
+        );
+        let format = options::get(
+            &mut s,
+            "TMUX_AGENTS_NAME_FORMAT",
+            "@tmux_agents_name_format",
+            "prefixed",
+        );
         Ok(Prelude {
-            max_depth: text(&max_depth),
-            sub_exit: OsString::from_vec(sub_exit),
-            name_format: text(&format),
+            max_depth: max_depth.to_string_lossy().into_owned(),
+            sub_exit,
+            name_format: format.to_string_lossy().into_owned(),
         })
     }
+}
+
+/// `load_codex_preferences` on its first call: a trusted pane's record
+/// pins the role variables, or a legacy Codex drops them.
+fn load_codex_preferences(tmux: &Tmux) -> Result<(), Fail> {
+    let Some(id) = crate::cmd::chain_profile::trusted(tmux) else {
+        return Ok(());
+    };
+    let dir = crate::adapters::sessions_dir();
+    let get = |key: &[u8]| record_get(&dir, &id, key).unwrap_or_default();
+    let (snapshot, kind) = (get(b"codex_preferences"), get(b"kind"));
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    let changes = codex_preferences(&text(&snapshot), &text(&kind)).or_else(die)?;
+    for (key, value) in changes.unwrap_or_default() {
+        match value {
+            Some(value) => env::set_var(key, value),
+            None => env::remove_var(key),
+        }
+    }
+    Ok(())
 }
 
 /// `cd "$(dirname "$0")" && pwd`: a relative script directory under the
@@ -144,14 +112,6 @@ fn absolute(dir: PathBuf) -> PathBuf {
         .filter(|p| p.is_absolute());
     let base = pwd.or_else(|| env::current_dir().ok()).unwrap_or_default();
     base.join(dir).components().collect()
-}
-
-/// One dumped override: `=VALUE` exports, an empty field unsets.
-fn apply(key: &str, field: &[u8]) {
-    match field.strip_prefix(b"=") {
-        Some(value) => env::set_var(key, OsStr::from_bytes(value)),
-        None => env::remove_var(key),
-    }
 }
 
 /// Unset every chain override, as the cross-chain `--for` path does.

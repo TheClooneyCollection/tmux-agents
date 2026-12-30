@@ -4,7 +4,7 @@
 
 use super::host::pane_agent_id;
 use super::{env, set_option, Child, Run};
-use crate::cmd::spawn::create::Fail;
+use crate::cmd::spawn::create::{caller, Fail};
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
@@ -47,7 +47,8 @@ fn relabel(tmux: &Tmux, pane: &OsStr, r: &Run) -> Result<(), Fail> {
 fn close(c: &Child, pane: &OsStr) -> Result<(), Fail> {
     let id = &c.run.id;
     let (kind, sid) = (record(id, b"kind"), record(id, b"id"));
-    c.sh.pass(r#"clear_agent "$1""#, &[pane])?;
+    let mut panes = caller::panes(c.tmux, "");
+    caller::lift(panes.clear_agent(&pane.to_string_lossy(), false))?;
     set_option(c.tmux, pane, "@resume_shell", "1")?;
     if c.resume_here && c.run.return_shell == "1" {
         relabel(c.tmux, pane, &c.run)?;

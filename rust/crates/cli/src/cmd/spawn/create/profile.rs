@@ -13,6 +13,7 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use ta_core::codex_homes::profile_for_home;
+use ta_core::config::active::{Active, Row};
 use ta_core::launch::full_agent_kind;
 use ta_core::roles::{role_env, ROLES};
 use ta_tmux::spawn::show;
@@ -28,31 +29,6 @@ pub struct Choice {
     /// The active profile's name and revision, when one applies.
     pub profile: Option<(OsString, OsString)>,
 }
-
-/// `chain_profile_lookup OWNER`, and the caller's own root for a `--for`
-/// spawn without an active profile, then every role row it decoded.
-const LOOKUP: &str = r#"chain_profile_lookup "$1" || die 'could not resolve owner chain profile'
-blob="$chain_profile_blob" root="$chain_profile_root" caller_root=""
-if [ -n "$3" ] && [ -z "$blob" ]; then
-  chain_profile_find_root "$2" || die 'could not resolve caller chain root'
-  caller_root="$chain_profile_root"
-fi
-printf '%s\0' "$root" "$blob" "$chain_profile_name" "$chain_profile_revision" "$chain_profile_codex_homes" "$caller_root"
-for r in "${CHAIN_ROLES[@]}"; do
-  v="chain_$r" a="chain_${r}_args" s="chain_${r}_source"
-  printf '%s\0' "${!v:-}" "${!a:-}" "${!s:-}"
-done"#;
-
-/// `resolve_legacy_owner_role ROLE`: the role's row under the owner's
-/// accounts when `$2` is 1, else under the current mapping.
-const ROLE: &str = r#"resolve_role() {
-  local TMUX_AGENTS_CODEX_HOMES="${TMUX_AGENTS_CODEX_HOMES:-}"
-  if [ "$2" = 1 ]; then TMUX_AGENTS_CODEX_HOMES="$3"; fi
-  chain_roles_resolve "$1"
-}
-resolve_role "$@"
-v="chain_$1" a="chain_${1}_args" s="chain_${1}_source"
-printf '%s\0' "${!v:-}" "${!a:-}" "${!s:-}" "$codex_homes""#;
 
 struct Lookup {
     root: String,
@@ -71,24 +47,39 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn lookup(sh: &Shell, c: &Caller, for_spawn: bool) -> Result<Lookup, Fail> {
-    let flag: &OsStr = if for_spawn { "1".as_ref() } else { "".as_ref() };
-    let args: [&OsStr; 3] = [c.owner.as_ref(), c.pane.as_ref(), flag];
-    let out = sh.raw(LOOKUP, &args)?;
-    let f: Vec<&[u8]> = out.split(|&b| b == 0).collect();
-    let field = |i: usize| f.get(i).copied().unwrap_or_default();
-    let rows = (0..ROLES.len()).map(|i| RoleRow {
-        agent: os(field(6 + 3 * i)),
-        args: os(field(7 + 3 * i)),
-        source: text(field(8 + 3 * i)),
-        homes: os(field(4)),
+/// `chain_profile_lookup OWNER`, and the caller's own root for a `--for`
+/// spawn without an active profile, then every role row it decoded.
+fn lookup(c: &Caller, for_spawn: bool) -> Result<Lookup, Fail> {
+    let found = native::lookup(&c.owner);
+    let ((root, blob), active) =
+        found.or_else(|()| die("could not resolve owner chain profile"))?;
+    let mut caller_root = String::new();
+    if for_spawn && blob.is_empty() {
+        let found = native::find_root(&c.pane);
+        let (id, _) = found.or_else(|()| die("could not resolve caller chain root"))?;
+        caller_root = text(&id);
+    }
+    let homes = active
+        .as_ref()
+        .map_or_else(OsString::new, |p| os(&p.codex_homes));
+    let rows = (0..ROLES.len()).map(|i| {
+        let row = active.as_ref().map(|p| &p.rows[i]);
+        let field = |f: fn(&Row) -> &Vec<u8>| row.map_or(&[][..], |r| f(r).as_slice());
+        RoleRow {
+            agent: os(field(|r| &r.agent)),
+            args: os(field(|r| &r.args)),
+            source: text(field(|r| &r.source)),
+            homes: homes.clone(),
+        }
     });
+    let part =
+        |f: fn(&Active) -> &Vec<u8>| active.as_ref().map_or_else(OsString::new, |p| os(f(p)));
     Ok(Lookup {
-        root: text(field(0)),
-        blob: field(1).to_vec(),
-        name: os(field(2)),
-        revision: os(field(3)),
-        caller_root: text(field(5)),
+        root: text(&root),
+        blob,
+        name: part(|p| &p.name),
+        revision: part(|p| &p.revision),
+        caller_root,
         rows: rows.collect(),
     })
 }
@@ -110,8 +101,8 @@ struct Chain {
     owner_accounts: Option<OsString>,
 }
 
-fn chain(p: &P, sh: &Shell, c: &Caller, a: &Args) -> Result<Chain, Fail> {
-    let look = lookup(sh, c, !a.for_name.is_empty())?;
+fn chain(p: &P, c: &Caller, a: &Args) -> Result<Chain, Fail> {
+    let look = lookup(c, !a.for_name.is_empty())?;
     let mut ch = Chain {
         look,
         legacy_root: String::new(),
@@ -149,27 +140,19 @@ fn chain(p: &P, sh: &Shell, c: &Caller, a: &Args) -> Result<Chain, Fail> {
 
 /// A role's row without an active profile, under the owner's accounts
 /// when the legacy snapshot or a cross-chain owner says so.
-fn legacy_row(sh: &Shell, ch: &Chain, role: &str) -> Result<RoleRow, Fail> {
+fn legacy_row(ch: &Chain, role: &str) -> Result<RoleRow, Fail> {
     let snap = match ch.legacy_root.is_empty() || ch.owner_accounts.is_some() {
         true => None,
         false => snapshot(&ch.legacy_root)?,
     };
     let owner = ch.owner_accounts.as_deref();
     let homes = legacy_role_homes(role, owner, snap.as_ref(), |k: &str| env::var_os(k));
-    let set: &OsStr = if homes.is_some() {
-        "1".as_ref()
-    } else {
-        "".as_ref()
-    };
-    let homes = homes.unwrap_or_default();
-    let out = sh.raw(ROLE, &[role.as_ref(), set, &homes])?;
-    let f: Vec<&[u8]> = out.split(|&b| b == 0).collect();
-    let field = |i: usize| f.get(i).copied().unwrap_or_default();
+    let (row, homes) = native::resolve_role(role, homes.as_deref())?;
     Ok(RoleRow {
-        agent: os(field(0)),
-        args: os(field(1)),
-        source: text(field(2)),
-        homes: os(field(3)),
+        agent: row.agent,
+        args: row.args,
+        source: row.source.as_str().to_owned(),
+        homes,
     })
 }
 
@@ -177,7 +160,7 @@ fn legacy_row(sh: &Shell, ch: &Chain, role: &str) -> Result<RoleRow, Fail> {
 fn role(sh: &Shell, ch: &Chain, a: &mut Args) -> Result<(OsString, String), Fail> {
     let role = super::lossy(&a.role).into_owned();
     let row = match ch.look.blob.is_empty() {
-        true => legacy_row(sh, ch, &role)?,
+        true => legacy_row(ch, &role)?,
         false => {
             let i = ROLES.iter().position(|r| *r == role).unwrap_or(0);
             ch.look.rows[i].clone()
@@ -218,7 +201,7 @@ fn inherit(p: &P, sh: &Shell, pane: &str) -> Result<OsString, Fail> {
 /// The agent, accounts and chain facts for this spawn, in bash order.
 pub fn choose(p: &P, sh: &Shell, c: &Caller, a: &mut Args) -> Result<Choice, Fail> {
     let explicit = !a.agent.is_empty();
-    let ch = chain(p, sh, c, a)?;
+    let ch = chain(p, c, a)?;
     let (mut homes, mut source) = (sh.homes.clone(), "inherited".to_string());
     if explicit {
         source = "positional".into();

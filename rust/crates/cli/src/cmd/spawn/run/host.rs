@@ -1,7 +1,6 @@
 //! What `build_agent_command` reads and writes from inside the new pane:
-//! this process's environment, tmux and the `lib.sh` record helpers.
+//! this process's environment, tmux and the record helpers.
 
-use super::super::create::shell::Shell;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -10,7 +9,6 @@ use ta_tmux::cmd::Tmux;
 
 pub struct Host<'a> {
     pub tmux: &'a Tmux,
-    pub sh: &'a Shell,
 }
 
 /// `$(...)`: the output without its trailing newlines.
@@ -43,9 +41,9 @@ impl LaunchHost for Host<'_> {
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     }
     fn sub_auto(&mut self) -> OsString {
-        let body = "settings_get v TMUX_AGENTS_SUB_AUTO @tmux_agents_sub_auto on; printf %s \"$v\"";
-        let out = self.sh.raw(body, &[]).unwrap_or_default();
-        std::os::unix::ffi::OsStringExt::from_vec(out)
+        let mut settings = ta_tmux::options::settings(None);
+        let key = "@tmux_agents_sub_auto";
+        ta_tmux::options::get(&mut settings, "TMUX_AGENTS_SUB_AUTO", key, "on")
     }
     fn pane_agent_id(&mut self, pane: &OsStr) -> Option<OsString> {
         pane_agent_id(self.tmux, pane)

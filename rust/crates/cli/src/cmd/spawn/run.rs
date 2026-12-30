@@ -3,18 +3,19 @@
 //! agent with the task as its first prompt, then, for a pane that returns
 //! to a shell, run the exit trap. `bin/tmux-spawn` lines 182 to 296.
 //!
-//! Stateful `lib.sh` helpers run through the create path's [`Shell`], as
-//! the script calls them.
+//! The `lib.sh` helpers the child calls run in Rust: the record writes,
+//! the work and turn units and the mission directory.
 
 mod env;
 mod finish;
 mod host;
 
 use super::create::shell::Shell;
-use super::create::{die, Fail};
+use super::create::{die, native, Fail};
 use super::parse::decode_agent_args;
+use crate::turn_state::Event;
 use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::Command;
 use ta_core::launch::{build_agent_command, full_agent_kind, EnvChange};
@@ -22,13 +23,8 @@ use ta_core::launch::{LaunchError, LaunchMode, LaunchRequest};
 use ta_store::identity::record_get;
 use ta_store::paths::Paths;
 use ta_tmux::cmd::Tmux;
+use ta_tmux::options;
 use ta_tmux::prompt::launch_startup_observer;
-
-/// The script's top level before `--run`: the depth setting is read, the
-/// accounts map resolved; Codex preferences are not loaded.
-const PRELUDE: &str = r#"settings_get MAX_DEPTH TMUX_AGENTS_MAX_DEPTH @tmux_agents_max_depth 2
-resolve_codex_homes codex_homes
-printf '%s' "$codex_homes""#;
 
 /// The positional words after `--run`, `${N:-}` each.
 pub struct Run {
@@ -124,16 +120,25 @@ fn self_pane() -> Result<OsString, Fail> {
     }
 }
 
+/// The script's top level before `--run`: the depth setting is read, then
+/// the accounts map from the same snapshot; Codex preferences are not loaded.
+fn top_level_homes() -> OsString {
+    let mut settings = options::settings(None);
+    let key = "@tmux_agents_max_depth";
+    let _ = options::get(&mut settings, "TMUX_AGENTS_MAX_DEPTH", key, "2");
+    options::codex_homes(None, &mut settings)
+}
+
 /// `tmux-spawn --run ...`; `Err` and `Ok` are both the exit status.
 pub fn run(tmux: &Tmux, args: &[OsString]) -> Result<(), Fail> {
     let mut sh = Shell::new();
     std::env::remove_var("TMUX_AGENTS_RUST_SCRIPT");
-    let homes = sh.raw(PRELUDE, &[])?;
+    let homes = top_level_homes();
     let snapshot = env::snapshot();
     let run = Run::parse(args);
     env::forward();
     let forwarded = env::take("TMUX_SPAWN_CODEX_HOMES");
-    sh.homes = forwarded.unwrap_or_else(|| OsString::from_vec(homes));
+    sh.homes = forwarded.unwrap_or(homes);
     let split = env::take("TMUX_SPAWN_SUB_EXIT").filter(|s| !s.is_empty());
     let mut split_exit = split.unwrap_or_else(|| "keep".into());
     let resume_here = run.gate == "here";
@@ -209,7 +214,7 @@ fn track(c: &Child, prompt: &mut OsString) -> Result<(), Fail> {
     let (sh, r) = (&c.sh, &c.run);
     if !r.id.is_empty() {
         let pane = self_pane()?;
-        sh.raw(r#"ensure_agent_id "$1" "$2" >/dev/null"#, &[&pane, &r.id])?;
+        native::bind(c.tmux, &pane.to_string_lossy(), &r.id.to_string_lossy())?;
     }
     if !full_agent_kind(&r.agent, &sh.homes) {
         set_option(c.tmux, &self_pane()?, "@tracked", "0")?;
@@ -218,12 +223,13 @@ fn track(c: &Child, prompt: &mut OsString) -> Result<(), Fail> {
     }
     let pane = self_pane()?;
     set_option(c.tmux, &pane, "@tracked", "1")?;
+    let pane = pane.to_string_lossy();
     if r.mode == "new" {
         let state = if prompt.is_empty() { "idle" } else { "working" };
-        sh.pass(r#"agent_start_work "$1" "$2""#, &[&pane, OsStr::new(state)])
+        native::work(&pane, "spawn", state)
     } else {
         let id = required(Some(r.id.clone()), "6", "resume agent ID required")?;
-        sh.pass(r#"agent_restore_work "$1" "$2""#, &[&pane, &id])
+        native::work(&pane, "restore", &id.to_string_lossy())
     }
 }
 
@@ -238,10 +244,7 @@ fn build(c: &Child) -> Result<Vec<OsString>, Fail> {
         here: c.sh.bin().as_os_str(),
         codex_homes: &c.sh.homes,
     };
-    let mut host = host::Host {
-        tmux: c.tmux,
-        sh: &c.sh,
-    };
+    let mut host = host::Host { tmux: c.tmux };
     let built = match build_agent_command(&request, &mut host) {
         Ok(built) => built,
         Err(LaunchError::Die(message)) => return die(message),
@@ -261,8 +264,8 @@ fn mission_dir(c: &Child, argv: &mut Vec<OsString>) -> Result<(), Fail> {
     if role.as_deref() != Some(b"worker".as_slice()) {
         return Ok(());
     }
-    let dir = c.sh.call("mission_directory", &[])?;
-    if std::path::Path::new(&dir).is_dir() {
+    let dir = crate::cmd::mission::mission_directory(None).map_err(|_| 1u8)?;
+    if dir.is_dir() {
         argv.extend(["--add-dir".into(), dir.into()]);
     }
     Ok(())
@@ -274,9 +277,13 @@ fn launch(c: &Child, child: bool) -> Result<(), Fail> {
     let mut prompt = take_prompt(&c.run.file)?;
     track(c, &mut prompt)?;
     if !prompt.is_empty() && !c.run.message.is_empty() {
-        let args = [self_pane()?, c.run.message.clone()];
-        let body = r#"turn_message_delivered "$1" request "$2""#;
-        c.sh.pass(body, &[&args[0], &args[1]])?;
+        let pane = self_pane()?;
+        let token = c.run.message.to_string_lossy();
+        let delivered = Event::Delivered {
+            kind: "request",
+            token: &token,
+        };
+        crate::turn_state::event(&pane.to_string_lossy(), &delivered)?;
     }
     if c.run.agent == "codex" {
         std::env::remove_var("CODEX_HOME");

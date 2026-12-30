@@ -5,11 +5,13 @@
 //! `--here` shell check. Each keeps the bash statement's `set -e` exit,
 //! its `die` text and its stderr.
 //!
-//! `agent_set_state` runs the Rust `work` unit in this process, and the
-//! lib.sh function through [`Shell`] only when the unit declines.
+//! `agent_set_state` runs the Rust `work` unit in this process; the chain
+//! lookups live in [`chain`].
 
+mod chain;
 mod records;
 
+pub use chain::{find_root, lookup, resolve_role};
 pub use records::{finish, record, set};
 
 use super::shell::Shell;
@@ -17,7 +19,6 @@ use super::{die, env_text, Fail};
 use crate::adapters::{project, sessions_dir, Real};
 use std::ffi::OsStr;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::process::Stdio;
 use ta_store::identity;
 use ta_tmux::cmd::Tmux;
@@ -33,41 +34,41 @@ pub fn require_tmux(tmux: &Tmux) -> Result<(), Fail> {
     tmux.require_tmux().or_else(die)
 }
 
-/// `migrate_turn_state`; each settled pane is `agent_set_state PANE STATE`.
-fn migrate_turn_state(tmux: &Tmux, sh: &Shell) -> Result<(), Fail> {
-    let mut set_state = |pane: &[u8], state: &str| set_state(sh, pane, state);
+/// `migrate_turn_state`; each settled pane is `agent_set_state PANE STATE`,
+/// whose status the migration ignores.
+fn migrate_turn_state(tmux: &Tmux) -> Result<(), Fail> {
+    let mut set_state = |pane: &[u8], state: &str| {
+        let _ = work(&String::from_utf8_lossy(pane), "state", state);
+    };
     let dir = sessions_dir();
     identity::migrate_turn_state(&mut Real(tmux), &dir, &mut set_state).map_err(|e| failed(&e))
 }
 
-/// `agent_set_state PANE STATE`, whose status the migration ignores.
-fn set_state(sh: &Shell, pane: &[u8], state: &str) {
-    let pane = OsStr::from_bytes(pane);
-    let args = [pane, "state".as_ref(), state.as_ref(), "".as_ref()];
-    if crate::adapters::work_unit(&args).is_none() {
-        let _ = sh.call(r#"agent_set_state "$1" "$2""#, &[pane, state.as_ref()]);
-    }
+/// `_agent_work PANE OP VALUE` with no extra word: `agent_set_state`,
+/// `agent_start_work` and `agent_restore_work`.
+pub fn work(pane: &str, op: &str, value: &str) -> Result<(), Fail> {
+    crate::turn_state::work(pane, op, value, "")
 }
 
 /// `require_tmux`, `ensure_agent_ids`, `migrate_turn_state`.
-pub fn init(tmux: &Tmux, sh: &Shell) -> Result<(), Fail> {
+pub fn init(tmux: &Tmux, _sh: &Shell) -> Result<(), Fail> {
     require_tmux(tmux)?;
     let dir = sessions_dir();
     identity::ensure_agent_ids(&mut Real(tmux), &dir, None).map_err(|e| failed(&e))?;
-    migrate_turn_state(tmux, sh)
+    migrate_turn_state(tmux)
 }
 
 /// `--here`: `require_tmux`, this pane must be a plain interactive shell,
 /// then `migrate_turn_state`. This binary in the pane's foreground reads
 /// as `bash`, the interpreter bash saw there.
-pub fn init_here(tmux: &Tmux, sh: &Shell, self_name: &OsStr) -> Result<(), Fail> {
+pub fn init_here(tmux: &Tmux, _sh: &Shell, self_name: &OsStr) -> Result<(), Fail> {
     require_tmux(tmux)?;
     let pane = env_text("TMUX_PANE");
     if pane.is_empty() {
         return die("--here requires a live tmux shell pane");
     }
     records::verify_resume_shell(tmux, &pane, self_name)?;
-    migrate_turn_state(tmux, sh)
+    migrate_turn_state(tmux)
 }
 
 /// `$(tmux ARGS)` under `set -e`: stdout without trailing newlines, or
