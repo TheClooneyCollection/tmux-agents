@@ -5,7 +5,6 @@ file	crates/cli/src/cmd/core/registry.rs	-	332
 file	crates/cli/src/cmd/shell_history.rs	-	309
 file	crates/cli/src/cmd/shell_run.rs	-	307
 file	crates/core/src/config/projects.rs	-	439
-file	crates/core/src/mission/tasks.rs	-	467
 file	crates/core/src/state.rs	-	400
 file	crates/core/src/turn.rs	-	415
 file	crates/store/src/board_git.rs	-	520
@@ -28,9 +27,6 @@ fn	crates/core/src/json.rs	value	68
 fn	crates/core/src/list/width.rs	charwidth	67
 fn	crates/core/src/message.rs	parse_ask	100
 fn	crates/core/src/mission/cli.rs	parse	133
-fn	crates/core/src/mission/tasks.rs	change	60
-fn	crates/core/src/mission/tasks.rs	help	80
-fn	crates/core/src/mission/tasks.rs	parse	104
 fn	crates/core/src/roles.rs	resolve	64
 fn	crates/core/src/state.rs	apply	157
 fn	crates/store/src/board_git.rs	history	96

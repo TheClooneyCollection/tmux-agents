@@ -1,5 +1,8 @@
+mod args;
+
 use super::claim::claim;
-use super::cli::{valid, Args, Error, Result};
+use super::cli::{valid, Args, Result};
+pub use args::{diagnostic, parse};
 use std::collections::HashMap;
 pub type Live = HashMap<String, String>;
 pub fn registration(raw: &str) -> Live {
@@ -17,225 +20,6 @@ pub fn registration(raw: &str) -> Live {
             .then(|| (name.into(), aid.into()))
         })
         .collect()
-}
-// Keep argparse's command-specific usage and option order.
-fn help(action: &str) -> &'static str {
-    match action {
-        "add" => {
-            r#"usage: tmux-agents mission task add [-h] [--from AUTHOR] [--task TASK]
-                                    [--needs NEEDS] [--size {S,M,L}]
-                                    [--doc DOC]
-                                    mid title
-
-positional arguments:
-  mid
-  title
-
-optional arguments:
-  -h, --help      show this help message and exit
-  --from AUTHOR
-  --task TASK
-  --needs NEEDS
-  --size {S,M,L}
-  --doc DOC"#
-        }
-        "import" => {
-            r#"usage: tmux-agents mission task import [-h] [--from AUTHOR] mid directory
-
-positional arguments:
-  mid
-  directory
-
-optional arguments:
-  -h, --help     show this help message and exit
-  --from AUTHOR"#
-        }
-        "list" => {
-            r#"usage: tmux-agents mission task list [-h] [--from AUTHOR]
-                                     [--open | --claimed | --done | --mine]
-                                     [--tsv]
-                                     mid
-
-positional arguments:
-  mid
-
-optional arguments:
-  -h, --help     show this help message and exit
-  --from AUTHOR
-  --open
-  --claimed
-  --done
-  --mine
-  --tsv"#
-        }
-        "claim" => {
-            r#"usage: tmux-agents mission task claim [-h] --from AUTHOR [--next] mid [tid]
-
-positional arguments:
-  mid
-  tid
-
-optional arguments:
-  -h, --help     show this help message and exit
-  --from AUTHOR
-  --next"#
-        }
-        "done" => {
-            r#"usage: tmux-agents mission task done [-h] [--from AUTHOR] mid tid [text]
-
-positional arguments:
-  mid
-  tid
-  text
-
-optional arguments:
-  -h, --help     show this help message and exit
-  --from AUTHOR"#
-        }
-        "release" => {
-            r#"usage: tmux-agents mission task release [-h] [--from AUTHOR] mid tid [text]
-
-positional arguments:
-  mid
-  tid
-  text
-
-optional arguments:
-  -h, --help     show this help message and exit
-  --from AUTHOR"#
-        }
-        _ => {
-            r#"usage: tmux-agents mission task [-h] {add,import,list,claim,done,release} ...
-
-positional arguments:
-  {add,import,list,claim,done,release}
-
-optional arguments:
-  -h, --help            show this help message and exit"#
-        }
-    }
-}
-pub fn diagnostic(action: &str, message: &str) -> String {
-    let usage = help(if message.starts_with("unrecognized arguments:") {
-        ""
-    } else {
-        action
-    })
-    .split("\n\n")
-    .next()
-    .unwrap();
-    let program = usage
-        .trim_start_matches("usage: ")
-        .split(" [-h]")
-        .next()
-        .unwrap();
-    format!("{usage}\n{program}: error: {message}")
-}
-pub fn parse(words: &[String]) -> Result<Args<'_>> {
-    for w in words {
-        valid(w, "argument")?
-    }
-    let mut it = words.iter().map(String::as_str);
-    let command = it.next().unwrap_or("");
-    let mut a = Args {
-        command,
-        ..Args::default()
-    };
-    let (required,max):(&[&str],usize)=match command{
- "add"=>(&["mid","title"],2),"import"=>(&["mid","directory"],2),
- "claim"=>(&["mid"],2),"list"=>(&["mid"],1),"done"|"release"=>(&["mid","tid"],3),
- "-h"|"--help"=>return Err(Error::Help(help("").into())),
- ""=>return Err(Error::Usage("the following arguments are required: action".into())),
- _=>return Err(Error::Usage(format!("argument action: invalid choice: '{command}' (choose from 'add', 'import', 'list', 'claim', 'done', 'release')")))
- };
-    let mut literal = false;
-    while let Some(word) = it.next() {
-        if literal || !word.starts_with('-') || word == "-" {
-            if a.has("--next") && a.args.len() == 1 {
-                return Err(Error::Usage(
-                    "argument tid: not allowed with argument --next".into(),
-                ));
-            }
-            a.args.push(word);
-            continue;
-        }
-        if word == "--" {
-            literal = true;
-            continue;
-        }
-        let (key, val) = word
-            .split_once('=')
-            .map_or((word, None), |(k, v)| (k, Some(v)));
-        if let Some(v) = val.filter(|_| {
-            matches!(
-                key,
-                "--next" | "--mine" | "--tsv" | "--open" | "--claimed" | "--done"
-            )
-        }) {
-            return Err(Error::Usage(format!(
-                "argument {key}: ignored explicit argument '{v}'"
-            )));
-        }
-        let value = match key {
-            "--help" | "-h" => return Err(Error::Help(help(command).into())),
-            "--open" | "--claimed" | "--done" | "--mine" if command == "list" => {
-                if a.has("filter") && a.get("filter") != &key[2..] {
-                    return Err(Error::Usage(format!(
-                        "argument {key}: not allowed with argument --{}",
-                        a.get("filter")
-                    )));
-                }
-                a.options.insert("filter", &key[2..]);
-                "1"
-            }
-            "--tsv" if command == "list" => "1",
-            "--next" if command == "claim" => "1",
-            _ if key == "--from"
-                || command == "add" && matches!(key, "--task" | "--needs" | "--size" | "--doc") =>
-            {
-                let v = val
-                    .or_else(|| it.next().filter(|v| !v.starts_with("--")))
-                    .ok_or_else(|| {
-                        Error::Usage(format!("argument {key}: expected one argument"))
-                    })?;
-                if key == "--size" && !matches!(v, "S" | "M" | "L") {
-                    return Err(Error::Usage(format!(
-                        "argument --size: invalid choice: '{v}' (choose from 'S', 'M', 'L')"
-                    )));
-                }
-                v
-            }
-            _ => return Err(Error::Usage(format!("unrecognized arguments: {word}"))),
-        };
-        a.options.insert(key, value);
-    }
-    let mut missing: Vec<_> = required.iter().copied().skip(a.args.len()).collect();
-    if command == "claim" && !a.has("--from") {
-        missing.push("--from")
-    }
-    if !missing.is_empty() {
-        return Err(Error::Usage(format!(
-            "the following arguments are required: {}",
-            missing.join(", ")
-        )));
-    }
-    if a.has("--next") && a.args.len() > 1 {
-        return Err(Error::Usage(
-            "argument --next: not allowed with argument tid".into(),
-        ));
-    }
-    if a.args.len() > max {
-        return Err(Error::Usage(format!(
-            "unrecognized arguments: {}",
-            a.args[max..].join(" ")
-        )));
-    }
-    if a.options.get("--from") == Some(&"")
-        || matches!(command, "done" | "release" | "claim") && a.args.get(1) == Some(&"")
-    {
-        return Err("empty agent or task ID".into());
-    }
-    Ok(a)
 }
 
 #[derive(Default, Debug)]
@@ -412,6 +196,68 @@ pub fn import(rows: &mut Vec<Task>, now: &str, files: Vec<(String, String)>) -> 
     }
     Ok(names.join(", "))
 }
+/// `task add`: a new task under `--task` or the next free `T<n>`.
+fn add(rows: &mut Vec<Task>, a: &Args, author: &str, now: &str) -> Result<(String, String)> {
+    let id = if a.has("--task") {
+        a.get("--task").to_string()
+    } else {
+        let mut ids = super::record::Sequence::default();
+        for n in rows.iter().filter_map(|t| t.tid.strip_prefix('T')) {
+            ids.reserve(n)
+        }
+        format!("T{}", ids.successor())
+    };
+    if rows.iter().any(|t| t.tid == id) {
+        return Err(format!("task {id} already exists").into());
+    }
+    define(
+        rows,
+        now,
+        &id,
+        a.args[1],
+        a.get("--needs"),
+        a.get("--size"),
+        a.get("--doc"),
+    )?;
+    Ok((id.clone(), format!("task {id} added by {author}")))
+}
+
+/// `task done` and `task release` on a claimed task.
+fn finish(
+    rows: &mut [Task],
+    a: &Args,
+    author: &str,
+    owner: &str,
+    now: &str,
+    live: impl FnOnce() -> Live,
+) -> Result<(String, String)> {
+    let id = a.args[1];
+    let t = rows
+        .iter_mut()
+        .find(|t| t.tid == id && t.state == "claimed")
+        .ok_or_else(|| format!("task {id} is not claimed"))?;
+    if a.has("--from") && author != owner && live().get(author) != Some(&t.aid) {
+        return Err(format!("task {id} held by {}", t.holder).into());
+    }
+    t.updated = now.into();
+    let verb = if a.command == "done" {
+        t.state = "done".into();
+        "done"
+    } else {
+        t.state = "open".into();
+        t.holder.clear();
+        t.aid.clear();
+        t.claimed.clear();
+        "released"
+    };
+    let mut body = format!("task {id} {verb} by {author}");
+    if let Some(text) = a.args.get(2).filter(|v| !v.is_empty()) {
+        body.push_str(": ");
+        body.push_str(text)
+    }
+    Ok((String::new(), body))
+}
+
 pub fn change(
     rows: &mut Vec<Task>,
     a: &Args,
@@ -421,30 +267,7 @@ pub fn change(
     live: impl FnOnce() -> Live,
 ) -> Result<(String, String)> {
     match a.command {
-        "add" => {
-            let id = if a.has("--task") {
-                a.get("--task").to_string()
-            } else {
-                let mut ids = super::record::Sequence::default();
-                for n in rows.iter().filter_map(|t| t.tid.strip_prefix('T')) {
-                    ids.reserve(n)
-                }
-                format!("T{}", ids.successor())
-            };
-            if rows.iter().any(|t| t.tid == id) {
-                return Err(format!("task {id} already exists").into());
-            }
-            define(
-                rows,
-                now,
-                &id,
-                a.args[1],
-                a.get("--needs"),
-                a.get("--size"),
-                a.get("--doc"),
-            )?;
-            Ok((id.clone(), format!("task {id} added by {author}")))
-        }
+        "add" => add(rows, a, author, now),
         "claim" => claim(
             rows,
             a.args.get(1).copied(),
@@ -452,32 +275,6 @@ pub fn change(
             live().get(author).map_or("", String::as_str),
             now,
         ),
-        _ => {
-            let id = a.args[1];
-            let t = rows
-                .iter_mut()
-                .find(|t| t.tid == id && t.state == "claimed")
-                .ok_or_else(|| format!("task {id} is not claimed"))?;
-            if a.has("--from") && author != owner && live().get(author) != Some(&t.aid) {
-                return Err(format!("task {id} held by {}", t.holder).into());
-            }
-            t.updated = now.into();
-            let verb = if a.command == "done" {
-                t.state = "done".into();
-                "done"
-            } else {
-                t.state = "open".into();
-                t.holder.clear();
-                t.aid.clear();
-                t.claimed.clear();
-                "released"
-            };
-            let mut body = format!("task {id} {verb} by {author}");
-            if let Some(text) = a.args.get(2).filter(|v| !v.is_empty()) {
-                body.push_str(": ");
-                body.push_str(text)
-            }
-            Ok((String::new(), body))
-        }
+        _ => finish(rows, a, author, owner, now, live),
     }
 }
