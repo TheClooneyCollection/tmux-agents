@@ -95,8 +95,11 @@ list_agents() {
   ensure_agent_ids
   if [ -z "${BOARD_HINT:-}" ] && [ "${LIST_PREVIEW:-}" != 1 ] && [ "${LIST_BOARD:-}" != 1 ] &&
     [ "${LIST_CHIP:-}" != 1 ] && _rust_selected list && _rust_selected render; then
-    TMUX_AGENTS_RUST_DIR="$_impl_dir" "$_rust_bin" list-build "$(sessions_dir)" "$projection" "$mode" "$scope" "$client"
-    return
+    local status=0
+    TMUX_AGENTS_RUST_DIR="$_impl_dir" "$_rust_bin" list-build "$(sessions_dir)" "$projection" "$mode" "$scope" "$client" ||
+      status=$?
+    # A binary older than list-build exits 2 on the unknown unit: build in bash.
+    [ "$status" = 2 ] || return "$status"
   fi
   settings_get AGENTS_PREFIX TMUX_AGENTS_PREFIX @tmux_agents_session_prefix agents
   settings_get resume_days TMUX_AGENTS_RESUME_DAYS @tmux_agents_resume_days 7

@@ -6,7 +6,7 @@
 //! repositories are found without running git.
 use crate::{
     cmd::{list, render::rows},
-    fallback, trace,
+    fallback,
     units::Outcome,
 };
 
@@ -59,7 +59,6 @@ pub fn run(args: &[OsString]) -> Outcome {
     let records = rows(&input, &prefix, now, mode == "all", windows);
     let fields = env::var_os("TMUX_AGENTS_LIST_FIELDS").is_some_and(|v| v == "1");
     let output = rows::render(&records, windows, fields);
-    trace::record("render", true);
     let mut stdout = io::stdout().lock();
     if let Err(err) = stdout.write_all(&output).and_then(|()| stdout.flush()) {
         eprintln!("tmux-agents-rs: render: {err}");
@@ -69,20 +68,13 @@ pub fn run(args: &[OsString]) -> Outcome {
 }
 
 /// The list rows and the status the list step ended with, as pipefail sees it.
+/// Only `list-build` is traced: the standalone `list` and `render` units are
+/// proved by their own legs, not by this fused path.
 fn build(args: &[OsString]) -> (Vec<u8>, ExitCode) {
     match list::build(args, &mut git::root) {
-        Ok(rows) => {
-            trace::record("list", true);
-            (rows, ExitCode::SUCCESS)
-        }
-        Err(Some(code)) => {
-            trace::record("list", true);
-            (Vec::new(), code)
-        }
-        Err(None) => {
-            trace::record("list", false);
-            legacy(args)
-        }
+        Ok(rows) => (rows, ExitCode::SUCCESS),
+        Err(Some(code)) => (Vec::new(), code),
+        Err(None) => legacy(args),
     }
 }
 

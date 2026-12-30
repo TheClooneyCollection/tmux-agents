@@ -62,23 +62,48 @@ logs="$(cd "$logs" && pwd)"
 . "$here/tests/helpers/environment.sh"
 # Hosted runners vary in speed. Structural process/snapshot budgets stay strict.
 export TMUX_LIST_BUDGET_SKIP_TIME=1
+# With both units selected, list-build fuses list and render rows, so these
+# markers are proved by a leg that selects only their unit.
+solo_markers=' list render.rows '
+# One Rust leg: the suite with TMUX_AGENTS_RUST=$1, then every marker that
+# names it and belongs to this leg must show its unit handled in the trace.
+rust_leg() {
+  local leg=$1 marker unit
+  export TMUX_AGENTS_RUST_TRACE="$logs/$name.$leg.trace"
+  : >"$TMUX_AGENTS_RUST_TRACE" || return 1
+  TMUX_AGENTS_RUST_LEG=$leg /bin/bash "$suite" || return $?
+  for marker in "$here"/rust/ported/*; do
+    grep -Fxq -- "$name" "$marker" || continue
+    unit="${marker##*/}"
+    case "$leg:$solo_markers" in
+      all:*" $unit "*) continue ;;
+      all:*) ;;
+      *:*" $unit "*) [ "${unit%%.*}" = "$leg" ] || continue ;;
+      *) continue ;;
+    esac
+    unit="${unit%%.*}"
+    if ! grep -Fxq -- "$unit"$'\thandled' "$TMUX_AGENTS_RUST_TRACE"; then
+      echo "ERROR: $name trace missing handled unit $unit ($marker, TMUX_AGENTS_RUST=$leg)" >&2
+      return 1
+    fi
+  done
+}
 run_suite() {
-  local marker unit
+  local marker leg legs=all
   if [ "${TMUX_AGENTS_IMPL:-}" != rust ]; then
     /bin/bash "$suite"
     return $?
   fi
-  export TMUX_AGENTS_RUST_TRACE="$logs/$name.trace"
-  : >"$TMUX_AGENTS_RUST_TRACE" || return 1
-  /bin/bash "$suite" || return $?
   for marker in "$here"/rust/ported/*; do
+    case "$solo_markers" in *" ${marker##*/} "*) ;; *) continue ;; esac
     grep -Fxq -- "$name" "$marker" || continue
-    unit="${marker##*/}"
-    unit="${unit%%.*}"
-    if ! grep -Fxq -- "$unit"$'\thandled' "$TMUX_AGENTS_RUST_TRACE"; then
-      echo "ERROR: $name trace missing handled unit $unit ($marker)" >&2
-      return 1
-    fi
+    leg="${marker##*/}"
+    leg="${leg%%.*}"
+    case " $legs " in *" $leg "*) ;; *) legs="$legs $leg" ;; esac
+  done
+  for leg in $legs; do
+    echo "== TMUX_AGENTS_RUST=$leg"
+    rust_leg "$leg" || return $?
   done
 }
 

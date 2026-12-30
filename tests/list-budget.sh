@@ -160,6 +160,9 @@ for label, script in [('before', before), ('after', after)]:
         timings, counts, exec_times, exec_counts = [], [], [], []
         for repeat in range(3):
             open(env['BENCH_CALLS'], 'w').close()
+            if rust:
+                # Each build is judged by its own trace, not an earlier run's.
+                open(env['TMUX_AGENTS_RUST_TRACE'], 'w').close()
             for key in ('BENCH_RECEIVED', 'BENCH_EXECUTED', 'BENCH_EXEC_CALLS'):
                 if os.path.exists(env[key]): os.unlink(env[key])
             start = time.time()
@@ -197,7 +200,7 @@ for label, script in [('before', before), ('after', after)]:
                 if rust:
                     with open(env['TMUX_AGENTS_RUST_TRACE']) as trace:
                         events = trace.read().splitlines()
-                    assert 'list\thandled' in events and 'list-build\thandled' in events
+                    assert 'list-build\thandled' in events, events
                     assert detail['python3'] == 0, detail
                     assert detail['git'] == 0, detail
                     if not mode.startswith('open'):

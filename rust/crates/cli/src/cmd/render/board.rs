@@ -24,6 +24,8 @@ pub fn run(args: &[OsString]) -> Outcome {
         return None;
     }
     // Die on a closed pipe as awk does.
+    // SAFETY: the process is single-threaded here and SIG_DFL is a valid
+    // disposition, so replacing the SIGPIPE handler has no preconditions.
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }

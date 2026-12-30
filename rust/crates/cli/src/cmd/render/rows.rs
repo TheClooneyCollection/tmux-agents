@@ -14,6 +14,8 @@ pub fn run(args: &[OsString]) -> Outcome {
         return None;
     }
     // Match awk on an early picker exit.
+    // SAFETY: the process is single-threaded here and SIG_DFL is a valid
+    // disposition, so replacing the SIGPIPE handler has no preconditions.
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
