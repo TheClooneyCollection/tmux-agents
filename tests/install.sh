@@ -240,8 +240,13 @@ check 'mismatch names the archive' contains "$tmp/fetch-output" "refusing instal
 check 'mismatch writes no binary' test ! -e "$tmp/fetch-bad/data"
 check 'mismatch writes no links' test ! -e "$tmp/fetch-bad/.local" -a ! -e "$tmp/fetch-bad/.claude"
 mv "$tmp/good-sums" "$tmp/release/v9.9.9/SHA256SUMS"
-printf '#!/bin/sh\nprintf "%%s\\n" "$PWD $*" >>"%s"\nmkdir -p target/release\nprintf "#!/bin/sh\\necho built\\n" >target/release/tmux-agents-rs\nchmod +x target/release/tmux-agents-rs\n' \
-  "$tmp/cargo-calls" >"$tmp/cargo"
+cat >"$tmp/cargo" <<EOF
+#!/bin/sh
+printf "%s\\n" "\$PWD \$*" >>"$tmp/cargo-calls"
+mkdir -p target/release
+printf "#!/bin/sh\\necho built\\n" >target/release/tmux-agents-rs
+chmod +x target/release/tmux-agents-rs
+EOF
 chmod +x "$tmp/cargo"
 fetch_install "$tmp/fetch-cargo" "file://$tmp/offline" "$tmp/cargo"
 check 'no network falls back to cargo' test "$(cat "$tmp/cargo-calls")" = "$checkout/rust build --release --locked"
