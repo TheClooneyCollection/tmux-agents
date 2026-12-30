@@ -95,3 +95,32 @@ Times are medians of three opens in milliseconds, measured from launch.
 
 Both Rust paths used two counted tools through fzf startup and one
 pane snapshot per list build. All 70 Rust budget checks passed.
+
+## M151-19 list budget, timing on
+
+On 2026-12-30 between 10:43 and 10:44 UTC, on the development Mac,
+`port/rust` at 103b042 with a fresh `cargo build --release`. Five
+separate runs of
+
+    TMUX_AGENTS_IMPL=rust /bin/bash tests/helpers/run.sh tests/list-budget.sh --before bin/tmux-agents </dev/null
+
+with timing on (`TMUX_LIST_BUDGET_SKIP_TIME` unset), 50 panes and 100
+records. Each run reports the median of three builds or opens per path;
+the table gives the median of the five run medians, in milliseconds.
+`Bash` is the bash and Python build (`TMUX_AGENTS_RUST` empty), `Rust`
+is `TMUX_AGENTS_RUST=all`. The load average was 4.18 before and 4.62
+after. All five runs passed their 70 checks.
+
+| Path | Bash | Rust |
+| --- | ---: | ---: |
+| build, this window | 113.6 | 37.6 |
+| build, all windows | 112.6 | 37.8 |
+| to fzf | 20.3 | 14.5 |
+| to first rows | 138.8 | 52.9 |
+| to fzf, with `--select` | 22.6 | 14.9 |
+| to first rows, with `--select` | 144.9 | 53.5 |
+
+Rust is faster on every path. Its builds launch 3 counted tools (all
+tmux) against 12 for bash, and both pre-fzf paths launch 2 tools against
+2 and 3. One bash run was an outlier on the builds (186.0 and 228.2 ms);
+the medians are not affected by it.
