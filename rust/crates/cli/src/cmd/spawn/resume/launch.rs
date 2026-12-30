@@ -4,7 +4,7 @@
 
 use super::super::create::caller::{lift, record, P};
 use super::super::create::shell::Shell;
-use super::super::create::{env_text, status, Fail};
+use super::super::create::{env_text, native, status, Fail};
 use super::super::parse::{quote_command, Args};
 use super::reopen::Target;
 use std::ffi::OsStr;
@@ -101,7 +101,7 @@ fn hidden(tmux: &Tmux, sh: &Shell, p: &mut P, t: &Target) -> Result<String, Fail
         t.args.as_ref(),
     ];
     let command = quote_command(&words);
-    let session = sh.call(r#"agents_session_for "$1""#, &[t.dir.as_ref()])?;
+    let session = native::agents_session_for(tmux, t.dir.as_ref());
     // An explicit agent passed the adapter check, so PATH is never forwarded.
     let launch = Launch {
         dir: t.dir.as_ref(),
@@ -132,31 +132,16 @@ fn tag(tmux: &Tmux, pane: &str, t: &Target) -> Result<(), Fail> {
     Ok(())
 }
 
-const FINISH: &str = r#"pane="$1" id="$2" name="$3" parent="$4" here="$5"
-agent_restore_work "$pane" "$id"
-registry sync
-record_set "$id" name "$name"
-record_set "$id" closed ""
-if [ -n "$parent" ]; then
-  remove_word "$parent" @closed "$id"
-  record_set "$id" parent "$(ensure_agent_id "$parent")"
-  record_set "$id" parent_name "$(pane_name "$parent")"
-elif [ "$here" = 1 ]; then
-  record_set "$id" parent ""
-  record_set "$id" parent_name ""
-fi"#;
-
 /// Work state, registry and record, the report line, then what waited.
-fn finish(sh: &Shell, p: &P, pane: &str, t: &Target, in_place: bool) -> Result<(), Fail> {
-    let flag = if in_place { "1" } else { "" };
-    let args: [&OsStr; 5] = [
-        pane.as_ref(),
-        t.id.as_ref(),
-        t.name.as_ref(),
-        t.parent.as_ref(),
-        flag.as_ref(),
-    ];
-    sh.call(FINISH, &args)?;
+fn finish(
+    tmux: &Tmux,
+    sh: &Shell,
+    p: &P,
+    pane: &str,
+    t: &Target,
+    in_place: bool,
+) -> Result<(), Fail> {
+    native::finish(tmux, sh, pane, &t.id, &t.name, &t.parent, in_place)?;
     let (name, gone) = (
         &t.name,
         "its parent is gone, so it is not connected to anyone",
@@ -214,7 +199,7 @@ pub fn open(
         None => hidden(tmux, sh, p, t)?,
     };
     tag(tmux, &pane, t)?;
-    finish(sh, p, &pane, t, a.here)?;
+    finish(tmux, sh, p, &pane, t, a.here)?;
     match back {
         Some(b) => child(sh, t, &b),
         None => Ok(()),

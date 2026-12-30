@@ -6,6 +6,7 @@ use super::super::parse::{
     inherited_agent, legacy_role_homes, plain_warning, select_role, Args, Legacy, RoleRow,
 };
 use super::caller::{record, Caller, P};
+use super::native;
 use super::shell::{clear_chain_env, Shell};
 use super::{die, known, Fail};
 use std::env;
@@ -202,11 +203,7 @@ fn inherit(p: &P, sh: &Shell, pane: &str) -> Result<OsString, Fail> {
     };
     let homes = sh.homes.clone();
     let profile = |home: &OsStr| profile_for_home(&homes, home).map(OsStr::to_owned);
-    let command = || {
-        sh.call(r#"pane_command "$1""#, &[pane.as_ref()])
-            .ok()
-            .map(OsString::from)
-    };
+    let command = || native::pane_command(p.tmux, pane).ok().map(OsString::from);
     let known = |agent: &OsStr| known(agent, &homes);
     inherited_agent(
         recorded.into(),

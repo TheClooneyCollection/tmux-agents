@@ -2,11 +2,13 @@
 //! splits, `--for`, members, mission tagging and the helper limit warning.
 //!
 //! `--run` (the child side inside the new pane) and `--list-closed` decline
-//! and stay in bash. Stateful `lib.sh` helpers without a Rust port run
-//! through [`shell::Shell`], as the script calls them.
+//! and stay in bash. The `lib.sh` helpers with a Rust port run from
+//! [`native`]; the rest run through [`shell::Shell`], as the script calls
+//! them.
 
 pub(super) mod caller;
 mod finish;
+pub(super) mod native;
 mod pane;
 mod profile;
 pub(super) mod shell;
@@ -134,8 +136,6 @@ fn read_stdin(a: &mut Args) -> Result<(), Fail> {
     }
 }
 
-const INIT: &str = "require_tmux\nensure_agent_ids\nmigrate_turn_state";
-
 /// A new agent from parsed arguments, after the script's top-level prelude.
 pub(super) fn spawn(
     tmux: &Tmux,
@@ -148,12 +148,12 @@ pub(super) fn spawn(
         eprintln!("{warning}");
     }
     check_sub_exit(&pre.sub_exit).or_else(die)?;
-    sh.call(INIT, &[])?;
+    native::init(tmux, sh)?;
     let c = caller::resolve(tmux, sh.bin(), &mut a, &pre.max_depth)?;
     let p = caller::panes(tmux, &lossy(&a.from));
     let ch = profile::choose(&p, sh, &c, &mut a)?;
     let mut plan = pane::plan(tmux, sh, &mut a, &c, &ch, &pre.name_format)?;
-    pane::record(sh, &a, &c, &ch, &plan)?;
+    pane::record(tmux, &a, &c, &ch, &plan)?;
     let sub_exit = lossy(&pre.sub_exit).into_owned();
     let (pane_id, gate) = pane::open(tmux, sh, &a, &c, &ch, &plan, &sub_exit)?;
     plan.pane = pane_id.clone();

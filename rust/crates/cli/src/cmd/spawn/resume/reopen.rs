@@ -3,7 +3,7 @@
 
 use super::super::create::caller::{lift, panes, record, P};
 use super::super::create::shell::Shell;
-use super::super::create::{die, env_text, known, lossy, Fail};
+use super::super::create::{die, env_text, known, lossy, native, Fail};
 use super::super::parse::{encode_agent_args, inherited_agent, Args, Legacy};
 use super::pick::pane_by_id;
 use std::env;
@@ -109,7 +109,7 @@ fn parent(p: &mut P, tmux: &Tmux, a: &Args, id: &str) -> Result<String, Fail> {
 }
 
 /// `inherited_agent PARENT` for an old record without a kind.
-fn inherited(p: &P, sh: &Shell, t: &Target) -> Result<OsString, Fail> {
+fn inherited(p: &P, t: &Target) -> Result<OsString, Fail> {
     let pane = t.parent.as_str();
     let id = match pane.is_empty() {
         true => String::new(),
@@ -122,7 +122,7 @@ fn inherited(p: &P, sh: &Shell, t: &Target) -> Result<OsString, Fail> {
     let profile = |home: &OsStr| profile_for_home(&t.homes, home).map(OsStr::to_owned);
     let command = || match pane.is_empty() {
         true => None,
-        false => sh.call(r#"pane_command "$1""#, &[pane.as_ref()]).ok(),
+        false => native::pane_command(p.tmux, pane).ok(),
     };
     let command = || command().map(OsString::from);
     let known = |agent: &OsStr| known(agent, &t.homes);
@@ -134,18 +134,6 @@ fn inherited(p: &P, sh: &Shell, t: &Target) -> Result<OsString, Fail> {
         known,
     )
     .or_else(die)
-}
-
-const SET: &str = r#"id="$1"; shift
-while [ "$#" -gt 0 ]; do record_set "$id" "$1" "$2"; shift 2; done"#;
-
-/// `record_set ID KEY VALUE` for each pair, in order.
-fn set(sh: &Shell, id: &str, rows: &[(&str, &OsStr)]) -> Result<(), Fail> {
-    let mut args: Vec<&OsStr> = vec![id.as_ref()];
-    for (key, value) in rows {
-        args.extend([OsStr::new(key), value]);
-    }
-    sh.call(SET, &args).map(|_| ())
 }
 
 const ROOT: &str = r#"chain_profile_find_root "$1" || die 'could not resolve resumed owner chain root'
@@ -183,7 +171,7 @@ pub fn reopen(tmux: &Tmux, sh: &mut Shell, a: &Args, id: &str, sub_exit: &str) -
     let mut p = panes(tmux, &lossy(&a.from));
     t.parent = parent(&mut p, tmux, a, id)?;
     if t.kind.is_empty() {
-        t.kind = inherited(&p, sh, &t)?;
+        t.kind = inherited(&p, &t)?;
     }
     adapter(&t)?;
     let rows: [(&str, &OsStr); 3] = [
@@ -191,7 +179,7 @@ pub fn reopen(tmux: &Tmux, sh: &mut Shell, a: &Args, id: &str, sub_exit: &str) -
         ("chain_launch_codex_homes", &t.homes),
         ("chain_launch_codex_homes_known", "1".as_ref()),
     ];
-    set(sh, id, &rows)?;
+    native::set(id, &rows)?;
     legacy(sh, &t)?;
     t.name = unique_name(&t.name, |n| !p.find_pane(n).is_empty());
     if a.agent_args_given {
@@ -199,7 +187,7 @@ pub fn reopen(tmux: &Tmux, sh: &mut Shell, a: &Args, id: &str, sub_exit: &str) -
             ("cli_args", t.args.as_ref()),
             ("cli_args_known", "1".as_ref()),
         ];
-        set(sh, id, &rows)?;
+        native::set(id, &rows)?;
     }
     super::launch::open(tmux, sh, &mut p, a, &t, sub_exit)
 }

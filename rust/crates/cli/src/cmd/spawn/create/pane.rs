@@ -4,6 +4,7 @@
 
 use super::super::parse::{encode_agent_args, spawn_name, unknown_agent, Args, Naming};
 use super::caller::{lift, panes, panes as panes_for, Caller};
+use super::native;
 use super::profile::Choice;
 use super::shell::Shell;
 use super::task::{gate, run_command, temp_file, uuid, write_task};
@@ -66,12 +67,12 @@ pub fn plan(
         return die(unknown_agent(&ch.agent));
     };
     let name = new_name(tmux, a, &kind, &cwd, format)?;
-    let session = sh.call(r#"agents_session_for "$1""#, &[cwd.as_ref()])?;
+    let session = native::agents_session_for(tmux, cwd.as_ref());
     let manual = !full_agent_kind(&ch.agent, &ch.homes) && !a.task.is_empty();
     if manual {
         a.task.clear();
     }
-    let id = sh.call("new_agent_id", &[])?;
+    let id = native::new_agent_id(tmux)?;
     let message = match a.task.is_empty() {
         true => String::new(),
         false => ta_core::ids::new_message_id().map_err(|_| 1u8)?,
@@ -100,15 +101,8 @@ pub fn plan(
     Ok(p)
 }
 
-const RECORD: &str = r#"id="$1" owner="$2"; shift 2
-while [ "$#" -gt 0 ]; do
-  if [ "$1" = parent ]; then record_set "$id" parent "$(ensure_agent_id "$owner")"
-  else record_set "$id" "$1" "$2"; fi
-  shift 2
-done"#;
-
 /// The session record, so a closed agent can be reopened.
-pub fn record(sh: &Shell, a: &Args, c: &Caller, ch: &Choice, p: &Plan) -> Result<(), Fail> {
+pub fn record(tmux: &Tmux, a: &Args, c: &Caller, ch: &Choice, p: &Plan) -> Result<(), Fail> {
     let mut rows: Vec<(&str, OsString)> = vec![
         ("name", p.name.clone().into()),
         ("kind", ch.agent.clone()),
@@ -136,11 +130,7 @@ pub fn record(sh: &Shell, a: &Args, c: &Caller, ch: &Choice, p: &Plan) -> Result
         rows.push(("chain_launch_profile", name.clone()));
         rows.push(("chain_launch_revision", revision.clone()));
     }
-    let mut args: Vec<&OsStr> = vec![p.id.as_ref(), c.owner.as_ref()];
-    for (key, value) in &rows {
-        args.extend([OsStr::new(key), value.as_os_str()]);
-    }
-    sh.call(RECORD, &args).map(|_| ())
+    native::record(tmux, &p.id, &c.owner, &rows)
 }
 
 /// Open the window or split; the pane id, or the failure after removing

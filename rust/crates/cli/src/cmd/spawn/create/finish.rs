@@ -4,6 +4,7 @@
 
 use super::super::parse::{resolution_line, Args};
 use super::caller::{panes, Caller};
+use super::native;
 use super::pane::Plan;
 use super::profile::Choice;
 use super::shell::Shell;
@@ -24,15 +25,15 @@ fn warn(text: &str) {
 
 /// Who main is for a quiet note: the caller's parent, else
 /// `<project>-main`.
-fn main_name(tmux: &Tmux, sh: &Shell, pane: &str, from: &str) -> String {
+fn main_name(tmux: &Tmux, pane: &str, from: &str) -> String {
     let parent = show(tmux, pane, "@parent");
     let mut name = match parent.is_empty() {
         true => String::new(),
         false => panes(tmux, from).pane_name(&parent),
     };
     if name.is_empty() {
-        let project = sh.call(r#"pane_project "$1""#, &[pane.as_ref()]);
-        if let Some(project) = project.ok().filter(|p| !p.is_empty()) {
+        let project = native::pane_project(tmux, pane);
+        if let Some(project) = project.filter(|p| !p.is_empty()) {
             name = format!("{project}-main");
         }
     }
@@ -70,7 +71,7 @@ pub fn helper_limit(tmux: &Tmux, sh: &Shell, a: &Args, c: &Caller, p: &Plan) {
     if status(&mut log).is_err() {
         warn(&format!("could not log helper limit warning for {mission}"));
     }
-    let main = main_name(tmux, sh, &c.pane, &lossy(&a.from));
+    let main = main_name(tmux, &c.pane, &lossy(&a.from));
     if show(tmux, &c.pane, "@role") == "main" || main == c.me {
         return;
     }
