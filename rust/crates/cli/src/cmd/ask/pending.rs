@@ -42,21 +42,27 @@ pub fn run(args: &[OsString]) -> Outcome {
 /// `with_lock "$QUEUE/.retry.lock" --blocking "$here/tmux-ask"
 /// --retry-locked ARGS...`.
 fn retry_locked(cfg: &Settings, args: &[OsString]) -> ExitCode {
-    let path = Path::new(&cfg.queue).join(".retry.lock");
-    let held = match lock::with_lock(&path, true) {
+    let held = match retry_lock(Path::new(&cfg.queue)) {
         Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
-            eprintln!("{e}");
-            return ExitCode::from(libc::EINTR as u8);
-        }
-        Err(e) => {
-            eprintln!("{}: {}", path.display(), ta_store::messages::strerror(&e));
-            return ExitCode::from(e.raw_os_error().map_or(255, |c| c as u8));
-        }
+        Err(code) => return code,
     };
     let ran = host::tmux_ask().arg("--retry-locked").args(args).status();
     drop(held);
     host::code(ran)
+}
+
+/// The socket queue's `.retry.lock`: a competing retry waits for it, up to
+/// the lock timeout, instead of giving up busy.
+fn retry_lock(queue: &Path) -> Result<fs::File, ExitCode> {
+    let path = queue.join(".retry.lock");
+    lock::with_lock(&path, true).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::TimedOut {
+            eprintln!("{e}");
+            return ExitCode::from(libc::EINTR as u8);
+        }
+        eprintln!("{}: {}", path.display(), ta_store::messages::strerror(&e));
+        ExitCode::from(e.raw_os_error().map_or(255, |c| c as u8))
+    })
 }
 
 type Info = std::collections::HashMap<&'static str, String>;
@@ -256,7 +262,71 @@ fn replace(cfg: &Settings, path: &str, m: &Info) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::header;
+    use super::{header, retry_lock};
+    use std::{fs, io, os::unix::io::AsRawFd, path::PathBuf, sync::mpsc, thread, time::Duration};
+    use ta_store::{lock, paths::Paths};
+
+    /// A private socket's queue under the real `/tmp/tmux-agents-UID/queue`.
+    struct Queue(PathBuf);
+    impl Drop for Queue {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn flock_nb(file: &fs::File) -> bool {
+        // SAFETY: the borrowed file owns this descriptor throughout the syscall.
+        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0 }
+    }
+
+    #[test]
+    fn competing_retry_waits_on_the_socket_queue_lock_then_proceeds() {
+        let socket = format!("/tmp/ta-retry/ta-retry-lock-{},1,0", std::process::id());
+        let queue =
+            Queue(Paths::new("/nonexistent".into(), None, socket.into()).message_queue_dir());
+        fs::create_dir_all(&queue.0).unwrap();
+        let path = queue.0.join(".retry.lock");
+        let open = || {
+            fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .unwrap()
+        };
+        let holder = open();
+        assert!(
+            flock_nb(&holder),
+            "the test takes the free lock with LOCK_NB"
+        );
+        let busy = lock::with_lock(&path, false).unwrap_err();
+        assert_eq!(
+            busy.kind(),
+            io::ErrorKind::WouldBlock,
+            "a LOCK_NB contender sees busy"
+        );
+        let (done, finished) = mpsc::channel();
+        let dir = queue.0.clone();
+        let contender = thread::spawn(move || {
+            let held = retry_lock(&dir);
+            done.send(()).unwrap();
+            held
+        });
+        let waiting = finished.recv_timeout(Duration::from_millis(300));
+        assert!(waiting.is_err(), "the retry blocks while the lock is held");
+        drop(holder);
+        finished
+            .recv_timeout(Duration::from_secs(4))
+            .expect("the retry proceeds after release");
+        let held = contender.join().unwrap().expect("the retry holds the lock");
+        assert!(
+            !flock_nb(&open()),
+            "the retry keeps the lock until it is dropped"
+        );
+        let pid = fs::read_to_string(&path).unwrap();
+        assert_eq!(pid.trim(), std::process::id().to_string());
+        drop(held);
+        assert!(flock_nb(&open()), "dropping the retry releases the lock");
+    }
 
     #[test]
     fn legacy_header_names_need_the_closing_bracket_and_no_spaces() {
