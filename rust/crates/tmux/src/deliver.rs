@@ -1,12 +1,17 @@
 //! Live pane checks for the durable queue. Never cache the shell bit across a paste.
+use crate::options;
 use std::{
     env,
-    io::Write,
+    ffi::OsStr,
+    io::{self, Write},
+    os::unix::ffi::{OsStrExt, OsStringExt},
     path::Path,
     process::{Command, ExitCode, Stdio},
     sync::atomic::{AtomicI32, Ordering::Relaxed},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use ta_core::launch::shell_quote;
+use ta_store::{lock, paths::Paths};
 
 pub fn now() -> i64 {
     SystemTime::now()
@@ -126,38 +131,62 @@ pub fn paste(p: &str, path: &Path, delay: &str) -> bool {
 
 // Keep the server-side worker independent of the sender's lock and environment.
 pub fn start(bin: &Path, p: &str, file: &Path) -> bool {
-    let mut envs = String::new();
+    let mut cmd = Vec::new();
     for key in [
         "TMUX_ASK_IDLE_SECS",
         "TMUX_ASK_QUEUE_SECS",
         "TMUX_ASK_COPY_IDLE_SECS",
         "TMUX_ASK_ENTER_DELAY",
     ] {
-        if let Ok(value) = std::env::var(key) {
+        if let Ok(value) = env::var(key) {
             if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
-                envs.push_str(&format!("{key}='{value}' "));
+                cmd.extend_from_slice(format!("{key}='{value}' ").as_bytes());
             }
         }
     }
-    ok(Command::new("/bin/bash").arg("-c").arg(r#"
-        home="${XDG_STATE_HOME:-$HOME/.local/state}"
-        tmux set-option -pq -t "$1" @tmux_agents_mailbox_home "$home" 2>/dev/null || true
-        printf -v cmd '%q ' env -u TMUX_ASK_IDENTITY_LOCKED "XDG_STATE_HOME=$home" "$0/tmux-ask" --deliver "$1" "$2"
-        tmux run-shell -b "$3$cmd"
-    "#).arg(bin).arg(p).arg(file).arg(envs))
+    let Some(home) = state_home() else {
+        return false;
+    };
+    let mut set = Command::new("tmux");
+    set.args(["set-option", "-pq", "-t", p, "@tmux_agents_mailbox_home"]);
+    ok(set.arg(OsStr::from_bytes(&home)).stderr(Stdio::null()));
+    let mut xdg = b"XDG_STATE_HOME=".to_vec();
+    xdg.extend_from_slice(&home);
+    let mut ask = bin.as_os_str().as_bytes().to_vec();
+    ask.extend_from_slice(b"/tmux-ask");
+    let words: [&[u8]; 8] = [
+        b"env",
+        b"-u",
+        b"TMUX_ASK_IDENTITY_LOCKED",
+        &xdg,
+        &ask,
+        b"--deliver",
+        p.as_bytes(),
+        file.as_os_str().as_bytes(),
+    ];
+    for word in words {
+        cmd.extend_from_slice(&shell_quote(word));
+        cmd.push(b' ');
+    }
+    ok(Command::new("tmux").args(["run-shell".as_ref(), "-b".as_ref(), OsStr::from_bytes(&cmd)]))
 }
 
-// Use the existing registry, setting and lock adapters until their cutover.
-pub fn lib(bin: &Path, script: &str) -> Command {
-    let mut c = Command::new("/bin/bash");
-    c.arg("-c")
-        .arg(format!(
-            "set -euo pipefail; here=${{0%/*}}; . \"$here/lib.sh\"; {script}"
-        ))
-        .arg(bin.join("tmux-ask"))
-        .env_remove("TMUX_AGENTS_RUST_SCRIPT")
-        .env_remove("TMUX_AGENTS_RUST_DIR");
-    c
+/// `${XDG_STATE_HOME:-$HOME/.local/state}`; `None` where `set -u` stops.
+fn state_home() -> Option<Vec<u8>> {
+    match env::var_os("XDG_STATE_HOME") {
+        Some(xdg) if !xdg.is_empty() => Some(xdg.into_vec()),
+        _ => {
+            let mut home = env::var_os("HOME")?.into_vec();
+            home.extend_from_slice(b"/.local/state");
+            Some(home)
+        }
+    }
+}
+
+/// `$(...)` text: stdout without trailing newlines.
+pub fn trim(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    text.trim_end_matches('\n').to_owned()
 }
 
 pub struct Settings {
@@ -169,81 +198,75 @@ pub struct Settings {
     pub idle: f64,
 }
 
-pub fn settings(bin: &Path) -> Option<Settings> {
-    let result = text(&mut lib(
-        bin,
-        r#"
-        if [ -n "${TMUX_AGENTS_SOCK:-}" ] || { [ -z "${TMUX:-}" ] && [ -n "${TMUX_AGENTS_NAME:-}" ]; }; then
-            _TMUX_SETTINGS_LOADED=1
-            _TMUX_SETTING_KEYS=() _TMUX_SETTING_VALUES=()
-        fi
-        settings_get delay TMUX_ASK_ENTER_DELAY @tmux_agents_ask_enter_delay 0.5
-        settings_get threshold TMUX_ASK_QUEUE_SECS @tmux_agents_ask_queue_secs 1800
-        settings_get limit TMUX_ASK_COPY_IDLE_SECS @tmux_agents_ask_copy_idle_secs 300
-        settings_get idle TMUX_ASK_IDLE_SECS @tmux_agents_ask_idle_secs 8
-        printf '%s\0' "$(message_queue_dir)" "$(mailbox_root)" "$delay" "$threshold" "$limit" "$idle"
-    "#,
-    ));
-    let mut parts = result.split('\0');
-    Some(Settings {
-        queue: parts.next()?.into(),
-        root: parts.next()?.into(),
-        delay: parts.next()?.into(),
-        threshold: parts.next()?.parse().unwrap_or(i64::MAX),
-        limit: parts.next()?.parse().unwrap_or_default(),
-        idle: parts.next()?.parse().unwrap_or_default(),
-    })
-}
-
-pub fn waiting(bin: &Path, p: &str, stamp: &str) {
-    ok(lib(
-        bin,
-        r#"
-        previous=none
-        if [ -n "$2" ]; then previous="$(agent_get "$1" @msg_waiting_since 2>/dev/null || true)"; fi
-        agent_set_wait "$1" message "$2" 2>/dev/null || true
-        if [ -z "$previous" ]; then "$here/tmux-agents" --chip-layout on >/dev/null 2>&1 || true; fi
-    "#,
-    )
-    .args([p, stamp]));
-}
-
-pub fn attempt(bin: &Path, p: &str, path: &str, kick: bool) -> bool {
-    let mut cmd = lib(
-        bin,
-        r#"with_lock "$(message_queue_dir)/.pane-${1#%}.lock" "$here/tmux-ask" --attempt "$@""#,
+/// The ask settings, `message_queue_dir` and `mailbox_root`. An MCP
+/// wrapper, or a named agent outside tmux, reads no tmux options.
+pub fn settings() -> Settings {
+    let set = |k| env::var_os(k).is_some_and(|v| !v.is_empty());
+    let direct = set("TMUX_AGENTS_SOCK") || (!set("TMUX") && set("TMUX_AGENTS_NAME"));
+    let mut options = ta_core::settings::Settings::new(|| match direct {
+        true => Vec::new(),
+        false => options::show_options(None),
+    });
+    let mut get = |var: &str, key: &str, default: &str| {
+        let value = options.get(env::var_os(var).as_deref(), key, default);
+        value.to_string_lossy().into_owned()
+    };
+    let delay = get(
+        "TMUX_ASK_ENTER_DELAY",
+        "@tmux_agents_ask_enter_delay",
+        "0.5",
     );
-    cmd.args([p, path]);
+    let threshold = get("TMUX_ASK_QUEUE_SECS", "@tmux_agents_ask_queue_secs", "1800");
+    let limit = get(
+        "TMUX_ASK_COPY_IDLE_SECS",
+        "@tmux_agents_ask_copy_idle_secs",
+        "300",
+    );
+    let idle = get("TMUX_ASK_IDLE_SECS", "@tmux_agents_ask_idle_secs", "8");
+    let paths = Paths::from_env();
+    let text = |p: std::path::PathBuf| p.to_string_lossy().into_owned();
+    Settings {
+        queue: text(paths.message_queue_dir()),
+        root: text(paths.mailbox_root()),
+        delay,
+        threshold: threshold.parse().unwrap_or(i64::MAX),
+        limit: limit.parse().unwrap_or_default(),
+        idle: idle.parse().unwrap_or_default(),
+    }
+}
+
+/// `with_lock "$(message_queue_dir)/.pane-${1#%}.lock" "$here/tmux-ask"
+/// --attempt PANE PATH [1]`: the attempt's status; a held lock is 75.
+pub fn attempt(bin: &Path, p: &str, path: &str, kick: bool) -> bool {
+    let number = p.strip_prefix('%').unwrap_or(p);
+    let lock = Paths::from_env()
+        .message_queue_dir()
+        .join(format!(".pane-{number}.lock"));
+    let mut held = match lock::with_lock(&lock, false) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => return false,
+        Err(e) => {
+            let text = e.to_string();
+            let reason = text.split(" (os error").next().unwrap_or_default();
+            eprintln!("{}: {reason}", lock.display());
+            return false;
+        }
+    };
+    let mut cmd = Command::new(bin.join("tmux-ask"));
+    cmd.args(["--attempt", p, path])
+        .env_remove("TMUX_AGENTS_RUST_SCRIPT")
+        .env_remove("TMUX_AGENTS_RUST_DIR");
     if kick {
         cmd.arg("1");
     }
-    ok(&mut cmd)
-}
-
-pub fn initialize(bin: &Path, args: &[&str]) -> Option<ExitCode> {
-    let mode = args[0];
-    let p = args[1];
-    if mode == "--kick" {
-        let home = option(p, "@tmux_agents_mailbox_home");
-        if !home.is_empty() {
-            env::set_var("XDG_STATE_HOME", home);
-        }
-    }
-    if env::var("TMUX_ASK_IDENTITY_LOCKED").as_deref() != Ok("1") {
-        let mut init = lib(
-            bin,
-            r#"ensure_agent_ids; migrate_turn_state
-            if [ "$1" = --attempt ]; then agent_identity_lock shared env TMUX_ASK_IDENTITY_LOCKED=1 "$here/tmux-ask" "$@"; fi"#,
-        );
-        let status = init
-            .args(args)
-            .status()
-            .map_or(1, |s| s.code().unwrap_or(1));
-        if mode == "--attempt" || status != 0 {
-            return Some(ExitCode::from(status as u8));
-        }
-    }
-    None
+    let Ok(mut child) = cmd.spawn() else {
+        return false;
+    };
+    // Perl wrote its PID, which the exec kept: the attempt's.
+    let _ = held
+        .set_len(0)
+        .and_then(|()| writeln!(held, "{}", child.id()));
+    child.wait().is_ok_and(|s| s.success())
 }
 
 pub fn poll(bin: &Path, cfg: &Settings, p: &str, path: &str) {
@@ -266,12 +289,17 @@ pub fn poll(bin: &Path, cfg: &Settings, p: &str, path: &str) {
     }
 }
 
-pub fn matches_id(bin: &Path, p: &str, id: &str) -> bool {
-    ok(lib(
-        bin,
-        r#"pane_alive "$1" && [ "$(agent_get "$1" @agent_id)" = "$2" ]"#,
-    )
-    .args([p, id]))
+/// `pane_alive PANE && [ "$(pane_agent_id PANE)" = ID ]`.
+pub fn matches_id(p: &str, id: &str) -> bool {
+    let mut list = Command::new("tmux");
+    list.args(["list-panes", "-a", "-F", "#{pane_id}"]);
+    let Ok(out) = list.stderr(Stdio::inherit()).output() else {
+        return false;
+    };
+    let alive = out.status.success() && trim(&out.stdout).split('\n').any(|line| line == p);
+    let mut get = Command::new("tmux");
+    get.args(["display-message", "-p", "-t", p, "#{@agent_id}"]);
+    alive && output(get.stderr(Stdio::null())) == id
 }
 
 // Defer termination until the caller has released any claimed body.

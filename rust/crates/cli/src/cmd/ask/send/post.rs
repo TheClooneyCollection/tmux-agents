@@ -2,21 +2,23 @@
 //! tag and log, retained bodies, notes, publication and the first delivery
 //! attempt (`bin/tmux-ask` from `unset TMUX_ASK_MCP_ID` to the end).
 
+mod log_text;
+
 use super::locked::P;
 use super::{call, die, feed, Req, R};
+use crate::cmd::ask::deliver::host;
 use crate::fallback::bin_dir;
 use crate::turn_state::{self, Event};
+use log_text::{first_line, pointer_record};
 use std::{
     env,
-    ffi::OsStr,
-    os::unix::ffi::OsStrExt,
     path::Path,
     process::{Command, ExitCode},
 };
 use ta_core::ids::valid_agent_id;
 use ta_store::{identity, notes, paths::Paths};
 use ta_tmux::cmd::Tmux;
-use ta_tmux::deliver::{self as pane, lib};
+use ta_tmux::deliver as pane;
 
 /// Who sends to whom: `self`, `me`, `from_id`, `peer`, `to_id`, `to_name`.
 #[derive(Default)]
@@ -28,9 +30,6 @@ pub(super) struct Route {
     pub to_id: String,
     pub to_name: String,
 }
-
-const FIRST_LINE: &str = r"s/[\r\n].*//s; s/\t/ /g; $_=substr($_,0,240)";
-const REPORT: &str = r#"print JSON::PP->new->encode({report=>$ARGV[0],summary=>$ARGV[1],time=>0+$ARGV[2],expires=>$ARGV[2]+604800,source=>"report"})"#;
 
 pub(super) fn finish(mut req: Req, p: &P, r: Route) -> R<ExitCode> {
     env::remove_var("TMUX_ASK_MCP_ID");
@@ -52,8 +51,7 @@ pub(super) fn finish(mut req: Req, p: &P, r: Route) -> R<ExitCode> {
         log(&req, &r.me, &report)?;
     }
     if !req.pointer.is_empty() {
-        let mut cmd = lib(&bin_dir(), r#"store_message "$1" "$2""#);
-        call(cmd.arg(OsStr::from_bytes(&req.full)).arg(&req.id))?;
+        host::store_message(&req.full, &req.id)?;
     }
     if req.kind == "note" {
         return note(&req, &r);
@@ -94,14 +92,9 @@ fn tag(req: &mut Req) {
 
 /// The mission log entry: the first line, or a report pointer record.
 fn log(req: &Req, me: &str, report: &[u8]) -> R<()> {
-    let mut first = Command::new("perl");
-    first.args(["-CSDA", "-0777", "-pe", FIRST_LINE]);
-    let mut text = feed(&mut first, report, true)?;
+    let mut text = first_line(report);
     if !req.pointer.is_empty() {
-        let mut json = Command::new("perl");
-        let now = pane::now().to_string();
-        json.args(["-CSDA", "-MJSON::PP", "-e", REPORT, &req.id, &text, &now]);
-        text = super::capture(&mut json)?;
+        text = pointer_record(&req.id, &text, pane::now());
     }
     let what = if req.kind == "note" {
         "note"
@@ -160,12 +153,13 @@ pub(super) fn publish(req: &Req, r: &Route) -> R<String> {
         }
     }
     let queued_at = pane::now().to_string();
-    let mut cmd = lib(&bin_dir(), r#"agents_core publish "$(mailbox_root)" "$@""#);
-    cmd.args([
+    let root = Paths::from_env().mailbox_root();
+    let fields = [
         &r.from_id, &r.to_id, &r.pane, &r.me, &r.peer, &r.to_name, &req.kind,
-    ]);
-    cmd.args([&queued_at, &req.id, flags, &adapter]);
-    feed(&mut cmd, &req.msg, true)
+    ];
+    let mut args: Vec<&str> = fields.map(String::as_str).to_vec();
+    args.extend([queued_at.as_str(), &req.id, flags, &adapter]);
+    host::publish(&root.to_string_lossy(), &args, &req.msg)
 }
 
 pub(super) fn deliver(peer: &str, file: &str, kind: &str) {
@@ -184,10 +178,9 @@ pub(super) fn digest(tmux: &Tmux, mode: &str, args: &[&str]) -> R<()> {
     let &[peer, receiver, text, cutoff, ..] = args else {
         return Err(ExitCode::FAILURE);
     };
-    let bin = bin_dir();
-    let cfg = pane::settings(&bin).ok_or(ExitCode::FAILURE)?;
+    let cfg = pane::settings();
     let _pane = if mode == "--notes-digest" {
-        call(&mut lib(&bin, "require_tmux"))?;
+        host::require_tmux()?;
         let number = peer.strip_prefix('%').unwrap_or(peer);
         let path = Path::new(&cfg.queue).join(format!(".pane-{number}.lock"));
         Some(ta_store::lock::with_lock(&path, false).map_err(|e| {
@@ -271,8 +264,8 @@ fn paste_digest(
         return Err(ExitCode::FAILURE);
     }
     let id = ta_core::ids::new_message_id().map_err(|_| ExitCode::FAILURE)?;
-    let script = r#"notice_body tmux-agents "$1" "$(pane_name "$2")" "$3""#;
-    let body = super::capture(lib(&bin_dir(), script).args([text, peer, &id]))?;
+    let name = host::display(peer, "#{@agent}").unwrap_or_default();
+    let body = host::notice_body("tmux-agents", text, &name, &id)?;
     let buf = format!("tmux-notes-digest-{}", std::process::id());
     feed(
         tmux.command().args(["load-buffer", "-b", &buf, "-"]),

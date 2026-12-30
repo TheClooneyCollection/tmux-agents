@@ -1,63 +1,62 @@
+//! The `--pending`, `--retry` and `--retry-locked` modes of `bin/tmux-ask`
+//! (M151 T97i). The queue scans are in [`scan`].
+
+mod scan;
+
+use super::deliver::host::{self, agent_get, find_pane, find_pane_by_id};
 use crate::{fallback::bin_dir, units::Outcome};
 use std::{
-    env,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs,
     path::Path,
-    process::{Command, ExitCode},
+    process::ExitCode,
 };
 use ta_core::ids::valid_message_id;
-use ta_store::mailbox::META;
-use ta_tmux::deliver::{self as pane, lib, ok, text, Settings};
-
-const SCAN: &str = r#"find "$(dirname "$1")" "${2%/*/*}"/*/mailbox/*/new -type f \( -name '*.msg' -o -name '*.sending' -o -name '*.undelivered' \) 2>/dev/null | sort -t/ -k1 || true"#;
-
-fn status(cmd: &mut Command) -> ExitCode {
-    ExitCode::from(cmd.status().ok().and_then(|s| s.code()).unwrap_or(1) as u8)
-}
+use ta_store::{lock, mailbox::META};
+use ta_tmux::deliver::{self as pane, ok, Settings};
 
 pub fn run(args: &[OsString]) -> Outcome {
-    let bin = bin_dir();
-    let mode = args.first()?.to_str()?;
-    if env::var("TMUX_ASK_IDENTITY_LOCKED").as_deref() != Ok("1") {
-        let mut init = lib(
-            &bin,
-            r#"ensure_agent_ids; migrate_turn_state
-        if [ "$1" = --retry-locked ]; then
-            agent_identity_lock shared env TMUX_ASK_IDENTITY_LOCKED=1 "$here/tmux-ask" "$@"
-        fi"#,
-        );
-        let code = status(init.args(args));
-        if code != ExitCode::SUCCESS || mode == "--retry-locked" {
-            return Some(code);
-        }
+    let words = args
+        .iter()
+        .map(|s| s.to_str())
+        .collect::<Option<Vec<_>>>()?;
+    let mode = *words.first()?;
+    if let Some(code) = host::initialize(&words, "--retry-locked") {
+        return Some(code);
     }
-    let Some(cfg) = pane::settings(&bin) else {
-        return Some(ExitCode::FAILURE);
-    };
+    let cfg = pane::settings();
     if mode == "--retry-locked" {
         return Some(retry(&cfg, &args[1..]));
     }
-    import(&cfg);
+    host::import(&cfg.queue, &cfg.root, "", "");
     if mode == "--pending" {
         pending(&cfg);
         return Some(ExitCode::SUCCESS);
     }
-    Some(status(lib(&bin,r#"require_tmux; with_lock "$1/.retry.lock" --blocking "$here/tmux-ask" --retry-locked "${@:2}""#).arg(&cfg.queue).args(&args[1..])))
+    Some(match host::require_tmux() {
+        Ok(()) => retry_locked(&cfg, &args[1..]),
+        Err(code) => code,
+    })
 }
 
-fn import(cfg: &Settings) {
-    // The import helper accepts a callback. Collect the pane and full path
-    // so the same delivery launcher handles migrated and retried messages.
-    let script = r#"restart() { printf '%s\t%s\n' "$1" "$2"; }; mailbox_import "$1" "$2" restart"#;
-    let mut cmd = lib(&bin_dir(), script);
-    for line in text(cmd.args([&cfg.queue, &cfg.root])).lines() {
-        if let Some((peer, path)) = line.split_once('\t') {
-            if !pane::start(&bin_dir(), peer, Path::new(path)) {
-                eprintln!("notice retained at {path}");
-            }
+/// `with_lock "$QUEUE/.retry.lock" --blocking "$here/tmux-ask"
+/// --retry-locked ARGS...`.
+fn retry_locked(cfg: &Settings, args: &[OsString]) -> ExitCode {
+    let path = Path::new(&cfg.queue).join(".retry.lock");
+    let held = match lock::with_lock(&path, true) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+            eprintln!("{e}");
+            return ExitCode::from(libc::EINTR as u8);
         }
-    }
+        Err(e) => {
+            eprintln!("{}: {}", path.display(), ta_store::messages::strerror(&e));
+            return ExitCode::from(e.raw_os_error().map_or(255, |c| c as u8));
+        }
+    };
+    let ran = host::tmux_ask().arg("--retry-locked").args(args).status();
+    drop(held);
+    host::code(ran)
 }
 
 type Info = std::collections::HashMap<&'static str, String>;
@@ -127,16 +126,9 @@ fn name(s: &str) -> &str {
     }
 }
 
-fn files(cfg: &Settings, script: &str) -> Vec<String> {
-    text(lib(&bin_dir(), script).args([&cfg.queue, &cfg.root]))
-        .lines()
-        .map(String::from)
-        .collect()
-}
-
 fn pending(cfg: &Settings) {
     println!("time\tsender\treceiver\tstate\tpath");
-    for path in files(cfg, SCAN) {
+    for path in scan::all(&cfg.queue, &cfg.root) {
         if !Path::new(&path).is_file() {
             continue;
         }
@@ -152,7 +144,6 @@ fn pending(cfg: &Settings) {
 }
 
 fn retry(cfg: &Settings, args: &[OsString]) -> ExitCode {
-    let bin = bin_dir();
     let filter = match args {
         [] => None,
         [flag, s] if flag == "--to" && !s.is_empty() => Some(s),
@@ -161,12 +152,12 @@ fn retry(cfg: &Settings, args: &[OsString]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if !ok(&mut lib(&bin, "require_tmux")) {
+    if host::require_tmux().is_err() {
         return ExitCode::FAILURE;
     }
     let mut id = None;
     if let Some(s) = filter {
-        let p = text(lib(&bin, r#"find_pane "$1""#).arg(s));
+        let p = find_pane(&s.to_string_lossy()).unwrap_or_default();
         if p.is_empty() {
             println!("unplaced: receiver {} is absent", s.to_string_lossy());
             return ExitCode::SUCCESS;
@@ -174,14 +165,12 @@ fn retry(cfg: &Settings, args: &[OsString]) -> ExitCode {
         if !pane::agent(&p) {
             return ExitCode::FAILURE;
         }
-        id = Some(text(lib(&bin, r#"agent_get "$1" @agent_id"#).arg(p)));
+        id = Some(agent_get(&p, "@agent_id").unwrap_or_default());
     }
-    let queued = r#"printf '%s\n' "$2"/*/new/*.msg "$2"/*/new/*.sending"#;
-    let saved = r#"set +e; { find "$(dirname "$1")" "$1" -maxdepth 1 -name '*.undelivered' -type f 2>/dev/null
-        find "$2"/*/new -maxdepth 1 -name '*.undelivered' -type f 2>/dev/null; } |
-        awk '{ n=$0; sub(/^.*\//,"",n); print n "\t" $0 }' | sort | cut -f2-"#;
-    for scan in [queued, saved] {
-        for path in files(cfg, scan) {
+    let queued = scan::queued(&cfg.root);
+    let saved = scan::saved(&cfg.queue, &cfg.root);
+    for (restarting, paths) in [(true, queued), (false, saved)] {
+        for path in paths {
             if !Path::new(&path).is_file() {
                 continue;
             }
@@ -192,7 +181,7 @@ fn retry(cfg: &Settings, args: &[OsString]) -> ExitCode {
             {
                 continue;
             }
-            if scan == queued {
+            if restarting {
                 restart(&path, &m);
             } else if !replace(cfg, &path, &m) {
                 return ExitCode::FAILURE;
@@ -229,8 +218,7 @@ fn replace(cfg: &Settings, path: &str, m: &Info) -> bool {
         println!("unplaced: {path} (legacy receiver identity cannot be established safely)");
         return true;
     }
-    let bin = bin_dir();
-    let peer = text(lib(&bin, r#"find_pane_by_id "$1""#).arg(&m["to_id"]));
+    let peer = find_pane_by_id(&m["to_id"]).unwrap_or_default();
     if peer.is_empty() {
         println!(
             "unplaced: {path} (receiver {} is absent)",
@@ -246,16 +234,16 @@ fn replace(cfg: &Settings, path: &str, m: &Info) -> bool {
         return true;
     }
     let fields = META.map(|k| if k == "to_pane" { peer.as_str() } else { &m[k] });
-    let file = text(
-        lib(
-            &bin,
-            r#"printf '%s' "$(cat "$1")" | agents_core publish "${@:2}""#,
-        )
-        .arg(path)
-        .arg(&cfg.root)
-        .args(fields),
-    );
-    if file.is_empty() || !ok(lib(&bin, r#"agents_core mail retire "$1""#).arg(path)) {
+    let mut body = fs::read(path).unwrap_or_default();
+    while body.last() == Some(&b'\n') {
+        body.pop();
+    }
+    let file = host::publish(&cfg.root, &fields, &body).unwrap_or_default();
+    let retire = || {
+        let args: [&OsStr; 3] = ["mail".as_ref(), "retire".as_ref(), path.as_ref()];
+        ok(&mut host::core(&args))
+    };
+    if file.is_empty() || !retire() {
         return false;
     }
     if deliver(&peer, &file) {

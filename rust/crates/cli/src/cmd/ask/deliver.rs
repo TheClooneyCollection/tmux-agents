@@ -1,9 +1,13 @@
-use crate::{fallback::bin_dir, units::Outcome};
-use std::{ffi::OsString, fs, path::Path, process::ExitCode};
-use ta_store::mailbox;
-use ta_tmux::deliver::{self as pane, lib, ok, text, Settings};
+//! The delivery worker modes `--kick`, `--deliver` and `--attempt` of
+//! `bin/tmux-ask`, with their lib.sh helpers in [`host`] (M151 T97i).
 
-const BOUNCE: &str = r#"printf '%s' "$4" | agents_core publish "$1" "" "$2" "" tmux-ask "$3" "$(agent_get "$3" @agent)" notice "$(date +%s)" "$(new_message_id)" "" """#;
+pub(crate) mod host;
+
+use crate::{fallback::bin_dir, units::Outcome};
+use host::{agent_get, core, find_pane_by_id, record_get};
+use std::{env, ffi::OsString, fs, path::Path};
+use ta_store::mailbox;
+use ta_tmux::deliver::{self as pane, ok, Settings};
 
 pub fn run(args: &[OsString]) -> Outcome {
     let args = args
@@ -15,12 +19,16 @@ pub fn run(args: &[OsString]) -> Outcome {
         [mode, p, file, ..] => (*mode, *p, *file),
         _ => return None,
     };
-    if let Some(code) = pane::initialize(&bin_dir(), &args) {
+    if mode == "--kick" {
+        let home = pane::option(p, "@tmux_agents_mailbox_home");
+        if !home.is_empty() {
+            env::set_var("XDG_STATE_HOME", home);
+        }
+    }
+    if let Some(code) = host::initialize(&args, "--attempt") {
         return Some(code);
     }
-    let Some(cfg) = pane::settings(&bin_dir()) else {
-        return Some(ExitCode::FAILURE);
-    };
+    let cfg = pane::settings();
     pane::watch_signals();
     let success = match mode {
         "--kick" => {
@@ -48,33 +56,7 @@ fn files(dir: &str) -> Vec<String> {
 }
 
 fn import(cfg: &Settings, held: &str, skip: &str) {
-    if !files(&cfg.queue).iter().any(|f| {
-        [".msg", ".sending", ".undelivered"]
-            .iter()
-            .any(|s| f.ends_with(s))
-            && Path::new(f).is_file()
-    }) {
-        return;
-    }
-    let result = lib(&bin_dir(), r#"agents_core import "$@""#)
-        .args([&cfg.queue, &cfg.root, held])
-        .output();
-    if let Ok(out) = &result {
-        eprint!("{}", String::from_utf8_lossy(&out.stderr));
-        for line in String::from_utf8_lossy(&out.stdout).lines() {
-            if let Some((peer, relative)) = line.split_once('\t') {
-                let file = Path::new(&cfg.root).join(relative);
-                if file.file_name() != Path::new(skip).file_name()
-                    && !pane::start(&bin_dir(), peer, &file)
-                {
-                    eprintln!("notice retained at {}", file.display());
-                }
-            }
-        }
-    }
-    if !result.is_ok_and(|o| o.status.success()) {
-        eprintln!("tmux-ask: could not finish importing {}", cfg.queue)
-    }
+    host::import(&cfg.queue, &cfg.root, held, skip);
 }
 
 fn queued(dir: &str, p: &str) -> Vec<String> {
@@ -128,11 +110,22 @@ fn refresh(cfg: &Settings, p: &str, dir: &str) {
         .filter_map(|f| f.rsplit('/').next()?.split('-').next()?.parse::<i64>().ok())
         .filter(|stamp| now - stamp >= cfg.threshold)
         .min();
-    pane::waiting(
-        &bin_dir(),
-        p,
-        &oldest.map(|s| s.to_string()).unwrap_or_default(),
-    );
+    waiting(p, &oldest.map(|s| s.to_string()).unwrap_or_default());
+}
+
+/// The pane's oldest overdue message, and the chip layout on its first one.
+fn waiting(p: &str, stamp: &str) {
+    let previous = match stamp.is_empty() {
+        true => "none".to_owned(),
+        false => host::quiet(|| agent_get(p, "@msg_waiting_since")).unwrap_or_default(),
+    };
+    let _ = host::quiet(|| crate::turn_state::work(p, "message", stamp, ""));
+    if previous.is_empty() {
+        let mut chip = std::process::Command::new(bin_dir().join("tmux-agents"));
+        chip.args(["--chip-layout", "on"]);
+        let null = std::process::Stdio::null;
+        let _ = chip.stdout(null()).stderr(null()).status();
+    }
 }
 
 type Meta = std::collections::HashMap<String, String>;
@@ -184,24 +177,24 @@ fn bounce(cfg: &Settings, file: &Path, m: &Meta, reason: &str) -> bool {
         kept.display()
     );
     let bin = bin_dir();
-    if ta_core::ids::valid_agent_id(&m["to_id"])
-        && !text(lib(&bin, "record_get \"$1\" id").arg(&m["to_id"])).is_empty()
-    {
+    if !record_get(&m["to_id"], "id").is_empty() {
         msg.push_str(&format!(
             " It will be delivered if {} is reopened; you needn't resend it.",
             m["to_name"]
         ));
     }
-    let sender =
-        text(lib(&bin, r#"if [ -n "$1" ]; then find_pane_by_id "$1"; fi"#).arg(&m["from_id"]));
+    let sender = match m["from_id"].is_empty() {
+        true => String::new(),
+        false => find_pane_by_id(&m["from_id"]).unwrap_or_default(),
+    };
     if sender.is_empty()
         || m["from_name"] == "tmux-ask"
-        || text(lib(&bin, "agent_get \"$1\" @shell").arg(&sender)) == "1"
+        || agent_get(&sender, "@shell").unwrap_or_default() == "1"
     {
         pane::toast("10000", &format!("tmux-ask: {msg}"));
         return true;
     }
-    let path = text(lib(&bin, BOUNCE).args([&cfg.root, &m["from_id"], &sender, &msg]));
+    let path = notify(cfg, &m["from_id"], &sender, &msg);
     if path.is_empty() {
         eprintln!(
             "bounce could not be queued; original retained at {}",
@@ -213,6 +206,19 @@ fn bounce(cfg: &Settings, file: &Path, m: &Meta, reason: &str) -> bool {
         eprintln!("notice retained at {path}")
     }
     true
+}
+
+/// The bounce notice from `tmux-ask` to the sender's pane.
+fn notify(cfg: &Settings, to_id: &str, sender: &str, msg: &str) -> String {
+    let to_name = agent_get(sender, "@agent").unwrap_or_default();
+    let now = pane::now().to_string();
+    let Ok(id) = ta_core::ids::new_message_id() else {
+        return String::new();
+    };
+    let fields = [
+        "", to_id, "", "tmux-ask", sender, &to_name, "notice", &now, &id, "", "",
+    ];
+    host::publish(&cfg.root, &fields, msg.as_bytes()).unwrap_or_default()
 }
 
 fn locked(cfg: &Settings, p: &str, path: &str, kick: bool) -> bool {
@@ -250,7 +256,7 @@ fn deliver(cfg: &Settings, p: &str, path: &str, dir: &str, kick: bool) -> bool {
     if !pane::agent(p) {
         return bounce(cfg, file, &m, "is a shell, not an agent");
     }
-    if id.is_empty() || !pane::matches_id(&bin_dir(), p, id) {
+    if id.is_empty() || !pane::matches_id(p, id) {
         return bounce(cfg, file, &m, "is gone");
     }
     let older = |f: &String| f.as_str() < path && !f.ends_with(".msg.sending");
@@ -273,23 +279,21 @@ fn submit(cfg: &Settings, p: &str, file: &Path, m: &Meta) -> bool {
         return false;
     }
     let registry = Path::new(&cfg.root).with_file_name("registry");
+    let (kind, from) = (m["kind"].as_str(), m["from_id"].as_str());
+    let args = [p, kind, from].map(std::ffi::OsStr::new);
+    let delivered = || {
+        let mut cmd = core(&["delivered".as_ref(), file.as_ref(), registry.as_ref()]);
+        ok(cmd.args(args))
+    };
     if !pane::paste(p, &file.with_extension("sending"), &cfg.delay)
         || pane::interrupted()
-        || !ok(lib(&bin_dir(), "agents_core delivered \"$@\"")
-            .arg(file)
-            .arg(registry)
-            .args([p, &m["kind"], &m["from_id"]]))
+        || !delivered()
     {
         let _ = mailbox::transition(file, "release", p);
         return false;
     }
-    ok(
-        lib(&bin_dir(), "turn_message_delivered \"$@\" || true").args([
-            p,
-            &m["kind"],
-            &m["message_id"],
-        ]),
-    );
+    let token = &m["message_id"];
+    let _ = crate::turn_state::event(p, &crate::turn_state::Event::Delivered { kind, token });
     true
 }
 

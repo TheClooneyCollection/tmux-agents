@@ -2,16 +2,16 @@
 //! from `require_tmux` through `resolve_peer`.
 
 use super::post::{self, Route};
-use super::{capture, die, direct_target, mission_show, pe, send_direct, Req, R};
+use super::{die, direct_target, mission_show, pe, send_direct, Req, R};
+use crate::cmd::ask::deliver::host::{self, capture};
 use crate::cmd::peers::Adapter;
-use crate::fallback::bin_dir;
-use std::{env, fs::File, path::Path, process::ExitCode};
+use std::{env, fs::File, process::ExitCode};
 use ta_core::ids::valid_agent_id;
 use ta_core::names::is_target;
-use ta_store::{identity, lock, paths::Paths};
+use ta_store::{identity, paths::Paths};
 use ta_tmux::{
     cmd::Tmux,
-    deliver::{self as pane, lib},
+    deliver as pane,
     panes::{self, Env, Panes},
 };
 
@@ -33,7 +33,11 @@ pub(super) fn send(mut req: Req, tmux: &Tmux) -> R<ExitCode> {
         Ok("1") => None,
         _ => Some(prepare(&mut p, &me, &req.kind)?),
     };
-    p.snapshot = Some(capture(&mut lib(&bin_dir(), "registry ask"))?);
+    let root = host::registry_root();
+    p.snapshot = Some(capture(&mut host::core(&[
+        "ask".as_ref(),
+        root.as_os_str(),
+    ]))?);
     // Names may have changed while acquiring the lock.
     let pane = pe(p.self_pane(""))?;
     pe(p.require_agent_pane(&pane))?;
@@ -89,36 +93,26 @@ fn requester(p: &P, pane: &str) -> R<String> {
 /// Identity migration, the sender's name and ID, legacy imports and the
 /// shared identity lock, which later children see as held.
 fn prepare(p: &mut P, me: &str, kind: &str) -> R<File> {
-    let bin = bin_dir();
-    super::call(&mut lib(&bin, "ensure_agent_ids; migrate_turn_state"))?;
+    host::ensure_ids()?;
     if p.pane_name(me).is_empty() {
         if !p.trusted_pane() {
             die(NO_NAME)?
         }
         pe(p.auto_name(me, false))?;
     }
-    super::call(lib(&bin, r#"ensure_agent_id "$1" >/dev/null"#).arg(me))?;
+    host::ensure_id(me)?;
     if kind != "note" {
-        import(&bin);
+        import();
     }
-    let file = identity::identity_lock(lock::Mode::Shared).map_err(|e| {
-        eprintln!("{e}");
-        ExitCode::FAILURE
-    })?;
+    let file = host::identity_lock()?;
     env::set_var("TMUX_ASK_IDENTITY_LOCKED", "1");
     Ok(file)
 }
 
-/// `mailbox_import "$QUEUE_DIR" "$MAILBOX" start_deliverer`.
-fn import(bin: &Path) {
-    let script = r#"restart() { printf '%s\t%s\n' "$1" "$2"; }; mailbox_import "$(message_queue_dir)" "$(mailbox_root)" restart"#;
-    for line in pane::text(&mut lib(bin, script)).lines() {
-        if let Some((peer, path)) = line.split_once('\t') {
-            if !pane::start(bin, peer, Path::new(path)) {
-                eprintln!("notice retained at {path}");
-            }
-        }
-    }
+/// `mailbox_import "$(message_queue_dir)" "$(mailbox_root)" start_deliverer`.
+fn import() {
+    let cfg = pane::settings();
+    host::import(&cfg.queue, &cfg.root, "", "");
 }
 
 fn name(p: &mut P, pane: &str) -> R<String> {
@@ -231,7 +225,7 @@ pub(super) fn get(p: &P, pane: &str, key: &str) -> R<String> {
             }
         }
     }
-    capture(lib(&bin_dir(), r#"agent_get "$@""#).args([pane, key]))
+    host::agent_get(pane, key)
 }
 
 /// `find_pane_by_id`: `None` for an invalid ID, as its `return 1`.
@@ -252,7 +246,7 @@ fn find_pane_by_id(tmux: &Tmux, id: &str) -> Option<String> {
 }
 
 pub(super) fn notice(tmux: &Tmux, args: &[&str]) -> R<()> {
-    import(&bin_dir());
+    import();
     let (target, text, sender) = match args {
         [target, text] | [target, text, ""] => (*target, *text, "tmux-rename"),
         [target, text, sender @ ("tmux-rename" | "tmux-agents")] => (*target, *text, *sender),

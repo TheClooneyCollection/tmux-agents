@@ -9,6 +9,7 @@ mod usage;
 
 use shell::{call, capture, die, fail, feed, pe, status, trim};
 
+use super::deliver::host;
 use crate::cmd::ask_parse::{read_message_file, read_message_stdin, stdin_has_data};
 use crate::{fallback::bin_dir, units::Outcome};
 use std::{
@@ -22,7 +23,7 @@ use std::{
 use ta_core::message::{ask_token, parse_ask, Ask};
 use ta_core::names::{is_target, valid_name};
 use ta_store::{identity, paths::Paths};
-use ta_tmux::{cmd::Tmux, deliver::lib};
+use ta_tmux::cmd::Tmux;
 
 const INTERNAL: [&str; 5] = [
     "--mcp-deliver",
@@ -83,6 +84,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     if req.is_some() && tmux.is_none() && !direct() {
         return None;
     }
+    // `require_python3`, which bash checks before parsing.
     if !python3() {
         return Some(status(die(
             "Python 3.9+ is required (python3 not found on PATH)",
@@ -237,8 +239,8 @@ pub(super) fn send_direct(req: &Req, from: &str) -> R<ExitCode> {
     if !req.summary.is_empty() || !req.explicit.is_empty() {
         die("direct delivery does not support --summary or --mission")?
     }
-    let mut cmd = lib(&bin_dir(), r#"agents_module mcp --ask "$@""#);
-    cmd.args([from, &req.target, &req.kind]);
+    let mut cmd = host::unit("mcp");
+    cmd.args(["--ask", from, &req.target, &req.kind]);
     Ok(status(feed(&mut cmd, &req.msg, false).map(|_| ())))
 }
 
@@ -250,9 +252,9 @@ fn direct() -> bool {
 
 /// `agents_core direct-target REGISTRY NAME`.
 pub(super) fn direct_target(name: &str) -> bool {
-    let script = r#"m="$(mailbox_root)"; agents_core direct-target "${m%/mailbox}/registry" "$1""#;
-    let mut cmd = lib(&bin_dir(), script);
-    cmd.arg(name).stdin(Stdio::null());
+    let root = host::registry_root();
+    let mut cmd = host::core(&["direct-target".as_ref(), root.as_ref(), name.as_ref()]);
+    cmd.stdin(Stdio::null());
     cmd.status().is_ok_and(|s| s.success())
 }
 
@@ -288,11 +290,8 @@ fn internal(args: &[OsString]) -> Outcome {
 
 fn internal_locked(tmux: &Tmux, args: &[&str]) -> R<()> {
     let _guard = if env::var("TMUX_ASK_IDENTITY_LOCKED").as_deref() != Ok("1") {
-        call(&mut lib(&bin_dir(), "ensure_agent_ids; migrate_turn_state"))?;
-        let file = identity::identity_lock(ta_store::lock::Mode::Shared).map_err(|e| {
-            eprintln!("{e}");
-            ExitCode::FAILURE
-        })?;
+        host::ensure_ids()?;
+        let file = host::identity_lock()?;
         env::set_var("TMUX_ASK_IDENTITY_LOCKED", "1");
         Some(file)
     } else {
@@ -301,7 +300,7 @@ fn internal_locked(tmux: &Tmux, args: &[&str]) -> R<()> {
     match args {
         ["--system-notice", rest @ ..] => locked::notice(tmux, rest),
         ["--mcp-deliver", peer, file, ..] => {
-            call(&mut lib(&bin_dir(), "require_tmux"))?;
+            host::require_tmux()?;
             post::deliver(peer, file, "message");
             Ok(())
         }
