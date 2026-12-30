@@ -5,11 +5,11 @@
 //! and stay in bash. Stateful `lib.sh` helpers without a Rust port run
 //! through [`shell::Shell`], as the script calls them.
 
-mod caller;
+pub(super) mod caller;
 mod finish;
 mod pane;
 mod profile;
-mod shell;
+pub(super) mod shell;
 mod task;
 
 use super::parse::{check_sub_exit, parse, separator_warning, Args, Exit, Stdin, USAGE};
@@ -30,17 +30,17 @@ use ta_tmux::cmd::Tmux;
 /// An exit status; any message was already printed.
 pub type Fail = u8;
 
-fn die<T>(text: impl std::fmt::Display) -> Result<T, Fail> {
+pub(super) fn die<T>(text: impl std::fmt::Display) -> Result<T, Fail> {
     eprintln!("tmux-spawn: {text}");
     Err(1)
 }
 
-fn lossy(value: &OsStr) -> Cow<'_, str> {
+pub(super) fn lossy(value: &OsStr) -> Cow<'_, str> {
     value.to_string_lossy()
 }
 
 /// `${NAME:-}` from this process's environment.
-fn env_text(name: &str) -> String {
+pub(super) fn env_text(name: &str) -> String {
     env::var_os(name).map_or_else(String::new, |v| lossy(&v).into_owned())
 }
 
@@ -63,12 +63,12 @@ fn kind_for(agent: &OsStr, homes: &OsStr) -> Option<String> {
     name_kind_for(&lossy(agent), profile, exe)
 }
 
-fn known(agent: &OsStr, homes: &OsStr) -> bool {
+pub(super) fn known(agent: &OsStr, homes: &OsStr) -> bool {
     kind_for(agent, homes).is_some()
 }
 
 /// A child command's status as `set -e` sees it.
-fn status(cmd: &mut Command) -> Result<(), Fail> {
+pub(super) fn status(cmd: &mut Command) -> Result<(), Fail> {
     let _ = io::stdout().flush();
     match cmd.status().map_err(|_| 127u8)?.code() {
         Some(0) => Ok(()),
@@ -96,7 +96,7 @@ pub fn run(args: &[OsString]) -> Outcome {
 }
 
 /// Parsing, or the exit it ends in.
-fn parsed(args: &[OsString], homes: &OsStr) -> Result<Args, Fail> {
+pub(super) fn parsed(args: &[OsString], homes: &OsStr) -> Result<Args, Fail> {
     let read = |p: &OsStr| read_message_file(Path::new(p));
     match parse(args, |a| known(a, homes), read) {
         Ok(a) => Ok(a),
