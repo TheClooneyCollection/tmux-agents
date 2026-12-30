@@ -1,18 +1,20 @@
 //! `chain_resume_deliver` and its helpers from
 //! `bin/tmux-agents-chain-resume.sh` (M151 T97e3): a resumed Claude main
 //! gets `/rc`, then the chain prompt, each only at an empty prompt in a
-//! pane this launch still owns. `chain_resume_validate` stays in bash
-//! until `start chain`'s PREPARE is ported (T97e4).
+//! pane this launch still owns. `chain_resume_validate` checks
+//! `--main-resume` for PREPARE (T97e4).
+use super::shell::Ctx;
 use std::{
     ffi::{OsStr, OsString},
     io::Write,
     os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, Condvar, Mutex, PoisonError},
     thread::{self, JoinHandle},
     time::Duration,
 };
-use ta_core::launch;
+use ta_core::{codex_homes, launch};
 use ta_tmux::{cmd::Tmux, options, prompt};
 
 /// `sleep .1` between polls.
@@ -266,6 +268,83 @@ impl Delivery {
     }
 }
 
+/// The `[[:xdigit:]]` 8-4-4-4-12 shape of a session ID.
+fn uuid(id: &[u8]) -> bool {
+    let parts: Vec<&[u8]> = id.split(|&b| b == b'-').collect();
+    parts.len() == 5
+        && parts
+            .iter()
+            .zip([8, 4, 4, 4, 12])
+            .all(|(p, n)| p.len() == n && p.iter().all(u8::is_ascii_hexdigit))
+}
+
+/// `find DIR -type f -name 'rollout-*-ID.jsonl' -print -quit` finds one;
+/// symbolic links are neither followed nor matched.
+fn rollout(dir: &Path, suffix: &[u8]) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let name = entry.file_name();
+        let name = name.as_bytes();
+        match entry.file_type() {
+            Ok(t) if t.is_dir() => rollout(&entry.path(), suffix),
+            Ok(t) if t.is_file() => {
+                name.len() >= 8 + suffix.len()
+                    && name.starts_with(b"rollout-")
+                    && name.ends_with(suffix)
+            }
+            _ => false,
+        }
+    })
+}
+
+/// `chain_resume_validate KIND ID DIR`: warn and refuse a resume ID that
+/// the kind cannot resume or its session store lacks.
+pub fn validate(cx: &Ctx, kind: &OsStr, id: &OsStr, dir: &OsStr) -> bool {
+    let shown = kind.to_string_lossy();
+    if !launch::full_agent_kind(kind, &cx.codex_homes) {
+        eprintln!("warning: --main-resume is unsupported for '{shown}'; starting a fresh main");
+        return false;
+    }
+    let id_text = id.to_string_lossy();
+    if !uuid(id.as_bytes()) {
+        eprintln!(
+            "warning: --main-resume ID '{id_text}' is missing or malformed; starting a fresh main"
+        );
+        return false;
+    }
+    let found = if kind == "claude" {
+        let key: Vec<u8> = dir
+            .as_bytes()
+            .iter()
+            .map(|&b| match b {
+                b'\n' => b,
+                b if b.is_ascii_alphanumeric() => b,
+                _ => b'-',
+            })
+            .collect();
+        let mut path = PathBuf::from(cx.or_home("CLAUDE_CONFIG_DIR", "/.claude"));
+        path.extend([OsStr::new("projects"), OsStr::from_bytes(&key)]);
+        path.push(format!("{id_text}.jsonl"));
+        path.is_file()
+    } else {
+        let home = match codex_homes::home_for(&cx.codex_homes, kind) {
+            _ if kind == "codex" => cx.or_home("CODEX_HOME", "/.codex"),
+            Some(home) => home.to_owned(),
+            None => return false,
+        };
+        let sessions = Path::new(&home).join("sessions");
+        let suffix = [b"-", id.as_bytes(), b".jsonl"].concat();
+        let real_dir = std::fs::symlink_metadata(&sessions).is_ok_and(|m| m.is_dir());
+        real_dir && rollout(&sessions, &suffix)
+    };
+    if !found {
+        eprintln!("warning: --main-resume ID '{id_text}' was not found for '{shown}' in its session store; starting a fresh main");
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,6 +368,19 @@ mod tests {
         assert!(!waiter.join().unwrap());
         assert!(!stop.live());
         assert!(!stop.pause(Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn resume_ids_are_uuids() {
+        assert!(uuid(b"0123abcd-0000-4000-8000-ABCDEF012345"));
+        for odd in [
+            "",
+            "0123abcd-0000-4000-8000-ABCDEF01234",
+            "0123abcd-0000-4000-8000-ABCDEF012345-0",
+            "g123abcd-0000-4000-8000-abcdef012345",
+        ] {
+            assert!(!uuid(odd.as_bytes()), "{odd}");
+        }
     }
 
     #[test]

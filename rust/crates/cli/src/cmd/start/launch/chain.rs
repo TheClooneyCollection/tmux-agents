@@ -2,14 +2,17 @@
 //! run the main through the inner launcher in this pane or a new window.
 use super::super::plan::{self, Placement};
 use super::inner;
+use super::pick::pick;
+use super::prepare::{prepare, Prepared};
 use super::shell::{assign, base, die, Ctx, Res, PROGRAM};
 use super::window::{self, Place, Window};
 use std::{
     ffi::{OsStr, OsString},
     os::unix::{ffi::OsStrExt, process::CommandExt},
     path::PathBuf,
+    process::Stdio,
 };
-use ta_core::roles;
+use ta_store::identity;
 
 fn os(s: &str) -> &OsStr {
     OsStr::new(s)
@@ -49,101 +52,6 @@ impl Drop for TempFile {
     }
 }
 
-const PICK: &str = r#". "$here/tmux-agents-chain-profile.sh"
-chain_profile_pick "$1" || exit 1
-printf %s "$chain_pick_name" > "$2""#;
-
-/// `chain_profile_pick`. Its terminal checks need our stdout, so the name
-/// comes back through a private file.
-fn picker(cx: &Ctx, force: bool) -> Res<OsString> {
-    let file = TempFile(mktemp("tmux-agents-pick")?);
-    let force = os(if force { "force" } else { "" });
-    cx.call(PICK, &[force, file.0.as_os_str()])
-        .map_err(|_| 1u8)?;
-    let name = std::fs::read(&file.0).unwrap_or_default();
-    Ok(OsStr::from_bytes(&name).to_owned())
-}
-
-const PREPARE: &str = r#". "$here/tmux-agents-chain-profile.sh"
-. "$here/tmux-agents-chain-resume.sh"
-dir=$1 profile=$2 target=$3 requested=$4 chain_resume=$5
-shift 5
-chain_options_parse "$@"
-chain_profile_select ${profile:+"$profile"} || die 'could not select chain profile'
-if [ -z "$chain_profile_blob" ]; then chain_roles_resolve
-else codex_homes="$chain_profile_codex_homes"; fi
-[ -d "$dir" ] || die "directory does not exist: $dir"
-dir="$(cd "$dir" && pwd)"
-prompt="start the chain. You are the main agent. Load the agent-chain skill.
-Role snapshot (role, agent, args, source):
-$(chain_roles_print '' 1 1)
-Explicit choices are for this chain and override instruction-file preferences.
-For env/option/default choices, apply applicable CLAUDE.md/AGENTS.md member preferences before spawning. The current agent remains main."
-if [ -n "$chain_profile_blob" ]; then
-  prompt="$prompt
-Named profile $chain_profile_name is an explicit choice for every role."
-fi
-kind="$chain_main"
-if [ "$requested" = 1 ]; then
-  if ! chain_resume_validate "$kind" "$chain_resume" "$dir"; then chain_resume=""; fi
-fi
-full=0
-if full_agent_kind "$kind"; then full=1; fi
-[ -z "$target" ] || require_tmux
-name_kind_for "$kind" >/dev/null || die "unknown agent '$kind': not a configured profile or executable on PATH"
-name_dir="$(basename "$dir")"
-[ "$dir" != "$HOME" ] || name_dir='~'
-name="$(sanitize_name "$(name_kind_for "$kind")")-$(sanitize_name "$name_dir")-main"
-printf '%s\0' "$dir" "$kind" "$codex_homes" "$chain_profile_blob" "$prompt" "$chain_resume" "$full" "$name"
-for role in "${CHAIN_ROLES[@]}"; do
-  chain_role_env "$role" env_key
-  value="chain_$role" role_args_key="chain_${role}_args"
-  printf '%s\0' "$env_key=${!value}" "${env_key}_ARGS=${!role_args_key}"
-done"#;
-
-/// Lines 107 to 175 and 236 to 238, resolved by the shared helpers.
-struct Prepared {
-    dir: OsString,
-    kind: OsString,
-    blob: OsString,
-    prompt: OsString,
-    resume: OsString,
-    full: bool,
-    name: OsString,
-    roles: Vec<OsString>,
-}
-
-fn prepare(cx: &mut Ctx, chain: &plan::Chain) -> Res<Prepared> {
-    let dir = chain.dir.clone().unwrap_or_else(|| cx.dir.clone());
-    let requested = os(if chain.resume.is_some() { "1" } else { "0" });
-    let resume = chain.resume.clone().unwrap_or_default();
-    let mut args: Vec<OsString> = vec![dir, chain.profile.clone(), chain.target.clone()];
-    args.extend([requested.to_owned(), resume]);
-    for (role, agent) in &chain.overrides {
-        args.extend([format!("--{role}").into(), agent.clone()]);
-    }
-    let args: Vec<&OsStr> = args.iter().map(OsString::as_os_str).collect();
-    let out = cx.lib(PREPARE, &args)?;
-    let mut fields = out
-        .split(|&b| b == 0)
-        .map(|f| OsStr::from_bytes(f).to_owned());
-    let mut next = || fields.next().unwrap_or_default();
-    let (dir, kind) = (next(), next());
-    cx.codex_homes = next();
-    let (blob, prompt, resume, full, name) = (next(), next(), next(), next(), next());
-    let roles = (0..roles::ROLES.len() * 2).map(|_| next()).collect();
-    Ok(Prepared {
-        dir,
-        kind,
-        blob,
-        prompt,
-        resume,
-        full: full == "1",
-        name,
-        roles,
-    })
-}
-
 /// Lines 207 to 240: the inner launcher's argv and hand-off environment.
 fn inner_argv(cx: &Ctx, p: &Prepared, hand_off: Vec<OsString>) -> Vec<OsString> {
     let mut argv: Vec<OsString> = vec!["env".into()];
@@ -177,6 +85,24 @@ fn inner_argv(cx: &Ctx, p: &Prepared, hand_off: Vec<OsString>) -> Vec<OsString> 
     argv
 }
 
+/// `TMUX="$socket" tmux ... 2>/dev/null` for `new_agent_id`.
+struct At<'a> {
+    cx: &'a Ctx,
+    socket: OsString,
+}
+
+impl identity::Tmux for At<'_> {
+    fn run(&mut self, args: &[&[u8]], _quiet: bool) -> std::io::Result<(bool, Vec<u8>)> {
+        let mut cmd = self.cx.command("tmux");
+        cmd.env("TMUX", &self.socket)
+            .args(args.iter().map(|a| OsStr::from_bytes(a)))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
+        let out = cmd.output()?;
+        Ok((out.status.success(), out.stdout))
+    }
+}
+
 /// Lines 212 to 221: a frozen profile in a new window gets its startup
 /// identity and status file here.
 fn allocate(cx: &Ctx) -> Res<(OsString, TempFile)> {
@@ -186,11 +112,11 @@ fn allocate(cx: &Ctx) -> Res<(OsString, TempFile)> {
     } else {
         socket
     };
-    let body = r#"TMUX="$1" new_agent_id 2>/dev/null"#;
-    let Ok(id) = cx.lib_line(body, &[&socket]) else {
+    let mut at = At { cx, socket };
+    let Ok(id) = identity::new_agent_id(&mut at, &crate::adapters::sessions_dir()) else {
         return die("could not allocate chain startup identity");
     };
-    Ok((id, TempFile(mktemp("tmux-chain-start")?)))
+    Ok((id.into(), TempFile(mktemp("tmux-chain-start")?)))
 }
 
 /// Lines 207 to 226: the frozen profile's startup identity and status, or
@@ -223,7 +149,7 @@ fn hand_off(
 
 pub fn launch(cx: &mut Ctx, args: &[OsString], snapshot: &[(String, Option<OsString>)]) -> Res<()> {
     let mut chain = plan::Chain::parse(&args[1..]).or_else(die)?;
-    chain.pick(false, |force| picker(cx, force))?;
+    chain.pick(false, |force| pick(cx, force))?;
     let caller_dir = cx.dir.clone();
     let p = prepare(cx, &chain)?;
     cx.dir.clone_from(&p.dir);
