@@ -1,1 +1,319 @@
 //! Shared per-pane turn state executor (M151 T97f2).
+//!
+//! `bin/turn-state.sh`: turn evidence from delivery and hooks. One event
+//! runs under the pane's `.turn-PANE.lock`, separately from accounting.
+//!
+//! The shell body ran in `bash -c` without `set -e`: a failed step does not
+//! stop the event, and its status is that of the last step that ran.
+use crate::adapters::sessions_dir;
+use std::{
+    env,
+    ffi::{CString, OsStr, OsString},
+    fs,
+    os::unix::ffi::OsStrExt,
+    path::Path,
+    process::{Command, Stdio},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use ta_core::turn::{self, BeginEnd, EndGuard};
+use ta_store::{identity, lock};
+use ta_tmux::options;
+
+pub(crate) type Status = Result<(), u8>;
+
+/// The `turn_event` events and their arguments.
+pub(crate) enum Event<'a> {
+    /// `turn_message_delivered PANE KIND TOKEN`.
+    Delivered { kind: &'a str, token: &'a str },
+    /// `turn_begin PANE KIND SOURCE`.
+    Start { kind: &'a str, source: &'a str },
+    /// `turn_progress PANE`.
+    Progress,
+    /// `turn_needs_you PANE TEXT`.
+    Attention(&'a str),
+    /// `turn_end PANE JSON REBOUND`.
+    End { json: &'a str, rebound: &'a str },
+}
+
+/// `turn_event PANE EVENT ARGS...`.
+pub(crate) fn event(pane: &str, event: &Event) -> Status {
+    let dir = sessions_dir();
+    if let Err(e) = fs::create_dir_all(&dir) {
+        eprintln!("mkdir: {}: {}", dir.display(), strerror(&e));
+        return Err(1);
+    }
+    let path = dir.join(format!(".turn-{pane}.lock"));
+    let _held = lock::locked(&path, true).map_err(|e| {
+        eprintln!("{}", strerror(&e));
+        255u8
+    })?;
+    unlocked(pane, event)
+}
+
+/// `_turn_event PANE EVENT ARGS...` for a caller already holding the lock.
+pub(crate) fn unlocked(pane: &str, event: &Event) -> Status {
+    Turn(pane).event(event)
+}
+
+impl<'a> Event<'a> {
+    /// The shell form `EVENT ARGS...`, missing arguments empty as
+    /// `${N:-}`; `None` for an unknown event, which bash ignored.
+    pub(crate) fn parse(args: &[&'a str]) -> Option<Self> {
+        let arg = |i: usize| args.get(i).copied().unwrap_or_default();
+        Some(match arg(0) {
+            "delivered" => Self::Delivered {
+                kind: arg(1),
+                token: arg(2),
+            },
+            "start" => Self::Start {
+                kind: arg(1),
+                source: arg(2),
+            },
+            "progress" => Self::Progress,
+            "attention" => Self::Attention(arg(1)),
+            "end" => Self::End {
+                json: arg(1),
+                rebound: arg(2),
+            },
+            _ => return None,
+        })
+    }
+}
+
+fn strerror(e: &std::io::Error) -> String {
+    let text = e.to_string();
+    text.split(" (os error")
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn now() -> String {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |d| d.as_secs()).to_string()
+}
+
+fn status(ran: std::io::Result<std::process::ExitStatus>) -> Status {
+    match ran {
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(s.code().map_or(1, |c| c as u8)),
+        Err(_) => Err(127),
+    }
+}
+
+/// `_agent_work PANE OP VALUE EXTRA` through the work unit, else lib.sh.
+pub(crate) fn work(pane: &str, op: &str, value: &str, extra: &str) -> Status {
+    let args = [pane, op, value, extra];
+    let argv: Vec<OsString> = args.iter().map(OsString::from).collect();
+    match crate::cmd::work::run(&argv) {
+        Some(code) if code == std::process::ExitCode::SUCCESS => Ok(()),
+        Some(code) => Err(exit_code(code)),
+        None => {
+            let mut bash = Command::new("/bin/bash");
+            bash.arg("-c")
+                .arg(r#"source "$0/lib.sh" && _agent_work "$@""#)
+                .arg(crate::fallback::bin_dir());
+            status(bash.args(args).status())
+        }
+    }
+}
+
+/// An `ExitCode`'s status, read through its `Debug` form.
+fn exit_code(code: std::process::ExitCode) -> u8 {
+    let text = format!("{code:?}");
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    digits.parse().unwrap_or(1)
+}
+
+/// `pane_name_kind PANE`: the record's naming kind, else the foreground
+/// command.
+pub(crate) fn name_kind(pane: &str) -> String {
+    let id = display(pane, "#{@agent_id}");
+    let homes = || options::codex_homes(None, &mut options::settings(None));
+    let record = |id: &str| {
+        let kind = identity::record_get(&sessions_dir(), id, b"kind").unwrap_or_default();
+        String::from_utf8_lossy(&kind).into_owned()
+    };
+    let spawn_bin = env::var_os("TMUX_SPAWN_BIN");
+    let path = env::var_os("PATH").unwrap_or_default();
+    let executable = |name: &str| {
+        let found = ta_core::launch::agent_executable(
+            OsStr::new(name),
+            spawn_bin.as_deref(),
+            &path,
+            executable_file,
+        );
+        found.is_some()
+    };
+    let command = || display(pane, "#{pane_current_command}");
+    ta_core::launch::pane_name_kind(&id, record, homes, executable, command)
+}
+
+/// `[ -f "$x" ] && [ -x "$x" ]`.
+fn executable_file(path: &Path) -> bool {
+    let Ok(c) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: c is a valid NUL-terminated path for the duration of the call.
+    path.is_file() && unsafe { libc::access(c.as_ptr(), libc::X_OK) } == 0
+}
+
+/// `tmux display-message -p -t PANE FORMAT 2>/dev/null`, trailing newlines off.
+fn display(pane: &str, format: &str) -> String {
+    let out = Command::new("tmux")
+        .args(["display-message", "-p", "-t", pane, format])
+        .stderr(Stdio::null())
+        .output();
+    let out = out.map(|o| o.stdout).unwrap_or_default();
+    String::from_utf8_lossy(&out).trim_end_matches('\n').into()
+}
+
+struct Turn<'a>(&'a str);
+
+impl Turn<'_> {
+    /// `_turn_get KEY`.
+    fn get(&self, key: &str) -> String {
+        let out = Command::new("tmux")
+            .args(["show-options", "-pqv", "-t", self.0, &format!("@{key}")])
+            .output();
+        let out = out.map(|o| o.stdout).unwrap_or_default();
+        String::from_utf8_lossy(&out).trim_end_matches('\n').into()
+    }
+
+    /// `_turn_unset KEY...`: one tmux call per key.
+    fn unset(&self, keys: &[&str]) -> Status {
+        let mut last = Ok(());
+        for key in keys {
+            let mut tmux = Command::new("tmux");
+            tmux.args(["set-option", "-pu", "-t", self.0, &format!("@{key}")]);
+            last = status(tmux.status());
+        }
+        last
+    }
+
+    fn set(&self, key: &str, value: &str) -> Status {
+        let mut tmux = Command::new("tmux");
+        tmux.args(["set-option", "-p", "-t", self.0, &format!("@{key}"), value]);
+        status(tmux.status())
+    }
+
+    /// `_turn_event`: shell panes take no turn evidence.
+    fn event(&self, event: &Event) -> Status {
+        if !turn::event_applies(&self.get("shell")) {
+            return Ok(());
+        }
+        match *event {
+            Event::Delivered { kind, token } => {
+                if !(self.get("tracked") == "1" && name_kind(self.0) == "codex") {
+                    return Ok(());
+                }
+                let _ = self.set("last_delivered", token);
+                self.begin(kind, "delivery")
+            }
+            Event::Start { kind, source } => self.begin(kind, source),
+            Event::Progress => self.begin("message", "progress"),
+            Event::Attention(text) => {
+                let mut tmux = Command::new("tmux");
+                tmux.args(["set-option", "-p", "-t", self.0, "@explicit_needs_you", "1"])
+                    .args([";", "set-option", "-p", "-t", self.0, "@activity", text]);
+                let _ = status(tmux.status());
+                work(self.0, "state", "needs_you", "")
+            }
+            Event::End { json, rebound } => self.end(json, rebound),
+        }
+    }
+
+    /// `_turn_begin KIND SOURCE`.
+    fn begin(&self, kind: &str, source: &str) -> Status {
+        let (state, began) = (self.get("state"), self.get("turn_began"));
+        // Only a notice reads the permission mark, as the shell does.
+        let perm = if kind == "notice" {
+            self.get("perm_since")
+        } else {
+            String::new()
+        };
+        let plan = turn::begin_plan(kind, source, &state, &began, &perm);
+        if plan.unset_digest {
+            let _ = self.unset(&["notes_digest_at"]);
+        }
+        if plan.unset_activity {
+            let _ = self.unset(&["activity"]);
+        }
+        if plan.set_began {
+            let _ = self.set("turn_began", &now());
+        }
+        match plan.end {
+            BeginEnd::NeedsYou => work(self.0, "state", "needs_you", ""),
+            BeginEnd::Keep => Ok(()),
+            BeginEnd::Working => {
+                let _ = self.unset(&["explicit_needs_you", "asking"]);
+                let _ = work(self.0, "perm", "", "");
+                work(self.0, "state", "working", "")
+            }
+        }
+    }
+
+    /// The `end` event: a stale notify leaves a newer delivery's turn open.
+    fn end(&self, json: &str, rebound: &str) -> Status {
+        if !json.is_empty() {
+            let latest = self.get("last_delivered");
+            match turn::end_guard(json.as_bytes(), latest.as_bytes(), rebound.as_bytes()) {
+                EndGuard::Skip => return Ok(()),
+                EndGuard::Proceed { forget_delivered } if forget_delivered => {
+                    let _ = self.unset(&["last_delivered"]);
+                }
+                EndGuard::Proceed { .. } => (),
+            }
+        }
+        let _ = self.unset(&["turn_began"]);
+        let state = self.get("state");
+        let (parent, perm) = if state == "needs_you" {
+            (false, self.get("perm_since"))
+        } else {
+            (!self.get("parent").is_empty(), String::new())
+        };
+        let plan = turn::end_plan(&state, parent, &perm);
+        if plan.clear_perm {
+            let _ = work(self.0, "perm", "", "");
+        }
+        let _ = work(self.0, plan.action, plan.state, "");
+        self.set("notes_idle_since", &now())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exit_codes_keep_their_status() {
+        assert_eq!(exit_code(std::process::ExitCode::from(75)), 75);
+        assert_eq!(exit_code(std::process::ExitCode::FAILURE), 1);
+    }
+
+    #[test]
+    fn shell_form_events_default_missing_arguments_to_empty() {
+        let end = Event::parse(&["end"]);
+        assert!(matches!(
+            end,
+            Some(Event::End {
+                json: "",
+                rebound: ""
+            })
+        ));
+        let note = Event::parse(&["delivered", "notice", "m1"]);
+        assert!(matches!(
+            note,
+            Some(Event::Delivered {
+                kind: "notice",
+                token: "m1"
+            })
+        ));
+        assert!(matches!(
+            Event::parse(&["attention", "x"]),
+            Some(Event::Attention("x"))
+        ));
+        assert!(matches!(Event::parse(&["progress"]), Some(Event::Progress)));
+        assert!(Event::parse(&["bogus"]).is_none());
+    }
+}

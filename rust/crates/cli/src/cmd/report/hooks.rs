@@ -1,6 +1,11 @@
 use super::*;
+use crate::adapters::{record_set, sessions_dir};
+use crate::turn_state::{self as turn, Event};
 use ta_core::json::{self, Style, Value};
-use ta_store::notes;
+use ta_store::{identity, notes};
+
+mod pane;
+use pane::{agent_id, option, record, tmux};
 
 fn input() -> Vec<u8> {
     let mut buf = vec![];
@@ -14,7 +19,7 @@ pub(super) fn tool_hook(p: &str, tool: Tool) -> Result<()> {
     if p.is_empty() {
         return Err(usage());
     }
-    let asking = tool == Tool::Start && turn::asks_question(&input());
+    let asking = tool == Tool::Start && ta_core::turn::asks_question(&input());
     let Ok(out) = Command::new("tmux")
         .args([
             "display-message",
@@ -30,25 +35,44 @@ pub(super) fn tool_hook(p: &str, tool: Tool) -> Result<()> {
     if !out.status.success() {
         return Ok(());
     }
-    let marks = turn::Marks::parse(&out.stdout);
+    let marks = ta_core::turn::Marks::parse(&out.stdout);
     let explicit =
         if marks.state == b"needs_you" && (!marks.perm_since.is_empty() || marks.asking == b"1") {
-            get(p, "explicit_needs_you")?
+            option(p, "explicit_needs_you")?
         } else {
             String::new()
         };
-    for step in turn::tool_plan(tool, asking, &marks, &explicit) {
-        let body = match step {
-            ToolStep::BeginTurn => r#"turn_begin "$1" message tool"#,
-            ToolStep::ClearPerm => r#"agent_set_wait "$1" perm """#,
-            ToolStep::SetWorking => r#"agent_set_state "$1" working"#,
-            ToolStep::MarkAsking => {
-                r#"tmux set-option -p -t "$1" @asking 1 \; set-option -p -t "$1" @attention_since "$(date +%s)""#
-            }
-            ToolStep::SetNeedsYou => r#"agent_set_state "$1" needs_you"#,
-            ToolStep::UnsetAsking => r#"tmux set-option -pu -t "$1" @asking"#,
-        };
-        lib(body, &[p])?;
+    for step in ta_core::turn::tool_plan(tool, asking, &marks, &explicit) {
+        run_step(p, step)?;
+    }
+    Ok(())
+}
+
+/// One tool hook step, failing as its lib.sh statement did under `set -e`.
+fn run_step(p: &str, step: ToolStep) -> Result<()> {
+    match step {
+        ToolStep::BeginTurn => {
+            let begin = Event::Start {
+                kind: "message",
+                source: "tool",
+            };
+            turn::event(p, &begin)?
+        }
+        ToolStep::ClearPerm => turn::work(p, "perm", "", "")?,
+        ToolStep::SetWorking => turn::work(p, "state", "working", "")?,
+        ToolStep::MarkAsking => tmux(&[
+            &["set-option", "-p", "-t", p, "@asking", "1", ";"],
+            &[
+                "set-option",
+                "-p",
+                "-t",
+                p,
+                "@attention_since",
+                &pane::now(),
+            ],
+        ])?,
+        ToolStep::SetNeedsYou => turn::work(p, "state", "needs_you", "")?,
+        ToolStep::UnsetAsking => tmux(&[&["set-option", "-pu", "-t", p, "@asking"]])?,
     }
     Ok(())
 }
@@ -64,7 +88,7 @@ pub(super) fn route(o: &Options) -> Result<Option<(String, &'static str, bool)>>
     if !live() {
         return Ok(None);
     }
-    let Some(n) = turn::notify_fields(o.json.as_bytes()) else {
+    let Some(n) = ta_core::turn::notify_fields(o.json.as_bytes()) else {
         return Ok(None);
     };
     if n.kind != b"agent-turn-complete" || n.thread.is_empty() {
@@ -73,22 +97,21 @@ pub(super) fn route(o: &Options) -> Result<Option<(String, &'static str, bool)>>
     target(o, n)
 }
 
-fn target(o: &Options, n: turn::Notify) -> Result<Option<(String, &'static str, bool)>> {
+fn target(o: &Options, n: ta_core::turn::Notify) -> Result<Option<(String, &'static str, bool)>> {
     let thread = String::from_utf8_lossy(&n.thread);
     let to = String::from_utf8_lossy(&n.to);
     let mut rebound = "";
     let mut suffix = String::new();
     let mut pane = String::new();
     if !o.agent.is_empty() {
-        pane = lib(
-            r#"valid_agent_id "$1" || exit 0; find_pane_by_id "$1""#,
-            &[o.agent],
-        )?;
+        if ta_core::ids::valid_agent_id(o.agent) {
+            pane = pane::find(o.agent, "#{pane_id} #{@agent_id}")?;
+        }
         if pane.is_empty() {
             return Ok(None);
         }
-        let known = get(&pane, "codex_thread")?;
-        let recorded = lib(r#"record_get "$1" id"#, &[o.agent])?;
+        let known = option(&pane, "codex_thread")?;
+        let recorded = record(o.agent, "id")?;
         (rebound, suffix) = binding_change(&thread, &known, &recorded);
         bind(&pane, &thread)?;
     }
@@ -107,55 +130,63 @@ fn target(o: &Options, n: turn::Notify) -> Result<Option<(String, &'static str, 
     )))
 }
 
+/// Append one line to `/tmp/tmux-agents-UID/notify.log`; errors are ignored.
 fn log_notify(thread: &str, to: &str, last_words: &[u8], suffix: &str) {
     let words = String::from_utf8_lossy(last_words);
-    let _ = lib(
-        r#"dir="/tmp/tmux-agents-$(id -u)"; { mkdir -p "$dir" && printf '%s %s to=%s %s%s\n' "$(date '+%F %T')" "$1" "${2:--}" "$3" "$4" >> "$dir/notify.log"; } 2>/dev/null || true"#,
-        &[thread, to, &words, suffix],
-    );
+    // SAFETY: getuid has no preconditions.
+    let dir = format!("/tmp/tmux-agents-{}", unsafe { libc::getuid() });
+    let to = if to.is_empty() { "-" } else { to };
+    let line = format!("{} {thread} to={to} {words}{suffix}\n", pane::stamp());
+    let _ = std::fs::create_dir_all(&dir).and_then(|()| {
+        let mut log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(format!("{dir}/notify.log"))?;
+        io::Write::write_all(&mut log, line.as_bytes())
+    });
 }
 
 fn bind(p: &str, thread: &str) -> Result<()> {
-    lib(
-        r#"tmux set-option -p -t "$1" @codex_thread "$2""#,
-        &[p, thread],
-    )
-    .map(drop)
+    tmux(&[&["set-option", "-p", "-t", p, "@codex_thread", thread]])
 }
 
 fn lookup(thread: &str) -> Result<String> {
-    let rows = lib("tmux list-panes -a -F '#{pane_id} #{@codex_thread}'", &[])?;
-    Ok(rows
-        .lines()
-        .find_map(|line| {
-            let mut fields = line.split_ascii_whitespace();
-            let p = fields.next()?;
-            (fields.next()? == thread).then(|| p.to_owned())
-        })
-        .unwrap_or_default())
+    pane::find(thread, "#{pane_id} #{@codex_thread}")
+}
+
+/// The first session record, in glob order, whose `id` is `thread`.
+fn recorded(thread: &str) -> Result<String> {
+    let mut names: Vec<String> = std::fs::read_dir(sessions_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| ta_core::ids::valid_agent_id(n))
+        .collect();
+    names.sort();
+    for name in names {
+        if record(&name, "id")? == thread {
+            return Ok(name);
+        }
+    }
+    Ok(String::new())
 }
 
 fn resolve(thread: &str, to: &str) -> Result<String> {
     if lookup(thread)?.is_empty() {
         // A closed record prevents rebinding to another agent with the same label.
-        let id = lib(
-            r#"for rec in "$(sessions_dir)"/*; do
-[[ -f $rec ]] && valid_agent_id "${rec##*/}" || continue
-[[ $(record_get "${rec##*/}" id) == "$1" ]] || continue
-echo "${rec##*/}"; break
-done"#,
-            &[thread],
-        )?;
+        let id = recorded(thread)?;
         if !id.is_empty() {
-            let p = lib(r#"find_pane_by_id "$1""#, &[&id])?;
+            let p = pane::find(&id, "#{pane_id} #{@agent_id}")?;
             if p.is_empty() {
                 return Ok(p);
             }
             bind(&p, thread)?;
         } else if !to.is_empty() {
-            let p = lib(r#"find_pane "$1""#, &[to])?;
-            if !p.is_empty() && get(&p, "codex_thread")?.is_empty() {
-                let known = lib(r#"record_get "$(pane_agent_id "$1")" id"#, &[&p])?;
+            let p = pane::find(to, "#{pane_id} #{@agent}")?;
+            if !p.is_empty() && option(&p, "codex_thread")?.is_empty() {
+                let known = record(&pane::agent_id_quiet(&p), "id")?;
                 if known.is_empty() || known == thread {
                     bind(&p, thread)?;
                 }
@@ -166,19 +197,17 @@ done"#,
 }
 
 fn sync(p: &str, session: &str, claude: bool) -> Result<()> {
-    let id = lib(r#"pane_agent_id "$1""#, &[p])?;
+    let id = agent_id(p)?;
     if id.is_empty() {
         return Ok(());
     }
     let eligible = if claude {
-        lib(r#"record_get "$1" kind"#, &[&id])? == "claude"
+        record(&id, "kind")? == "claude"
     } else {
-        std::path::Path::new(&lib("sessions_dir", &[])?)
-            .join(&id)
-            .is_file()
+        sessions_dir().join(&id).is_file()
     };
-    if eligible && lib(r#"record_get "$1" id"#, &[&id])? != session {
-        lib(r#"record_set "$1" id "$2""#, &[&id, session])?;
+    if eligible && record(&id, "id")? != session {
+        record_set(&id, b"id", session.as_bytes())?;
         let _ = Command::new(bin_dir().join("tmux-agents-project-sync"))
             .args(["--pane", p, session])
             .status();
@@ -187,11 +216,15 @@ fn sync(p: &str, session: &str, claude: bool) -> Result<()> {
 }
 
 pub(super) fn start(p: &str) -> Result<()> {
-    let (kind, session) = turn::prompt_kind(&input()).ok_or(1)?;
+    let (kind, session) = ta_core::turn::prompt_kind(&input()).ok_or(1)?;
     if !session.is_empty() {
         sync(p, &session, true)?;
     }
-    lib(r#"turn_begin "$1" "$2" prompt"#, &[p, kind.as_str()])?;
+    let begin = Event::Start {
+        kind: kind.as_str(),
+        source: "prompt",
+    };
+    turn::event(p, &begin)?;
     let summary = notes_summary(p)?;
     if !summary.is_empty() {
         let context = json::dumps(&Value::String(summary), Style::Compact);
@@ -204,46 +237,32 @@ pub(super) fn start(p: &str) -> Result<()> {
 
 pub(super) fn end(p: &str, o: &Options, rebound: &str, user_input: bool) -> Result<()> {
     if user_input {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs()
-            .to_string();
-        let reset = Command::new("tmux")
-            .args(["set-option", "-pu", "-t", p, "@notes_digest_at", ";"])
-            .args(["set-option", "-p", "-t", p, "@notes_idle_since", &now])
-            .status()
-            .map_err(|_| 127u8)?;
-        if !reset.success() {
-            return Err(reset.code().unwrap_or(1) as u8);
-        }
+        tmux(&[
+            &["set-option", "-pu", "-t", p, "@notes_digest_at", ";"],
+            &[
+                "set-option",
+                "-p",
+                "-t",
+                p,
+                "@notes_idle_since",
+                &pane::now(),
+            ],
+        ])?;
     }
-    lib(r#"turn_end "$1" "$2" "$3""#, &[p, o.json, rebound])?;
-    let id = pane_agent_id(p).unwrap_or_default();
+    let end = Event::End {
+        json: o.json,
+        rebound,
+    };
+    turn::event(p, &end)?;
+    let id = pane::agent_id_quiet(p);
     crate::cmd::notes::start_digest(&bin_dir(), &id);
     Ok(())
 }
 
-/// `pane_agent_id`: `None` when tmux fails, as `$(...)` under `set -e`.
-fn pane_agent_id(p: &str) -> Option<String> {
-    let out = Command::new("tmux")
-        .args(["display-message", "-p", "-t", p, "#{@agent_id}"])
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|out| out.status.success())?;
-    Some(
-        String::from_utf8_lossy(&out.stdout)
-            .trim_end_matches('\n')
-            .to_owned(),
-    )
-}
-
 /// The prompt hook's `notes_summary` for a Claude receiver, else empty.
 fn notes_summary(p: &str) -> Result<String> {
-    let id = pane_agent_id(p).ok_or(1u8)?;
-    let dir = crate::adapters::sessions_dir();
-    let kind = ta_store::identity::record_get(&dir, &id, b"kind").unwrap_or_default();
+    let id = agent_id(p)?;
+    let kind = identity::record_get(&sessions_dir(), &id, b"kind").unwrap_or_default();
     if kind != b"claude" {
         return Ok(String::new());
     }
@@ -254,8 +273,7 @@ fn notes_summary(p: &str) -> Result<String> {
         .map(|out| out.stdout)
         .unwrap_or_default();
     let name = String::from_utf8_lossy(&name);
-    let paths = ta_store::paths::Paths::from_env();
-    match notes::unread(&paths, &id, "0") {
+    match notes::unread(&ta_store::paths::Paths::from_env(), &id, "0") {
         Ok(found) => Ok(notes::summary(&found, name.trim_end_matches('\n'))
             .trim_end_matches('\n')
             .to_owned()),

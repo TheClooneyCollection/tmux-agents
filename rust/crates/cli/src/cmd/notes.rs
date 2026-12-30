@@ -1,37 +1,29 @@
 //! `tmux-notes`: read quiet notes for the calling agent without a prompt.
+use crate::adapters::{sessions_dir, Native, Real};
 use crate::units::Outcome;
 use std::{
     env,
     ffi::{OsStr, OsString},
     io::{self, Write},
-    os::unix::{ffi::OsStrExt, fs::PermissionsExt, process::ExitStatusExt},
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
 };
 use ta_store::{notes, paths::Paths};
+use ta_tmux::{
+    cmd::Tmux,
+    panes::{self, Env, Panes},
+};
 
 const USAGE: &str =
     "usage: tmux-notes [--from ME] [--all] [--since 10m|2h] [--keep-unread] [--count]";
-
-// The pane lookup, identity migration and allocation stay on the shell
-// adapters until their own cutover. Errors keep the tmux-notes prefix.
-const IDENTITY: &str = r#"set -euo pipefail
-here="$(cd "$(dirname "$0")" && pwd)"
-. "$here/lib.sh"
-FROM_PANE=$1
-require_tmux
-ensure_agent_ids
-self="$(self_pane)"
-require_agent_pane "$self"
-id="$(ensure_agent_id "$self")"
-printf '%s\n' "$id""#;
 
 pub fn run(args: &[OsString]) -> Outcome {
     if args.len() == 1 && args[0] == "--count" {
         println!("{}", fast_count());
         return Some(ExitCode::SUCCESS);
     }
-    Some(slow(args).unwrap_or_else(|code| code))
+    slow(args).unwrap_or_else(Some)
 }
 
 #[derive(Default)]
@@ -133,27 +125,35 @@ fn parse(args: &[OsString]) -> Result<Options, ExitCode> {
     Ok(o)
 }
 
-fn identity(from: &OsStr) -> Result<String, ExitCode> {
-    let output = Command::new("/bin/bash")
-        .arg("-c")
-        .arg(IDENTITY)
-        .arg(script())
-        .arg(from)
-        .env_remove("TMUX_AGENTS_RUST_SCRIPT")
-        .env_remove("TMUX_AGENTS_RUST_DIR")
-        .stdin(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(|e| die(&format!("bash: {e}")))?;
-    if !output.status.success() {
-        let code = output
-            .status
-            .code()
-            .unwrap_or(128 + output.status.signal().unwrap_or(0));
-        return Err(ExitCode::from(code as u8));
+/// `require_tmux`, `ensure_agent_ids`, `self_pane`, `require_agent_pane`
+/// and `ensure_agent_id`. `None` declines: without a server, or with a
+/// non-UTF-8 `--from`, the shell entry point decides.
+fn identity(from: &OsStr) -> Result<Option<String>, ExitCode> {
+    let (Ok(tmux), Some(from)) = (Tmux::from_env(), from.to_str()) else {
+        return Ok(None);
+    };
+    let program = "tmux-notes";
+    tmux.require_tmux().map_err(|m| die(&m))?;
+    let dir = sessions_dir();
+    let perl = |e: io::Error| {
+        eprintln!("{e}");
+        ExitCode::from(e.raw_os_error().map_or(255, |c| c as u8))
+    };
+    ta_store::identity::ensure_agent_ids(&mut Real(&tmux), &dir, None).map_err(perl)?;
+    let mut p = Panes::new(&tmux, Native(program), Env::from_env(program, from));
+    let refused = |e: panes::Error| match e {
+        panes::Error::Die(m) => die(&m),
+        panes::Error::Fail => ExitCode::FAILURE,
+    };
+    let pane = p.self_pane("").map_err(refused)?;
+    p.require_agent_pane(&pane).map_err(refused)?;
+    let id =
+        ta_store::identity::ensure_agent_id(&mut Real(&tmux), &dir, pane.as_bytes(), "", false);
+    match id {
+        Ok(Some(id)) => Ok(Some(id)),
+        Ok(None) => Err(ExitCode::FAILURE),
+        Err(e) => Err(perl(e)),
     }
-    let id = String::from_utf8_lossy(&output.stdout);
-    Ok(id.trim_end_matches('\n').into())
 }
 
 /// A notes store failure: its message, then the shell helper's status.
@@ -164,18 +164,20 @@ pub(crate) fn failed(error: notes::Error) -> ExitCode {
     ExitCode::from(error.status())
 }
 
-fn slow(args: &[OsString]) -> Result<ExitCode, ExitCode> {
+fn slow(args: &[OsString]) -> Result<Outcome, ExitCode> {
     let o = parse(args)?;
-    let id = identity(&o.from)?;
+    let Some(id) = identity(&o.from)? else {
+        return Ok(None);
+    };
     // Count always means unread and never advances the read cursor.
     if o.count {
         let dir = notes::prepare(&Paths::from_env(), &id).map_err(failed)?;
         let inbox = notes::Inbox::open(dir).map_err(failed)?;
         println!("{}", inbox.select(&o.after, false).len());
-        return Ok(ExitCode::SUCCESS);
+        return Ok(Some(ExitCode::SUCCESS));
     }
     read(&id, &o.after, o.all, o.keep).map_err(failed)?;
-    Ok(ExitCode::SUCCESS)
+    Ok(Some(ExitCode::SUCCESS))
 }
 
 /// `_notes_store read`: print the selection, then mark exactly it read.

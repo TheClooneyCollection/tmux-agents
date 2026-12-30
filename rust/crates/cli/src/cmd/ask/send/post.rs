@@ -5,6 +5,7 @@
 use super::locked::P;
 use super::{call, die, feed, Req, R};
 use crate::fallback::bin_dir;
+use crate::turn_state::{self, Event};
 use std::{
     env,
     ffi::OsStr,
@@ -216,7 +217,6 @@ pub(super) fn digest(tmux: &Tmux, mode: &str, args: &[&str]) -> R<()> {
 }
 
 fn finish_digest(tmux: &Tmux, peer: &str, receiver: &str, cutoff: &str, id: &str) -> R<()> {
-    let bin = bin_dir();
     let marked = notes::mark_read(&Paths::from_env(), receiver, cutoff);
     marked.map_err(crate::cmd::notes::failed)?;
     let now = pane::now().to_string();
@@ -235,7 +235,9 @@ fn finish_digest(tmux: &Tmux, peer: &str, receiver: &str, cutoff: &str, id: &str
         "@notes_digest_sent_at",
         &now,
     ]))?;
-    call(lib(&bin, r#"_turn_event "$1" delivered notice "$2""#).args([peer, id]))
+    // The caller holds the turn lock: `_turn_event "$1" delivered notice "$2"`.
+    let delivered = Event::parse(&["delivered", "notice", id]).ok_or(ExitCode::FAILURE)?;
+    turn_state::unlocked(peer, &delivered).map_err(ExitCode::from)
 }
 
 fn ready(tmux: &Tmux, peer: &str, receiver: &str, idle: f64) -> bool {
