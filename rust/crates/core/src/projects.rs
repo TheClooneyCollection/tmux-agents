@@ -98,7 +98,9 @@ pub type Record = [Vec<u8>; 6];
 pub fn records(data: &[u8]) -> Vec<Record> {
     let fields: Vec<&[u8]> = data.split_inclusive(|&b| b == 0).collect();
     fields
-        .chunks_exact(6)
+        .as_chunks::<6>()
+        .0
+        .iter()
         .filter(|group| group[5].ends_with(&[0]))
         .map(|group| std::array::from_fn(|i| group[i][..group[i].len() - 1].to_vec()))
         .collect()

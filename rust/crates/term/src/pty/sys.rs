@@ -112,7 +112,7 @@ impl Signals {
             // handler only writes one byte.
             unsafe {
                 let mut action: libc::sigaction = mem::zeroed();
-                action.sa_sigaction = wake as libc::sighandler_t;
+                action.sa_sigaction = wake as *const () as libc::sighandler_t;
                 libc::sigemptyset(&mut action.sa_mask);
                 os(libc::sigaction(sig, &action, ptr::null_mut()))?;
             }

@@ -86,7 +86,7 @@ fn saved(l: &Launcher) -> Bytes {
     let mut fields: Vec<&[u8]> = out.split(|&b| b == 0).collect();
     fields.pop();
     let mut text = Bytes::new();
-    for record in fields.chunks_exact(6) {
+    for record in fields.as_chunks::<6>().0 {
         if let Some(dir) = canonical(record[0]) {
             text.extend([&dir[..], b"\n"].concat());
         }
