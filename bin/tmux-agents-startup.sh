@@ -4,6 +4,7 @@ set -euo pipefail
 # Older installs lack an impl.sh link until the installer runs again.
 if [ ! -f "${BASH_SOURCE[0]%/*}/impl.sh" ] && _real="$(readlink "${BASH_SOURCE[0]}")"; then case $_real in /*) ;; *) _real="${BASH_SOURCE[0]%/*}/$_real" ;; esac; exec "$_real" "$@"; fi
 . "${BASH_SOURCE[0]%/*}/impl.sh"
+rust_switch startup "$@"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 pane="$1" identity="$2" launcher="$3" kind="${4:-codex}"
