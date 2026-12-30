@@ -18,11 +18,8 @@ STUB
 chmod +x "$tmp/bin/tmux-ask"
 export XDG_STATE_HOME="$tmp/state" MISSION_DIR="$tmp/state/tmux-agents/missions/project" MISSION_NOTICE="$tmp/notice"
 cd "$tmp/project"
-# The release binary resolves tmux-ask beside its own executable.
-if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
-  cp "$TMUX_AGENTS_RS" "$tmp/bin/tmux-agents-rs"
-fi
-run() { TMUX_AGENTS_RS="$tmp/bin/tmux-agents-rs" "$tmp/bin/tmux-agents-mission" "$@" --from owner; }
+# The Rust binary runs the tmux-ask stub through its test hook.
+run() { TMUX_AGENTS_STUB_DIR="$tmp/bin" "$tmp/bin/tmux-agents-mission" "$@" --from owner; }
 [ "$(run add Example)" = M1 ]
 run set M1 --status active --notify main
 printf '%s\n' --from owner --note main 'M1 status: design -> active' > "$tmp/expected"

@@ -2,12 +2,12 @@ use super::*;
 use std::os::unix::fs::OpenOptionsExt;
 const DEFAULTS: &str = "#{?client_name,#{client_name},-}\t#{?@tmux_agents_list_mode,#{@tmux_agents_list_mode},-}\t#{prefix}";
 const SELECT_ON_LOAD: &str = r#"load:transform:if [ -s "$TMUX_AGENTS_SELECT_FILE" ]; then read -r n < "$TMUX_AGENTS_SELECT_FILE"; printf 'pos(%s)+unbind(load)' "$n"; fi"#;
-const START: &str = r#"start:reload('$self' --initial-list)+execute-silent(mkdir -m 700 "$TMUX_AGENTS_PREVIEW_DIR" && { '$self' --preview-loop >/dev/null 2>&1 & printf '%s\n' "$!" >"$TMUX_AGENTS_PREVIEW_DIR/loop"; })"#;
+const START: &str = r#"start:reload($self --initial-list)+execute-silent(mkdir -m 700 "$TMUX_AGENTS_PREVIEW_DIR" && { $self --preview-loop >/dev/null 2>&1 & printf '%s\n' "$!" >"$TMUX_AGENTS_PREVIEW_DIR/loop"; })"#;
 const PAUSE: &str = r#"f12:unbind(f11)+execute-silent(printf 1 > "$TMUX_AGENTS_PREVIEW_DIR/paused")+change-preview-window(right,55%,nofollow,~7)+unbind(f12)"#;
 const FOCUS: &str = r#"focus:execute-silent([ ! -d "$TMUX_AGENTS_PREVIEW_DIR" ] || : > "$TMUX_AGENTS_PREVIEW_DIR/paused")+rebind(f11,f12)+change-preview-window(right,55%,follow,~7)+refresh-preview"#;
 const FOLLOW: &str = r#"ctrl-f:execute-silent(: > "$TMUX_AGENTS_PREVIEW_DIR/paused")+rebind(f11,f12)+change-preview-window(right,55%,follow,~7)+preview-bottom+refresh-preview"#;
 const FOOTER: &str = "--footer=enter open · ^o jump (prefix+L back) · ^x dismiss\n^d clean done · ^a all/sub · ^t this/all windows · ^r refresh · prefix+d close\npreview: wheel/shift-alt arrows scroll · ^f follow";
-const PREVIEW: &str = r#"case {1} in command:*) '$self' --command-info {1} ;; closed:*) '$self' --closed-info {1} ;; *) '$self' --preview-info {1} ;; esac"#;
+const PREVIEW: &str = r#"case {1} in command:*) $self --command-info {1} ;; closed:*) $self --closed-info {1} ;; *) $self --preview-info {1} ;; esac"#;
 
 #[derive(Default)]
 
@@ -170,8 +170,8 @@ fn read_key() {
 }
 
 fn bindings(cmd: &mut Command, prefix: &str) {
-    let dir = here();
-    let exe = format!("{dir}/tmux-agents");
+    let exe = here();
+    let dismiss = crate::self_exe::self_line("tmux-dismiss");
     if let [b'C', b'-', k @ b'a'..=b'z'] = prefix.as_bytes() {
         cmd.arg("--bind")
             .arg(format!(
@@ -179,9 +179,9 @@ fn bindings(cmd: &mut Command, prefix: &str) {
                 *k as char
             ))
             .arg("--bind")
-            .arg(format!("d:transform:'{exe}' --prefix-d"));
+            .arg(format!("d:transform:{exe} --prefix-d"));
     }
-    cmd.args(["--with-shell", "bash -c", "--listen"]);
+    cmd.args(["--with-shell", "sh -c", "--listen"]);
     cmd.arg("--bind").arg(START.replace("$self", &exe));
     cmd.arg("--bind").arg(r#"f11:refresh-preview"#);
     cmd.arg("--bind").arg(PAUSE);
@@ -200,22 +200,21 @@ fn bindings(cmd: &mut Command, prefix: &str) {
     cmd.arg("--preview").arg(PREVIEW.replace("$self", &exe));
     cmd.arg("--preview-window=right,55%,follow,~7");
     cmd.arg("--bind").arg(
-        r#"ctrl-x:execute-silent('$self' --dismiss {1})+reload('$self' --list)"#
-            .replace("$self", &exe),
+        r#"ctrl-x:execute-silent($self --dismiss {1})+reload($self --list)"#.replace("$self", &exe),
     );
     cmd.arg("--bind")
-        .arg(r#"ctrl-r:reload('$self' --list)"#.replace("$self", &exe));
+        .arg(r#"ctrl-r:reload($self --list)"#.replace("$self", &exe));
     cmd.arg("--bind").arg(
-        r#"ctrl-d:execute('$here/tmux-dismiss' --done)+reload('$self' --list)"#
+        r#"ctrl-d:execute($dismiss --done)+reload($self --list)"#
             .replace("$self", &exe)
-            .replace("$here", &dir),
+            .replace("$dismiss", &dismiss),
     );
     cmd.arg("--bind")
         .arg(r#"enter:transform:printf 'print(enter)+print(%s)+accept' "$FZF_PROMPT""#);
     cmd.arg("--bind")
         .arg(r#"ctrl-o:transform:printf 'print(ctrl-o)+print(%s)+accept' "$FZF_PROMPT""#);
     cmd.arg("--bind")
-        .arg(r#"ctrl-t:transform:'$self' --toggle-scope "$FZF_PROMPT""#.replace("$self", &exe));
+        .arg(r#"ctrl-t:transform:$self --toggle-scope "$FZF_PROMPT""#.replace("$self", &exe));
     cmd.arg("--bind")
-        .arg(r#"ctrl-a:transform:'$self' --toggle "$FZF_PROMPT""#.replace("$self", &exe));
+        .arg(r#"ctrl-a:transform:$self --toggle "$FZF_PROMPT""#.replace("$self", &exe));
 }

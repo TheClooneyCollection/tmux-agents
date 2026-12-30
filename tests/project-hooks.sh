@@ -28,6 +28,8 @@ cat > "$tmp/bin/tmux-agents-project-config" <<'STUB'
 printf '%s\n' "$4" >> "$SYNC_LOG"
 STUB
 chmod +x "$tmp/bin/tmux-agents-project-config"
+# The Rust binary runs these stubs through its test hook.
+export TMUX_AGENTS_STUB_DIR="$tmp/bin"
 export SYNC_LOG="$tmp/sync.log" USER_LOG="$tmp/user.log"
 : > "$SYNC_LOG.done"; : > "$SYNC_LOG"; : > "$USER_LOG"
 # Explicit names prevent a later automatic window-renamed in the owner session.

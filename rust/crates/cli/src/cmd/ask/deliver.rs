@@ -3,7 +3,7 @@
 
 pub(crate) mod host;
 
-use crate::{fallback::bin_dir, units::Outcome};
+use crate::units::Outcome;
 use host::{agent_get, core, find_pane_by_id, record_get};
 use std::{env, ffi::OsString, fs, path::Path};
 use ta_store::mailbox;
@@ -80,7 +80,7 @@ fn kick(cfg: &Settings, p: &str) {
         for path in queued(&format!("{id}/new"), p) {
             let file = path.strip_suffix(".sending").unwrap_or(&path);
             let stem = file.strip_suffix(".msg").unwrap_or(file);
-            pane::attempt(&bin_dir(), p, &format!("{stem}.msg"), true);
+            pane::attempt(p, &format!("{stem}.msg"), true);
         }
     }
 }
@@ -99,7 +99,7 @@ fn worker(cfg: &Settings, p: &str, source: &str) {
         };
         path = new;
     }
-    pane::poll(&bin_dir(), cfg, p, &path)
+    pane::poll(cfg, p, &path)
 }
 
 fn refresh(cfg: &Settings, p: &str, dir: &str) {
@@ -176,7 +176,6 @@ fn bounce(cfg: &Settings, file: &Path, m: &Meta, reason: &str) -> bool {
         "your {kind} to {target} wasn't delivered: {target} {reason}. The text is kept at {}.",
         kept.display()
     );
-    let bin = bin_dir();
     if !record_get(&m["to_id"], "id").is_empty() {
         msg.push_str(&format!(
             " It will be delivered if {} is reopened; you needn't resend it.",
@@ -202,7 +201,7 @@ fn bounce(cfg: &Settings, file: &Path, m: &Meta, reason: &str) -> bool {
         );
         return false;
     }
-    if !pane::start(&bin, &sender, Path::new(&path)) {
+    if !pane::start(&sender, Path::new(&path)) {
         eprintln!("notice retained at {path}")
     }
     true

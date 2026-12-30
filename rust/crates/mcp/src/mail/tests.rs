@@ -27,7 +27,7 @@ impl Root {
     fn server(&self, bound: Option<&str>) -> Server<NoPanes> {
         Server {
             root: self.0.clone(),
-            bin: self.0.join("bin"),
+            stubs: Some(self.0.join("bin")),
             pane: None,
             name: None,
             bound: bound.map(Into::into),
@@ -107,7 +107,7 @@ fn pane(id: &str, name: &str, pane: &str, peer: &str) -> Map {
 }
 
 #[test]
-fn pane_send_runs_the_sibling_tmux_ask_not_path() {
+fn pane_send_runs_the_stub_tmux_ask_not_path() {
     let root = Root::new("sibling");
     let bin = root.0.join("bin");
     let ask = bin.join("tmux-ask");
@@ -133,7 +133,7 @@ fn pane_send_runs_the_sibling_tmux_ask_not_path() {
     let deliver = |me: &Map| {
         send(
             &root.0,
-            &bin,
+            Some(&bin),
             &mut me.clone(),
             &[me.clone(), child.clone()],
             &args(&fields),

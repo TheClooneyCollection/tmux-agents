@@ -259,6 +259,7 @@ mod tests {
             sid: os(sid),
             resume,
             here: os(HERE),
+            report: &[OsString::from("/opt/ta/bin/tmux-agent-report")],
             codex_homes: os(homes),
         };
         build_agent_command(&request, fake)
@@ -754,27 +755,16 @@ mod tests {
 
     #[test]
     fn codex_startup_observer_only_for_full_adapters() {
-        let observe = |here: &str| {
-            let (kind, homes) = (os("codex-test"), os("codex-test=/p"));
-            startup_observer_args(os(here), kind, homes, os("%3"), os(ID), 42).unwrap()
-        };
-        // No script beside the launcher: this binary's startup unit.
-        let exe = crate::exe::current().display().to_string();
-        let tail = ["startup", "%3", ID, "42", "codex-test"];
-        let unit = ["env", "TMUX_AGENTS_RUST_DIR=/opt/ta/bin", &exe];
-        assert_eq!(strings(&observe(HERE)), [&unit[..], &tail].concat());
-        // While bin/ ships the script, it runs directly, without bash.
-        let dir = std::env::temp_dir().join(format!("ta-startup-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let script = dir.join("tmux-agents-startup.sh");
-        std::fs::write(&script, "").unwrap();
-        let args = strings(&observe(dir.to_str().unwrap()));
-        std::fs::remove_dir_all(&dir).unwrap();
-        let script = script.display().to_string();
-        assert_eq!(args, [&[script.as_str()][..], &tail[1..]].concat());
-        assert!(
-            startup_observer_args(os(HERE), os("aider"), os(""), os("%3"), os(ID), 1).is_none()
+        let (kind, homes) = (os("codex-test"), os("codex-test=/p"));
+        let args = startup_observer_args(kind, homes, os("%3"), os(ID), 42).unwrap();
+        // This binary's startup unit, never a script under bin/.
+        let unit = crate::exe::words("tmux-agents-startup.sh", &["startup"]);
+        let tail = ["%3", ID, "42", "codex-test"];
+        assert_eq!(
+            strings(&args),
+            [strings(&unit), tail.map(String::from).to_vec()].concat()
         );
+        assert!(startup_observer_args(os("aider"), os(""), os("%3"), os(ID), 1).is_none());
     }
 
     // hermetic-env.sh

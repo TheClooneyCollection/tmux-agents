@@ -4,7 +4,7 @@ mod hooks;
 mod launch;
 mod open;
 
-use crate::{fallback, units::Outcome};
+use crate::units::Outcome;
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -13,7 +13,7 @@ use std::{
         ffi::{OsStrExt, OsStringExt},
         process::{CommandExt, ExitStatusExt},
     },
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     process::{Command, ExitCode, ExitStatus, Stdio},
 };
 use ta_core::{projects, settings::Settings};
@@ -103,30 +103,6 @@ pub(super) fn os(bytes: &[u8]) -> &OsStr {
     OsStr::from_bytes(bytes)
 }
 
-/// `basename "$0"` and `$here`, absolute and logical as `cd && pwd` makes it.
-fn names() -> (Vec<u8>, PathBuf) {
-    let script =
-        env::var_os("TMUX_AGENTS_RUST_SCRIPT").unwrap_or("tmux-agents-main-sequence".into());
-    let prog = Path::new(&script)
-        .file_name()
-        .unwrap_or_default()
-        .as_bytes()
-        .to_vec();
-    let real = env::current_dir().ok().and_then(|d| d.canonicalize().ok());
-    let pwd = env::var_os("PWD").map(PathBuf::from);
-    let pwd = pwd.filter(|p| p.is_absolute() && p.canonicalize().ok() == real);
-    let base = pwd.or_else(|| env::current_dir().ok()).unwrap_or_default();
-    let mut here = PathBuf::from("/");
-    for part in base.join(fallback::bin_dir()).components() {
-        match part {
-            Component::ParentDir => drop(here.pop()),
-            Component::Normal(p) => here.push(p),
-            _ => {}
-        }
-    }
-    (prog, here)
-}
-
 pub(super) fn var(name: &str) -> OsString {
     env::var_os(name).unwrap_or_default()
 }
@@ -156,7 +132,6 @@ fn loader(sock: Option<OsString>) -> Loaded {
 /// The launcher state `projects_settings` leaves behind.
 pub(super) struct Ctx {
     prog: Vec<u8>,
-    here: PathBuf,
     sock: Option<OsString>,
     settings: Loaded,
     session: Vec<u8>,
@@ -177,7 +152,7 @@ impl Ctx {
         options::get(&mut self.settings, env, key, default)
     }
     fn script(&self, name: &str) -> Command {
-        ta_core::exe::command(&self.here, name)
+        crate::self_exe::self_exe(name)
     }
     fn set(&self, flags: &[&str], target: &[u8], key: &str, value: impl AsRef<OsStr>) -> Run {
         let mut cmd = self.tmux();
@@ -214,7 +189,7 @@ impl Ctx {
 
     /// `projects_settings`.
     fn load() -> Run<Ctx> {
-        let (prog, here) = names();
+        let prog = crate::self_exe::program("tmux-agents-main-sequence").into_bytes();
         let mut settings = loader(None);
         let keys = (
             "TMUX_MAIN_SEQUENCE_SOCKET",
@@ -224,7 +199,6 @@ impl Ctx {
         let (read, write, agent) = (OsString::new(), OsString::new(), OsString::new());
         let mut c = Ctx {
             prog,
-            here,
             sock,
             settings,
             session: vec![],

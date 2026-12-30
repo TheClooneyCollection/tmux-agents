@@ -78,7 +78,8 @@ pub fn identity(record: &Map) -> V {
 
 pub struct Server<P> {
     pub root: PathBuf,
-    pub bin: PathBuf,
+    /// The test stub directory ([`ta_core::exe::stub_dir`] in production).
+    pub stubs: Option<PathBuf>,
     pub pane: Option<String>,
     pub name: Option<String>,
     pub bound: Option<String>,
@@ -88,10 +89,10 @@ pub struct Server<P> {
     pub dispatch: bool,
 }
 impl<P: Panes> Server<P> {
-    pub fn new(panes: P, bin: PathBuf, cli_sender: String) -> Self {
+    pub fn new(panes: P, cli_sender: String) -> Self {
         Self {
             root: Paths::from_env().state_root(),
-            bin,
+            stubs: ta_core::exe::stub_dir(),
             pane: env::var("TMUX_PANE").ok(),
             name: env::var("TMUX_AGENTS_NAME").ok(),
             bound: None,
@@ -246,7 +247,8 @@ impl<P: Panes> Server<P> {
             "whoami" => Ok(identity(&me)),
             "inbox" => crate::mail::inbox(&self.root, &mut me, args),
             "send" => {
-                let delivery = crate::mail::send(&self.root, &self.bin, &mut me, &live, args)?;
+                let delivery =
+                    crate::mail::send(&self.root, self.stubs.as_deref(), &mut me, &live, args)?;
                 drop(guard);
                 delivery.finish(field(args, "text"))
             }

@@ -12,7 +12,7 @@ Legacy --waiting and --local are progress reports; --local-done is a no-op.
 
 mod hooks;
 mod native;
-use crate::{fallback::bin_dir, self_exe::self_exe, units::Outcome};
+use crate::{self_exe::self_exe, units::Outcome};
 use std::{
     ffi::OsString,
     io::{self, BufRead, IsTerminal},

@@ -162,12 +162,18 @@ check 'empty window retains column header' grep -q '^ID .*NAME' "$tmp/empty"
 check 'empty window advertises scope toggle' grep -q 'ctrl-t: all windows' "$tmp/empty"
 check 'empty window has no selectable rows' test "$(wc -l <"$tmp/empty" | tr -d ' ')" = 1
 # Independent dimensions, no remembered window scope.
+# The reload runs the bash script, or the Rust binary's agents unit when
+# this leg selects it.
+rust_list=
+if [ -n "${TMUX_AGENTS_RS:-}" ]; then rust_list="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)/${TMUX_AGENTS_RS##*/} agents"; fi
+# shellcheck disable=SC2329
+reloads() { [ "$1" = "$2('$B/tmux-agents' --list)" ] || [ "$1" = "$2($rust_list --list)" ]; }
 a="$("$B/tmux-agents" --toggle 'agents · all windows> ')"
-check 'ctrl-a preserves all-window scope' test "$a" = "change-prompt(all · all windows> )+reload('$B/tmux-agents' --list)"
+check 'ctrl-a preserves all-window scope' reloads "$a" "change-prompt(all · all windows> )+reload"
 a="$("$B/tmux-agents" --toggle-scope 'all · this window> ')"
-check 'ctrl-t preserves named-pane mode' test "$a" = "change-prompt(all · all windows> )+reload('$B/tmux-agents' --list)"
+check 'ctrl-t preserves named-pane mode' reloads "$a" "change-prompt(all · all windows> )+reload"
 a="$("$B/tmux-agents" --toggle-scope 'all · all windows> ')"
-check 'ctrl-t returns to this window' test "$a" = "change-prompt(all · this window> )+reload('$B/tmux-agents' --list)"
+check 'ctrl-t returns to this window' reloads "$a" "change-prompt(all · this window> )+reload"
 # Exercise the picker wiring with fake UI endpoints, preserving real list reads.
 mkdir "$tmp/ui"
 export SCOPE_UI_ARGS="$tmp/ui-args" SCOPE_UI_LOG="$tmp/ui-log"

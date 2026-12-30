@@ -127,13 +127,13 @@ fn mcp_args(
 /// `codex [resume] [auto review] PINS -c notify=[...] [SESSION_ID]`.
 fn assemble(launch: &FullLaunch, codex_env: Vec<OsString>, notify_id: &str) -> Vec<OsString> {
     let request = launch.request;
-    let notify = joined(&[
-        OsStr::new("notify=[\""),
-        request.here,
-        OsStr::new(&format!(
-            "/tmux-agent-report\",\"--agent-id\",\"{notify_id}\",\"--codex-notify\"]"
-        )),
-    ]);
+    let mut notify = OsString::from("notify=[");
+    for word in request.report {
+        notify.push(joined(&[OsStr::new("\""), word, OsStr::new("\",")]));
+    }
+    notify.push(format!(
+        "\"--agent-id\",\"{notify_id}\",\"--codex-notify\"]"
+    ));
     let mut argv: Vec<OsString> = vec!["codex".into()];
     if request.resume {
         argv.push("resume".into());

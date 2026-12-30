@@ -89,7 +89,7 @@ sed -n '/^run-shell .*--shell-binding/p' "$here/tmux/tmux-agents.conf" >"$tmp/bi
 tmux set-environment -g TMUX_AGENTS_BIN "$B"
 tmux source-file "$tmp/binding.conf"
 tmux list-keys -T prefix S >"$tmp/binding"
-check 'default S passes client and source pane' grep -q 'tmux-shell.*--client.*client_name.*--pane.*pane_id' "$tmp/binding"
+check 'default S passes client and source pane' grep -Eq "(tmux-shell|tmux-agents-rs'? '?shell).*--client.*client_name.*--pane.*pane_id" "$tmp/binding"
 check 'binding creates independent shell without --from' test "$(grep -c -- --from "$tmp/binding" || true)" = 0
 tmux list-keys -T prefix s >"$tmp/default-binding"
 check 'lowercase s retains default session picker' grep -q choose-tree "$tmp/default-binding"

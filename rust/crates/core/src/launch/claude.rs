@@ -22,13 +22,11 @@ pub(super) fn argv(
             }
         }
     }
-    let report = joined(&[
-        OsStr::new("'"),
-        request.here,
-        OsStr::new("/tmux-agent-report' --pane '"),
-        pane,
-        OsStr::new("'"),
-    ]);
+    let mut report = OsString::new();
+    for word in request.report {
+        report.push(joined(&[OsStr::new("'"), word, OsStr::new("' ")]));
+    }
+    report.push(joined(&[OsStr::new("--pane '"), pane, OsStr::new("'")]));
     let mut argv: Vec<OsString> = vec!["claude".into()];
     if launch.sub_auto == "on" {
         argv.extend(["--permission-mode".into(), "auto".into()]);

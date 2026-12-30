@@ -7,7 +7,6 @@ mod log_text;
 use super::locked::P;
 use super::{call, die, feed, Req, R};
 use crate::cmd::ask::deliver::host;
-use crate::fallback::bin_dir;
 use crate::turn_state::{self, Event};
 use log_text::{first_line, pointer_record};
 use std::{
@@ -57,9 +56,8 @@ pub(super) fn finish(mut req: Req, p: &P, r: Route) -> R<ExitCode> {
         return note(&req, &r);
     }
     let file = publish(&req, &r)?;
-    let bin = bin_dir();
-    let queued = !pane::attempt(&bin, &r.peer, &file, false);
-    if queued && !pane::start(&bin, &r.peer, Path::new(&file)) {
+    let queued = !pane::attempt(&r.peer, &file, false);
+    if queued && !pane::start(&r.peer, Path::new(&file)) {
         eprintln!("delivery worker could not start; message retained at {file}");
     }
     let label = p.label(&r.peer);
@@ -132,7 +130,7 @@ fn note(req: &Req, r: &Route) -> R<ExitCode> {
         text: &text,
     };
     notes::write(&Paths::from_env(), &r.to_id, &new).map_err(crate::cmd::notes::failed)?;
-    crate::cmd::notes::start_digest(&bin_dir(), &r.to_id);
+    crate::cmd::notes::start_digest(&r.to_id);
     let peer = if r.peer.is_empty() { "closed" } else { &r.peer };
     println!("noted to {} ({peer})", r.to_name);
     Ok(ExitCode::SUCCESS)
@@ -163,8 +161,7 @@ pub(super) fn publish(req: &Req, r: &Route) -> R<String> {
 }
 
 pub(super) fn deliver(peer: &str, file: &str, kind: &str) {
-    let bin = bin_dir();
-    if !pane::attempt(&bin, peer, file, false) && !pane::start(&bin, peer, Path::new(file)) {
+    if !pane::attempt(peer, file, false) && !pane::start(peer, Path::new(file)) {
         eprintln!("{kind} retained at {file}");
     }
 }

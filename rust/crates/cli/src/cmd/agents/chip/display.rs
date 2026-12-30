@@ -196,7 +196,7 @@ pub(super) fn chip(
             tm(&[
                 "run-shell",
                 "-b",
-                &format!("'{}/tmux-agents' --chip-layout off", here()),
+                &format!("{} --chip-layout off", line("tmux-agents")),
             ])?;
         }
         return Ok(String::new());

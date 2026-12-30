@@ -69,6 +69,12 @@ check() {
 }
 
 echo "Explicit user attention through the public CLI"
+# The chip command: the bash script, or the Rust binary's agents unit.
+if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
+  chip_cmd="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)/${TMUX_AGENTS_RS##*/} agents"
+else
+  chip_cmd="$B/tmux-agents"
+fi
 for role in top-level sub-agent; do
   reset
   if [ "$role" = top-level ]; then tmux set -pu -t %1 @parent; else tmux set -p -t %1 @parent %0; fi
@@ -82,7 +88,7 @@ for role in top-level sub-agent; do
   if [ "$role" = top-level ]; then
     check "top-level explicit attention enables chip layout" test "$(tmux show -gv status)" = 2
     check "top-level chip retains original status" test "$(tmux show -gv 'status-format[1]')" = original-status
-    check "top-level chip format renders chip" test "$(tmux show -gv 'status-format[0]')" = "#($B/tmux-agents --chip)"
+    check "top-level chip format renders chip" test "$(tmux show -gv 'status-format[0]')" = "#($chip_cmd --chip)"
   fi
   expect "$role explicitly needs user before turn end" needs_you
   check "$role reason is activity" test "$(st %1 @activity)" = "choose deployment region"

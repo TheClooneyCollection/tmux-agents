@@ -10,7 +10,7 @@ use super::reopen::Target;
 use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use ta_tmux::cmd::Tmux;
 use ta_tmux::spawn::{self as tm, show, Launch};
 
@@ -31,14 +31,7 @@ fn unset(tmux: &Tmux, pane: &str, key: &str) {
 }
 
 /// `adopt PANE PARENT NAME [split]`: options, name, connection, labels.
-fn adopt(
-    tmux: &Tmux,
-    sh: &Shell,
-    p: &mut P,
-    pane: &str,
-    t: &Target,
-    split: Option<bool>,
-) -> Result<(), Fail> {
+fn adopt(tmux: &Tmux, p: &mut P, pane: &str, t: &Target, split: Option<bool>) -> Result<(), Fail> {
     let shell_exit = split.unwrap_or(false);
     tm::adopt_options(tmux, pane, split.is_some(), shell_exit, t.member)?;
     lift(p.set_name(pane, &t.name))?;
@@ -48,11 +41,11 @@ fn adopt(
         lift(p.add_peer(pane, &t.parent))?;
     }
     lift(p.refresh_labels(true))?;
-    status(Command::new(sh.bin().join("tmux-agents")).args(["--chip-layout", "on"]))
+    status(crate::self_exe::self_exe("tmux-agents").args(["--chip-layout", "on"]))
 }
 
 /// `--here`: take over this shell pane, remembering what it was.
-fn here(tmux: &Tmux, sh: &Shell, p: &mut P, t: &Target, sub_exit: &str) -> Result<Back, Fail> {
+fn here(tmux: &Tmux, p: &mut P, t: &Target, sub_exit: &str) -> Result<Back, Fail> {
     let pane = env_text("TMUX_PANE");
     let back = Back {
         shell: show(tmux, &pane, "@shell"),
@@ -64,7 +57,7 @@ fn here(tmux: &Tmux, sh: &Shell, p: &mut P, t: &Target, sub_exit: &str) -> Resul
     unset(tmux, &back.pane, "@shell");
     unset(tmux, &back.pane, "@resume_shell");
     native::bind(tmux, &back.pane, &t.id)?;
-    adopt(tmux, sh, p, &back.pane, t, Some(sub_exit == "shell"))?;
+    adopt(tmux, p, &back.pane, t, Some(sub_exit == "shell"))?;
     Ok(back)
 }
 
@@ -77,10 +70,10 @@ fn depth(t: &Target) -> &str {
 }
 
 /// A hidden window in the project's agents session running the child.
-fn hidden(tmux: &Tmux, sh: &Shell, p: &mut P, t: &Target) -> Result<String, Fail> {
-    let here = sh.bin().join("tmux-spawn");
-    let words: [&OsStr; 14] = [
-        here.as_ref(),
+fn hidden(tmux: &Tmux, p: &mut P, t: &Target) -> Result<String, Fail> {
+    let here = crate::self_exe::self_argv("tmux-spawn");
+    let mut words: Vec<&OsStr> = here.iter().map(std::ffi::OsString::as_os_str).collect();
+    let tail: [&OsStr; 13] = [
         "--run".as_ref(),
         &t.kind,
         "".as_ref(),
@@ -95,6 +88,7 @@ fn hidden(tmux: &Tmux, sh: &Shell, p: &mut P, t: &Target) -> Result<String, Fail
         "".as_ref(),
         t.args.as_ref(),
     ];
+    words.extend(tail);
     let command = quote_command(&words);
     let session = native::agents_session_for(tmux, t.dir.as_ref());
     // An explicit agent passed the adapter check, so PATH is never forwarded.
@@ -109,7 +103,7 @@ fn hidden(tmux: &Tmux, sh: &Shell, p: &mut P, t: &Target) -> Result<String, Fail
     let env = tm::launch_env(&launch, |k: &str| std::env::var_os(k));
     let pane = tm::open_window(tmux, &session, &t.name, &launch, env).ok_or(1u8)?;
     native::bind(tmux, &pane, &t.id)?;
-    adopt(tmux, sh, p, &pane, t, None)?;
+    adopt(tmux, p, &pane, t, None)?;
     Ok(pane)
 }
 
@@ -148,16 +142,15 @@ fn finish(
             p.pane_name(&t.parent)
         ),
     }
-    let mut ask = Command::new(sh.bin().join("tmux-ask"));
+    let mut ask = crate::self_exe::self_exe("tmux-ask");
     status(ask.args(["--retry", "--to", name]))
 }
 
 /// The agent as a child, so the suspended pane shell gets control back
 /// when it exits; the private arguments restore the shell pane's options.
-fn child(sh: &Shell, t: &Target, b: &Back) -> Result<(), Fail> {
-    let mut cmd = Command::new(sh.bin().join("tmux-spawn"));
+fn child(t: &Target, b: &Back) -> Result<(), Fail> {
+    let mut cmd = crate::self_exe::self_exe("tmux-spawn");
     cmd.current_dir(&t.dir).env("PWD", &t.dir);
-    cmd.env_remove("TMUX_AGENTS_RUST_SCRIPT");
     cmd.env("TMUX_SPAWN_SUB_EXIT", "shell")
         .env("TMUX_SPAWN_DEPTH", depth(t))
         .env("TMUX_SPAWN_CODEX_HOMES", &t.homes);
@@ -186,17 +179,17 @@ pub fn open(
     sub_exit: &str,
 ) -> Result<(), Fail> {
     let back = match a.here {
-        true => Some(here(tmux, sh, p, t, sub_exit)?),
+        true => Some(here(tmux, p, t, sub_exit)?),
         false => None,
     };
     let pane = match &back {
         Some(b) => b.pane.clone(),
-        None => hidden(tmux, sh, p, t)?,
+        None => hidden(tmux, p, t)?,
     };
     tag(tmux, &pane, t)?;
     finish(tmux, sh, p, &pane, t, a.here)?;
     match back {
-        Some(b) => child(sh, t, &b),
+        Some(b) => child(t, &b),
         None => Ok(()),
     }
 }

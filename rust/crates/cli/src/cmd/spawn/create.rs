@@ -140,22 +140,22 @@ pub(super) fn spawn(
     }
     check_sub_exit(&pre.sub_exit).or_else(die)?;
     native::init(tmux, sh)?;
-    let c = caller::resolve(tmux, sh.bin(), &mut a, &pre.max_depth)?;
+    let c = caller::resolve(tmux, &mut a, &pre.max_depth)?;
     let p = caller::panes(tmux, &lossy(&a.from));
     let ch = profile::choose(&p, sh, &c, &mut a)?;
     let mut plan = pane::plan(tmux, sh, &mut a, &c, &ch, &pre.name_format)?;
     pane::record(tmux, &a, &c, &ch, &plan)?;
     let sub_exit = lossy(&pre.sub_exit).into_owned();
-    let (pane_id, gate) = pane::open(tmux, sh, &a, &c, &ch, &plan, &sub_exit)?;
+    let (pane_id, gate) = pane::open(tmux, &a, &c, &ch, &plan, &sub_exit)?;
     plan.pane = pane_id.clone();
     // The exit trap: a failed initialization must not leave a pane waiting.
-    let adopted = pane::adopt(tmux, sh, &a, &c, &ch, &plan, sub_exit == "shell")
+    let adopted = pane::adopt(tmux, &a, &c, &ch, &plan, sub_exit == "shell")
         .and_then(|()| ta_tmux::spawn::release(tmux, &gate));
     if let Err(code) = adopted {
         ta_tmux::spawn::kill(tmux, &pane_id);
         return Err(code);
     }
-    finish::helper_limit(tmux, sh, &a, &c, &plan);
+    finish::helper_limit(tmux, &a, &c, &plan);
     let full = full_agent_kind(&ch.agent, &ch.homes);
-    finish::report(sh, &a, &c, &ch, &plan, full)
+    finish::report(&a, &c, &ch, &plan, full)
 }

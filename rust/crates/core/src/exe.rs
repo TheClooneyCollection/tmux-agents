@@ -1,7 +1,10 @@
 //! Run another tmux-agents command: this binary under that command's name.
 //!
-//! While `bin/` still ships the scripts, a file of that name in the bin
-//! directory wins, so a renamed install or a suite's stub keeps working.
+//! Test hook: when `TMUX_AGENTS_STUB_DIR` names a directory, a file of the
+//! command's name there runs instead, so a suite can record or fake a
+//! command (`tmux-ask`, `tmux-agents-board`, ...) without a bin directory.
+//! The variable is inherited, and shell lines carry it, so nested calls see
+//! the same stubs. Unset, every command is this binary.
 
 use std::{
     env,
@@ -11,40 +14,62 @@ use std::{
     process::Command,
 };
 
-const SCRIPT: &str = "TMUX_AGENTS_RUST_SCRIPT";
-const DIR: &str = "TMUX_AGENTS_RUST_DIR";
+/// The stub directory variable; see the module docs.
+pub const STUB_DIR: &str = "TMUX_AGENTS_STUB_DIR";
 
-/// `"$here/NAME"`: the sibling file in `bin`, else this binary as `NAME`.
-/// Neither inherits the caller's script hint, which would pick its fallback.
-pub fn command(bin: &Path, name: &str) -> Command {
-    let sibling = bin.join(name);
-    if sibling.is_file() {
-        let mut cmd = Command::new(sibling);
-        cmd.env_remove(SCRIPT).env_remove(DIR);
-        return cmd;
-    }
-    own(bin, name)
+/// `TMUX_AGENTS_STUB_DIR` when set and not empty.
+pub fn stub_dir() -> Option<PathBuf> {
+    env::var_os(STUB_DIR)
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
 }
 
-/// This binary with `argv[0]` set to `name`; a declined unit still falls
-/// back to the scripts in `bin`.
-pub fn own(bin: &Path, name: &str) -> Command {
+fn stub_in(dir: Option<&Path>, name: &str) -> Option<PathBuf> {
+    let file = dir?.join(name);
+    file.is_file()
+        .then(|| std::path::absolute(&file).unwrap_or(file))
+}
+
+/// The stub for `name`, when the test hook provides one.
+pub fn stub(name: &str) -> Option<PathBuf> {
+    stub_in(stub_dir().as_deref(), name)
+}
+
+/// `"$here/NAME"`: the stub of that name, else this binary as `NAME`.
+pub fn command(name: &str) -> Command {
+    command_in(stub_dir().as_deref(), name)
+}
+
+/// [`command`] with the stub directory given, for callers that inject it.
+pub fn command_in(stubs: Option<&Path>, name: &str) -> Command {
+    match stub_in(stubs, name) {
+        Some(file) => Command::new(file),
+        None => own(name),
+    }
+}
+
+/// This binary with `argv[0]` set to `name`, whatever the stubs say.
+pub fn own(name: &str) -> Command {
     let mut cmd = Command::new(current());
-    cmd.arg0(name).env_remove(SCRIPT).env(DIR, bin);
+    cmd.arg0(name);
     cmd
 }
 
 /// [`command`] as words for a shell line run later, where `argv[0]` cannot
-/// be set: the sibling file, else this binary in its UNIT form (`unit`)
-/// with `bin` passed on, as [`own`] does.
-pub fn words(bin: &Path, name: &str, unit: &[&str]) -> Vec<OsString> {
-    let sibling = bin.join(name);
-    if sibling.is_file() {
-        return vec![std::path::absolute(&sibling).unwrap_or(sibling).into()];
+/// be set: the stub, else this binary in its UNIT form (`unit`). A set stub
+/// directory rides along as `env TMUX_AGENTS_STUB_DIR=...`.
+pub fn words(name: &str, unit: &[&str]) -> Vec<OsString> {
+    let dir = stub_dir();
+    if let Some(file) = stub_in(dir.as_deref(), name) {
+        return vec![file.into()];
     }
-    let mut dir = OsString::from(format!("{DIR}="));
-    dir.push(std::path::absolute(bin).unwrap_or_else(|_| bin.to_owned()));
-    let mut argv = vec!["env".into(), dir, current().into_os_string()];
+    let mut argv = Vec::new();
+    if let Some(dir) = dir {
+        let mut pin = OsString::from(format!("{STUB_DIR}="));
+        pin.push(std::path::absolute(&dir).unwrap_or(dir));
+        argv.extend(["env".into(), pin]);
+    }
+    argv.push(current().into_os_string());
     argv.extend(unit.iter().map(OsString::from));
     argv
 }
@@ -58,31 +83,25 @@ pub fn current() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{ffi::OsStr, fs};
-
-    fn env_of<'a>(cmd: &'a Command, key: &str) -> Option<Option<&'a OsStr>> {
-        cmd.get_envs().find(|(k, _)| *k == key).map(|(_, v)| v)
-    }
+    use std::fs;
 
     #[test]
-    fn sibling_file_wins_and_drops_the_hints() {
+    fn stubs_win_only_inside_the_stub_dir() {
         let dir = env::temp_dir().join(format!("ta-exe-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("tmux-ask"), "").unwrap();
-        let cmd = command(&dir, "tmux-ask");
-        assert_eq!(cmd.get_program(), dir.join("tmux-ask"));
-        assert_eq!(env_of(&cmd, SCRIPT), Some(None));
-        assert_eq!(env_of(&cmd, DIR), Some(None));
-        let own = command(&dir, "tmux-agents-mission");
-        assert_eq!(words(&dir, "tmux-ask", &["ask"]), [dir.join("tmux-ask")]);
-        let line = words(&dir, "tmux-mission", &["mission", "run"]);
+        let found = stub_in(Some(&dir), "tmux-ask");
+        let missing = stub_in(Some(&dir), "tmux-agents-mission");
         fs::remove_dir_all(&dir).unwrap();
-        let mut pin = OsString::from(format!("{DIR}="));
-        pin.push(&dir);
-        let unit = [current().into(), "mission".into(), "run".into()];
-        assert_eq!(line, [["env".into(), pin].as_slice(), &unit].concat());
-        assert_eq!(own.get_program(), current());
-        assert_eq!(env_of(&own, SCRIPT), Some(None));
-        assert_eq!(env_of(&own, DIR), Some(Some(dir.as_os_str())));
+        assert_eq!(found, Some(dir.join("tmux-ask")));
+        assert_eq!(missing, None);
+        assert_eq!(stub_in(None, "tmux-ask"), None);
+    }
+
+    #[test]
+    fn own_is_this_binary_under_the_name() {
+        let cmd = own("tmux-ask");
+        assert_eq!(cmd.get_program(), current());
+        assert_eq!(cmd.get_envs().count(), 0);
     }
 }

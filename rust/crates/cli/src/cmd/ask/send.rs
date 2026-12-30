@@ -81,10 +81,6 @@ pub fn run(args: &[OsString]) -> Outcome {
     };
     // Without `TMUX` bash's plain `tmux` reaches the default server.
     let tmux = Tmux::from_env_or_plain();
-    // `require_python3`, which bash checks before parsing.
-    if let Err(ta_tmux::panes::Error::Die(msg)) = crate::adapters::require_python3() {
-        return Some(status(die(&msg)));
-    }
     for note in notes {
         eprintln!("{note}");
     }

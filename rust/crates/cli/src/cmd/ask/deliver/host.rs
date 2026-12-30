@@ -6,7 +6,6 @@
 
 use crate::adapters::{sessions_dir, Plain};
 use crate::cmd::core::mailbox::MESSAGES;
-use crate::fallback::bin_dir;
 use std::{
     env,
     ffi::OsStr,
@@ -271,7 +270,7 @@ pub(crate) fn import(queue: &str, root: &str, held: &str, skip: &str) {
         };
         let file = format!("{root}/{relative}");
         let skipped = !skip.is_empty() && file.rsplit('/').next() == skip.rsplit('/').next();
-        if !skipped && !pane::start(&bin_dir(), peer, Path::new(&file)) {
+        if !skipped && !pane::start(peer, Path::new(&file)) {
             eprintln!("notice retained at {file}");
         }
     }

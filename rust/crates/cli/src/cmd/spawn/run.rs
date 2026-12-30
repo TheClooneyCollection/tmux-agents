@@ -241,7 +241,8 @@ fn build(c: &Child) -> Result<Vec<OsString>, Fail> {
         launch_mode: LaunchMode::Spawn,
         sid: &c.run.sid,
         resume: c.run.mode == "resume",
-        here: c.sh.bin().as_os_str(),
+        here: c.sh.here().as_os_str(),
+        report: &crate::self_exe::self_argv("tmux-agent-report"),
         codex_homes: &c.sh.homes,
     };
     let mut host = host::Host { tmux: c.tmux };
@@ -291,8 +292,7 @@ fn launch(c: &Child, child: bool) -> Result<(), Fail> {
     let mut argv = build(c)?;
     mission_dir(c, &mut argv)?;
     argv.extend(c.run.args.iter().cloned());
-    let here = c.sh.bin().as_os_str();
-    let _ = launch_startup_observer(c.tmux, here, &c.run.agent, &c.sh.homes, &self_pane()?);
+    let _ = launch_startup_observer(c.tmux, &c.run.agent, &c.sh.homes, &self_pane()?);
     if !prompt.is_empty() {
         argv.push(prompt);
     }

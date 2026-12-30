@@ -53,7 +53,7 @@ fn plan<'a>(
 ) -> Window<'a> {
     let mut argv: Vec<OsString> = vec!["env".into()];
     argv.push(assign("TMUX_START_CODEX_HOMES", &cx.codex_homes));
-    argv.push(cx.here.join(PROGRAM).into_os_string());
+    argv.extend(crate::self_exe::self_argv(PROGRAM));
     argv.extend(args.iter().cloned());
     Window {
         argv,

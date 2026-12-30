@@ -610,7 +610,7 @@ initialized=false;responseData={view:'current',projects:[],start_project:'',proj
    assert ratio>=7,(fg,bg,ratio,tokens)
  # Registered Markdown and report reading use the same HTTP handler with a stub snapshot.
  # The Rust leg runs the binary's board-serve unit, which takes its snapshot
- # from TMUX_AGENTS_RUST_DIR/tmux-agents-board; the bash leg loads the module.
+ # from the TMUX_AGENTS_STUB_DIR stub tmux-agents-board; the bash leg loads the module.
  import threading
  from urllib.parse import urlencode
  rust_doc=os.environ.get('TMUX_AGENTS_IMPL')=='rust'
@@ -664,7 +664,7 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
  stub.write_text('#!/usr/bin/env python3\nprint('+repr(json.dumps(doc_data))+')\n');stub.chmod(0o755)
  if rust_doc:
   doc_server=subprocess.Popen([os.environ['TMUX_AGENTS_RS'],'board-serve','0'],stdout=subprocess.PIPE,text=True,
-                              env=dict(os.environ,TMUX_AGENTS_RUST_DIR=str(stub.parent)))
+                              env=dict(os.environ,TMUX_AGENTS_STUB_DIR=str(stub.parent)))
   assert select.select([doc_server.stdout],[],[],10)[0],'Rust doc server did not announce readiness'
   doc_base=doc_server.stdout.readline().strip().split(' ',2)[2]
   assert doc_base.startswith('http://127.0.0.1:'),doc_base

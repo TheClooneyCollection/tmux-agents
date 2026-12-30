@@ -3,7 +3,7 @@ use super::{
     shell_history::Temp,
     shell_run::{traps, Setup, SIGNAL},
 };
-use crate::{fallback::bin_dir, units::Outcome};
+use crate::units::Outcome;
 use std::{
     env,
     ffi::OsString,
@@ -29,7 +29,7 @@ fn q(s: &str) -> String {
     String::from_utf8(shell_quote(s.as_bytes())).unwrap()
 }
 fn script(name: &str) -> String {
-    q(&bin_dir().join(name).to_string_lossy())
+    crate::self_exe::self_line(name)
 }
 pub(super) fn tmux(args: &[&str]) -> Result<String> {
     let out = Tmux::from_env_or_plain()

@@ -47,6 +47,12 @@ set_name %0 main
 tmux set -g @tmux_agents_codex_homes "profile=$tmp/profile"
 # Preserve a deliberately unusual PATH exactly, including repeated entries.
 base_path="$PATH:/bin:/bin"
+# An agent gets its launcher's directory first: bin/ for bash, the binary's for Rust.
+if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
+  launch_dir="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)"
+else
+  launch_dir="$B"
+fi
 export PATH="$base_path"
 tmux set-environment -g PATH "$base_path"
 tmux set-environment -t work PATH "$base_path"
@@ -85,7 +91,7 @@ for state in unset set empty; do
     check "$mode $state starts Codex stub" wait_for started "$pane" codex
     agent_dump="$tmp/agent-${pane#%}"
     check "$mode $state agent profile" grep -Fxq "CODEX_HOME:set:$tmp/profile" "$agent_dump"
-    check "$mode $state agent launch PATH" path_matches "$tmp/bin:$B:$base_path" "$agent_dump"
+    check "$mode $state agent launch PATH" path_matches "$tmp/bin:$launch_dir:$base_path" "$agent_dump"
     aid="$(pane_agent_id "$pane")"
     check "$mode $state agent depth" test "$(record_get "$aid" depth)" = "$depth"
     check "$mode $state agent identity pin" grep -Fq "shell_environment_policy.set.TMUX_AGENTS_ID=\"$aid\"" "$tmp/args-${pane#%}"

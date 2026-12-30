@@ -49,15 +49,11 @@ impl Ctx {
     fn hooks(&self, target: &[u8]) -> Run {
         let state = [&b"XDG_STATE_HOME="[..], self.state().as_bytes()].concat();
         let home = [&b"HOME="[..], var("HOME").as_bytes()].concat();
-        let sync = self.here.join("tmux-agents-project-sync");
-        let words = [
-            &b"env"[..],
-            &home,
-            &state,
-            &self.socket_word(),
-            sync.as_os_str().as_bytes(),
-            b"--hook",
-        ];
+        let sync = crate::self_exe::self_argv("tmux-agents-project-sync");
+        let socket = self.socket_word();
+        let mut words = vec![&b"env"[..], &home, &state, &socket];
+        words.extend(sync.iter().map(|w| w.as_bytes()));
+        words.push(b"--hook");
         let command = projects::quote(&words);
         for hook in projects::HOOKS {
             if !target.is_empty() {
@@ -143,22 +139,10 @@ impl Ctx {
         Ok(())
     }
 
-    /// `_agents_argv board-serve`: `$_rust_bin board-serve`, else this
-    /// binary with the script directory passed.
+    /// `_agents_argv board-serve`: `$_rust_bin board-serve`.
     fn board_serve(&self) -> Vec<Vec<u8>> {
-        let bin = Some(var("TMUX_AGENTS_RS")).filter(|v| !v.is_empty());
-        let bin = bin.unwrap_or_else(|| self.here.join("tmux-agents-rs").into());
-        let unit = b"board-serve".to_vec();
-        if executable_path(Path::new(&bin)) {
-            return vec![bin.as_bytes().to_vec(), unit];
-        }
-        let dir = [
-            &b"TMUX_AGENTS_RUST_DIR="[..],
-            self.here.as_os_str().as_bytes(),
-        ]
-        .concat();
-        let exe = ta_core::exe::current().as_os_str().as_bytes().to_vec();
-        vec![dir, exe, unit]
+        let bin = crate::adapters::module::rust_bin();
+        vec![bin.as_os_str().as_bytes().to_vec(), b"board-serve".to_vec()]
     }
 }
 

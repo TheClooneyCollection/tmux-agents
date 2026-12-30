@@ -141,13 +141,16 @@ pub(super) fn accept(client: &str, key: &str, target: &str, view: View) -> Resul
     let label = name(&pane)?;
     let session = tm(&["display-message", "-p", "-t", &pane, "#{session_name}"])?;
     if key != "ctrl-o" && is_agents_session(&session) {
-        let popup = format!(
-            "sleep 0.2; tmux display-popup -c '{client}' -E -w 90% -h 90% \
-             -T ' {label}  (prefix + d: back to the list) ' \
-             '{}/tmux-agents --view {pane} {client} {} {}'",
+        let view = format!(
+            "{} --view {pane} {client} {} {}",
             here(),
             view.scope(),
             view.mode()
+        );
+        let popup = format!(
+            "sleep 0.2; tmux display-popup -c '{client}' -E -w 90% -h 90% \
+             -T ' {label}  (prefix + d: back to the list) ' '{}'",
+            view.replace('\'', "'\\''")
         );
         tm(&["run-shell", "-b", &popup])?;
     } else {

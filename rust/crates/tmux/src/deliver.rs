@@ -130,7 +130,7 @@ pub fn paste(p: &str, path: &Path, delay: &str) -> bool {
 }
 
 // Keep the server-side worker independent of the sender's lock and environment.
-pub fn start(bin: &Path, p: &str, file: &Path) -> bool {
+pub fn start(p: &str, file: &Path) -> bool {
     let mut cmd = Vec::new();
     for key in [
         "TMUX_ASK_IDLE_SECS",
@@ -152,7 +152,7 @@ pub fn start(bin: &Path, p: &str, file: &Path) -> bool {
     ok(set.arg(OsStr::from_bytes(&home)).stderr(Stdio::null()));
     let mut xdg = b"XDG_STATE_HOME=".to_vec();
     xdg.extend_from_slice(&home);
-    let ask = ta_core::exe::words(bin, "tmux-ask", &["ask"]);
+    let ask = ta_core::exe::words("tmux-ask", &["ask"]);
     let head: [&[u8]; 4] = [b"env", b"-u", b"TMUX_ASK_IDENTITY_LOCKED", &xdg];
     let ask = ask.iter().map(|w| w.as_bytes());
     let tail: [&[u8]; 3] = [b"--deliver", p.as_bytes(), file.as_os_str().as_bytes()];
@@ -229,7 +229,7 @@ pub fn settings() -> Settings {
 
 /// `with_lock "$(message_queue_dir)/.pane-${1#%}.lock" "$here/tmux-ask"
 /// --attempt PANE PATH [1]`: the attempt's status; a held lock is 75.
-pub fn attempt(bin: &Path, p: &str, path: &str, kick: bool) -> bool {
+pub fn attempt(p: &str, path: &str, kick: bool) -> bool {
     let number = p.strip_prefix('%').unwrap_or(p);
     let lock = Paths::from_env()
         .message_queue_dir()
@@ -244,7 +244,7 @@ pub fn attempt(bin: &Path, p: &str, path: &str, kick: bool) -> bool {
             return false;
         }
     };
-    let mut cmd = ta_core::exe::command(bin, "tmux-ask");
+    let mut cmd = ta_core::exe::command("tmux-ask");
     cmd.args(["--attempt", p, path]);
     if kick {
         cmd.arg("1");
@@ -259,11 +259,11 @@ pub fn attempt(bin: &Path, p: &str, path: &str, kick: bool) -> bool {
     child.wait().is_ok_and(|s| s.success())
 }
 
-pub fn poll(bin: &Path, cfg: &Settings, p: &str, path: &str) {
+pub fn poll(cfg: &Settings, p: &str, path: &str) {
     let mut idle = 0;
     let file = Path::new(path);
     while file.is_file() || file.with_extension("sending").is_file() {
-        if interrupted() || attempt(bin, p, path, false) || interrupted() {
+        if interrupted() || attempt(p, path, false) || interrupted() {
             return;
         }
         if in_mode(p) && !typing(p, cfg.idle) {

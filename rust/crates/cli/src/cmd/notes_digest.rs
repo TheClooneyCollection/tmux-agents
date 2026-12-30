@@ -1,7 +1,7 @@
 //! `tmux-agents-notes-digest.sh`: the independent, identity-scoped observer
 //! that pastes one idle digest of unread quiet notes. Never depends on the
 //! status chip.
-use crate::{fallback::bin_dir, self_exe::self_exe, units::Outcome};
+use crate::{self_exe::self_exe, units::Outcome};
 use std::{
     ffi::OsString,
     io,
@@ -114,7 +114,7 @@ fn start(identity: &str) -> u8 {
 /// A detached child must not inherit tmux-ask's identity or receiver locks
 /// or caller pipes. The receiver lock in `--watch` elects one observer.
 fn detach(identity: &str) {
-    let mut cmd = ta_core::exe::own(&bin_dir(), "tmux-agents-notes-digest.sh");
+    let mut cmd = ta_core::exe::own("tmux-agents-notes-digest.sh");
     cmd.args(["--watch", identity])
         .env_remove("TMUX_ASK_IDENTITY_LOCKED")
         .stdin(Stdio::null())

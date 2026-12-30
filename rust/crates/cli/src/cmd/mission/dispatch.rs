@@ -243,7 +243,7 @@ impl send::Io for Dispatch<'_> {
             self.signal,
             args[0],
             || {
-                Command::new(args[0])
+                crate::self_exe::self_exe(args[0])
                     .args(args[1..].iter().map(|a| os(a)))
                     .stdout(io::stderr())
                     .status()

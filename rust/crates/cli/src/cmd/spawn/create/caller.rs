@@ -6,7 +6,7 @@ use super::super::parse::{check_depth, with_preamble, Args};
 use super::{die, env_text, lossy, Fail};
 use crate::cmd::peers::Adapter;
 use std::ffi::OsString;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use ta_core::ids::valid_agent_id;
 use ta_core::names::{is_target, suggest_name};
 use ta_store::{identity::record_get, paths::Paths};
@@ -112,8 +112,8 @@ fn own_name(p: &mut P, tmux: &Tmux, pane: &str) -> Result<String, Fail> {
 }
 
 /// `tmux-agents mission show --from ME ID >/dev/null`.
-fn check_mission(bin: &std::path::Path, me: &str, mission: &OsString) -> Result<(), Fail> {
-    let mut cmd = Command::new(bin.join("tmux-agents"));
+fn check_mission(me: &str, mission: &OsString) -> Result<(), Fail> {
+    let mut cmd = crate::self_exe::self_exe("tmux-agents");
     cmd.args(["mission", "show", "--from", me]).arg(mission);
     let status = cmd.stdout(Stdio::null()).status().map_err(|_| 127u8)?;
     match status.code() {
@@ -153,18 +153,13 @@ fn owner(p: &mut P, me: &str, name: &str) -> Result<(String, String), Fail> {
 
 /// Everything about the caller, in bash order. The interface preamble and
 /// the `--for` brief rewrite `a.task`.
-pub fn resolve(
-    tmux: &Tmux,
-    bin: &std::path::Path,
-    a: &mut Args,
-    max: &str,
-) -> Result<Caller, Fail> {
+pub fn resolve(tmux: &Tmux, a: &mut Args, max: &str) -> Result<Caller, Fail> {
     let mut p = panes(tmux, &lossy(&a.from));
     let (pane, split) = locate(&mut p, a)?;
     let depth = depth(&p, tmux, &pane)?;
     let me = own_name(&mut p, tmux, &pane)?;
     if !a.mission.is_empty() {
-        check_mission(bin, &me, &a.mission)?;
+        check_mission(&me, &a.mission)?;
     }
     if a.member {
         check_member(tmux, &pane, &me)?;

@@ -1,6 +1,5 @@
 //! The launcher's process state: the environment bash would have after its
 //! exports and unsets, and its plain `tmux` calls.
-use crate::fallback::bin_dir;
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -30,7 +29,7 @@ fn status_code(status: std::process::ExitStatus) -> u8 {
 }
 
 pub struct Ctx {
-    /// `$here`, absolute as `cd "$(dirname "$0")" && pwd` makes it.
+    /// `$here`: the directory this command was started from, absolute.
     pub here: PathBuf,
     /// Exports (`Some`) and unsets (`None`) applied to every child.
     overlay: Vec<(OsString, Option<OsString>)>,
@@ -43,8 +42,7 @@ pub struct Ctx {
 
 impl Ctx {
     pub fn new(codex_homes: OsString, exact: bool) -> Self {
-        let here = bin_dir();
-        let here = std::path::absolute(&here).unwrap_or(here);
+        let here = crate::self_exe::started_dir();
         let dir = env::current_dir().map_or_else(
             |_| env::var_os("PWD").unwrap_or_default(),
             |d| {
@@ -61,12 +59,7 @@ impl Ctx {
             dir,
             pane: OsString::new(),
         };
-        for key in [
-            "TMUX_START_CODEX_HOMES",
-            "TMUX_START_NAME_EXACT",
-            "TMUX_AGENTS_RUST_SCRIPT",
-            "TMUX_AGENTS_RUST_DIR",
-        ] {
+        for key in ["TMUX_START_CODEX_HOMES", "TMUX_START_NAME_EXACT"] {
             cx.set(key, None);
         }
         cx
@@ -101,6 +94,13 @@ impl Ctx {
 
     pub fn command(&self, program: impl AsRef<OsStr>) -> Command {
         let mut cmd = Command::new(program);
+        self.apply(&mut cmd);
+        cmd
+    }
+
+    /// This binary as `name`, with the launcher's environment.
+    pub fn own(&self, name: &str) -> Command {
+        let mut cmd = crate::self_exe::self_exe(name);
         self.apply(&mut cmd);
         cmd
     }

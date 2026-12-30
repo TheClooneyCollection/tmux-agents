@@ -126,7 +126,7 @@ impl Ctx {
     /// The quoted `env ... tmux-agents start main` launcher of a main window.
     fn launcher(&mut self, r: &projects::Record) -> Run<Vec<u8>> {
         let [_, name, _, resume, _, named] = r;
-        let mut args = vec![self.here.join("tmux-agents").into_os_string()];
+        let mut args = crate::self_exe::self_argv("tmux-agents");
         args.extend(["start", "main"].map(OsString::from));
         // Only an explicit name= row names the agent; otherwise start main derives <project>-main.
         if named == b"1" {
@@ -183,7 +183,7 @@ impl Ctx {
             .arg("-c")
             .arg(dir);
         cmd.args(["-P", "-F", "#{pane_id}", "env"]).arg(os(&state));
-        cmd.arg(self.here.join("tmux-agents"))
+        cmd.args(crate::self_exe::self_argv("tmux-agents"))
             .args(["board", "--watch"]);
         let board = loose(&mut cmd, true);
         let mut cmd = self.tmux();

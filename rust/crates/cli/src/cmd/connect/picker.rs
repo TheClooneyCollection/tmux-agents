@@ -155,7 +155,7 @@ pub(super) fn toggle(prompt: &str, p: &str) -> Result<()> {
     };
     tm(&["set-option", "-g", "@tmux_connect_scope", scope])?;
     println!(
-        "change-prompt({next})+reload('{}' --rows {scope} '{p}')",
+        "change-prompt({next})+reload({} --rows {scope} '{p}')",
         script()
     );
     Ok(())
@@ -228,7 +228,7 @@ impl Picker {
             "--reverse",
             "--no-sort",
             "--with-shell",
-            "bash -c",
+            "sh -c",
             "--preview",
             "tmux capture-pane -ep -J -t {1} -S -100",
             "--preview-window=right,45%,follow",
@@ -236,9 +236,9 @@ impl Picker {
             "enter connect · ^a this window / all windows",
             "--footer-border=rounded",
             "--bind",
-            &format!("focus:execute-silent('{path}' --highlight {{1}})"),
+            &format!("focus:execute-silent({path} --highlight {{1}})"),
             "--bind",
-            &format!("ctrl-a:transform:'{path}' --toggle \"$FZF_PROMPT\" '{p}'"),
+            &format!("ctrl-a:transform:{path} --toggle \"$FZF_PROMPT\" '{p}'"),
         ]);
         Ok(pipe(cmd, text)
             .ok()

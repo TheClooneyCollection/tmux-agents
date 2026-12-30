@@ -77,7 +77,7 @@ fn inner_argv(cx: &Ctx, p: &Prepared, hand_off: Vec<OsString>) -> Vec<OsString> 
     argv.push(assign("TMUX_SPAWN_BIN", &spawn_bin));
     let state = cx.or_home("XDG_STATE_HOME", "/.local/state");
     argv.push(assign("XDG_STATE_HOME", &state));
-    argv.push(cx.here.join(PROGRAM).into_os_string());
+    argv.extend(crate::self_exe::self_argv(PROGRAM));
     argv.extend([p.kind.clone(), "--name".into(), p.name.clone(), "--".into()]);
     if p.full {
         argv.push(p.prompt.clone());

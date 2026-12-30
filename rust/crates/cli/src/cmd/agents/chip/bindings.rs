@@ -63,11 +63,11 @@ pub(super) fn layout(on: bool) -> Result<()> {
     if fps.to_string_lossy().parse::<i64>().is_ok_and(|v| v > 1) {
         set(
             FORMAT,
-            &format!("#{{@chip}}#({}/tmux-agents --chip-ensure)", here()),
+            &format!("#{{@chip}}#({} --chip-ensure)", line("tmux-agents")),
         )?;
         start()?;
     } else {
-        set(FORMAT, &format!("#({}/tmux-agents --chip)", here()))?;
+        set(FORMAT, &format!("#({} --chip)", line("tmux-agents")))?;
     }
     set("status", "2")
 }
@@ -125,8 +125,8 @@ pub(super) fn install() -> Result<()> {
         let mut installed = String::new();
         if !k.is_empty() {
             let cmd = format!(
-                "'{}/tmux-shell'{pick} --client '#{{client_name}}' --pane '#{{pane_id}}'",
-                here()
+                "{}{pick} --client '#{{client_name}}' --pane '#{{pane_id}}'",
+                line("tmux-shell")
             );
             tm(&["bind-key", "-T", "prefix", &k, "run-shell", "-b", &cmd])?;
             installed = tm(&["list-keys", "-T", "prefix", &k])?;

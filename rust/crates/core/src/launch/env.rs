@@ -127,10 +127,9 @@ pub fn claude_trust_dialog(screen: &str) -> bool {
 }
 
 /// `launch_startup_observer`'s command after `nohup`, or `None` for kinds
-/// without folder trust: the startup script beside the launcher, else this
-/// binary's `startup` unit. `pid` is the launching shell's `$$`.
+/// without folder trust: this binary's `startup` unit (or its test stub).
+/// `pid` is the launching shell's `$$`.
 pub fn startup_observer_args(
-    here: &OsStr,
     kind: &OsStr,
     homes: &OsStr,
     pane: &OsStr,
@@ -140,8 +139,7 @@ pub fn startup_observer_args(
     if !full_agent_kind(kind, homes) {
         return None;
     }
-    let bin = std::path::Path::new(here);
-    let mut argv = crate::exe::words(bin, "tmux-agents-startup.sh", &["startup"]);
+    let mut argv = crate::exe::words("tmux-agents-startup.sh", &["startup"]);
     argv.extend([pane, agent_id].map(OsStr::to_owned));
     argv.extend([pid.to_string().into(), kind.to_owned()]);
     Some(argv)

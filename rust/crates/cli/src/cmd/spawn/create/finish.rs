@@ -7,12 +7,11 @@ use super::caller::{panes, Caller};
 use super::native;
 use super::pane::Plan;
 use super::profile::Choice;
-use super::shell::Shell;
 use super::{die, lossy, status, Fail};
 use crate::cmd::peers::native::capture;
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use ta_tmux::cmd::Tmux;
 use ta_tmux::spawn::show;
 
@@ -63,7 +62,7 @@ fn main_name(tmux: &Tmux, pane: &str, from: &str) -> String {
 
 /// Above the mission's helper limit: warn, log and quietly note main.
 /// Advisory only, so nothing here fails the spawn.
-pub fn helper_limit(tmux: &Tmux, sh: &Shell, a: &Args, c: &Caller, p: &Plan) {
+pub fn helper_limit(tmux: &Tmux, a: &Args, c: &Caller, p: &Plan) {
     let mission = lossy(&a.mission);
     if mission.is_empty() || a.role == "interface" {
         return;
@@ -84,7 +83,7 @@ pub fn helper_limit(tmux: &Tmux, sh: &Shell, a: &Args, c: &Caller, p: &Plan) {
         p.name
     );
     warn(&warning);
-    let mut log = Command::new(sh.bin().join("tmux-agents"));
+    let mut log = crate::self_exe::self_exe("tmux-agents");
     log.args([
         "mission", "log", "--from", &p.name, &mission, &warning, "--kind", "note",
     ]);
@@ -98,7 +97,7 @@ pub fn helper_limit(tmux: &Tmux, sh: &Shell, a: &Args, c: &Caller, p: &Plan) {
     if main.is_empty() {
         return warn(&format!("could not resolve main for {mission}"));
     }
-    let mut note = Command::new(sh.bin().join("tmux-ask"));
+    let mut note = crate::self_exe::self_exe("tmux-ask");
     note.env("TMUX_ASK_SKIP_AUTO_LOG", "1")
         .stdout(Stdio::null());
     note.args(["--from", &c.me, "--note", &main, &warning]);
@@ -113,27 +112,19 @@ fn out(text: &[u8]) {
 }
 
 /// `finish_spawn`: the resolution line, then `--open`.
-fn finish(sh: &Shell, a: &Args, c: &Caller, ch: &Choice, p: &Plan) -> Result<(), Fail> {
+fn finish(a: &Args, c: &Caller, ch: &Choice, p: &Plan) -> Result<(), Fail> {
     let mut line = resolution_line(&a.role, &ch.agent, &a.agent_args, &ch.source);
     line.push(b'\n');
     out(&line);
     if !a.open {
         return Ok(());
     }
-    let mut open = Command::new(sh.bin().join("tmux-agents"));
+    let mut open = crate::self_exe::self_exe("tmux-agents");
     status(open.args(["open", &p.name, "--from", &c.me]))
 }
 
 /// `--for`: tell the owner, with the brief, then say what happened.
-fn told(
-    sh: &Shell,
-    c: &Caller,
-    ch: &Choice,
-    p: &Plan,
-    a: &Args,
-    full: bool,
-    place: &str,
-) -> Result<(), Fail> {
+fn told(c: &Caller, ch: &Choice, p: &Plan, a: &Args, full: bool, place: &str) -> Result<(), Fail> {
     let (agent, name, owner) = (lossy(&ch.agent), &p.name, &c.owner_name);
     let label = if a.member { "member" } else { "sub agent" };
     let mut msg = format!(
@@ -152,7 +143,7 @@ fn told(
         msg.extend_from_slice(std::os::unix::ffi::OsStrExt::as_bytes(c.brief.as_os_str()));
     }
     msg.push(b'\n');
-    if !send(sh, &c.pane, owner, &msg) {
+    if !send(&c.pane, owner, &msg) {
         return die(format!(
             "spawned {name} ({}) for {owner}, but couldn't tell {owner}; tell it yourself",
             p.pane
@@ -177,8 +168,8 @@ fn told(
 }
 
 /// `printf '%s\n' "$msg" | tmux-ask --from SELF OWNER >/dev/null`.
-fn send(sh: &Shell, from: &str, owner: &str, msg: &[u8]) -> bool {
-    let mut ask = Command::new(sh.bin().join("tmux-ask"));
+fn send(from: &str, owner: &str, msg: &[u8]) -> bool {
+    let mut ask = crate::self_exe::self_exe("tmux-ask");
     ask.args(["--from", from, owner])
         .stdin(Stdio::piped())
         .stdout(Stdio::null());
@@ -192,21 +183,14 @@ fn send(sh: &Shell, from: &str, owner: &str, msg: &[u8]) -> bool {
 }
 
 /// The summary for the caller, then `finish_spawn`.
-pub fn report(
-    sh: &Shell,
-    a: &Args,
-    c: &Caller,
-    ch: &Choice,
-    p: &Plan,
-    full: bool,
-) -> Result<(), Fail> {
+pub fn report(a: &Args, c: &Caller, ch: &Choice, p: &Plan, full: bool) -> Result<(), Fail> {
     let place = match c.split.is_empty() {
         true => format!("hidden in session \"{}\"", p.session),
         false => format!("in a visible split of {}", c.split),
     };
     if !a.for_name.is_empty() {
-        told(sh, c, ch, p, a, full, &place)?;
-        return finish(sh, a, c, ch, p);
+        told(c, ch, p, a, full, &place)?;
+        return finish(a, c, ch, p);
     }
     let (agent, name) = (lossy(&ch.agent), &p.name);
     let line = if full {
@@ -230,5 +214,5 @@ pub fn report(
         )
     };
     out(line.as_bytes());
-    finish(sh, a, c, ch, p)
+    finish(a, c, ch, p)
 }

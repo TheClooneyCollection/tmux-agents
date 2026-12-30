@@ -20,5 +20,10 @@ for file in "${files[@]}"; do
 done
 shellcheck --version
 shellcheck --external-sources --source-path=SCRIPTDIR --source-path=. --source-path=bin --shell=bash "${files[@]}" || failed=1
+# The Rust binary builds its message formats in; bash reads the bin/ copy.
+if [ -e bin/tmux_agents_messages.txt ] && ! cmp -s bin/tmux_agents_messages.txt rust/crates/core/src/messages.txt; then
+  echo 'ERROR: bin/tmux_agents_messages.txt differs from rust/crates/core/src/messages.txt' >&2
+  failed=1
+fi
 [ "$failed" -eq 0 ] || exit 1
 printf 'PASS: bash syntax and ShellCheck (%s files)\n' "${#files[@]}"

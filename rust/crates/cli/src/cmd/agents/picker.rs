@@ -23,13 +23,9 @@ fn var(k: &str) -> String {
     env::var(k).unwrap_or_default()
 }
 
+/// `tmux-agents` (this binary or its test stub) as a quoted shell line.
 fn here() -> String {
-    let path = crate::fallback::bin_dir();
-    env::current_dir()
-        .unwrap_or_default()
-        .join(path)
-        .display()
-        .to_string()
+    crate::self_exe::self_line("tmux-agents")
 }
 
 fn tm(a: &[&str]) -> Result<String> {
@@ -100,11 +96,7 @@ impl View {
         } else {
             self.windows = !self.windows;
         }
-        println!(
-            "change-prompt({})+reload('{}/tmux-agents' --list)",
-            self.prompt(),
-            here()
-        );
+        println!("change-prompt({})+reload({} --list)", self.prompt(), here());
         Ok(())
     }
 }

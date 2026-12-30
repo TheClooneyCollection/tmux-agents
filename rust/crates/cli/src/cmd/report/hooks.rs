@@ -255,7 +255,7 @@ pub(super) fn end(p: &str, o: &Options, rebound: &str, user_input: bool) -> Resu
     };
     turn::event(p, &end)?;
     let id = pane::agent_id_quiet(p);
-    crate::cmd::notes::start_digest(&bin_dir(), &id);
+    crate::cmd::notes::start_digest(&id);
     Ok(())
 }
 

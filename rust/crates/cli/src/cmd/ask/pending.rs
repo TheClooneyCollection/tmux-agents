@@ -4,7 +4,7 @@
 mod scan;
 
 use super::deliver::host::{self, agent_get, find_pane, find_pane_by_id};
-use crate::{fallback::bin_dir, units::Outcome};
+use crate::units::Outcome;
 use std::{
     ffi::{OsStr, OsString},
     fs,
@@ -198,11 +198,10 @@ fn retry(cfg: &Settings, args: &[OsString]) -> ExitCode {
 }
 
 fn deliver(peer: &str, path: &str) -> bool {
-    let bin = bin_dir();
-    if pane::attempt(&bin, peer, path, false) {
+    if pane::attempt(peer, path, false) {
         return true;
     }
-    pane::start(&bin, peer, Path::new(path));
+    pane::start(peer, Path::new(path));
     false
 }
 

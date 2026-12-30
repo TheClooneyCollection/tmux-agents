@@ -1,6 +1,5 @@
 //! `projects_settings` and `projects_start_chain`.
 use super::*;
-use crate::fallback::bin_dir;
 use ta_core::settings::Settings;
 
 type Loader = Box<dyn FnMut() -> Bytes>;
@@ -28,7 +27,6 @@ fn get(s: &mut Settings<Loader>, env: &str, key: &str) -> Bytes {
 
 /// `projects_settings` and the launcher's helpers.
 pub(super) struct Launcher {
-    pub(super) here: PathBuf,
     pub(super) program: String,
     pub(super) socket: Bytes,
     /// `export TMUX` from a live named socket.
@@ -41,12 +39,8 @@ pub(super) struct Launcher {
 
 impl Launcher {
     pub(super) fn new() -> Res<Self> {
-        let here = bin_dir();
-        let script = env::var_os("TMUX_AGENTS_RUST_SCRIPT").unwrap_or_default();
-        let program = Path::new(&script).file_name().map(OsStr::to_string_lossy);
         let mut l = Self {
-            here: std::path::absolute(&here).unwrap_or(here),
-            program: program.map_or("tmux-agents-chain".into(), |p| p.into_owned()),
+            program: "tmux-agents-chain".into(),
             socket: Bytes::new(),
             tmux_env: None,
             read: Bytes::new(),
@@ -114,9 +108,15 @@ impl Launcher {
 
     /// A child with the environment the bash launcher would pass on.
     pub(super) fn command(&self, program: impl AsRef<OsStr>) -> Command {
-        let mut cmd = Command::new(program);
-        cmd.env_remove("TMUX_AGENTS_RUST_SCRIPT")
-            .env_remove("TMUX_AGENTS_RUST_DIR");
+        self.with_tmux(Command::new(program))
+    }
+
+    /// This binary as `name`, with that environment.
+    pub(super) fn own(&self, name: &str) -> Command {
+        self.with_tmux(crate::self_exe::self_exe(name))
+    }
+
+    fn with_tmux(&self, mut cmd: Command) -> Command {
         if let Some(tmux) = &self.tmux_env {
             cmd.env("TMUX", os(tmux));
         }
@@ -145,7 +145,7 @@ impl Launcher {
     }
 
     pub(super) fn config(&self, action: &str) -> Command {
-        let mut cmd = self.command(self.here.join("tmux-agents-project-config"));
+        let mut cmd = self.own("tmux-agents-project-config");
         cmd.arg(action).arg(os(&self.read)).arg(os(&self.write));
         cmd
     }
@@ -156,7 +156,7 @@ pub(super) fn launch(l: &Launcher, dir: &[u8], o: &Opts) -> Res<Bytes> {
     if !l.agent.is_empty() {
         return custom(l, dir, o);
     }
-    let mut cmd = l.command(l.here.join("tmux-agents"));
+    let mut cmd = l.own("tmux-agents");
     cmd.args(["start", "chain"])
         .arg(os(dir))
         .arg("--new-window");

@@ -219,7 +219,10 @@ pub fn ask_token(candidate: Option<&str>) -> io::Result<String> {
     ids::message_id(candidate.unwrap_or(""))
 }
 
-/// The installed printf formats (`bin/tmux_agents_messages.txt`): one
+/// The built-in printf formats.
+pub const MESSAGES: &str = include_str!("messages.txt");
+
+/// The printf formats ([`MESSAGES`]): one
 /// `key=format` per line, with a literal `\n` standing for a newline.
 pub struct Formats(Vec<(Vec<u8>, Vec<u8>)>);
 
@@ -355,7 +358,7 @@ pub fn message_body(formats: &Formats, text: &[u8], e: &Envelope) -> Result<Vec<
 mod tests {
     use super::*;
 
-    const FORMATS: &[u8] = include_bytes!("../../../../bin/tmux_agents_messages.txt");
+    const FORMATS: &[u8] = MESSAGES.as_bytes();
     const TOKEN: &str = "m0123456789ab";
 
     fn parse(args: &[&str]) -> (Result<Ask, String>, Vec<String>) {

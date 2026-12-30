@@ -136,9 +136,9 @@ impl Hooks for Lib<'_> {
     fn record_set(&mut self, aid: &str, key: &str, value: &str) -> panes::Result<()> {
         adapters::record_set(aid, key.as_bytes(), value.as_bytes()).map_err(|_| Error::Fail)
     }
-    /// `"$here/tmux-ask" --system-notice PANE TEXT`.
+    /// `tmux-ask --system-notice PANE TEXT`.
     fn notice(&mut self, pane: &str, text: &str) -> panes::Result<()> {
-        let mut ask = self.cx.command(self.cx.here.join("tmux-ask"));
+        let mut ask = self.cx.own("tmux-ask");
         match run_status(ask.args(["--system-notice", pane, text])) {
             0 => Ok(()),
             _ => Err(Error::Fail),

@@ -12,7 +12,7 @@ use ta_store::{notes, paths::Paths};
 pub(super) enum Action {
     Run(Command),
     Note {
-        bin: PathBuf,
+        stubs: Option<PathBuf>,
         to_id: String,
         from_id: String,
         from_name: String,
@@ -43,7 +43,7 @@ fn failed(command: &str, status: i32) -> ToolError {
 /// `notes_write "$2" "$3" "$4" "$5" "$(cat)"; notes_start_digest "$2"`: the
 /// substitution drops NUL bytes and trailing newlines.
 pub(super) fn note(
-    bin: &Path,
+    stubs: Option<&Path>,
     to_id: &str,
     from_id: &str,
     name: &str,
@@ -64,7 +64,7 @@ pub(super) fn note(
         }
         return Err(failed("notes_write", i32::from(e.status())));
     }
-    let _ = ta_core::exe::own(bin, "tmux-agents-notes-digest.sh")
+    let _ = ta_core::exe::command_in(stubs, "tmux-agents-notes-digest.sh")
         .args(["--start", to_id])
         .stdout(Stdio::null())
         .stderr(Stdio::null())

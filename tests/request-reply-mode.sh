@@ -43,7 +43,12 @@ cmp "$tmp/help" "$tmp/usage" || fail 'bare usage without Python'
 rc=0
 without_python receiver text 2>"$tmp/error" || rc=$?
 [ "$rc" = 1 ] || fail 'missing Python exit status'
-grep -Fxq 'tmux-ask: Python 3.9+ is required (python3 not found on PATH)' "$tmp/error" || fail 'missing Python diagnostic'
+if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
+  # The Rust binary needs no Python: it fails later, on the stub socket.
+  if grep -Fq Python "$tmp/error"; then fail 'Rust send asked for Python'; fi
+else
+  grep -Fxq 'tmux-ask: Python 3.9+ is required (python3 not found on PATH)' "$tmp/error" || fail 'missing Python diagnostic'
+fi
 
 count=0
 check() {

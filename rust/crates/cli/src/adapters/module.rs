@@ -1,6 +1,6 @@
-//! `agents_module UNIT` from `bin/impl.sh` (M151 T97m, T97s): the Rust
-//! binary bash would exec, with `TMUX_AGENTS_RUST_DIR` set to the script
-//! directory. [`selected`] still lets a unit decline a mixed selection.
+//! `agents_module UNIT` from `bin/impl.sh` (M151 T97m, T97s, T97w1): the
+//! Rust binary bash would exec. [`selected`] still lets a unit decline a
+//! mixed selection.
 
 use std::env;
 use std::ffi::OsString;
@@ -43,37 +43,33 @@ pub(crate) fn selected(unit: &str) -> bool {
     listed(&units, unit)
 }
 
-/// `$_rust_bin`: `${TMUX_AGENTS_RS:-$_impl_dir/tmux-agents-rs}` when it is
-/// an executable file, else this binary. Every module unit is ported, so a
-/// missing build or an unselected unit no longer reaches Python or awk.
+/// `$_rust_bin`: `TMUX_AGENTS_RS` when it names an executable file, else
+/// this binary. Every module unit is ported, so a missing build or an
+/// unselected unit no longer reaches Python or awk.
 pub(crate) fn rust_bin() -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let bin = env::var_os("TMUX_AGENTS_RS").filter(|b| !b.is_empty());
-    let bin = bin.map_or_else(
-        || crate::fallback::bin_dir().join("tmux-agents-rs"),
-        PathBuf::from,
-    );
-    let meta = bin.metadata().ok();
-    if meta.is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0) {
-        return bin;
+    let bin = bin.map(PathBuf::from);
+    let meta = bin.as_ref().and_then(|b| b.metadata().ok());
+    match bin {
+        Some(bin) if meta.is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0) => {
+            bin
+        }
+        _ => ta_core::exe::current(),
     }
-    ta_core::exe::current()
 }
 
-/// `agents_module UNIT` (`_agents_argv`): `$_rust_bin UNIT` with the script
-/// directory passed, as bash runs a selected unit.
+/// `agents_module UNIT` (`_agents_argv`): `$_rust_bin UNIT`.
 pub(crate) fn agents_module(unit: &str) -> Command {
     let mut cmd = Command::new(rust_bin());
-    cmd.arg(unit)
-        .env("TMUX_AGENTS_RUST_DIR", crate::fallback::bin_dir())
-        .env_remove("TMUX_AGENTS_RUST_SCRIPT");
+    cmd.arg(unit);
     cmd
 }
 
-/// `"$here/SCRIPT"` as words for a line tmux runs later: the script while
-/// `bin/` ships it, else this binary's UNIT.
+/// `"$here/SCRIPT"` as words for a line tmux runs later: this binary's
+/// UNIT, or the test stub named SCRIPT.
 pub(crate) fn launcher(unit: &str, script: &str) -> Vec<OsString> {
-    ta_core::exe::words(&crate::fallback::bin_dir(), script, &[unit])
+    ta_core::exe::words(script, &[unit])
 }
 
 #[cfg(test)]

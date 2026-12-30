@@ -5,8 +5,6 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
-    path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
 };
 use ta_store::{notes, paths::Paths};
@@ -35,18 +33,8 @@ struct Options {
     after: String,
 }
 
-fn script() -> PathBuf {
-    env::var_os("TMUX_AGENTS_RUST_SCRIPT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| crate::fallback::bin_dir().join("tmux-notes"))
-}
-
 fn die(message: &str) -> ExitCode {
-    let script = script();
-    let name = script.file_name().unwrap_or(OsStr::new("tmux-notes"));
-    let mut err = io::stderr();
-    let _ = err.write_all(name.as_bytes());
-    let _ = writeln!(err, ": {message}");
+    eprintln!("tmux-notes: {message}");
     ExitCode::FAILURE
 }
 
@@ -211,11 +199,11 @@ pub(crate) fn read(id: &str, after: &str, all: bool, keep: bool) -> notes::Resul
 /// `notes_start_digest`: start the receiver's idle observer after a publish.
 /// The observer is this binary's `notes-digest` unit, quiet as the shell
 /// helper ran it.
-pub fn start_digest(bin: &Path, receiver: &str) {
+pub fn start_digest(receiver: &str) {
     if crate::cmd::notes_digest::find_pane(receiver).is_empty() {
         return;
     }
-    let _ = ta_core::exe::own(bin, "tmux-agents-notes-digest.sh")
+    let _ = ta_core::exe::own("tmux-agents-notes-digest.sh")
         .args(["--start", receiver])
         .stdout(Stdio::null())
         .stderr(Stdio::null())

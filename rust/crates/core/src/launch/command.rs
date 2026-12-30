@@ -21,8 +21,10 @@ pub struct LaunchRequest<'a> {
     pub sid: &'a OsStr,
     /// The fourth argument is `resume`; anything else launches new.
     pub resume: bool,
-    /// `$here`, the bin directory.
+    /// The directory put first on the agent's `PATH` (bash's `$here`).
     pub here: &'a OsStr,
+    /// `tmux-agent-report` as words: the hooks and Codex notify run it.
+    pub report: &'a [OsString],
     /// `$codex_homes`, already resolved.
     pub codex_homes: &'a OsStr,
 }

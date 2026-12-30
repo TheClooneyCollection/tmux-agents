@@ -1,8 +1,6 @@
 use crate::identity::{field, Result, Server, ToolError};
 use std::{
-    fs,
     io::{self, BufRead, Write},
-    path::Path,
     process::{Command, Stdio},
 };
 use ta_core::json::{self, Style, Value as V};
@@ -61,22 +59,23 @@ pub fn classify(stderr: &str) -> ToolError {
     }
 }
 
-pub fn version_string(bin: &Path) -> String {
+/// `git describe` in the checkout this binary was built from, else the
+/// newest CHANGELOG version built in.
+pub fn version_string() -> String {
     if let Ok(v) = run(Command::new("git")
-        .current_dir(bin)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args(["describe", "--tags", "--match", "v[0-9]*"]))
     {
         return v.trim().trim_start_matches('v').into();
     }
-    if let Ok(log) = fs::read_to_string(bin.join("../CHANGELOG.md")) {
-        for line in log.lines().filter_map(|l| l.strip_prefix("## v")) {
-            let v: String = line
-                .chars()
-                .take_while(|c| c.is_ascii_digit() || *c == '.')
-                .collect();
-            if !v.is_empty() {
-                return v;
-            }
+    let log = include_str!("../../../../CHANGELOG.md");
+    for line in log.lines().filter_map(|l| l.strip_prefix("## v")) {
+        let v: String = line
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        if !v.is_empty() {
+            return v;
         }
     }
     "unknown".into()
@@ -131,7 +130,7 @@ impl<P: Panes> Server<P> {
         self.structured = version >= "2025-06-18";
         let info = object(&[
             ("name", s("tmux-agents")),
-            ("version", s(&version_string(&self.bin))),
+            ("version", s(&version_string())),
         ]);
         object(&[
             ("protocolVersion", s(version)),

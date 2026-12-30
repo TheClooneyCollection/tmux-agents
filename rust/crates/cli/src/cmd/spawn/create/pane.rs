@@ -137,7 +137,6 @@ pub fn record(tmux: &Tmux, a: &Args, c: &Caller, ch: &Choice, p: &Plan) -> Resul
 /// the task file.
 pub fn open(
     tmux: &Tmux,
-    sh: &Shell,
     a: &Args,
     c: &Caller,
     ch: &Choice,
@@ -145,7 +144,7 @@ pub fn open(
     sub_exit: &str,
 ) -> Result<(String, String), Fail> {
     let gate = gate();
-    let command = run_command(sh.bin(), &ch.agent, p, &gate);
+    let command = run_command(&ch.agent, p, &gate);
     let path = std::env::var_os("PATH").unwrap_or_default();
     let split = !c.split.is_empty();
     let launch = Launch {
@@ -204,7 +203,6 @@ fn tag(tmux: &Tmux, a: &Args, c: &Caller, ch: &Choice, p: &Plan) -> Result<(), F
 /// and the registry, then the child's release.
 pub fn adopt(
     tmux: &Tmux,
-    sh: &Shell,
     a: &Args,
     c: &Caller,
     ch: &Choice,
@@ -221,7 +219,7 @@ pub fn adopt(
     lift(panes.add_peer(&c.owner, pane))?;
     lift(panes.add_peer(pane, &c.owner))?;
     lift(panes.refresh_labels(true))?;
-    status(std::process::Command::new(sh.bin().join("tmux-agents")).args(["--chip-layout", "on"]))?;
+    status(crate::self_exe::self_exe("tmux-agents").args(["--chip-layout", "on"]))?;
     tag(tmux, a, c, ch, p)?;
     if !a.mission.is_empty() {
         let role = if a.role.is_empty() {
@@ -230,7 +228,7 @@ pub fn adopt(
             lossy(&a.role)
         };
         let line = format!("spawned {} ({role})", p.name);
-        let mut log = std::process::Command::new(sh.bin().join("tmux-agents"));
+        let mut log = crate::self_exe::self_exe("tmux-agents");
         log.args(["mission", "log", "--from", &p.name])
             .arg(&a.mission);
         status(log.args([line.as_str(), "--kind", "spawn"]))?;

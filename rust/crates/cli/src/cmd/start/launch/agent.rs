@@ -55,7 +55,7 @@ fn set_option(cx: &Ctx, pane: &OsStr, key: &str, value: &str) -> Res<()> {
 fn track(cx: &Ctx, claim: &Claim, agent: &Agent, sid: &OsStr, work: bool) -> Res<()> {
     let pane = &claim.pane;
     record::set(&claim.agent_id, "id", sid)?;
-    let mut sync = cx.command(cx.here.join("tmux-agents-project-sync"));
+    let mut sync = cx.own("tmux-agents-project-sync");
     super::shell::run_status(sync.args([os("--pane"), pane, sid]));
     set_option(cx, pane, "@member", "0")?;
     if launch::full_agent_kind(&agent.kind, &cx.codex_homes) {
@@ -79,12 +79,14 @@ fn hold_signals() {
 }
 
 fn build(cx: &Ctx, agent: &Agent, sid: &OsStr, resume: bool) -> Res<Launch> {
+    let report = crate::self_exe::self_argv("tmux-agent-report");
     let request = LaunchRequest {
         agent: &agent.kind,
         launch_mode: LaunchMode::Start,
         sid,
         resume,
         here: cx.here.as_os_str(),
+        report: &report,
         codex_homes: &cx.codex_homes,
     };
     match launch::build_agent_command(&request, &mut Host(cx)) {
@@ -144,11 +146,10 @@ pub fn start(cx: &Ctx, claim: &Claim, agent: &mut Agent, inner: &mut Inner) -> R
         }
     };
     hand_over(claim, agent, inner)?;
-    let here = cx.here.as_os_str();
     let id = agent_id(cx, &claim.pane);
     let pid = std::process::id();
     if let Some(observer) =
-        launch::startup_observer_args(here, &agent.kind, &cx.codex_homes, &claim.pane, &id, pid)
+        launch::startup_observer_args(&agent.kind, &cx.codex_homes, &claim.pane, &id, pid)
     {
         let mut cmd = Command::new("nohup");
         with_env(cmd.args(observer));

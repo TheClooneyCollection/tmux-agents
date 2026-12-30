@@ -140,7 +140,8 @@ tmux bind-key -T prefix C-s run-shell old-shell
 tmux set -g @tmux_agents_shell_bound_key C-s
 tmux set -g @tmux_agents_shell_bound_command "$(tmux list-keys -T prefix C-s)"
 "$B/tmux-agents" --shell-binding
-check 'default S opens plain shell' test -n "$(tmux list-keys -T prefix S | grep tmux-shell)"
+# The Rust binary binds its shell unit (`tmux-agents-rs shell`), bash the script.
+check 'default S opens plain shell' test -n "$(tmux list-keys -T prefix S | grep -E "tmux-shell|tmux-agents-rs'? '?shell")"
 check 'migration C-s opens command picker' test -n "$(tmux list-keys -T prefix C-s | grep -- --pick)"
 tmux set -g @tmux_agents_shell_key C-s
 tmux set -g @tmux_agents_command_key S

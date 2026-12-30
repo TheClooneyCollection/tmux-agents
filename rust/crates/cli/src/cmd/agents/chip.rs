@@ -24,12 +24,9 @@ pub(super) fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
-fn here() -> String {
-    let mut dir = crate::fallback::bin_dir();
-    if dir.is_relative() {
-        dir = env::current_dir().unwrap_or_default().join(dir)
-    }
-    dir.display().to_string()
+/// `tmux-NAME` (this binary or its test stub) as a quoted shell line.
+fn line(name: &str) -> String {
+    crate::self_exe::self_line(name)
 }
 fn tm(args: &[&str]) -> Result<String> {
     let o = Command::new("tmux")
@@ -216,7 +213,7 @@ fn start() -> Result<()> {
     tm(&[
         "run-shell",
         "-b",
-        &format!("'{}/tmux-agents' --chip-daemon", here()),
+        &format!("{} --chip-daemon", line("tmux-agents")),
     ])
     .map(drop)
 }

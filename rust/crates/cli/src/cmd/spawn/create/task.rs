@@ -8,7 +8,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use ta_core::message::{message_body, Envelope, Formats};
 
 fn random_bytes<const N: usize>() -> [u8; N] {
@@ -92,11 +92,11 @@ pub fn gate() -> String {
 }
 
 /// The child's command line: `tmux-spawn --run` with everything it needs.
-pub fn run_command(bin: &Path, agent: &OsStr, p: &Plan, gate: &str) -> OsString {
-    let here = bin.join("tmux-spawn");
+pub fn run_command(agent: &OsStr, p: &Plan, gate: &str) -> OsString {
+    let here = crate::self_exe::self_argv("tmux-spawn");
     let empty: &OsStr = "".as_ref();
-    let words: [&OsStr; 14] = [
-        here.as_ref(),
+    let mut words: Vec<&OsStr> = here.iter().map(OsString::as_os_str).collect();
+    words.extend([
         "--run".as_ref(),
         agent,
         p.file.as_os_str(),
@@ -110,6 +110,6 @@ pub fn run_command(bin: &Path, agent: &OsStr, p: &Plan, gate: &str) -> OsString 
         empty,
         empty,
         p.args.as_ref(),
-    ];
+    ]);
     quote_command(&words)
 }

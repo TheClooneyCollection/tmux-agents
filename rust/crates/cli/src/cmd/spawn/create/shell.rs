@@ -4,7 +4,6 @@
 //! reads before parsing.
 
 use super::{die, Fail};
-use crate::fallback::bin_dir;
 use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -14,7 +13,7 @@ use ta_tmux::cmd::Tmux;
 use ta_tmux::options;
 
 pub struct Shell {
-    bin: PathBuf,
+    here: PathBuf,
     /// The bash global `codex_homes` each call starts with.
     pub homes: OsString,
 }
@@ -37,13 +36,14 @@ fn chain_keys() -> Vec<String> {
 impl Shell {
     pub fn new() -> Self {
         Self {
-            bin: absolute(bin_dir()),
+            here: crate::self_exe::started_dir(),
             homes: OsString::new(),
         }
     }
 
-    pub fn bin(&self) -> &PathBuf {
-        &self.bin
+    /// `$here`: the directory this command was started from.
+    pub fn here(&self) -> &PathBuf {
+        &self.here
     }
 
     /// The script's top level: depth limit, Codex preferences, accounts and
@@ -97,19 +97,6 @@ fn load_codex_preferences(tmux: &Tmux) -> Result<(), Fail> {
         }
     }
     Ok(())
-}
-
-/// `cd "$(dirname "$0")" && pwd`: a relative script directory under the
-/// logical working directory.
-fn absolute(dir: PathBuf) -> PathBuf {
-    if dir.is_absolute() {
-        return dir;
-    }
-    let pwd = env::var_os("PWD")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute());
-    let base = pwd.or_else(|| env::current_dir().ok()).unwrap_or_default();
-    base.join(dir).components().collect()
 }
 
 /// Unset every chain override, as the cross-chain `--for` path does.

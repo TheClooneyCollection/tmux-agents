@@ -29,7 +29,7 @@ mod picker;
 mod target;
 
 use super::peers::Adapter;
-use crate::{adapters, fallback::bin_dir, units::Outcome};
+use crate::{adapters, units::Outcome};
 use std::{
     env,
     ffi::OsString,
@@ -49,9 +49,9 @@ fn fail<T>(msg: &str) -> Result<T> {
     eprintln!("{PROGRAM}: {msg}");
     Err(1)
 }
+/// This command as a shell-quoted line, for fzf bindings.
 fn script() -> String {
-    env::var("TMUX_AGENTS_RUST_SCRIPT")
-        .unwrap_or_else(|_| bin_dir().join(PROGRAM).display().to_string())
+    crate::self_exe::self_line(PROGRAM)
 }
 // A lib.sh die prints with the program name; other failures already spoke.
 fn ok<T>(result: ta_tmux::panes::Result<T>) -> Result<T> {

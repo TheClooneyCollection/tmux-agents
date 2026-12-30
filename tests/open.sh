@@ -88,7 +88,7 @@ printf '%s\n' "$@" >"$OPEN_TEST_ROOT/viewer-args"
 VIEWER
 chmod +x "$quoted/tmux-agents"
 printf "client's terminal\t\$1\t100\n" >"$tmp/clients"
-OPEN_SESSION=agents-project "$quoted/tmux-agents-open" target --from %1 >"$tmp/out"
+OPEN_SESSION=agents-project TMUX_AGENTS_STUB_DIR="$quoted" "$quoted/tmux-agents-open" target --from %1 >"$tmp/out"
 /bin/sh "$tmp/popup-command"
 /bin/sh "$tmp/viewer-command"
 python3 - "$tmp" <<'ASSERT'

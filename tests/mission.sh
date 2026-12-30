@@ -299,6 +299,8 @@ check 'remove home path literally' test "$(grep -Fc 'doc=~/plans/a b.md' "$dir/M
 mission log M1 'Which design?' --kind decision-request
 check 'decision request logged' grep -q $'\tdecision-request\tWhich design?$' "$dir/M1.log"
 # Send's public boundaries are fakes: no real agents, messages or tmux server.
+# The Rust binary runs these stubs through its test hook; bash finds them on PATH.
+export TMUX_AGENTS_STUB_DIR="$tmp/stubs"
 export MISSION_BIN="$here/bin/tmux-agents" MISSION_SPAWN_ARGS="$tmp/spawn-args" MISSION_ASK_ARGS="$tmp/ask-args"
 cat > "$tmp/stubs/tmux-spawn" <<'STUB'
 #!/bin/bash
@@ -637,11 +639,8 @@ cat > "$tmp/notify-bin/tmux-ask" <<'STUB'
 printf '%s\n' "$@" > "$MISSION_NOTICE"
 STUB
 chmod +x "$tmp/notify-bin/tmux-ask"
-# The release binary resolves tmux-ask beside its own executable.
-if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
-  cp "$TMUX_AGENTS_RS" "$tmp/notify-bin/tmux-agents-rs"
-fi
-notify_mission() { TMUX_AGENTS_RS="$tmp/notify-bin/tmux-agents-rs" "$tmp/notify-bin/tmux-agents" mission "$@" --from tester; }
+# The Rust binary runs the tmux-ask stub through its test hook.
+notify_mission() { TMUX_AGENTS_STUB_DIR="$tmp/notify-bin" "$tmp/notify-bin/tmux-agents" mission "$@" --from tester; }
 for mode in note notice; do
   options=()
   [ "$mode" != notice ] || options+=(--notice)

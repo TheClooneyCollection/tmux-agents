@@ -246,7 +246,6 @@ pub fn chain_claude_prompt(tmux: &Tmux, pane: &OsStr, identity: &OsStr) -> bool 
 /// background, detached from this process's terminal.
 pub fn launch_startup_observer(
     tmux: &Tmux,
-    here: &OsStr,
     kind: &OsStr,
     homes: &OsStr,
     pane: &OsStr,
@@ -256,7 +255,7 @@ pub fn launch_startup_observer(
     }
     let agent_id = pane_agent_id(tmux, pane).unwrap_or_default();
     let Some(args) =
-        launch::startup_observer_args(here, kind, homes, pane, &agent_id, std::process::id())
+        launch::startup_observer_args(kind, homes, pane, &agent_id, std::process::id())
     else {
         return Ok(());
     };

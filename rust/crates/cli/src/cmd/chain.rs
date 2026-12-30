@@ -11,7 +11,7 @@ use std::{
     io::Write,
     os::unix::ffi::{OsStrExt, OsStringExt},
     os::unix::process::ExitStatusExt,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, ExitCode, ExitStatus, Stdio},
 };
 

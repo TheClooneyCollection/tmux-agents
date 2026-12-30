@@ -52,18 +52,31 @@ impl Delivery {
         match self.command {
             Some(Action::Run(cmd)) => note::run(cmd, text)?,
             Some(Action::Note {
-                bin,
+                stubs,
                 to_id,
                 from_id,
                 from_name,
-            }) => note::note(&bin, &to_id, &from_id, &from_name, &self.id, text)?,
+            }) => note::note(
+                stubs.as_deref(),
+                &to_id,
+                &from_id,
+                &from_name,
+                &self.id,
+                text,
+            )?,
             None => (),
         }
         Ok(object(&[("sent", V::Bool(true)), ("id", s(&self.id))]))
     }
 }
 
-pub fn send(root: &Path, bin: &Path, me: &mut Map, live: &[Map], args: &Map) -> Result<Delivery> {
+pub fn send(
+    root: &Path,
+    stubs: Option<&Path>,
+    me: &mut Map,
+    live: &[Map],
+    args: &Map,
+) -> Result<Delivery> {
     let to = field(args, "to");
     let mailbox = format!("mailbox:{to}");
     let mut dest = unique(
@@ -85,7 +98,7 @@ pub fn send(root: &Path, bin: &Path, me: &mut Map, live: &[Map], args: &Map) -> 
         if name.starts_with('-') {
             return Err(ToolError::refused("ambiguous CLI target"));
         }
-        let mut cmd = ta_core::exe::command(bin, "tmux-ask");
+        let mut cmd = ta_core::exe::command_in(stubs, "tmux-ask");
         cmd.env("TMUX_ASK_MCP_ID", &id)
             .args(["--from", field(me, "name")]);
         if kind != "request" {
@@ -95,13 +108,13 @@ pub fn send(root: &Path, bin: &Path, me: &mut Map, live: &[Map], args: &Map) -> 
         Some(Action::Run(cmd))
     } else if target && kind == "note" {
         Some(Action::Note {
-            bin: bin.to_owned(),
+            stubs: stubs.map(Path::to_owned),
             to_id: field(&dest, "agent_id").into(),
             from_id: field(me, "agent_id").into(),
             from_name: field(me, "name").into(),
         })
     } else {
-        publish(root, bin, me, &mut dest, args, &id)?
+        publish(root, stubs, me, &mut dest, args, &id)?
     };
     if kind == "reply" && !terminal(me) {
         mailbox::pending(root, me, None, Some(field(&dest, "agent_id")), false)?;
@@ -128,7 +141,7 @@ fn timestamp() -> String {
 }
 fn publish(
     root: &Path,
-    bin: &Path,
+    stubs: Option<&Path>,
     me: &Map,
     dest: &mut Map,
     args: &Map,
@@ -157,7 +170,7 @@ fn publish(
     };
     let path = mailbox::publish(&root.join("mailbox"), &fields, body.as_bytes())?;
     if let Some(pane) = pane {
-        let mut cmd = ta_core::exe::command(bin, "tmux-ask");
+        let mut cmd = ta_core::exe::command_in(stubs, "tmux-ask");
         cmd.args(["--mcp-deliver", pane]).arg(path);
         return Ok(Some(Action::Run(cmd)));
     }

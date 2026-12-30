@@ -22,7 +22,7 @@ If you cannot finish, `tmux-agents mission task release M151 T<n> "why" --from M
 - **Both legs.** A parity suite passes without `TMUX_AGENTS_IMPL` (bash) and with `TMUX_AGENTS_IMPL=rust`. The Rust leg needs `cargo build --release` in `rust/` first.
 - **Cargo.** Run `cargo` only from `rust/` or through `ci/rust.sh`; both use the test runner in `rust/.cargo/config.toml` (`ci/rust-test-runner.sh`), which keeps tests off the user's tmux server.
 - **Markers.** A task that switches a unit adds its `rust/ported/` file listing the suites that prove it. One suite name per line.
-- **Stubs only.** Private `tmux -L <name>` sockets, stub `claude` and `codex` through `TMUX_SPAWN_BIN`, never the user's tmux server, never a real agent run. Run suites with `</dev/null`.
+- **Stubs only.** Private `tmux -L <name>` sockets, stub `claude` and `codex` through `TMUX_SPAWN_BIN`, never the user's tmux server, never a real agent run. Run suites with `</dev/null`. The binary runs its own commands (`tmux-ask`, `tmux-spawn`, `tmux-agents-project-config` and the rest) as itself; to stub one, put an executable of that name in a directory and set `TMUX_AGENTS_STUB_DIR` to it (`ta_core::exe::STUB_DIR`). Shell lines the binary hands to tmux carry the setting along.
 - **No loops, no load.** A flaky test is diagnosed from its output and the code. Wait on explicit conditions, never on added sleeps.
 - **Bash that remains** targets bash 3.2 and passes `ci/static.sh`.
 - **Docs** have no em dashes; run `python3 ci/docs.py` after touching any Markdown. A README change updates `README.zh-CN.md` in the same commit.

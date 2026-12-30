@@ -1,5 +1,5 @@
 //! Keep mixed selections on the launcher path. Modules follow
-//! `agents_module`'s unit selection, with the script directory passed.
+//! `agents_module`'s unit selection.
 use super::*;
 
 pub(in crate::cmd::agents) use crate::adapters::module::selected;
@@ -12,9 +12,7 @@ pub(in crate::cmd::agents) fn command(unit: &str) -> Command {
     }
     // Internal units have no command name: the binary itself, in the UNIT form.
     let mut cmd = Command::new(ta_core::exe::current());
-    cmd.arg(unit)
-        .env_remove("TMUX_AGENTS_RUST_SCRIPT")
-        .env("TMUX_AGENTS_RUST_DIR", here());
+    cmd.arg(unit);
     cmd
 }
 

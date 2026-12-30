@@ -19,7 +19,7 @@ const HEADER: &str = "--header=Enter: start chain with this profile, Esc: cancel
 
 /// `"$script" ARGS 2>/dev/null`, its raw stdout; `None` when it fails.
 fn profile(cx: &Ctx, args: &[&OsStr]) -> Option<Vec<u8>> {
-    let mut cmd = cx.command(cx.here.join(SCRIPT));
+    let mut cmd = cx.own(SCRIPT);
     cmd.args(args).stdin(Stdio::inherit()).stderr(Stdio::null());
     let out = cmd.output().ok()?;
     out.status.success().then_some(out.stdout)
@@ -98,9 +98,8 @@ fn rows(cx: &Ctx, names: &[u8], default: &[u8]) -> (Vec<u8>, usize) {
 
 /// fzf's exit status and stdout.
 fn fzf(cx: &Ctx, rows: &[u8], start: usize) -> Res<(i32, Vec<u8>)> {
-    let mut preview = OsString::from("\"");
-    preview.push(cx.here.join(SCRIPT));
-    preview.push("\" show {1} | column -t -s \"$(printf '\\t')\"");
+    let mut preview = OsString::from(crate::self_exe::self_line(SCRIPT));
+    preview.push(" show {1} | column -t -s \"$(printf '\\t')\"");
     let mut cmd = cx.command("fzf");
     cmd.args(["--delimiter=\t", "--with-nth=1,2", "--no-multi"])
         .args(["--prompt=chain profile> ", HEADER, "--bind"])

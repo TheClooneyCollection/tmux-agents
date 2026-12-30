@@ -227,6 +227,7 @@ fn pane(t: &Tmux, args: &[&str]) -> ta_tmux::panes::Result<()> {
 }
 
 fn build(agent: &str, mode: &str, sid: &str, resume: bool) -> adapters::Status {
+    let report = crate::self_exe::self_argv("tmux-agent-report");
     use super::start::launch::{host::Host, shell::Ctx};
     use ta_core::launch::{build_agent_command, LaunchError, LaunchMode, LaunchRequest};
     let cx = Ctx::new(
@@ -243,6 +244,7 @@ fn build(agent: &str, mode: &str, sid: &str, resume: bool) -> adapters::Status {
         sid: sid.as_ref(),
         resume,
         here: cx.here.as_os_str(),
+        report: &report,
         codex_homes: &cx.codex_homes,
     };
     let launch = build_agent_command(&request, &mut Host(&cx)).map_err(|e| {

@@ -161,7 +161,7 @@ validator.write_text('#!/usr/bin/env python3\nimport os, sys\nsys.stdin.buffer.r
                      'with open(os.environ["READY"], "w") as f: f.write("ready")\n'
                      'with open(os.environ["RELEASE"]) as f: f.read()\n')
 validator.chmod(0o755)
-barrier_env = dict(env, READY=str(ready), RELEASE=str(release), TMUX_AGENTS_RUST_DIR=str(harness))
+barrier_env = dict(env, READY=str(ready), RELEASE=str(release), TMUX_AGENTS_STUB_DIR=str(harness))
 held = subprocess.Popen(store + ['save', 'barrier', '-'], stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=barrier_env)
 held.stdin.write(a)

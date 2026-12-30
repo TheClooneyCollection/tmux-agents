@@ -1,12 +1,10 @@
 //! `argv[0]` dispatch, and runs of this binary under another command's name.
 
-use crate::{
-    fallback::bin_dir,
-    units::{Unit, LINKS, UNITS},
-};
+use crate::units::{Unit, LINKS, UNITS};
 use std::{
+    env,
     ffi::{OsStr, OsString},
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
 };
 
@@ -46,31 +44,65 @@ pub fn names() -> impl Iterator<Item = &'static str> {
     LINKS.iter().map(|l| l.name)
 }
 
-/// `"$here/NAME"`: this binary as NAME, or the script of that name while
-/// `bin/` still ships it.
+/// `"$here/NAME"`: this binary as NAME, or a test stub of that name
+/// (`TMUX_AGENTS_STUB_DIR`, see [`ta_core::exe`]).
 pub fn self_exe(name: &str) -> Command {
-    ta_core::exe::command(&bin_dir(), name)
+    ta_core::exe::command(name)
 }
 
-/// [`self_exe`] as shell words, for a command line tmux runs later. Without
-/// a sibling script it is this binary, in the UNIT form unless its own name
-/// already runs NAME's unit.
+/// [`self_exe`] as shell words, for a command line tmux runs later: this
+/// binary in NAME's UNIT form, or its stub.
 pub fn self_argv(name: &str) -> Vec<OsString> {
-    let sibling = bin_dir().join(name);
-    if sibling.is_file() {
-        return vec![std::path::absolute(&sibling).unwrap_or(sibling).into()];
-    }
-    let exe = ta_core::exe::current();
-    let mut argv = vec![exe.clone().into_os_string()];
     let Some(target) = called(OsStr::new(name)) else {
-        return argv;
+        return ta_core::exe::words(name, &[]);
     };
-    let own = called(exe.as_os_str()).map(|c| c.unit.name);
-    if own != Some(target.unit.name) {
-        argv.push(target.unit.name.into());
-        argv.extend(target.prefix.iter().map(OsString::from));
+    let mut unit = vec![target.unit.name];
+    unit.extend(target.prefix);
+    ta_core::exe::words(name, &unit)
+}
+
+/// [`self_argv`] as one shell-quoted line.
+pub fn self_line(name: &str) -> String {
+    let words = self_argv(name);
+    let quoted: Vec<Vec<u8>> = words
+        .iter()
+        .map(|w| ta_core::launch::shell_quote(w.as_encoded_bytes()))
+        .collect();
+    String::from_utf8_lossy(&quoted.join(&b' ')).into_owned()
+}
+
+/// The program name for messages: `basename "$0"` when this process was
+/// started as a command, else `default` (the UNIT form).
+pub fn program(default: &str) -> String {
+    let argv0 = env::args_os().next().unwrap_or_default();
+    let base = Path::new(&argv0).file_name().and_then(OsStr::to_str);
+    match base {
+        Some(name) if name.starts_with("tmux-") => name.into(),
+        _ => default.into(),
     }
-    argv
+}
+
+/// The directory of the command this process was started as: `argv[0]`'s
+/// directory, else the first absolute PATH entry holding that name, else
+/// this binary's. A launched agent gets it first on PATH, as bash put
+/// `$here` there.
+pub fn started_dir() -> PathBuf {
+    let argv0 = env::args_os().next().unwrap_or_default();
+    let path = env::var_os("PATH").unwrap_or_default();
+    started_in(&argv0, &path).unwrap_or_else(|| {
+        let exe = ta_core::exe::current();
+        exe.parent().map_or_else(PathBuf::new, Path::to_owned)
+    })
+}
+
+fn started_in(argv0: &OsStr, path: &OsStr) -> Option<PathBuf> {
+    let argv0 = Path::new(argv0);
+    if argv0.components().count() > 1 {
+        return std::path::absolute(argv0.parent()?).ok();
+    }
+    env::split_paths(path)
+        .filter(|d| d.is_absolute())
+        .find(|d| d.join(argv0).is_file())
 }
 
 #[cfg(test)]
@@ -79,6 +111,24 @@ mod tests {
 
     fn run(argv0: &str) -> Option<(&'static str, Vec<&'static str>)> {
         called(OsStr::new(argv0)).map(|c| (c.unit.name, c.prefix.to_vec()))
+    }
+
+    #[test]
+    fn started_in_reads_argv0_then_path() {
+        use std::{fs, process};
+        let dir = env::temp_dir().join(format!("ta-started-{}", process::id()));
+        let (one, two) = (dir.join("one"), dir.join("two"));
+        fs::create_dir_all(&one).unwrap();
+        fs::create_dir_all(&two).unwrap();
+        fs::write(two.join("tmux-ask"), "").unwrap();
+        let path = env::join_paths(["rel".into(), one.clone(), two.clone()]).unwrap();
+        let found = started_in("tmux-ask".as_ref(), &path);
+        let missing = started_in("tmux-peek".as_ref(), &path);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, Some(two));
+        assert_eq!(missing, None);
+        let given = started_in("/opt/b/tmux-ask".as_ref(), "".as_ref());
+        assert_eq!(given, Some(PathBuf::from("/opt/b")));
     }
 
     #[test]

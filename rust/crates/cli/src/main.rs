@@ -1,6 +1,5 @@
 mod adapters;
 pub mod cmd;
-mod fallback;
 mod self_exe;
 mod trace;
 mod turn_state;
@@ -9,9 +8,10 @@ mod units;
 use std::{env, ffi::OsString, process::ExitCode};
 use units::UNITS;
 
+/// The suite markers of the checkout this binary was built from.
 fn markers() -> Vec<String> {
-    let mut names: Vec<_> = fallback::bin_dir()
-        .join("../rust/ported")
+    let ported = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ported");
+    let mut names: Vec<_> = std::path::Path::new(ported)
         .read_dir()
         .into_iter()
         .flatten()

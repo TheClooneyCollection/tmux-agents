@@ -1,5 +1,5 @@
 use super::core::registry::Live;
-use crate::{fallback::bin_dir, units::Outcome};
+use crate::units::Outcome;
 use std::{
     env,
     ffi::OsString,
@@ -96,7 +96,7 @@ fn project(server: &Server<Live>, method: &str, args: &Map, me: Option<&Map>) ->
         return Err(E::invalid("project directory required"));
     }
     if method == "board" {
-        let mut cmd = ta_core::exe::command(&server.bin, "tmux-agents-board");
+        let mut cmd = ta_core::exe::command_in(server.stubs.as_deref(), "tmux-agents-board");
         cmd.current_dir(cwd).arg("--json");
         if get(args, "all") == Some(&V::Bool(true)) {
             cmd.arg("--all");
@@ -104,7 +104,7 @@ fn project(server: &Server<Live>, method: &str, args: &Map, me: Option<&Map>) ->
         return json::parse(&output(&mut cmd)?).ok_or_else(|| E::refused("invalid board JSON"));
     }
     let action = method.strip_prefix("mission_").unwrap_or("show");
-    let mut cmd = ta_core::exe::command(&server.bin, "tmux-agents-mission");
+    let mut cmd = ta_core::exe::command_in(server.stubs.as_deref(), "tmux-agents-mission");
     cmd.current_dir(cwd).args([
         action,
         "--from",
@@ -118,11 +118,6 @@ fn project(server: &Server<Live>, method: &str, args: &Map, me: Option<&Map>) ->
         let mut socket = server.root.join("no-socket").into_os_string();
         socket.push(",0,0");
         cmd.env("TMUX", socket);
-    } else if action == "send" {
-        let mut path = server.bin.clone().into_os_string();
-        path.push(":");
-        path.push(env::var_os("PATH").unwrap_or_else(|| "/bin:/usr/bin".into()));
-        cmd.env("PATH", path);
     }
     Ok(summary(action, args, output(&mut cmd)?))
 }
@@ -170,13 +165,7 @@ fn finish(prefix: &str, result: Result<()>) -> ExitCode {
 }
 
 pub fn run(args: &[OsString]) -> Outcome {
-    let server = |sender: &str| {
-        Server::new(
-            Live(Some(Tmux::from_env_or_plain())),
-            bin_dir(),
-            sender.into(),
-        )
-    };
+    let server = |sender: &str| Server::new(Live(Some(Tmux::from_env_or_plain())), sender.into());
     let args: Vec<_> = args.iter().map(|a| a.to_string_lossy()).collect();
     Some(match args.as_slice() {
         [] => match server("").serve(&catalog(), |srv, name, args| srv.call(name, args, project)) {
@@ -231,7 +220,7 @@ mod tests {
 
     #[test]
     fn protocol_and_input_errors() {
-        let mut server = Server::new(Live(None), bin_dir(), String::new());
+        let mut server = Server::new(Live(None), String::new());
         assert!(respond(&mut server, r#"{"jsonrpc":"2.0","method":"ping"}"#).is_none());
         for (input, code) in [
             ("{", "-32700"),
@@ -252,7 +241,7 @@ mod tests {
 
     #[test]
     fn negotiate_output_schema() {
-        let mut server = Server::new(Live(None), bin_dir(), String::new());
+        let mut server = Server::new(Live(None), String::new());
         let list = r#"{"jsonrpc":"2.0","method":"tools/list","id":"a"}"#;
         assert!(respond(&mut server, list).unwrap().contains("outputSchema"));
         respond(
@@ -264,7 +253,7 @@ mod tests {
 
     #[test]
     fn binding_survives_name_reuse() {
-        let mut server = Server::new(Live(None), bin_dir(), String::new());
+        let mut server = Server::new(Live(None), String::new());
         server.pane = Some("%1".into());
         server.name = Some("main".into());
         let mut me = Map::from([
@@ -282,7 +271,7 @@ mod tests {
 
     #[test]
     fn inbox_structured_content_wraps_the_array() {
-        let mut server = Server::new(Live(None), bin_dir(), String::new());
+        let mut server = Server::new(Live(None), String::new());
         let msg = br#"{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"inbox"}}"#;
         let reply = server
             .response(msg, &base_tools(), |_, _, _| {
