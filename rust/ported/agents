@@ -2,3 +2,5 @@ list-budget.sh
 preview-header.sh
 fzf-fields.sh
 fzf-required.sh
+settings.sh
+done-report-ui.sh

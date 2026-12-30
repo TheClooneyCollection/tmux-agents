@@ -339,6 +339,34 @@ mod tests {
         parse(&os(words), known, no_file)
     }
 
+    #[test]
+    fn resume_words_in_task_text_do_not_resume() {
+        let a = run(&["codex", "fix", "the", "--resume", "flag"]).unwrap();
+        assert!(!a.resuming());
+        assert_eq!(a.task, "fix the --resume flag");
+        let a = run(&["codex", "drop", "--resume-id", "use"]).unwrap();
+        assert!(!a.resuming());
+        assert_eq!(a.task, "drop --resume-id use");
+    }
+
+    #[test]
+    fn resume_as_an_option_value_does_not_resume() {
+        let a = run(&["--name", "--resume", "task"]).unwrap();
+        assert!(!a.resuming());
+        assert_eq!(a.name, "--resume");
+        let a = run(&["--mission", "--resume-id", "task"]).unwrap();
+        assert!(!a.resuming());
+        assert_eq!(a.mission, "--resume-id");
+    }
+
+    #[test]
+    fn resume_options_resume() {
+        assert!(run(&["--resume", "worker"]).unwrap().resuming());
+        assert!(run(&["--resume-id", "a1b2"]).unwrap().resuming());
+        let a = run(&["codex", "task", "--", "--resume", "x"]).unwrap();
+        assert!(!a.resuming());
+    }
+
     fn rejected(words: &[&str]) -> String {
         match run(words) {
             Err(Exit::Die(text)) => text,

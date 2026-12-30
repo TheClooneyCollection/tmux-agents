@@ -3,3 +3,9 @@ spawn-split.sh
 spawn-names.sh
 members.sh
 sub-auto.sh
+spawn-role.sh
+spawn-agent-args.sh
+spawn-profile.sh
+spawn-name-settings.sh
+spawn-message-file.sh
+other-agents.sh

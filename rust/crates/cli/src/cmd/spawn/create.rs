@@ -14,14 +14,13 @@ mod task;
 
 use super::parse::{check_sub_exit, parse, separator_warning, Args, Exit, Stdin, USAGE};
 use crate::cmd::ask_parse::{read_message_file, read_message_stdin, stdin_has_data};
-use crate::units::Outcome;
 use std::borrow::Cow;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::process::Command;
 use ta_core::codex_homes::home_for;
 use ta_core::launch::{agent_executable, full_agent_kind};
 use ta_core::names::name_kind_for;
@@ -77,22 +76,12 @@ pub(super) fn status(cmd: &mut Command) -> Result<(), Fail> {
 }
 
 /// Invocations this port leaves to bash.
-fn declines(args: &[OsString]) -> bool {
+pub(super) fn declines(args: &[OsString]) -> bool {
     if args.first().is_some_and(|a| a == "--run") {
         return true;
     }
     let options = args.iter().take_while(|a| *a != "--");
     options.into_iter().any(|a| a == "--list-closed")
-}
-
-pub fn run(args: &[OsString]) -> Outcome {
-    if declines(args) {
-        return None;
-    }
-    let tmux = Tmux::from_env().ok()?;
-    let code = spawn(&tmux, args).err().unwrap_or(0);
-    let _ = io::stdout().flush();
-    Some(ExitCode::from(code))
 }
 
 /// Parsing, or the exit it ends in.
@@ -147,13 +136,13 @@ fn read_stdin(a: &mut Args) -> Result<(), Fail> {
 
 const INIT: &str = "require_tmux\nensure_agent_ids\nmigrate_turn_state";
 
-fn spawn(tmux: &Tmux, args: &[OsString]) -> Result<(), Fail> {
-    let mut sh = shell::Shell::new();
-    let pre = sh.prelude()?;
-    let mut a = match parsed(args, &sh.homes) {
-        Err(0) => return Ok(()),
-        other => other?,
-    };
+/// A new agent from parsed arguments, after the script's top-level prelude.
+pub(super) fn spawn(
+    tmux: &Tmux,
+    sh: &shell::Shell,
+    pre: &shell::Prelude,
+    mut a: Args,
+) -> Result<(), Fail> {
     read_stdin(&mut a)?;
     if let Some(warning) = separator_warning(&a) {
         eprintln!("{warning}");
@@ -162,20 +151,20 @@ fn spawn(tmux: &Tmux, args: &[OsString]) -> Result<(), Fail> {
     sh.call(INIT, &[])?;
     let c = caller::resolve(tmux, sh.bin(), &mut a, &pre.max_depth)?;
     let p = caller::panes(tmux, &lossy(&a.from));
-    let ch = profile::choose(&p, &sh, &c, &mut a)?;
-    let mut plan = pane::plan(tmux, &sh, &mut a, &c, &ch, &pre.name_format)?;
-    pane::record(&sh, &a, &c, &ch, &plan)?;
+    let ch = profile::choose(&p, sh, &c, &mut a)?;
+    let mut plan = pane::plan(tmux, sh, &mut a, &c, &ch, &pre.name_format)?;
+    pane::record(sh, &a, &c, &ch, &plan)?;
     let sub_exit = lossy(&pre.sub_exit).into_owned();
-    let (pane_id, gate) = pane::open(tmux, &sh, &a, &c, &ch, &plan, &sub_exit)?;
+    let (pane_id, gate) = pane::open(tmux, sh, &a, &c, &ch, &plan, &sub_exit)?;
     plan.pane = pane_id.clone();
     // The exit trap: a failed initialization must not leave a pane waiting.
-    let adopted = pane::adopt(tmux, &sh, &a, &c, &ch, &plan, sub_exit == "shell")
+    let adopted = pane::adopt(tmux, sh, &a, &c, &ch, &plan, sub_exit == "shell")
         .and_then(|()| ta_tmux::spawn::release(tmux, &gate));
     if let Err(code) = adopted {
         ta_tmux::spawn::kill(tmux, &pane_id);
         return Err(code);
     }
-    finish::helper_limit(tmux, &sh, &a, &c, &plan);
+    finish::helper_limit(tmux, sh, &a, &c, &plan);
     let full = full_agent_kind(&ch.agent, &ch.homes);
-    finish::report(&sh, &a, &c, &ch, &plan, full)
+    finish::report(sh, &a, &c, &ch, &plan, full)
 }

@@ -230,5 +230,11 @@ check 'explicit agent starts with args' wait_ready "$explicit_pane"
 check 'explicit plain Codex overrides parent profile' test "$(cat "$SPAWN_ARGS_LOG/${explicit_pane#%}.home")" = ''
 check 'explicit args survive' suffix_is "$explicit_pane" --model explicit-model
 
+# An option word in the task text is task text, not a resume.
+spawn_agent codex --name resume-words fix the --resume flag </dev/null >"$tmp/resume-words"
+words_pane="$(pane_of codex-project-resume-words)"
+check 'task text naming --resume spawns a new agent' wait_ready "$words_pane"
+check 'task text naming --resume reports a new spawn' grep -Fq 'spawned codex' "$tmp/resume-words"
+
 [ "$fail" -eq 0 ] && echo "all $count passed" || echo 'some failed'
 exit "$fail"

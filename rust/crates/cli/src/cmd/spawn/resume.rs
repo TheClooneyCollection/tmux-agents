@@ -9,33 +9,11 @@ mod launch;
 mod pick;
 mod reopen;
 
-use super::create::shell::Shell;
-use super::create::{die, parsed, Fail};
-use super::parse::{check_sub_exit, separator_warning};
-use crate::units::Outcome;
+use super::create::shell::{Prelude, Shell};
+use super::create::{die, Fail};
+use super::parse::{check_sub_exit, separator_warning, Args};
 use std::ffi::OsString;
-use std::io::{self, Write};
-use std::process::ExitCode;
 use ta_tmux::cmd::Tmux;
-
-/// Invocations this port leaves to bash.
-fn declines(args: &[OsString]) -> bool {
-    if args.first().is_some_and(|a| a == "--run") {
-        return true;
-    }
-    let options = args.iter().take_while(|a| *a != "--");
-    options.into_iter().any(|a| a == "--list-closed")
-}
-
-pub fn run(args: &[OsString]) -> Outcome {
-    if declines(args) {
-        return None;
-    }
-    let tmux = Tmux::from_env().ok()?;
-    let code = resume(&tmux, args).err().unwrap_or(0);
-    let _ = io::stdout().flush();
-    Some(ExitCode::from(code))
-}
 
 /// `require_tmux`, the pane checks for this mode, then `migrate_turn_state`.
 const INIT: &str = "require_tmux\nensure_agent_ids\nmigrate_turn_state";
@@ -60,13 +38,9 @@ fn self_name() -> OsString {
     exe.file_name().map(OsString::from).unwrap_or_default()
 }
 
-fn resume(tmux: &Tmux, args: &[OsString]) -> Result<(), Fail> {
-    let mut sh = Shell::new();
-    let pre = sh.prelude()?;
-    let a = match parsed(args, &sh.homes) {
-        Err(0) => return Ok(()),
-        other => other?,
-    };
+/// A closed agent reopened from parsed arguments, after the script's
+/// top-level prelude.
+pub(super) fn resume(tmux: &Tmux, mut sh: Shell, pre: &Prelude, a: Args) -> Result<(), Fail> {
     if let Some(warning) = separator_warning(&a) {
         eprintln!("{warning}");
     }

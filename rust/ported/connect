@@ -1,2 +1,5 @@
 connect-list.sh
 names.sh
+agent-command.sh
+pane-pins.sh
+shell-targets.sh
