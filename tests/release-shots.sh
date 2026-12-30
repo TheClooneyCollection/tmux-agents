@@ -2,6 +2,7 @@
 # Release captures discard ANSI-only blank rows and size the PNG to content.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. tests/helpers/environment.sh
 python3 - <<'PY'
 import importlib.util
 import os

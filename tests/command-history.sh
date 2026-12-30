@@ -3,6 +3,7 @@
 # No tmux server, real user history, shell startup files or agents are used.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 python3 - "$here/bin/tmux-shell-history" <<'PY'
 import os
 import shutil

@@ -2,6 +2,7 @@
 # Outside-tmux start creates/reuses project sessions; terminal attachment is stubbed.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 sock="tmux-agents-start-outside-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-start-outside.XXXXXX")"
 mkdir -p "$tmp/bin" "$tmp/project's space.v1:api"

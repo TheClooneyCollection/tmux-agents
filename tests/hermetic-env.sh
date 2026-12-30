@@ -8,6 +8,15 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/runner/ci" "$tmp/runner/tests/helpers"
 cp "$here/ci/suites.sh" "$tmp/runner/ci/"
 cp "$here/tests/helpers/environment.sh" "$here/tests/helpers/run.sh" "$tmp/runner/tests/helpers/"
+mkdir -p "$tmp/runner/bin" "$tmp/installed"
+for cmd in tmux-ask tmux-agent-report tmux-agents; do
+  cp "$here/bin/$cmd" "$tmp/runner/bin/"
+  printf '#!/bin/sh\nexit 99\n' > "$tmp/installed/$cmd"
+  chmod +x "$tmp/installed/$cmd"
+done
+export HERMETIC_ROOT HERMETIC_FOREIGN
+HERMETIC_ROOT="$(cd "$tmp/runner" && pwd)" HERMETIC_FOREIGN="$tmp/foreign"
+mkdir -p "$HERMETIC_FOREIGN"
 printf '0 probe.sh\n' > "$tmp/runner/ci/shards.txt"
 cat > "$tmp/runner/tests/probe.sh" <<'PROBE'
 set -euo pipefail
@@ -17,6 +26,19 @@ while IFS= read -r name; do
   if [ "${!name+x}" = x ]; then echo "FAIL: inherited $name" >&2; exit 1; fi
 done < "$HERMETIC_NAMES"
 [ "$HERMETIC_UNRELATED" = preserved ]
+[ "$TMUX_TMPDIR" != "$HERMETIC_FOREIGN" ] && [ -d "$TMUX_TMPDIR" ] || exit 1
+[ "$(command -v tmux)" = "$TMUX_TMPDIR/tmux" ]
+for cmd in tmux-ask tmux-agent-report tmux-agents; do
+  [ "$(command -v "$cmd")" = "$HERMETIC_ROOT/bin/$cmd" ]
+done
+reject_socket() {
+  local status=0
+  "$@" 2>"$TMUX_TMPDIR/error" || status=$?
+  [ "$status" = 125 ] && grep -q 'ABORT: non-private' "$TMUX_TMPDIR/error"
+}
+reject_socket env TMUX="$HERMETIC_FOREIGN/missing,1,0" tmux has-session
+reject_socket tmux -S "$HERMETIC_FOREIGN/missing" has-session
+reject_socket env TMUX_TMPDIR="$HERMETIC_FOREIGN" tmux -L missing has-session
 [ "$SHARD" = 0/4 ]
 [ "$TMUX_CI_LOGS_DIR" = "$HERMETIC_LOGS" ]
 [ "$TMUX_LIST_BUDGET_MS" = 1234 ]
@@ -46,7 +68,7 @@ for role in ('MAIN', 'INTERFACE', 'SECONDARY', 'WORKER', 'DESIGNER', 'REVIEWER',
             names.add(prefix + role + suffix)
 print('\n'.join(sorted(names)))
 PYTEST
-poison=()
+poison=("TMUX_TMPDIR=$HERMETIC_FOREIGN" "PATH=$tmp/installed:$PATH")
 while IFS= read -r name; do poison+=("$name=inherited"); done < "$tmp/names"
 poison+=(TMUX_AGENTS_DEPTH=2 TMUX_AGENTS_KIND=codex TMUX_AGENTS_PINNED=1
   TMUX_PANE=%999999 'TMUX=/nonexistent/hermetic-test,1,0'

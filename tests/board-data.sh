@@ -243,7 +243,7 @@ for tag,expected in [('M1',2),('M2',0)]:
  assert interface_usage()==expected,(tag,interface_usage())
  assert f'interface ({expected}/5 agents)' in board()
 # A real tmux query against a nonexistent socket must silently use the default.
-os.environ['TEST_MISSING_SOCKET']=str(tmp/'nonexistent-socket')
+os.environ['TEST_MISSING_SOCKET']=str(Path(os.environ['TMUX_TMPDIR'])/'tmux-missing'/'nonexistent-socket')
 for args,expected in [([*unit('mission'),'--limit'],'5'),
                       ([*unit('mission'),'usage',str(record.with_suffix('.log'))],'2 5'),
                       ([cli,'mission','show','M1','--from','claude-project-main'],'helpers 2/5'),

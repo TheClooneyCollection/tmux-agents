@@ -2,6 +2,7 @@
 # start chain profile picker: stub fzf only; no tmux server, no real agents.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-start-pick.XXXXXX")"
 trap 'if [ -f "$tmp/pty.timeout" ]; then cat "$tmp/pty.timeout" >&2; fi; rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/config" "$tmp/state"

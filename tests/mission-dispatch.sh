@@ -2,6 +2,7 @@
 # Mission dispatch with open stdin, and malformed commands outside tmux.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tests/helpers/environment.sh"
 python3 - "$here" <<'PYTEST'
 import os
 from pathlib import Path

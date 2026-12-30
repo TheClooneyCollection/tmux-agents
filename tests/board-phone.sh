@@ -2,6 +2,7 @@
 # Exercise the real page at phone width with synthetic board snapshots.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. tests/helpers/environment.sh
 python3 - <<'PY'
 import html, os, select, shutil, subprocess, sys, tempfile
 from pathlib import Path
