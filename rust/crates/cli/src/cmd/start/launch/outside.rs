@@ -36,20 +36,44 @@ pub fn caller_env(cx: &Ctx, snapshot: &[(String, Option<OsString>)]) -> Vec<OsSt
 }
 
 /// Line 243: reparse the original invocation in its pane.
-pub fn launch(cx: &Ctx, args: &[OsString], snapshot: &[(String, Option<OsString>)]) -> Res<()> {
+pub fn launch(
+    cx: &Ctx,
+    args: &[OsString],
+    snapshot: &[(String, Option<OsString>)],
+    inner: super::inner::Inner,
+) -> Res<()> {
+    window::open(cx, plan(cx, args, snapshot, inner))
+}
+
+fn plan<'a>(
+    cx: &Ctx,
+    args: &[OsString],
+    snapshot: &'a [(String, Option<OsString>)],
+    inner: super::inner::Inner,
+) -> Window<'a> {
     let mut argv: Vec<OsString> = vec!["env".into()];
     argv.push(assign("TMUX_START_CODEX_HOMES", &cx.codex_homes));
     argv.push(cx.here.join(PROGRAM).into_os_string());
     argv.extend(args.iter().cloned());
-    window::open(
-        cx,
-        Window {
-            argv,
-            name: OsString::new(),
-            place: Place::Outside,
-            attempt: OsString::new(),
-            status: OsString::new(),
-            snapshot,
-        },
-    )
+    Window {
+        argv,
+        name: OsString::new(),
+        place: Place::Outside,
+        attempt: inner.attempt_id,
+        status: inner.status,
+        snapshot,
+    }
+}
+
+#[test]
+fn outside_window_retains_cleanup_identity() {
+    let cx = Ctx::new(OsString::new(), false);
+    let inner = super::inner::Inner {
+        attempt_id: "a123456789abc".into(),
+        status: "/tmp/status".into(),
+        ..Default::default()
+    };
+    let w = plan(&cx, &[], &[], inner);
+    assert_eq!(w.attempt, "a123456789abc");
+    assert_eq!(w.status, "/tmp/status");
 }

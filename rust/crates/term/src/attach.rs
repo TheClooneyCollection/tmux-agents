@@ -61,40 +61,24 @@ fn fd_file(fd: RawFd) -> ManuallyDrop<File> {
     ManuallyDrop::new(unsafe { File::from_raw_fd(fd) })
 }
 
-fn decline() -> Error {
-    Error::Registry(reg::Error::Decline)
-}
-
-/// Lock and registry I/O errors: Python's text names the file, so only the
-/// lock timeout (whose text matches) is reported here; the rest decline.
-fn lookup_error(error: io::Error) -> Error {
-    match error.kind() {
-        io::ErrorKind::TimedOut => Error::Io(error),
-        _ => decline(),
-    }
-}
-
 /// `address(name)`: the socket path of the one live wrapper named `name`.
 fn address(name: &str) -> Result<PathBuf> {
     let registry = Paths::from_env().state_root().join("registry");
-    let guard = lock::locked(&registry.join(".lock"), true).map_err(lookup_error)?;
+    let guard = lock::locked(&registry.join(".lock"), true)?;
     let live = reg::registrations(&registry, &Records::new(), &Probe::system());
     drop(guard);
-    let live = live.map_err(|e| match e {
-        reg::Error::Io(e) => lookup_error(e),
-        e => Error::Registry(e),
-    })?;
+    let live = live?;
     let mut paths = Vec::new();
     for r in live {
         match get(&r, "name") {
-            None => return Err(decline()),
+            None => return Err(Error::Value("invalid wrapper record".into())),
             Some(Value::String(n)) if n == name => {}
             Some(_) => continue,
         }
         match get(&r, "address") {
             Some(Value::String(a)) if a.starts_with("unix:") => paths.push(PathBuf::from(&a[5..])),
             Some(Value::String(_)) => {}
-            _ => return Err(decline()),
+            _ => return Err(Error::Value("invalid wrapper record".into())),
         }
     }
     let one = <[PathBuf; 1]>::try_from(paths).map(|[path]| path);
@@ -317,15 +301,9 @@ fn closed(error: &io::Error) -> bool {
     )
 }
 
-/// `main()` after argument parsing. `Error::Registry` means nothing has
-/// run yet and Python should take the invocation.
 pub fn attach(name: &str, control: bool) -> Result<()> {
     let path = address(name)?;
-    let conn = match UnixStream::connect(&path) {
-        // Python words these (path too long, NUL byte) differently.
-        Err(e) if e.raw_os_error().is_none() => return Err(decline()),
-        result => result?,
-    };
+    let conn = UnixStream::connect(&path)?;
     if !same_user(&conn)? {
         return Err(Error::Value("wrong socket owner".into()));
     }
@@ -394,10 +372,10 @@ mod tests {
         assert!(closed(&io::Error::from_raw_os_error(libc::ECONNRESET)));
         assert!(!closed(&io::Error::from_raw_os_error(libc::EAGAIN)));
         assert!(matches!(
-            lookup_error(io::Error::from_raw_os_error(libc::EACCES)),
-            Error::Registry(_)
+            Error::from(io::Error::from_raw_os_error(libc::EACCES)),
+            Error::Io(_)
         ));
         let timeout = io::Error::new(io::ErrorKind::TimedOut, "lock timeout");
-        assert!(matches!(lookup_error(timeout), Error::Io(_)));
+        assert!(matches!(Error::from(timeout), Error::Io(_)));
     }
 }

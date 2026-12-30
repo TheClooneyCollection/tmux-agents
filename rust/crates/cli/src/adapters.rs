@@ -3,9 +3,7 @@
 //! `registry sync`, `agent_save_work`, `record_closed` and `note_closed`,
 //! plus the real server behind `ta_store::identity`.
 //!
-//! The registry and work actions run their Rust unit in this process. When
-//! the core unit declines (data it cannot read as UTF-8), the registry
-//! helper runs the lib.sh function as bash would, so its fallback applies. [`work`] is the one `_agent_work`
+//! The registry and work actions run their Rust unit in this process. [`work`] is the one `_agent_work`
 //! route every caller shares (T97m). Each helper returns the exit status
 //! the bash function would, with the same stderr.
 
@@ -119,22 +117,6 @@ fn status(code: ExitCode) -> Status {
     }
 }
 
-/// `source lib.sh && FUNCTION ARGS...` with this process's stdio.
-fn lib(function: &str, args: &[&OsStr]) -> Status {
-    let mut bash = Command::new("/bin/bash");
-    bash.arg("-c")
-        .arg(format!(r#"source "$0/lib.sh" && {function} "$@""#));
-    let ran = bash.arg(crate::fallback::bin_dir()).args(args).status();
-    match ran {
-        Ok(s) if s.success() => Ok(()),
-        Ok(s) => Err(s.code().map_or(1, |c| c as u8)),
-        Err(e) => {
-            eprintln!("tmux-agents-rs: {e}");
-            Err(1)
-        }
-    }
-}
-
 /// `registry ACTION ARGS...` for the actions that print nothing. The Rust
 /// unit sets the Python umask, so the caller's mask is restored after it.
 fn registry(action: &str, args: &[&OsStr]) -> Status {
@@ -145,14 +127,7 @@ fn registry(action: &str, args: &[&OsStr]) -> Status {
     let done = crate::trace::call("core", || cmd::core::run(&argv));
     // SAFETY: as above.
     unsafe { libc::umask(mask) };
-    match done {
-        Some(code) => status(code),
-        None => {
-            let mut all: Vec<&OsStr> = vec![action.as_ref()];
-            all.extend_from_slice(args);
-            lib("registry", &all)
-        }
-    }
+    done.ok_or(1).and_then(status)
 }
 
 /// `registry sync`.
@@ -290,6 +265,10 @@ impl identity::Tmux for Plain {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn invalid_registry_write_fails() {
+        assert_eq!(super::registry("set", &[]), Err(1));
+    }
     use super::*;
 
     #[test]

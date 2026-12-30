@@ -1,8 +1,8 @@
 //! `tmux-agents attach [--input] NAME` (`bin/tmux-agents-attach` `main`).
 
 use crate::units::Outcome;
-use std::{env, ffi::OsString, process::ExitCode};
-use ta_term::{attach, pty::Error};
+use std::{ffi::OsString, process::ExitCode};
+use ta_term::attach;
 
 const HELP: &str = "usage: tmux-agents attach [-h] [--input] NAME
 
@@ -22,9 +22,6 @@ enum Args {
     Attach { input: bool, name: String },
 }
 
-/// argparse for the spellings this port handles: `-h`, `--help`, `--input`,
-/// `--` and one NAME. `None` (abbreviations, `--input=`, unknown options,
-/// missing or extra names) leaves the wording of the error to Python.
 fn parse(args: &[OsString]) -> Option<Args> {
     let (mut input, mut literal, mut names) = (false, false, Vec::new());
     for arg in args {
@@ -35,9 +32,9 @@ fn parse(args: &[OsString]) -> Option<Args> {
         }
         match arg {
             "--" => literal = true,
-            "--input" => input = true,
+            s if "--input".starts_with(s) => input = true,
             // argparse prints help as soon as it reaches the flag.
-            "-h" | "--help" => return Some(Args::Help),
+            s if s == "-h" || "--help".starts_with(s) => return Some(Args::Help),
             _ => return None,
         }
     }
@@ -50,26 +47,20 @@ fn parse(args: &[OsString]) -> Option<Args> {
     }
 }
 
-/// argparse colours help for a terminal or on request and wraps it to
-/// `COLUMNS`; only plain 80 column help is printed here.
-fn plain_help() -> bool {
-    let set = |name| env::var_os(name).is_some();
-    !(ta_term::pty::isatty(1) || set("COLUMNS") || set("FORCE_COLOR") || set("PYTHON_COLORS"))
-}
-
 pub fn run(args: &[OsString]) -> Outcome {
-    let (input, name) = match parse(args)? {
-        Args::Help if plain_help() => {
+    let (input, name) = match parse(args) {
+        None => {
+            eprint!("{HELP}");
+            return Some(ExitCode::from(2));
+        }
+        Some(Args::Help) => {
             print!("{HELP}");
             return Some(ExitCode::SUCCESS);
         }
-        Args::Help => return None,
-        Args::Attach { input, name } => (input, name),
+        Some(Args::Attach { input, name }) => (input, name),
     };
     match attach::attach(&name, input) {
         Ok(()) => Some(ExitCode::SUCCESS),
-        // Only before anything ran: Python takes over.
-        Err(Error::Registry(_)) => None,
         Err(e) => {
             eprintln!("tmux-agents attach: {e}");
             Some(ExitCode::from(1))
@@ -91,21 +82,21 @@ mod tests {
     }
 
     #[test]
-    fn parses_like_argparse_or_declines() {
+    fn help_and_invalid_invocations_are_final() {
+        assert_eq!(run(&[]), Some(ExitCode::from(2)));
+        assert_eq!(run(&["--help".into()]), Some(ExitCode::SUCCESS));
+    }
+    #[test]
+    fn parses_flags_and_names() {
         assert_eq!(parsed(&["desk"]), attach(false, "desk"));
+        assert_eq!(parsed(&["--in", "a"]), attach(true, "a"));
         assert_eq!(parsed(&["--input", "desk"]), attach(true, "desk"));
         assert_eq!(parsed(&["desk", "--input"]), attach(true, "desk"));
         assert_eq!(parsed(&["--", "-h"]), attach(false, "-h"));
         assert_eq!(parsed(&["-"]), attach(false, "-"));
         assert_eq!(parsed(&["a", "b", "-h"]), Some(Args::Help));
         assert_eq!(parsed(&["--help"]), Some(Args::Help));
-        for args in [
-            &[][..],
-            &["a", "b"],
-            &["--in", "a"],
-            &["--input=1", "a"],
-            &["-x"],
-        ] {
+        for args in [&[][..], &["a", "b"], &["--input=1", "a"], &["-x"]] {
             assert_eq!(parsed(args), None, "{args:?}");
         }
     }

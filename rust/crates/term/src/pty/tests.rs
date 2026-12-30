@@ -18,6 +18,17 @@ use std::{
 };
 use ta_store::registry::{self as reg, Records};
 
+#[test]
+fn invalid_paths_and_registry_data_have_final_errors() {
+    use std::os::unix::ffi::OsStringExt;
+    let result = run(&[OsString::from_vec(vec![255])], None, |_, _| ());
+    assert_eq!(result.unwrap_err().to_string(), "expected a UTF-8 path");
+    assert_eq!(
+        Error::from(reg::Error::Decline).to_string(),
+        "invalid registry data"
+    );
+}
+
 const ARGV: &str = "TA_PTY_ARGV";
 const STUB: &str = "TA_PTY_STUB";
 

@@ -3,8 +3,7 @@
 //! `registry get`, `ensure_agent_ids` and `ensure_agent_id`,
 //! `pane_name_kind`, `agent_name_by_id`, `pane_agent_command` and
 //! `agents_core wrapper-peers`. Without `TMUX` they run on the default
-//! server, as bash's plain `tmux` does. When the Rust core unit declines
-//! (data it cannot read as UTF-8), the caller keeps its lib.sh call.
+//! server, as bash's plain `tmux` does. Unsupported inputs return no value.
 
 use super::{sessions_dir, Real};
 use std::ffi::{OsStr, OsString};
@@ -35,10 +34,10 @@ pub(crate) fn core(args: &[&str]) -> Option<Result<String, ()>> {
     let argv: Vec<OsString> = args.iter().map(OsString::from).collect();
     // SAFETY: umask has no preconditions; the old mask is put back below.
     let mask = unsafe { libc::umask(0o077) };
-    let (code, out) =
-        capture(|| crate::trace::call("core", || crate::cmd::core::run(&argv))).ok()?;
+    let captured = capture(|| crate::trace::call("core", || crate::cmd::core::run(&argv)));
     // SAFETY: as above.
     unsafe { libc::umask(mask) };
+    let (code, out) = captured.ok()?;
     let code = code?;
     let text = lossy(&out).trim_end_matches('\n').to_owned();
     Some(if code == ExitCode::SUCCESS {

@@ -4,28 +4,43 @@
 use super::core::registry::Live;
 use crate::units::Outcome;
 use std::{env, ffi::OsString, process::ExitCode};
-use ta_store::registry::Error as RegError;
 use ta_term::{
     inject::{Inject, Timing},
-    pty::{self, Error},
+    pty,
 };
 use ta_tmux::cmd::Tmux;
 
 const USAGE: &str = "usage: tmux-agents run AGENT [ARGS...]\n\
 Experimental: tested with stub agents; behaviour may change.";
 
-/// `float(os.getenv(name) or default)`. `None` for spellings Rust parses
-/// differently from Python and values a deadline cannot hold: Python runs.
-fn seconds(name: &str, default: f64) -> Option<f64> {
+fn seconds(name: &str, default: f64) -> Result<f64, String> {
     let Some(raw) = env::var_os(name).filter(|v| !v.is_empty()) else {
-        return Some(default);
+        return Ok(default);
     };
-    let raw = raw.to_str()?;
-    let lower = raw.to_ascii_lowercase();
-    if lower.contains("inf") || lower.contains("nan") {
-        return None;
+    parse_seconds(&raw).ok_or_else(|| format!("invalid {name}"))
+}
+
+fn parse_seconds(raw: &std::ffi::OsStr) -> Option<f64> {
+    raw.to_str()?
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.abs() < 1e9)
+}
+
+fn timing() -> Result<Timing, String> {
+    Ok(Timing {
+        idle: seconds("TMUX_ASK_IDLE_SECS", 8.)?,
+        delay: seconds("TMUX_ASK_ENTER_DELAY", 0.5)?,
+    })
+}
+
+#[test]
+fn delays_fit_a_deadline() {
+    for raw in ["inf", "nan", "1e9", "bad"] {
+        assert_eq!(parse_seconds(raw.as_ref()), None);
     }
-    raw.parse::<f64>().ok().filter(|v| v.abs() < 1e9)
+    assert_eq!(parse_seconds(" .25 ".as_ref()), Some(0.25));
 }
 
 pub fn run(args: &[OsString]) -> Outcome {
@@ -34,9 +49,12 @@ pub fn run(args: &[OsString]) -> Outcome {
         println!("{USAGE}");
         return Some(ExitCode::from(if first.is_none() { 2 } else { 0 }));
     }
-    let timing = Timing {
-        idle: seconds("TMUX_ASK_IDLE_SECS", 8.)?,
-        delay: seconds("TMUX_ASK_ENTER_DELAY", 0.5)?,
+    let timing = match timing() {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("tmux-agents run: {e}");
+            return Some(ExitCode::from(2));
+        }
     };
     let mut live = Live(Some(Tmux::from_env_or_plain()));
     let result = pty::run(args, Some(&mut live), |root, registration| {
@@ -44,8 +62,6 @@ pub fn run(args: &[OsString]) -> Outcome {
     });
     match result {
         Ok(code) => Some(ExitCode::from(code as u8)),
-        // Only registration declines, before anything ran: Python takes over.
-        Err(Error::Registry(RegError::Decline)) => None,
         Err(e) => {
             eprintln!("tmux-agents run: {e}");
             Some(ExitCode::from(1))

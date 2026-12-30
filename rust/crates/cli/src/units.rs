@@ -1,76 +1,67 @@
 use crate::cmd;
 use std::{ffi::OsString, process::ExitCode};
-use Legacy::*;
-
-/// None declines this invocation. Both success and failure are final when handled.
+/// A missing outcome is an invalid invocation at the dispatch boundary.
 pub type Outcome = Option<ExitCode>;
-pub enum Legacy {
-    Script(&'static str),
-    Python(&'static str),
-    Awk,
-    Work,
-    Internal,
-}
 pub struct Unit {
     pub name: &'static str,
     pub run: fn(&[OsString]) -> Outcome,
-    pub legacy: Legacy,
+    pub public: bool,
 }
 
 macro_rules! units {
-    ($($name:literal => $module:ident, $legacy:expr;)*) => {
+    ($($name:literal => $module:ident, $public:expr;)*) => {
         pub const UNITS: &[Unit] = &[$(Unit {
             name: $name,
             run: cmd::$module::run,
-            legacy: $legacy,
+            public: $public,
         }),*];
     };
 }
 
 units! {
-    "core" => core, Python("tmux_agents_core.py");
-    "mission" => mission, Python("tmux_agents_mission.py");
-    "config" => config, Python("tmux_agents_config.py");
-    "board" => board, Python("tmux_agents_board.py");
-    "list" => list, Python("tmux_agents_list.py");
-    "render" => render, Awk;
-    "ask-parse" => ask_parse, Python("tmux_agents_ask.py");
-    "work" => work, Work;
-    "mcp" => mcp, Python("tmux-agents-mcp");
-    "run" => run, Python("tmux-agents-run");
-    "attach" => attach, Python("tmux-agents-attach");
-    "board-serve" => board_serve, Python("tmux-agents-board-serve.py");
-    "read" => read, Script("tmux-read");
-    "peek" => peek, Script("tmux-peek");
-    "peers" => peers, Script("tmux-peers");
-    "rename" => rename, Script("tmux-rename");
-    "disconnect" => disconnect, Script("tmux-disconnect");
-    "role" => role, Script("tmux-agents-role");
-    "connect" => connect, Script("tmux-connect");
-    "dismiss" => dismiss, Script("tmux-dismiss");
-    "open" => open, Script("tmux-agents-open");
-    "notes" => notes, Script("tmux-notes");
-    "notes-digest" => notes_digest, Script("tmux-agents-notes-digest.sh");
-    "report" => report, Script("tmux-agent-report");
-    "ask" => ask, Script("tmux-ask");
-    "spawn" => spawn, Script("tmux-spawn");
-    "start" => start, Script("tmux-agents-start");
-    "startup" => startup, Script("tmux-agents-startup.sh");
-    "status" => status, Script("tmux-agents-status");
-    "ci" => ci, Script("tmux-agents-ci");
-    "shell" => shell, Script("tmux-shell");
-    "shell-run" => shell_run, Script("tmux-shell-run");
-    "shell-history" => shell_history, Script("tmux-shell-history");
-    "chain" => chain, Script("tmux-agents-chain");
-    "chain-config" => chain_config, Script("tmux-agents-chain-config");
-    "chain-profile" => chain_profile, Script("tmux-agents-chain-profile");
-    "main-sequence" => main_sequence, Script("tmux-agents-main-sequence");
-    "project-sync" => project_sync, Script("tmux-agents-project-sync");
-    "board-ui" => board_ui, Script("tmux-agents-board");
-    "agents" => agents, Script("tmux-agents");
-    "list-build" => list_build, Internal;
-    "term-replay" => term_replay, Internal;
-    "fixture" => fixture, Internal;
+    "core" => core, true;
+    "mission" => mission, true;
+    "config" => config, true;
+    "board" => board, true;
+    "list" => list, true;
+    "render" => render, true;
+    "ask-parse" => ask_parse, true;
+    "work" => work, true;
+    "mcp" => mcp, true;
+    "run" => run, true;
+    "attach" => attach, true;
+    "board-serve" => board_serve, true;
+    "read" => read, true;
+    "peek" => peek, true;
+    "peers" => peers, true;
+    "rename" => rename, true;
+    "disconnect" => disconnect, true;
+    "role" => role, true;
+    "connect" => connect, true;
+    "dismiss" => dismiss, true;
+    "open" => open, true;
+    "notes" => notes, true;
+    "notes-digest" => notes_digest, true;
+    "report" => report, true;
+    "ask" => ask, true;
+    "spawn" => spawn, true;
+    "start" => start, true;
+    "startup" => startup, true;
+    "status" => status, true;
+    "ci" => ci, true;
+    "shell" => shell, true;
+    "shell-run" => shell_run, true;
+    "shell-history" => shell_history, true;
+    "chain" => chain, true;
+    "chain-config" => chain_config, true;
+    "chain-profile" => chain_profile, true;
+    "main-sequence" => main_sequence, true;
+    "project-sync" => project_sync, true;
+    "board-ui" => board_ui, true;
+    "agents" => agents, true;
+    "list-build" => list_build, false;
+    "term-replay" => term_replay, false;
+    "fixture" => fixture, false;
 }
 
 /// One installed command name: the unit it runs and the arguments its
@@ -131,22 +122,21 @@ links! {
 mod tests {
     use super::*;
     #[test]
-    fn unported_units_decline() {
-        // Read the source tree's markers: the test binary has no rust/ported
-        // next to it, and running a ported unit with no arguments acts.
+    fn public_units_have_markers() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ported");
-        let markers: Vec<String> = std::fs::read_dir(dir)
+        let markers: Vec<_> = dir
+            .read_dir()
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
-        assert!(!markers.is_empty());
-        for unit in UNITS {
-            if !markers
-                .iter()
-                .any(|m| m.split('.').next() == Some(unit.name))
-            {
-                assert!((unit.run)(&[]).is_none(), "{}", unit.name);
-            }
+        for unit in UNITS.iter().filter(|u| u.public) {
+            assert!(
+                markers
+                    .iter()
+                    .any(|m| m.split('.').next() == Some(unit.name)),
+                "{}",
+                unit.name
+            );
         }
     }
 

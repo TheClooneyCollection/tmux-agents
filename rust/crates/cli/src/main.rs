@@ -7,7 +7,7 @@ mod turn_state;
 mod units;
 
 use std::{env, ffi::OsString, process::ExitCode};
-use units::{Legacy, UNITS};
+use units::UNITS;
 
 fn markers() -> Vec<String> {
     let mut names: Vec<_> = fallback::bin_dir()
@@ -49,7 +49,7 @@ fn main() -> ExitCode {
         Some("--version") => println!("{}", version()),
         Some("--units") => {
             for unit in UNITS {
-                if !matches!(unit.legacy, Legacy::Internal) {
+                if unit.public {
                     println!("{}", unit.name);
                 }
             }
@@ -77,7 +77,23 @@ fn main() -> ExitCode {
 }
 
 fn dispatch(unit: &units::Unit, args: &[OsString]) -> ExitCode {
-    let result = (unit.run)(args);
-    trace::record(unit.name, result.is_some());
-    result.unwrap_or_else(|| fallback::exec(unit, args, &fallback::bin_dir()))
+    trace::call(unit.name, || (unit.run)(args)).unwrap_or_else(|| {
+        let reason = if args.iter().any(|arg| arg.to_str().is_none()) {
+            "argument is not valid UTF-8"
+        } else {
+            "invalid arguments or unsupported input"
+        };
+        eprintln!("tmux-agents-rs: {}: {reason}", unit.name);
+        ExitCode::from(2)
+    })
+}
+
+#[test]
+fn invalid_text_arguments_are_final() {
+    use std::os::unix::ffi::OsStringExt;
+    let unit = UNITS.iter().find(|u| u.name == "connect").unwrap();
+    assert_eq!(
+        dispatch(unit, &[OsString::from_vec(vec![255])]),
+        ExitCode::from(2)
+    );
 }

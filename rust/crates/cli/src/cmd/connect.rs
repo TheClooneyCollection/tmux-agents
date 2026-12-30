@@ -104,11 +104,6 @@ struct Opt<'a> {
 }
 pub fn run(args: &[OsString]) -> Outcome {
     let args: Vec<_> = args.iter().map(|a| a.to_str()).collect::<Option<_>>()?;
-    // A picker callback missing its arguments hits bash's unbound-variable
-    // error, with the script's line number, so the shell entry point keeps it.
-    if matches!(args.first(), Some(&"--rows" | &"--toggle")) && args.len() < 3 {
-        return None;
-    }
     Some(ExitCode::from(dispatch(&args).err().unwrap_or(0)))
 }
 fn dispatch(args: &[&str]) -> Result<()> {
@@ -232,4 +227,15 @@ fn notice(p: &P, me: &str, peer: &str) {
         .args(["--from", me, "--notice", &dest, &msg])
         .stdout(Stdio::null())
         .status();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn incomplete_picker_callbacks_fail_before_tmux() {
+        for flag in ["--rows", "--toggle"] {
+            assert_eq!(run(&[flag.into(), "all".into()]), Some(ExitCode::FAILURE));
+        }
+    }
 }

@@ -46,9 +46,9 @@ struct Observer<'a> {
 }
 
 pub fn run(args: &[OsString]) -> Outcome {
-    // `set -u` reports a missing argument; leave that to bash.
     let [pane, identity, launcher, rest @ ..] = args else {
-        return None;
+        eprintln!("usage: tmux-agents-startup.sh PANE IDENTITY LAUNCHER [KIND]");
+        return Some(ExitCode::FAILURE);
     };
     // Without TMUX, bash's tmux uses the default server, as plain does.
     let tmux = Tmux::from_env_or_plain();
@@ -369,8 +369,8 @@ mod tests {
     }
 
     #[test]
-    fn missing_arguments_decline() {
+    fn missing_arguments_fail() {
         let args: Vec<OsString> = vec!["%1".into(), "a1".into()];
-        assert!(run(&args).is_none());
+        assert_eq!(run(&args), Some(ExitCode::FAILURE));
     }
 }

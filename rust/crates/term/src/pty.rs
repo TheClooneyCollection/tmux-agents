@@ -25,12 +25,11 @@ use ta_store::{
     registry::{self as reg, get, put, Map, Panes, Probe, Records, Snap},
 };
 
-/// Python's `ValueError` and `OSError` in `run`, plus registry declines.
+/// Python's `ValueError` and `OSError` in `run`, plus registry errors.
 #[derive(Debug)]
 pub enum Error {
     Value(String),
     Io(io::Error),
-    Registry(reg::Error),
 }
 impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
@@ -41,7 +40,8 @@ impl From<reg::Error> for Error {
     fn from(error: reg::Error) -> Self {
         match error {
             reg::Error::Io(e) => Self::Io(e),
-            e => Self::Registry(e),
+            reg::Error::Tmux(msg) => Self::Value(msg),
+            reg::Error::Decline => Self::Value("invalid registry data".into()),
         }
     }
 }
@@ -55,7 +55,6 @@ impl fmt::Display for Error {
         match self {
             Self::Value(message) => f.write_str(message),
             Self::Io(e) => f.write_str(&errno_text(e)),
-            Self::Registry(e) => write!(f, "{e:?}"),
         }
     }
 }
@@ -197,8 +196,12 @@ fn previous(registry: &Path, name: &str) -> Result<Option<String>> {
 fn record(id: &str, name: &str, peers: Vec<Value>, kind: &str, socket: &Path) -> Result<Map> {
     let text = |s: &str| Value::String(s.to_owned());
     let cwd = env::current_dir()?;
-    let cwd = cwd.to_str().ok_or(reg::Error::Decline)?;
-    let socket = socket.to_str().ok_or(reg::Error::Decline)?;
+    let cwd = cwd
+        .to_str()
+        .ok_or_else(|| Error::Value("expected a UTF-8 path".into()))?;
+    let socket = socket
+        .to_str()
+        .ok_or_else(|| Error::Value("expected a UTF-8 path".into()))?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let started = now.map_or(0, |d| d.as_secs()).to_string();
     let mut record = Map::new();
@@ -250,7 +253,7 @@ pub fn run<H: Hooks>(
     let argv0 = argv
         .first()
         .and_then(|a| a.to_str())
-        .ok_or(reg::Error::Decline)?;
+        .ok_or_else(|| Error::Value("expected a UTF-8 path".into()))?;
     let env_name = env::var_os("TMUX_AGENTS_NAME");
     // A name Python could not match against its pattern.
     let env_name = env_name.as_ref().map(|n| n.to_str().unwrap_or(" "));
@@ -267,11 +270,7 @@ pub fn run<H: Hooks>(
         let mut hooks = make(&root, &registration);
         Ok(session(child, &mut hooks)?)
     })();
-    // The child ran (or its exec failed), so a decline here is final.
-    unregister(&registry, &registration).map_err(|e| match e {
-        Error::Registry(reg::Error::Decline) => Error::Value("Decline".into()),
-        e => e,
-    })?;
+    unregister(&registry, &registration)?;
     body
 }
 

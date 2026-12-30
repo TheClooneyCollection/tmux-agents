@@ -147,17 +147,28 @@ fn hand_off(
     Ok((env, attempt, status))
 }
 
-pub fn launch(cx: &mut Ctx, args: &[OsString], snapshot: &[(String, Option<OsString>)]) -> Res<()> {
+pub fn launch(
+    cx: &mut Ctx,
+    args: &[OsString],
+    snapshot: &[(String, Option<OsString>)],
+    inherited: inner::Inner,
+) -> Res<()> {
     let mut chain = plan::Chain::parse(&args[1..]).or_else(die)?;
-    chain.pick(false, |force| pick(cx, force))?;
+    chain.pick(inherited.frozen.is_some(), |force| pick(cx, force))?;
     let caller_dir = cx.dir.clone();
-    let p = prepare(cx, &chain)?;
+    let mut p = prepare(cx, &chain)?;
+    if chain.resume.is_none() {
+        p.resume = inherited.resume;
+    }
     cx.dir.clone_from(&p.dir);
     let placement = chain.placement(cx.nonempty("TMUX"));
     if placement == Placement::Current {
         inner::verify_terminal(cx)?;
     }
-    let (hand_off, attempt, status) = hand_off(cx, &p, &placement, &caller_dir)?;
+    let (hand_off, mut attempt, status) = hand_off(cx, &p, &placement, &caller_dir)?;
+    if attempt.is_empty() {
+        attempt = inherited.attempt_id;
+    }
     let argv = inner_argv(cx, &p, hand_off);
     if placement == Placement::Current {
         return exec_here(cx, &argv, &caller_dir);
@@ -181,7 +192,7 @@ pub fn launch(cx: &mut Ctx, args: &[OsString], snapshot: &[(String, Option<OsStr
             name,
             place,
             attempt,
-            status: status_path.unwrap_or_default(),
+            status: status_path.unwrap_or(inherited.status),
             snapshot,
         },
     )

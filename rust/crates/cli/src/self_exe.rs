@@ -2,7 +2,7 @@
 
 use crate::{
     fallback::bin_dir,
-    units::{Legacy, Unit, LINKS, UNITS},
+    units::{Unit, LINKS, UNITS},
 };
 use std::{
     ffi::{OsStr, OsString},
@@ -20,9 +20,7 @@ pub struct Called {
 }
 
 fn unit(name: &str) -> Option<&'static Unit> {
-    UNITS
-        .iter()
-        .find(|u| u.name == name && !matches!(u.legacy, Legacy::Internal))
+    UNITS.iter().find(|u| u.name == name && u.public)
 }
 
 /// `basename "$0"`'s unit. None keeps the UNIT form, as for `tmux-agents-rs`
@@ -130,12 +128,9 @@ mod tests {
     }
 
     #[test]
-    fn every_script_unit_has_its_link() {
-        for unit in UNITS {
-            if let Legacy::Script(file) = unit.legacy {
-                let link = LINKS.iter().find(|l| l.name == file);
-                assert_eq!(link.map(|l| l.unit), Some(unit.name), "{file}");
-            }
+    fn every_link_targets_a_public_unit() {
+        for link in LINKS {
+            assert!(unit(link.unit).is_some(), "{}", link.name);
         }
     }
 }

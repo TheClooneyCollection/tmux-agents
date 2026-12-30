@@ -1,7 +1,6 @@
 //! `bin/tmux-agents-start`: AGENT and ROLE launches in the current pane or,
 //! outside tmux, in a project session; `start chain` and the inner launch
-//! it makes. Two rare mixes decline to bash: `start chain` that inherited
-//! a `TMUX_START_CHAIN_*` hand-off, and an inner launch outside tmux.
+//! it makes.
 mod agent;
 mod chain;
 mod claim;
@@ -21,7 +20,6 @@ use shell::{die, Ctx, Res};
 use std::{
     env,
     ffi::{OsStr, OsString},
-    os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
 use ta_core::{launch::launch_env_names, roles};
@@ -36,11 +34,6 @@ pub fn run(args: &[OsString]) -> Outcome {
             eprint!("{}", plan::USAGE);
         }
         return Some(ExitCode::from(status as u8));
-    }
-    let chain_env = env::vars_os().any(|(k, _)| k.as_bytes().starts_with(b"TMUX_START_CHAIN_"));
-    let in_tmux = env::var_os("TMUX").is_some_and(|t| !t.is_empty());
-    if chain_env && (args[0] == "chain" || !in_tmux) || in_tmux && Tmux::from_env().is_err() {
-        return None;
     }
     Some(ExitCode::from(start(args).err().unwrap_or(0)))
 }
@@ -63,7 +56,11 @@ fn start(args: &[OsString]) -> Res<()> {
     if !on_path("tmux") {
         return die("tmux not found");
     }
-    let tmux = Tmux::from_env().ok();
+    let tmux = match Tmux::from_env() {
+        Ok(t) => Some(t),
+        Err(e) if env::var_os("TMUX").is_some_and(|v| !v.is_empty()) => return die(e.to_string()),
+        Err(_) => None,
+    };
     if let Some(t) = &tmux {
         t.require_tmux().or_else(die)?;
     }
@@ -80,12 +77,20 @@ fn start(args: &[OsString]) -> Res<()> {
     let exact = env::var_os("TMUX_START_NAME_EXACT").is_some_and(|v| v == "1");
     let mut cx = Ctx::new(homes, exact);
     let mut inner = inner::Inner::from_env(&mut cx)?;
+    if (!inner.attempt_id.is_empty() || !inner.status.is_empty())
+        && !inner
+            .attempt_id
+            .to_str()
+            .is_some_and(ta_core::ids::valid_agent_id)
+    {
+        return die("invalid chain startup identity");
+    }
     if args[0] == "chain" {
-        return chain::launch(&mut cx, args, &snapshot);
+        return chain::launch(&mut cx, args, &snapshot, inner);
     }
     let mut agent = parse(&mut cx, args)?;
     if tmux.is_none() {
-        return outside::launch(&cx, args, &snapshot);
+        return outside::launch(&cx, args, &snapshot, inner);
     }
     inner.apply(&mut agent);
     claim::launch(&mut cx, agent, &mut inner)
@@ -154,4 +159,23 @@ fn resolve(cx: &mut Ctx, role: &str) -> Res<roles::Resolved> {
         source: roles::Source::Default,
         ..row
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn handoff_is_consumed_before_parsing_a_chain() {
+        let mut cx = Ctx::new(OsString::new(), false);
+        cx.set("TMUX_START_CHAIN_ID", Some(OsStr::new("a123456789abc")));
+        cx.set("TMUX_START_CHAIN_RESUME", Some(OsStr::new("old")));
+        let inherited = inner::Inner::from_env(&mut cx).unwrap();
+        assert_eq!(inherited.resume, "old");
+        assert_eq!(inherited.attempt_id, "a123456789abc");
+        assert!(cx.var("TMUX_START_CHAIN_ID").is_none());
+        assert_eq!(
+            chain::launch(&mut cx, &["chain".into(), "--bad".into()], &[], inherited),
+            Err(1)
+        );
+    }
 }

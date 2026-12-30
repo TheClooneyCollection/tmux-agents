@@ -6,7 +6,6 @@
 //! repositories are found without running git.
 use crate::{
     cmd::{list, render::rows},
-    fallback,
     units::Outcome,
 };
 
@@ -19,7 +18,7 @@ use std::{
         ffi::{OsStrExt, OsStringExt},
         process::ExitStatusExt,
     },
-    process::{Command, ExitCode, ExitStatus, Stdio},
+    process::{Command, ExitCode, ExitStatus},
     time::{SystemTime, UNIX_EPOCH},
 };
 use ta_core::list::{rows::rows, timefmt::number};
@@ -32,7 +31,7 @@ type Options = Vec<(Vec<u8>, Vec<u8>)>;
 
 pub fn run(args: &[OsString]) -> Outcome {
     let [dir, projection, mode, scope, client] = args else {
-        return None;
+        return Some(crate::usage());
     };
     // Match awk on an early picker exit.
     // SAFETY: restoring the default disposition has no preconditions.
@@ -74,27 +73,9 @@ fn build(args: &[OsString]) -> (Vec<u8>, ExitCode) {
     match list::build(args, &mut git::root) {
         Ok(rows) => (rows, ExitCode::SUCCESS),
         Err(Some(code)) => (Vec::new(), code),
-        Err(None) => legacy(args),
-    }
-}
-
-/// The Python list, as the unit's own fallback runs it, with output captured.
-fn legacy(args: &[OsString]) -> (Vec<u8>, ExitCode) {
-    let result = Command::new("python3")
-        .arg("-S")
-        .arg(fallback::bin_dir().join("tmux_agents_list.py"))
-        .args(args)
-        .env_remove("TMUX_AGENTS_RUST_SCRIPT")
-        .env_remove("TMUX_AGENTS_RUST_DIR")
-        .env("TMUX_AGENTS_RUST_SKIP", "1")
-        .stderr(Stdio::inherit())
-        .output();
-    match result {
-        Ok(out) => (out.stdout, status(out.status)),
-        Err(err) => {
-            eprintln!("tmux-agents-rs: list: {err}");
-            let missing = err.kind() == io::ErrorKind::NotFound;
-            (Vec::new(), ExitCode::from(if missing { 127 } else { 126 }))
+        Err(None) => {
+            eprintln!("tmux-agents-rs: list: invalid input");
+            (Vec::new(), ExitCode::from(2))
         }
     }
 }
@@ -296,6 +277,10 @@ fn unescape(value: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn invalid_snapshot_arguments_have_no_rows() {
+        assert_eq!(super::build(&[]), (vec![], std::process::ExitCode::from(2)));
+    }
     use super::*;
 
     #[test]
