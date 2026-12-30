@@ -262,6 +262,21 @@ mod tests {
     }
 
     #[test]
+    fn page_matches_python() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../bin/tmux-agents-board-serve.py"
+        );
+        let python = fs::read_to_string(path).unwrap();
+        let start = python.find("PAGE = r'''").unwrap() + 11;
+        let end = start + python[start..].find("'''").unwrap();
+        assert!(
+            PAGE == &python[start..end],
+            "board.html differs from the Python PAGE"
+        );
+    }
+
+    #[test]
     fn escaped_blocks() {
         let text = "> **bold** and _em_\n\n- a\n  1. b\n\n~~~\n<x>\n~~~\n\nx|y\n--|--\n`a`|&";
         assert_eq!(

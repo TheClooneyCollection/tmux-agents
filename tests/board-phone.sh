@@ -10,7 +10,12 @@ if not Path(chrome).is_file():
     print('SKIP: board phone test requires Chrome or Chromium')
     sys.exit()
 sys.path.insert(0, 'bin')
-page = runpy.run_path('bin/tmux-agents-board-serve.py')['PAGE']
+import os
+# The Rust leg checks the page the Rust binary embeds, not the Python copy.
+if os.environ.get('TMUX_AGENTS_IMPL') == 'rust':
+    page = Path('rust/crates/cli/assets/board.html').read_text()
+else:
+    page = runpy.run_path('bin/tmux-agents-board-serve.py')['PAGE']
 checks = """
 const agent=(name,status,children=[])=>({name,status,children,kind:'stub',model:'test',activity:'-',board_mission:''});
 const solo={project:'Alpha',missions:[],agents:[{...agent('alpha-main','needs you'),role:'main'},
