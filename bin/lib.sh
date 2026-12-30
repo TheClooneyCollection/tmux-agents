@@ -457,7 +457,7 @@ agents_session_for() {
   if [ "$root" = "$HOME" ]; then
     printf '%s-home\n' "$AGENTS_PREFIX"
   else
-    printf '%s-%s\n' "$AGENTS_PREFIX" "$(printf '%s' "$(basename "$root")" | tr -c 'A-Za-z0-9_-' '-')"
+    printf '%s-%s\n' "$AGENTS_PREFIX" "$(printf '%s' "$(basename "$root")" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-')"
   fi
 }
 

@@ -255,9 +255,15 @@ impl Setup<'_> {
                     .ok_or(Error::Fail)?;
                 label = p.pane_name(&self.owner);
             }
+            // `/bin/bash "$here/tmux-shell-run"`, or its selected Rust unit.
+            let run = crate::adapters::module::launcher("shell-run", "tmux-shell-run");
+            let run = run
+                .iter()
+                .map(|a| q(&a.to_string_lossy()))
+                .collect::<Vec<_>>();
             format!(
-                "{} shell-run {} {} {} {}",
-                q(&env::current_exe().map_err(fail)?.to_string_lossy()),
+                "{} {} {} {} {}",
+                run.join(" "),
                 self.record.id,
                 q(self.shell),
                 self.secs,

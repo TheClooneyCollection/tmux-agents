@@ -108,19 +108,8 @@ fn render(data: &[u8], selected: &str, time: &str) -> Result<(), String> {
 // Preserve mixed unit selections without sourcing impl.sh.
 fn renderer() -> Result<Command, String> {
     use std::os::unix::fs::PermissionsExt;
-    let units = env::var("TMUX_AGENTS_RUST").unwrap_or_else(|_| {
-        let config = nonempty("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(var("HOME")).join(".config"));
-        fs::read_to_string(config.join("tmux-agents/rust"))
-            .unwrap_or_default()
-            .split('\n')
-            .next()
-            .unwrap_or_default()
-            .into()
-    });
     let dir = bin_dir();
-    if units == "all" || units.split(' ').any(|name| name == "render") {
+    if crate::adapters::module::selected("render") {
         let exe = nonempty("TMUX_AGENTS_RS")
             .map(PathBuf::from)
             .unwrap_or_else(|| dir.join("tmux-agents-rs"));

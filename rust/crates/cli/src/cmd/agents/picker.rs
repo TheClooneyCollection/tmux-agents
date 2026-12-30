@@ -165,12 +165,6 @@ fn ensure_ids() -> Result<()> {
 }
 
 fn list(initial: bool) -> Outcome {
-    // Outside tmux the launcher's `require_python3` comes first, and
-    // fzf-required.sh asserts its message.
-    if !initial && var("TMUX").is_empty() && !crate::adapters::python3_on_path() {
-        let die = Error::Die("Python 3.9+ is required (python3 not found on PATH)".into());
-        return HOST.finish(Err(die));
-    }
     // Leave mixed list/render selections to the original pipeline.
     let view = View::parse(&var("FZF_PROMPT"));
     if !var("BOARD_HINT").is_empty()

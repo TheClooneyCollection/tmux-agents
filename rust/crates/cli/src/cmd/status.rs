@@ -58,12 +58,9 @@ pub fn run(args: &[OsString]) -> Outcome {
         res => HOST.finish(res.map(|_| ())),
     }
 }
+/// `agents_module UNIT`: the selected Rust unit, else its Python module.
 pub(super) fn unit(name: &str) -> std::process::Command {
-    let mut cmd = std::process::Command::new(env::current_exe().expect("resolve tmux-agents-rs"));
-    cmd.arg(name)
-        .env_remove("TMUX_AGENTS_RUST_SCRIPT")
-        .env("TMUX_AGENTS_RUST_DIR", crate::fallback::bin_dir());
-    cmd
+    crate::adapters::module::agents_module(name)
 }
 pub(super) fn wrapped(name: &str) -> bool {
     matches!(

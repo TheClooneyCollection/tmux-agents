@@ -148,7 +148,10 @@ impl Hooks for Adapter {
         crate::adapters::record_set(aid, key.as_bytes(), value.as_bytes()).map_err(|_| Error::Fail)
     }
     fn notice(&mut self, pane: &str, text: &str) -> Result<()> {
-        if super::status::unit("ask")
+        // `"$ask" --system-notice`: the tmux-ask launcher's unit selection.
+        let argv = crate::adapters::module::launcher("ask", "tmux-ask");
+        if std::process::Command::new(&argv[0])
+            .args(&argv[1..])
             .args(["--system-notice", pane, text])
             .status()
             .is_ok_and(|s| s.success())

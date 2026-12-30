@@ -171,11 +171,10 @@ fn ensure_id_locked(tmux: &Tmux, pane: &str) -> Option<String> {
         false,
     );
     (shell.map(|(_, out)| out) != Some(b"1\n".to_vec())).then_some(())?;
-    let (ok, aid) = identity::pane_agent_id(&mut t, pane.as_bytes());
+    // `aid="$(pane_agent_id ...)"` carries on with whatever a failed
+    // display printed, so a new ID is drawn.
+    let (_, aid) = identity::pane_agent_id(&mut t, pane.as_bytes());
     let mut aid = String::from_utf8_lossy(&aid).into_owned();
-    if !ok {
-        return None;
-    }
     if !ta_core::ids::valid_agent_id(&aid) {
         aid = identity::new_agent_id(&mut t, &adapters::sessions_dir()).ok()?;
     }

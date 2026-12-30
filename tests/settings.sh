@@ -113,6 +113,9 @@ value="$(/bin/bash -c '. "$1"; agents_session_for "$HOME"' settings "$B/lib.sh")
 check 'session helper reads prefix option' test "$value" = helpers-home
 value="$(TMUX_AGENTS_PREFIX=override /bin/bash -c '. "$1"; agents_session_for "$HOME"' settings "$B/lib.sh")"
 check 'session helper prefix env override' test "$value" = override-home
+mkdir "$tmp/é proj"
+value="$(LC_ALL=en_US.UTF-8 /bin/bash -c '. "$1"; agents_session_for "$2"' settings "$B/lib.sh" "$tmp/é proj")"
+check 'session helper replaces non-ASCII bytes one by one' test "$value" = helpers----proj
 tmux set -gu @tmux_agents_session_prefix
 tmux set -g @tmux_agents_chip_fps 1
 "$B/tmux-agents" --chip-layout on

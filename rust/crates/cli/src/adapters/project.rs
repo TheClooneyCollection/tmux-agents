@@ -26,7 +26,7 @@ fn basename(path: &[u8]) -> &[u8] {
     &path[start..]
 }
 
-/// `tr -c 'A-Za-z0-9_-' '-'`, byte by byte.
+/// `LC_ALL=C tr -c 'A-Za-z0-9_-' '-'`, byte by byte.
 fn session_safe(name: &[u8]) -> String {
     let keep = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
     let safe = name.iter().map(|&b| if keep(b) { b as char } else { '-' });
@@ -95,6 +95,7 @@ mod tests {
         assert_eq!(session_safe(b"my.proj:x y"), "my-proj-x-y");
         assert_eq!(session_safe(b"A_b-9"), "A_b-9");
         assert_eq!(session_safe(b"/"), "-");
+        assert_eq!(session_safe("é proj".as_bytes()), "---proj");
     }
 
     #[test]

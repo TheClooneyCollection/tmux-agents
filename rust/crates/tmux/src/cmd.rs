@@ -92,34 +92,56 @@ impl Tmux {
         if output.status.success() {
             return Ok(());
         }
-        let error = String::from_utf8_lossy(&output.stderr);
-        let error = error.trim_end_matches('\n');
-        if error.contains("Operation not permitted") || error.contains("Permission denied") {
-            return Err(PERMISSION_DENIED.into());
-        }
-        // Without `TMUX`, bash reports any other failure as no server.
-        if self.socket.is_empty() && !self.named {
-            return Err("no tmux server running".into());
-        }
-        if [
-            "No such file or directory",
-            "Connection refused",
-            "no server running",
-        ]
-        .iter()
-        .any(|s| error.contains(s))
-        {
-            return Err(INACTIVE.into());
-        }
-        let detail = if error.is_empty() {
-            "tmux list-sessions failed"
-        } else {
-            error
-        };
-        Err(format!(
-            "could not reach the tmux server: {detail}; check TMUX and socket access"
-        ))
+        // `$(tmux list-sessions 2>&1)`.
+        let mut both = output.stdout;
+        both.extend_from_slice(&output.stderr);
+        let error = String::from_utf8_lossy(&both);
+        // Bash tests `-n "$TMUX"`; a named socket stands for a set one.
+        let inside = self.named || std::env::var_os("TMUX").is_some_and(|v| !v.is_empty());
+        Err(diagnose(error.trim_end_matches('\n'), inside))
     }
+}
+
+/// `require_tmux`'s message for a failed `tmux list-sessions`.
+fn diagnose(error: &str, inside: bool) -> String {
+    if error.contains("Operation not permitted") || error.contains("Permission denied") {
+        return PERMISSION_DENIED.into();
+    }
+    if !inside {
+        return "no tmux server running".into();
+    }
+    let gone = [
+        "No such file or directory",
+        "Connection refused",
+        "no server running",
+    ];
+    if gone.iter().any(|s| error.contains(s)) {
+        return INACTIVE.into();
+    }
+    let detail = if error.is_empty() {
+        "tmux list-sessions failed"
+    } else {
+        error
+    };
+    format!("could not reach the tmux server: {detail}; check TMUX and socket access")
+}
+
+#[test]
+fn require_tmux_messages_follow_bash() {
+    assert_eq!(diagnose("x: Permission denied", false), PERMISSION_DENIED);
+    assert_eq!(
+        diagnose("no server running on /x", false),
+        "no tmux server running"
+    );
+    assert_eq!(diagnose("no server running on /x", true), INACTIVE);
+    assert_eq!(
+        diagnose("", true),
+        "could not reach the tmux server: tmux list-sessions failed; check TMUX and socket access"
+    );
+    assert_eq!(
+        diagnose("bad", true),
+        "could not reach the tmux server: bad; check TMUX and socket access"
+    );
 }
 
 #[test]

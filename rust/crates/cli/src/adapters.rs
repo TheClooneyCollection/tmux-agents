@@ -207,8 +207,17 @@ pub fn work(args: &[&OsStr]) -> Status {
     }
 }
 
+/// `require_python3`: its die message when python3 is not on `PATH`.
+pub fn require_python3() -> ta_tmux::panes::Result<()> {
+    if python3_on_path() {
+        return Ok(());
+    }
+    let msg = "Python 3.9+ is required (python3 not found on PATH)";
+    Err(ta_tmux::panes::Error::Die(msg.into()))
+}
+
 /// `command -v python3`, as `require_python3` checks it.
-pub fn python3_on_path() -> bool {
+fn python3_on_path() -> bool {
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path).any(|dir| {
         let file = dir.join("python3").into_os_string().into_vec();

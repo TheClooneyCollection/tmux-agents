@@ -43,14 +43,9 @@ pub(crate) fn capture(cmd: &mut Command) -> R<String> {
     }
 }
 
-/// This binary running `unit`, as `agents_module UNIT` runs the Rust build.
+/// `agents_module UNIT`: the selected Rust unit, else its Python module.
 pub(crate) fn unit(name: &str) -> Command {
-    let exe = env::current_exe().unwrap_or_else(|_| bin_dir().join("tmux-agents-rs"));
-    let mut cmd = Command::new(exe);
-    cmd.arg(name)
-        .env("TMUX_AGENTS_RUST_DIR", bin_dir())
-        .env_remove("TMUX_AGENTS_RUST_SCRIPT");
-    cmd
+    crate::adapters::module::agents_module(name)
 }
 
 /// `agents_core ACTION ARGS...`.
