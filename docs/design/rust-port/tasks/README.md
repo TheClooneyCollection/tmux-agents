@@ -1,6 +1,6 @@
 # Rust port tasks
 
-Tasks for the [Rust port](../../rust-port.md) (M151). One file per task. 74 tasks: 67 work tasks and 7 phase gates.
+Tasks for the [Rust port](../../rust-port.md) (M151). One file per task. 107 tasks: 100 work tasks and 7 phase gates.
 
 ## How to take a task
 
@@ -28,7 +28,7 @@ If you cannot finish, `tmux-agents mission task release M151 T<n> "why" --from M
 - **Docs** have no em dashes; run `python3 ci/docs.py` after touching any Markdown. A README change updates `README.zh-CN.md` in the same commit.
 - **Commits** use `feat:`, `fix:`, `docs:`, `test:` or `chore:`, one straight history, no merge commits.
 - **Sizes.** S is up to about 250 source lines ported, M up to about 450, L up to about 650. Nothing is larger than L.
-- **Size limits.** A function has at most 50 lines (`clippy::too_many_lines`, threshold in `rust/clippy.toml`). A non-test `.rs` file has at most 300 code lines; blank lines, comment-only lines and an inline `#[cfg(test)]` module do not count. `ci/rust.sh` checks both against `rust/size-baseline.txt`, which lists the violators from before the limits and may only shrink: a new or grown violator fails. When you shrink one, run `python3 ci/rust_sizes.py update` from `rust/` with the clippy command in `ci/rust.sh` piped in, and commit the lower baseline. Split code instead of adding to the baseline. Approved exceptions live in `rust/size-allow.txt` with a maximum and a reason; a listed item passes up to its maximum. Workers never add entries: a lead proposes one to main. Inline `allow` or `expect` attributes for `too_many_lines` fail CI.
+- **Size limits.** A function has at most 50 lines (`clippy::too_many_lines`, threshold in `rust/clippy.toml`). A non-test `.rs` file has at most 300 code lines; blank lines, comment-only lines and an inline `#[cfg(test)]` module do not count. Test code is an inline `#[cfg(test)]` module, a file its parent declares behind `#[cfg(test)]` (`#[cfg(test)] mod tests;`), or a file in a crate's `tests/` directory; a file named `tests.rs` without that declaration counts. A non-test line over 160 columns fails unless its code outside string literals, after a leading `const` or `static` head, is at most 16 characters: rustfmt leaves such a statement unformatted, so it would count as one line. Give the literal its own line, split it with a backslash continuation, or hoist it into a `const`. `ci/rust.sh` checks both against `rust/size-baseline.txt`, which lists the violators from before the limits and may only shrink: a new or grown violator fails. When you shrink one, run `python3 ci/rust_sizes.py update` from `rust/` with the clippy command in `ci/rust.sh` piped in, and commit the lower baseline. Split code instead of adding to the baseline. Approved exceptions live in `rust/size-allow.txt` with a maximum and a reason; a listed item passes up to its maximum. Workers never add entries: a lead proposes one to main. Any `allow` or `expect` attribute in `rust/`, `cfg_attr` forms and test code included, fails CI.
 
 ## Who can start
 
@@ -46,6 +46,7 @@ Gates (G0 to G6) are run by the interface with a fresh runner, not claimed by po
 | [T1](T1.md) | Workspace scaffold and unit table | 0 | none | M | none |
 | [T2](T2.md) | Switch shim and module call routing | 0 | none | M | none (adds the switch; nothing selected by default) |
 | [T3](T3.md) | CI: Rust checks and the Rust suite leg | 0 | T1, T2 | M | none |
+| [T3a](T3a.md) | Keep Rust tests off the user's tmux server | 0 | T1 | S | none |
 | [T4](T4.md) | Install links a local build | 0 | T1, T2 | S | none |
 | [G0](G0.md) | Gate: phase 0 | 0 | T0, T1, T2, T3, T4 | S | none |
 | [T10](T10.md) | Record primitives: key=value, TSV, JSON, cleaning | 1 | T1 | M | none |
@@ -61,6 +62,36 @@ Gates (G0 to G6) are run by the interface with a fresh runner, not claimed by po
 | [T22](T22.md) | Board: git history and documents | 1 | T10, T11 | S | none |
 | [T23](T23.md) | Board: model | 1 | T13, T17, T22 | M | none |
 | [T24](T24.md) | Board: snapshot, JSON and unit switch | 1 | T23, T2 | L | `board` |
+| [T5](T5.md) | Size limits in CI with a shrink-only baseline | 1 | T3 | M | none |
+| [T5a](T5a.md) | Size cleanup: `core/src/board/model.rs` | 1 | T5 | M | none |
+| [T5b](T5b.md) | Size cleanup: `core/src/launch.rs` | 1 | T5 | M | none |
+| [T5c](T5c.md) | Size cleanup: `core/src/board/render.rs` | 1 | T5 | M | none |
+| [T5d](T5d.md) | Size cleanup: `core/src/config/sequence.rs` | 1 | T5 | M | none |
+| [T5e](T5e.md) | Size cleanup: `store/src/registry.rs` | 1 | T5 | M | none |
+| [T5f](T5f.md) | Size cleanup: `store/src/board_git.rs` | 1 | T5 | S | none |
+| [T5g](T5g.md) | Size cleanup: `core/src/mission/tasks.rs` | 1 | T5 | S | none |
+| [T5h](T5h.md) | Size cleanup: `store/src/mailbox.rs` | 1 | T5 | S | none |
+| [T5i](T5i.md) | Size cleanup: `core/src/config/projects.rs` | 1 | T5 | S | none |
+| [T5j](T5j.md) | Size cleanup: `core/src/turn.rs` | 1 | T5 | S | none |
+| [T5k](T5k.md) | Size cleanup: `cli/src/cmd/config.rs` | 1 | T5 | S | none |
+| [T5l](T5l.md) | Size cleanup: `core/src/state.rs` | 1 | T5 | S | none |
+| [T5m](T5m.md) | Size cleanup: `store/src/mission_store.rs` | 1 | T5 | S | none |
+| [T5n](T5n.md) | Size cleanup: `cli/src/cmd/core/registry.rs` | 1 | T5 | S | none |
+| [T5o](T5o.md) | Size cleanup: `cli/src/cmd/shell_history.rs` | 1 | T5 | S | none |
+| [T5p](T5p.md) | Size cleanup: `cli/src/cmd/shell_run.rs` | 1 | T5 | S | none |
+| [T5q](T5q.md) | Size cleanup: `cli/src/cmd/ask_parse.rs` | 1 | T5 | S | none |
+| [T5r](T5r.md) | Size cleanup: `cli/src/cmd/mission.rs` | 1 | T5 | S | none |
+| [T5s](T5s.md) | Size cleanup: `cli/src/cmd/render/small.rs` | 1 | T5 | S | none |
+| [T5t](T5t.md) | Size cleanup: `cli/src/cmd/work.rs` | 1 | T5 | S | none |
+| [T5u](T5u.md) | Size cleanup: `core/src/config/chain.rs` | 1 | T5 | S | none |
+| [T5v](T5v.md) | Size cleanup: `core/src/json.rs` | 1 | T5 | S | none |
+| [T5w](T5w.md) | Size cleanup: `core/src/list/width.rs` | 1 | T5 | S | none |
+| [T5x](T5x.md) | Size cleanup: `core/src/message.rs` | 1 | T5 | S | none |
+| [T5y](T5y.md) | Size cleanup: `core/src/mission/cli.rs` | 1 | T5 | S | none |
+| [T5z](T5z.md) | Size cleanup: `core/src/roles.rs` | 1 | T5 | S | none |
+| [T5aa](T5aa.md) | Size cleanup: `store/src/sha256.rs` | 1 | T5 | S | none |
+| [T5ab](T5ab.md) | Size cleanup: `tmux/src/prompt.rs` | 1 | T5 | S | none |
+| [T5ac](T5ac.md) | Size cleanup: `tmux/src/snapshot.rs` | 1 | T5 | S | none |
 | [G1](G1.md) | Gate: phase 1 | 1 | T13, T18, T21, T24 | S | none |
 | [T25](T25.md) | Board: terminal renderer | 2 | T10, T31, T2 | M | `render` board mode |
 | [T30](T30.md) | List: records and graph | 2 | T10, T13, T2 | M | `list` |
@@ -69,6 +100,7 @@ Gates (G0 to G6) are run by the interface with a fresh runner, not claimed by po
 | [T33](T33.md) | List: fused build, budget and measurements | 2 | T30, T32 | M | `list` fused with `render` |
 | [G2](G2.md) | Gate: phase 2 | 2 | T25, T33, G1 | S | none |
 | [T14](T14.md) | Mailbox: publish, transitions, pending, migration | 3 | T10, T11, T13, T2 | M | `core` mailbox actions |
+| [T14a](T14a.md) | Mailbox migration lock test flake | 3 | T14 | S | none |
 | [T40](T40.md) | Work accounting and state transitions | 3 | T10, T11, T16, T2 | L | `work` |
 | [T41](T41.md) | Turn state rules | 3 | T10 | S | none |
 | [T42](T42.md) | Message format, ask arguments, retained messages | 3 | T10, T11, T12, T2 | M | `ask-parse` |
@@ -110,6 +142,7 @@ Gates (G0 to G6) are run by the interface with a fresh runner, not claimed by po
 | [T88](T88.md) | Attach | 6 | T87, T2 | S | `attach` |
 | [T89](T89.md) | Web board: server and snapshot cache | 6 | T24 | M | none |
 | [T90](T90.md) | Web board: pages, documents, unit switch | 6 | T89 | L | `board-serve` |
+| [T90a](T90a.md) | Sync the Rust board page with dev M163 | 6 | none | S | none |
 | [G6](G6.md) | Gate: phase 6 | 6 | T88, T90, G5 | S | none |
 | [T95](T95.md) | Release binaries and installer download | 7 | G6 | M | none |
 | [T96](T96.md) | Flip the default to Rust | 7 | T95 | S | all units on by default |

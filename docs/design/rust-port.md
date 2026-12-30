@@ -89,8 +89,8 @@ Rules that keep tasks apart:
 
 - The scaffold (T1) creates every module file named in the task list as a stub and declares it in its `lib.rs` or `mod.rs`. Later tasks write only the files they own and never edit a `mod` list, `main.rs`, the unit table or `Cargo.toml`.
 - Units ported by several tasks get a directory with one file per task: `cmd/core/{registry,mailbox}.rs`, `cmd/render/{board,small,rows}.rs`, `cmd/ask/{deliver,pending,send}.rs`, `cmd/spawn/{parse,create,resume}.rs`, `cmd/start/{plan,launch}.rs`, `cmd/agents/{chip,picker}.rs`.
-- Dependencies are declared once by T1: the standard library, `libc` and `lexopt`, as [decided](../decisions/2026-12-29-rust-port.md). The user approves any further crate one at a time, and the interface is the only writer of `Cargo.toml` and `Cargo.lock` after T1.
-- `lexopt` only splits arguments. Usage text, error messages and exit statuses are written by hand per command, because they are part of the parity bar and a generating parser would fight it. `clap` waits for T99 after cutover.
+- Dependencies are limited to the standard library, `libc` and `lexopt`, as [decided](../decisions/2026-12-29-rust-port.md). T1 declared only `libc`: phase 1 parses arguments with hand-written parsers instead of `lexopt`, a deviation logged in M151. `ci/rust.sh` still accepts `lexopt` in `Cargo.lock`. The user approves any further crate one at a time, and the interface is the only writer of `Cargo.toml` and `Cargo.lock` after T1.
+- Whether `lexopt` or a hand-written parser splits the arguments, it only splits them. Usage text, error messages and exit statuses are written by hand per command, because they are part of the parity bar and a generating parser would fight it. `clap` waits for T99 after cutover.
 - Only `ta-tmux` runs tmux. This is the adapter boundary from the v3 research, kept as a compile-time rule.
 
 ## Tests and the parity bar
@@ -177,7 +177,7 @@ Phases 1 and 3 are mostly library work behind module units. Phase 4 is where mos
 
 ## Decisions
 
-The user settled five of the six choices this plan raised. They are recorded in [Port tmux-agents to Rust](../decisions/2026-12-29-rust-port.md): the `mission task` command shape, the environment and config file switch, the standard library, `libc` and `lexopt` dependency policy, landing on `dev` at each gate, and porting the web board server.
+The user settled five of the six choices this plan raised. They are recorded in [Port tmux-agents to Rust](../decisions/2026-12-29-rust-port.md): the `mission task` command shape, the environment and config file switch, the standard library, `libc` and `lexopt` dependency policy (phase 1 uses hand-written argument parsers instead of `lexopt`, a deviation logged in M151), landing on `dev` at each gate, and porting the web board server.
 
 One stays open:
 
