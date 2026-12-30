@@ -1,10 +1,16 @@
 //! Main sequence config operations. The CLI supplies ta-tmux and session storage.
-use super::projects::{quote, render, short, Bytes, Error, Paths, Project};
+use super::projects::{Bytes, Error};
 use crate::{
     ids::valid_agent_id,
     json::{self, Style, Value},
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
+
+mod compare;
+mod diff;
+mod snapshot;
+pub use diff::diff;
+pub use snapshot::snapshot;
 
 pub trait Backend {
     /// Raw stdout or positive exit status (255 for signal termination).
@@ -77,7 +83,8 @@ const RESUME: &str = "@main_sequence_resume";
 const SEEN: &[u8] = b"@main_sequence_seen";
 type Pane = HashMap<&'static str, Bytes>;
 
-fn windows(io: &mut impl Backend, session: &[u8], diff: bool) -> Result<Vec<Vec<Pane>>, Error> {
+/// The pane fields to list and the error message for a failed listing.
+fn pane_fields(diff: bool) -> (Vec<&'static str>, &'static str) {
     let mut fields = vec![
         "window_id",
         "window_index",
@@ -94,6 +101,17 @@ fn windows(io: &mut impl Backend, session: &[u8], diff: bool) -> Result<Vec<Vec<
         fields.extend([OWNER, PANE, SHELL, COMMAND, RESUME]);
         "tmux snapshot failed; config unchanged"
     };
+    (fields, message)
+}
+fn invalid_fields(line: &[u8], count: usize, diff: bool) -> Error {
+    if diff {
+        return error(b"main-sequence diff: invalid pane fields");
+    }
+    let hex: String = line.iter().map(|b| format!("{b:02x}")).collect();
+    error(format!("invalid live window fields ({count}, {hex}); config unchanged").as_bytes())
+}
+fn windows(io: &mut impl Backend, session: &[u8], diff: bool) -> Result<Vec<Vec<Pane>>, Error> {
+    let (fields, message) = pane_fields(diff);
     let fmt = fields
         .iter()
         .map(|k| format!("#{{{k}}}"))
@@ -106,34 +124,25 @@ fn windows(io: &mut impl Backend, session: &[u8], diff: bool) -> Result<Vec<Vec<
     )?;
     let mut groups: Vec<Vec<Pane>> = vec![];
     let mut indices = HashMap::new();
-    if !output.is_empty() {
-        for line in output.split(|&b| b == b'\n') {
-            let values: Vec<_> = line.split(|&b| b == b'\t').collect();
-            if values.len() != fields.len() {
-                if diff {
-                    return Err(error(b"main-sequence diff: invalid pane fields"));
-                }
-                let hex: String = line.iter().map(|b| format!("{b:02x}")).collect();
-                return Err(error(
-                    format!(
-                        "invalid live window fields ({}, {hex}); config unchanged",
-                        values.len()
-                    )
-                    .as_bytes(),
-                ));
-            }
-            let i = *indices.entry(values[0]).or_insert_with(|| {
-                groups.push(vec![]);
-                groups.len() - 1
-            });
-            groups[i].push(
-                fields
-                    .iter()
-                    .copied()
-                    .zip(values.into_iter().map(<[u8]>::to_vec))
-                    .collect(),
-            );
+    if output.is_empty() {
+        return Ok(groups);
+    }
+    for line in output.split(|&b| b == b'\n') {
+        let values: Vec<_> = line.split(|&b| b == b'\t').collect();
+        if values.len() != fields.len() {
+            return Err(invalid_fields(line, values.len(), diff));
         }
+        let i = *indices.entry(values[0]).or_insert_with(|| {
+            groups.push(vec![]);
+            groups.len() - 1
+        });
+        groups[i].push(
+            fields
+                .iter()
+                .copied()
+                .zip(values.into_iter().map(<[u8]>::to_vec))
+                .collect(),
+        );
     }
     Ok(groups)
 }
@@ -189,256 +198,6 @@ fn fallback<'a>(s: &'a [u8], other: &'a [u8]) -> &'a [u8] {
         s
     }
 }
-fn set(
-    io: &mut impl Backend,
-    window: &[u8],
-    p: &Pane,
-    key: &str,
-    value: &[u8],
-) -> Result<(), Error> {
-    if p[key] != value {
-        run(
-            io,
-            &[b"set-option", b"-w", b"-t", window, key.as_bytes(), value],
-            "window disappeared during snapshot; config unchanged",
-        )?;
-    }
-    Ok(())
-}
-
-pub fn snapshot(
-    io: &mut impl Backend,
-    paths: &Paths<'_>,
-    lines: &[Bytes],
-    rows: &[Project],
-    session: &[u8],
-) -> Result<Vec<Bytes>, Error> {
-    let groups = windows(io, session, false)?;
-    if groups.is_empty() {
-        return Err(error(b"empty live snapshot; config unchanged"));
-    }
-    let history = run(
-        io,
-        &[b"show-option", b"-qv", b"-t", session, SEEN],
-        "session history unavailable; config unchanged",
-    )?;
-    let Some(Value::Object(entries)) = json::parse(&text(fallback(&history, b"{}"))) else {
-        return Err(error(b"invalid session history; config unchanged"));
-    };
-    let mut seen: BTreeMap<_, _> = entries.into_iter().collect();
-    let mut keys = vec![];
-    let mut live = HashMap::new();
-    let mut by_id = HashMap::new();
-    for panes in groups {
-        let window = &panes[0]["window_id"];
-        set(io, window, &panes[0], OWNER, session)?;
-        let (p, mains) = representative(&panes, false);
-        let dir = paths.canonical(&p["pane_current_path"]);
-        let name = &p["window_name"];
-        let key = [dir.as_slice(), b"\0", name].concat();
-        let old = rows.iter().find(|r| r.directory == dir && r.name == *name);
-        let shell = if mains > 0 {
-            b"0"
-        } else {
-            fallback(
-                &p[SHELL],
-                if old.is_none_or(|r| r.shell) {
-                    b"1"
-                } else {
-                    b"0"
-                },
-            )
-        };
-        let plain = shell != b"0";
-        let command = if plain {
-            fallback(&p[COMMAND], old.map_or(&[], |r| r.command.as_slice()))
-        } else {
-            b""
-        };
-        let rec = if plain {
-            Conversation::default()
-        } else {
-            conversation(io, p, false)
-        };
-        let resume = if plain {
-            b"".as_slice()
-        } else {
-            fallback(
-                &rec.id,
-                fallback(&p[RESUME], old.map_or(&[], |r| r.resume.as_slice())),
-            )
-        };
-        for (k, v) in [
-            (COMMAND, command),
-            (PANE, &p["pane_id"]),
-            (RESUME, resume),
-            (SHELL, shell),
-        ] {
-            set(io, window, p, k, v)?;
-        }
-        let mut tokens = vec![
-            short(&dir, paths.home),
-            [b"name=".as_slice(), name].concat(),
-        ];
-        if plain {
-            tokens.push(if command.is_empty() {
-                b"shell".to_vec()
-            } else {
-                [b"command=".as_slice(), command].concat()
-            });
-        } else {
-            tokens.push(b"role=main".to_vec());
-            if !resume.is_empty() {
-                tokens.push([b"resume=".as_slice(), resume].concat());
-            }
-        }
-        if tokens.iter().flatten().any(|b| b"\r\n\t".contains(b)) {
-            return Err(error(b"project fields cannot contain control characters"));
-        }
-        let key = text(&key);
-        seen.insert(key.clone(), string(window));
-        by_id.insert(text(window), key.clone());
-        keys.push(key.clone());
-        live.insert(
-            key,
-            render(&tokens, old.map_or(&[], |r| r.comment.as_slice())),
-        );
-    }
-    let mut saved: Vec<_> = lines
-        .iter()
-        .filter(|line| {
-            matches!(
-                line.iter().find(|&&b| !b" \t\r\n\x0b\x0c".contains(&b)),
-                None | Some(b'#')
-            )
-        })
-        .cloned()
-        .collect();
-    // Pending projects follow the preceding surviving window across renames.
-    let mut pending: HashMap<String, Vec<Bytes>> = HashMap::new();
-    let mut anchor = String::new();
-    for row in rows {
-        let key = text(&row.key());
-        if live.contains_key(&key) {
-            anchor = key;
-        } else if let Some(id) = seen.get(&key).filter(|v| truthy(v)) {
-            if let Value::String(id) = id {
-                if let Some(k) = by_id.get(id) {
-                    anchor = k.clone();
-                }
-            }
-        } else {
-            let line = &lines[row.line];
-            pending
-                .entry(anchor.clone())
-                .or_default()
-                .push([line.strip_suffix(b"\n").unwrap_or(line), b"\n"].concat());
-        }
-    }
-    saved.extend(pending.remove("").unwrap_or_default());
-    for key in keys {
-        saved.push(live[&key].clone());
-        if let Some(lines) = pending.get(&key) {
-            saved.extend_from_slice(lines);
-        }
-    }
-    let updated = encode(Value::Object(seen.into_iter().collect()));
-    if updated != history {
-        run(
-            io,
-            &[b"set-option", b"-t", session, SEEN, &updated],
-            "cannot retain session history; config unchanged",
-        )?;
-    }
-    Ok(saved)
-}
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.parse::<f64>() != Ok(0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
-
-struct Window {
-    name: Bytes,
-    dir: Bytes,
-    index: usize,
-    position: usize,
-    mains: usize,
-    rec: Conversation,
-    command: Bytes,
-}
-
-fn live_windows(
-    io: &mut impl Backend,
-    paths: &Paths<'_>,
-    group: &[u8],
-) -> Result<Vec<Window>, Error> {
-    let sessions = run(
-        io,
-        &[
-            b"list-sessions",
-            b"-F",
-            b"#{session_id}|#{session_name}|#{session_group}",
-        ],
-        "main-sequence diff: cannot read sessions",
-    )?;
-    let mut base = b"".as_slice();
-    let mut member = base;
-    for line in sessions.split(|&b| b == b'\n') {
-        let mut fields = line.split(|&b| b == b'|');
-        let id = fields.next().unwrap();
-        if fields.next().unwrap_or_default() == group {
-            base = id;
-        }
-        if fields.next().unwrap_or_default() == group && member.is_empty() {
-            member = id;
-        }
-    }
-    let session = fallback(base, member);
-    if session.is_empty() {
-        return Err(error(
-            &[
-                b"main-sequence diff: no live session group '".as_slice(),
-                group,
-                b"'",
-            ]
-            .concat(),
-        ));
-    }
-    let mut live = vec![];
-    let index = |p: &Pane| {
-        std::str::from_utf8(&p["window_index"])
-            .ok()
-            .and_then(|s| s.parse::<usize>().ok())
-            .ok_or_else(|| error(b"main-sequence diff: invalid pane fields"))
-    };
-    for panes in windows(io, session, true)? {
-        let (p, mains) = representative(&panes, true);
-        live.push(Window {
-            name: p["window_name"].clone(),
-            dir: paths.canonical(&p["pane_current_path"]),
-            index: index(p)?,
-            position: index(&panes[0])?,
-            mains,
-            rec: if mains > 0 {
-                conversation(io, p, true)
-            } else {
-                Conversation::default()
-            },
-            command: p[COMMAND].clone(),
-        });
-    }
-    live.sort_by_key(|w| w.position);
-    for (i, w) in live.iter_mut().enumerate() {
-        w.position = i + 1;
-    }
-    Ok(live)
-}
 
 fn string(s: &[u8]) -> Value {
     Value::String(text(s))
@@ -453,253 +212,9 @@ fn strings(items: &[Bytes]) -> Value {
     Value::Array(items.iter().map(|s| string(s)).collect())
 }
 
-struct Difference<'a> {
-    name: &'a [u8],
-    directory: &'a [u8],
-    config: Option<(usize, &'a Project)>,
-    live: Option<&'a Window>,
-    issues: Vec<Bytes>,
-    notes: Vec<Bytes>,
-    hint: Option<Bytes>,
-}
-impl Difference<'_> {
-    fn json(&self) -> Value {
-        let config = self.config.map_or(Value::Null, |(_, c)| {
-            object([
-                ("name", string(&c.name)),
-                ("dir", string(&c.directory)),
-                ("shell", number(c.shell as usize)),
-                ("command", string(&c.command)),
-                ("resume", string(&c.resume)),
-            ])
-        });
-        let live = self.live.map_or(Value::Null, |w| {
-            object([
-                ("name", string(&w.name)),
-                ("dir", string(&w.dir)),
-                ("index", number(w.index)),
-                ("position", number(w.position)),
-                ("main_count", number(w.mains)),
-                ("resume", string(&w.rec.id)),
-                ("turns", string(&w.rec.turns)),
-                ("record", number(w.rec.record as usize)),
-                ("command", string(&w.command)),
-            ])
-        });
-        object([
-            ("name", string(self.name)),
-            ("directory", string(self.directory)),
-            (
-                "config_position",
-                self.config.map_or(Value::Null, |(i, _)| number(i)),
-            ),
-            ("index", self.live.map_or(Value::Null, |w| number(w.index))),
-            ("live", live),
-            ("config", config),
-            ("match", Value::Bool(self.issues.is_empty())),
-            ("issues", strings(&self.issues)),
-            ("notes", strings(&self.notes)),
-            (
-                "hint",
-                self.hint.as_ref().map_or(Value::Null, |h| string(h)),
-            ),
-        ])
-    }
-}
-fn mismatch(field: &[u8], config: &[u8], live: &[u8]) -> Bytes {
-    [field, b": config ", config, b", live ", live].concat()
-}
-fn compare<'a>(
-    c: &'a Project,
-    position: usize,
-    live: Option<&'a Window>,
-    home: &[u8],
-) -> Difference<'a> {
-    let mut d = Difference {
-        name: &c.name,
-        directory: &c.directory,
-        config: Some((position, c)),
-        live,
-        issues: vec![],
-        notes: vec![],
-        hint: None,
-    };
-    let Some(w) = live else {
-        d.issues.push(b"missing live window".to_vec());
-        return d;
-    };
-    if position != w.position {
-        d.issues
-            .push(format!("order: config {position}, live {}", w.position).into_bytes());
-    }
-    if c.name != w.name {
-        d.issues.push(mismatch(b"name", &c.name, &w.name));
-    }
-    if c.directory != w.dir {
-        d.issues.push(mismatch(
-            b"directory",
-            &short(&c.directory, home),
-            &short(&w.dir, home),
-        ));
-    }
-    if c.shell {
-        d.notes.push(if c.command.is_empty() {
-            b"shell".to_vec()
-        } else {
-            [b"command=".as_slice(), &c.command].concat()
-        });
-        if !c.resume.is_empty() {
-            d.notes.push(b"resume ignored (plain window)".to_vec());
-        }
-        if w.mains > 0 {
-            d.issues
-                .push(b"role: config plain window, live main".to_vec());
-        }
-        if c.command != w.command {
-            d.issues.push(mismatch(
-                b"command",
-                fallback(&c.command, b"none"),
-                fallback(&w.command, b"unknown"),
-            ));
-        }
-    } else {
-        if w.mains == 0 {
-            d.issues
-                .push(b"role=main missing (shell/command window)".to_vec());
-        }
-        if w.mains > 1 {
-            d.issues.push(b"multiple live main agents".to_vec());
-        }
-        let id = &w.rec.id;
-        if id.is_empty() || c.resume != *id {
-            let unknown: &[u8] = if w.mains == 0 {
-                b"unknown (no main)"
-            } else if !w.rec.record {
-                b"unknown (no record)"
-            } else if w.rec.turns == b"0" {
-                b"unknown (no turn yet)"
-            } else {
-                b"unknown (record has no id)"
-            };
-            d.issues.push(mismatch(
-                b"resume",
-                fallback(&c.resume, b"none"),
-                fallback(id, unknown),
-            ));
-            if !id.is_empty() {
-                d.hint = Some(
-                    [
-                        b"tmux-agents main-sequence set ".as_slice(),
-                        &quote(&c.name),
-                        b" resume=",
-                        &quote(id),
-                    ]
-                    .concat(),
-                );
-            }
-        } else {
-            d.notes.push(b"resume ok".to_vec());
-        }
-    }
-    d
-}
-fn differences<'a>(rows: &'a [Project], live: &'a [Window], home: &[u8]) -> Vec<Difference<'a>> {
-    let mut remaining: Vec<_> = live.iter().collect();
-    let mut results = vec![];
-    for (i, c) in rows.iter().enumerate() {
-        let found = remaining.iter().position(|w| w.name == c.name).or_else(|| {
-            let mut same = remaining
-                .iter()
-                .enumerate()
-                .filter(|(_, w)| w.dir == c.directory);
-            let (idx, w) = same.next()?;
-            (same.next().is_none() && !rows.iter().any(|r| r.name == w.name)).then_some(idx)
-        });
-        results.push(compare(
-            c,
-            i + 1,
-            found.map(|idx| remaining.remove(idx)),
-            home,
-        ));
-    }
-    for w in remaining {
-        results.push(Difference {
-            name: &w.name,
-            directory: &w.dir,
-            config: None,
-            live: Some(w),
-            issues: vec![b"not in config".to_vec()],
-            notes: vec![],
-            hint: None,
-        });
-    }
-    results.sort_by_key(|d| d.live.map_or(1_000_000_000_000u64, |w| w.index as u64));
-    results
-}
-
-/// Return exit status and stdout. Inspection never writes options or config.
-pub fn diff(
-    io: &mut impl Backend,
-    paths: &Paths<'_>,
-    rows: &[Project],
-    source: &[u8],
-    group: &[u8],
-    json_output: bool,
-) -> Result<(u8, Bytes), Error> {
-    let windows = live_windows(io, paths, group)?;
-    let results = differences(rows, &windows, paths.home);
-    let matches = results.iter().filter(|d| d.issues.is_empty()).count();
-    let different = results.len() - matches;
-    let mut out = vec![];
-    if json_output {
-        out = encode(object([
-            ("session", string(group)),
-            ("config", string(source)),
-            (
-                "rows",
-                Value::Array(results.iter().map(Difference::json).collect()),
-            ),
-            ("match", number(matches)),
-            ("differ", number(different)),
-        ]));
-        out.push(b'\n');
-    } else {
-        let dirs: Vec<_> = results
-            .iter()
-            .map(|d| short(d.directory, paths.home))
-            .collect();
-        let nw = results
-            .iter()
-            .map(|d| d.name.len())
-            .max()
-            .unwrap_or_default();
-        let dw = dirs.iter().map(Vec::len).max().unwrap_or_default();
-        for (d, dir) in results.into_iter().zip(dirs) {
-            let mark = if d.issues.is_empty() { "✓" } else { "✗" };
-            let index = d
-                .live
-                .map_or_else(|| "-".to_owned(), |w| w.index.to_string());
-            out.extend(format!("{mark} {index:>3} ").as_bytes());
-            for (field, width) in [(d.name, nw), (&dir, dw)] {
-                out.extend_from_slice(field);
-                out.resize(out.len() + width - field.len() + 2, b' ');
-            }
-            let mut messages = d.issues;
-            messages.extend(d.notes);
-            if let Some(h) = d.hint {
-                messages.push([b"fix: ".as_slice(), &h].concat());
-            }
-            out.extend(messages.join(b"; ".as_slice()));
-            out.push(b'\n');
-        }
-        out.extend(format!("{matches} match, {different} differ\n").as_bytes());
-    }
-    Ok((u8::from(different != 0), out))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::projects::{parse_projects, split_lines};
+    use super::super::projects::{parse_projects, split_lines, Paths, Project};
     use super::*;
     const PATHS: Paths<'static> = Paths {
         home: b"/home",
