@@ -1,5 +1,6 @@
-use super::{display, env, fail, io, lib, script, target, tm, Command, Result, Stdio, Tmux, Write};
+use super::{display, env, fail, io, script, target, tm, Command, Result, Stdio, Tmux, Write, P};
 use std::{collections::HashSet, os::unix::fs::PermissionsExt};
+use ta_tmux::options;
 
 const FORMAT:&str="#{pane_id}\t#{session_name}:#{window_index}\t#{window_name}\t#{?@agent,#{@agent},(no name)}\t#{pane_current_command}\t#{?@activity,#{@activity},-}\t#{pane_current_path}\t#{session_name}\t#{window_id}\t#{?@shell,#{@shell},0}";
 struct Row {
@@ -20,9 +21,9 @@ fn panes(scope: &str, p: &str, fmt: &str) -> Result<String> {
         tm(&["list-panes", "-t", p, "-F", fmt])
     }
 }
-fn collect(scope: &str, p: &str) -> Result<Vec<Row>> {
+fn collect(ps: &mut P, scope: &str, p: &str) -> Result<Vec<Row>> {
     let here = display(p, "#{window_id}");
-    let peers = lib("get_peers \"$1\"", &[p])?;
+    let peers = ps.get_peers(p);
     let home = env::var("HOME").unwrap_or_default();
     let mut result = vec![];
     let mut seen = HashSet::new();
@@ -35,8 +36,8 @@ fn collect(scope: &str, p: &str) -> Result<Vec<Row>> {
         if id == p || shell == "1" || !seen.insert(id) {
             continue;
         }
-        let (cmd, project, hidden) = target::details(id, session, path)?;
-        let link = if peers.split_whitespace().any(|x| x == id) {
+        let (cmd, project, hidden) = target::details(ps.tmux, id, session, path)?;
+        let link = if peers.iter().any(|x| x == id) {
             "⇄ linked"
         } else {
             "-"
@@ -63,8 +64,8 @@ fn collect(scope: &str, p: &str) -> Result<Vec<Row>> {
     result.sort_by_key(|r| r.rank);
     Ok(result)
 }
-pub(super) fn list(p: &str) -> Result<()> {
-    let data = collect("all", p)?;
+pub(super) fn list(ps: &mut P, p: &str) -> Result<()> {
+    let data = collect(ps, "all", p)?;
     if data.is_empty() {
         println!("no other panes");
         return Ok(());
@@ -92,7 +93,7 @@ pub(super) fn list(p: &str) -> Result<()> {
         );
         println!("        {}", r.activity);
     }
-    let name = lib("pane_name \"$1\"", &[p])?;
+    let name = ps.pane_name(p);
     println!(
         "\nConnect with: tmux-connect --from {} <name or pane id>",
         if name.is_empty() {
@@ -122,8 +123,8 @@ fn pipe(cmd: &mut Command, text: &str) -> Result<String> {
 fn column(text: &str) -> Result<String> {
     pipe(Command::new("column").args(["-t", "-s", "\t"]), text)
 }
-pub(super) fn rows(scope: &str, p: &str) -> Result<String> {
-    let data = collect(scope, p)?;
+pub(super) fn rows(ps: &mut P, scope: &str, p: &str) -> Result<String> {
+    let data = collect(ps, scope, p)?;
     if data.is_empty() {
         return Ok(String::new());
     }
@@ -171,9 +172,13 @@ pub(super) fn clear() {
 }
 pub(super) fn highlight(p: &str) -> Result<()> {
     clear();
-    let style=lib("settings_get highlight TMUX_CONNECT_HIGHLIGHT @tmux_agents_connect_highlight bg=colour24; echo \"$highlight\"",&[])?;
+    let tmux = Tmux::from_env().map_err(|_| 1)?;
+    let mut settings = options::settings(Some(&tmux));
+    let key = "@tmux_agents_connect_highlight";
+    let style = options::get(&mut settings, "TMUX_CONNECT_HIGHLIGHT", key, "bg=colour24");
+    let style = style.to_string_lossy();
     if !p.is_empty() {
-        tm(&["set-option", "-p", "-t", p, "window-style", &style])?;
+        tm(&["set-option", "-p", "-t", p, "window-style", style.as_ref()])?;
     }
     Ok(())
 }
@@ -185,7 +190,7 @@ impl Drop for Picker {
     }
 }
 impl Picker {
-    pub(super) fn pick(&mut self, p: &str, all: bool) -> Result<Option<String>> {
+    pub(super) fn pick(&mut self, ps: &mut P, p: &str, all: bool) -> Result<Option<String>> {
         let all = all
             || tm(&["show-options", "-gqv", "@tmux_connect_scope"]).unwrap_or_default() == "all";
         let mut scope = if all { "all" } else { "window" };
@@ -194,12 +199,12 @@ impl Picker {
                 .metadata()
                 .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         }) {
-            return numbered(scope, p).map(Some);
+            return numbered(ps.tmux, scope, p).map(Some);
         }
-        let mut text = rows(scope, p)?;
+        let mut text = rows(ps, scope, p)?;
         if text.is_empty() && !all {
             scope = "all";
-            text = rows(scope, p)?
+            text = rows(ps, scope, p)?
         }
         if text.is_empty() {
             return fail("no other panes");
@@ -241,7 +246,7 @@ impl Picker {
             .map(|s| s.split_whitespace().next().unwrap_or_default().into()))
     }
 }
-fn numbered(scope: &str, p: &str) -> Result<String> {
+fn numbered(tmux: &Tmux, scope: &str, p: &str) -> Result<String> {
     let raw = panes(
         scope,
         p,
@@ -258,7 +263,7 @@ fn numbered(scope: &str, p: &str) -> Result<String> {
         if id == p || shell == "1" || !seen.insert(id) {
             continue;
         }
-        let cmd = lib("pane_agent_command \"$1\"", &[id])?;
+        let cmd = target::agent_command(tmux, id)?;
         text += &format!("{id}\t{name}\t{cmd}\t{dir}\t{loc}\n");
         ids.push(id);
     }

@@ -1,36 +1,53 @@
-use super::{fail, lib, Result};
+use super::{display, fail, ok, pane_command, tm, Result, P};
 use std::{
     io::{self, IsTerminal},
     process::Command,
 };
+use ta_core::names;
+use ta_tmux::{
+    lifecycle::RENAME_PROGRAM,
+    panes::{Error, Host},
+};
 
-fn assign(id: &str, n: &str) -> Result<()> {
-    let msg = lib(
-        r#"if [ -n "$(pane_name "$1")" ]; then rename_agent "$1" "$2"; else set_name "$1" "$2"; fi"#,
-        &[id, n],
-    )?;
-    if !msg.is_empty() {
-        println!("{msg}")
+// A named pane is renamed, an unnamed one named.
+fn assign(p: &mut P, id: &str, n: &str) -> Result<()> {
+    if p.pane_name(id).is_empty() {
+        return ok(p.set_name(id, n));
     }
-    Ok(())
+    // Dies inside the rename lock print as bash's `rename` child.
+    p.rename_agent(id, n).map_err(|e| {
+        if let Error::Die(msg) = e {
+            eprintln!("{RENAME_PROGRAM}: {msg}")
+        }
+        1
+    })
+}
+// `suggest_name PANE TAKEN`.
+fn suggest(p: &mut P, id: &str, taken: &str) -> String {
+    let kind = p.host.name_kind(id);
+    let path = display(id, "#{pane_current_path}");
+    let names = tm(&["list-panes", "-a", "-F", "#{@agent}"]).unwrap_or_default();
+    let mut names: Vec<&str> = names.lines().collect();
+    names.push(taken);
+    names::suggest_name(&kind, &path, &p.env.home, &names)
 }
 struct Field<'a> {
     id: &'a str,
     label: String,
     value: String,
 }
-pub(super) fn name(me: &str, peer: &str, explicit: &str, agent: bool) -> Result<()> {
+pub(super) fn name(p: &mut P, me: &str, peer: &str, explicit: &str, agent: bool) -> Result<()> {
     if !explicit.is_empty() {
-        assign(me, explicit)?
+        assign(p, me, explicit)?
     }
     let mut fields = vec![];
     let mut taken = String::new();
     for (id, label) in [(me, "this "), (peer, "other")] {
-        if !lib("pane_name \"$1\"", &[id])?.is_empty() {
+        if !p.pane_name(id).is_empty() {
             continue;
         }
-        let cmd = lib("pane_command \"$1\"", &[id])?;
-        let value = lib("suggest_name \"$1\" \"$2\"", &[id, &taken])?;
+        let cmd = pane_command(p.tmux, id)?;
+        let value = suggest(p, id, &taken);
         taken.clone_from(&value);
         fields.push(Field {
             id,
@@ -46,19 +63,15 @@ pub(super) fn name(me: &str, peer: &str, explicit: &str, agent: bool) -> Result<
     }
     for f in fields {
         if !agent {
-            assign(f.id, &f.value)?;
+            assign(p, f.id, &f.value)?;
             continue;
         }
-        let n = lib("auto_name \"$1\" quiet", &[f.id])
+        let n = ok(p.auto_name(f.id, true))
             .or_else(|_| fail(&format!("couldn't give pane {} a name", f.id)))?;
         if f.id == me {
             println!("this pane had no name, so it is now \"{n}\"; pass --from {n} from now on")
         } else {
-            println!(
-                "named {} ({}) \"{n}\"",
-                f.id,
-                lib("pane_command \"$1\"", &[f.id])?
-            )
+            println!("named {} ({}) \"{n}\"", f.id, pane_command(p.tmux, f.id)?)
         }
     }
     Ok(())

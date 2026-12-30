@@ -28,36 +28,54 @@ mod form;
 mod picker;
 mod target;
 
-use crate::{fallback::bin_dir, units::Outcome};
+use super::peers::Adapter;
+use crate::{adapters, fallback::bin_dir, units::Outcome};
 use std::{
     env,
     ffi::OsString,
     io::{self, Write},
     process::{Command, ExitCode, Stdio},
 };
-use ta_tmux::cmd::Tmux;
+use ta_store::identity;
+use ta_tmux::{
+    cmd::Tmux,
+    panes::{Env, Error, Panes},
+};
 type Result<T> = std::result::Result<T, u8>;
+type P<'a> = Panes<'a, Adapter>;
+const PROGRAM: &str = "tmux-connect";
 
 fn fail<T>(msg: &str) -> Result<T> {
-    eprintln!("tmux-connect: {msg}");
+    eprintln!("{PROGRAM}: {msg}");
     Err(1)
 }
 fn script() -> String {
     env::var("TMUX_AGENTS_RUST_SCRIPT")
-        .unwrap_or_else(|_| bin_dir().join("tmux-connect").display().to_string())
+        .unwrap_or_else(|_| bin_dir().join(PROGRAM).display().to_string())
 }
-
-// Call the shared registry and identity helpers with the original program name.
-fn lib(body: &str, args: &[&str]) -> Result<String> {
-    let mut cmd = Command::new("bash");
-    cmd.arg("-c")
-        .arg(format!(
-            r#"set -euo pipefail; . "$1/lib.sh"; shift; {body}"#
-        ))
-        .arg(script())
-        .arg(bin_dir())
-        .args(args);
-    output(&mut cmd)
+// A lib.sh die prints with the program name; other failures already spoke.
+fn ok<T>(result: ta_tmux::panes::Result<T>) -> Result<T> {
+    result.or_else(|e| match e {
+        Error::Die(msg) => fail(&msg),
+        Error::Fail => Err(1),
+    })
+}
+fn panes<'a>(tmux: &'a Tmux, from: &str) -> P<'a> {
+    Panes::new(tmux, Adapter(PROGRAM), Env::from_env(PROGRAM, from))
+}
+fn require(tmux: &Tmux) -> Result<()> {
+    tmux.require_tmux().or_else(|msg| fail(&msg))
+}
+// `pane_command`: the foreground command; a failed query fails the caller.
+fn pane_command(tmux: &Tmux, pane: &str) -> Result<String> {
+    let args = [
+        "display-message",
+        "-p",
+        "-t",
+        pane,
+        "#{pane_current_command}",
+    ];
+    output(tmux.command().args(args).stderr(Stdio::null()))
 }
 fn output(cmd: &mut Command) -> Result<String> {
     let out = cmd.stderr(Stdio::inherit()).output().map_err(|_| 127)?;
@@ -98,8 +116,9 @@ pub fn run(args: &[OsString]) -> Outcome {
 fn dispatch(args: &[&str]) -> Result<()> {
     match args {
         ["--rows", scope, p, ..] => {
-            lib("require_tmux", &[])?;
-            print!("{}", picker::rows(scope, p)?);
+            let tmux = Tmux::from_env().map_err(|_| 1)?;
+            require(&tmux)?;
+            print!("{}", picker::rows(&mut panes(&tmux, ""), scope, p)?);
             return Ok(());
         }
         ["--toggle", prompt, p, ..] => return picker::toggle(prompt, p),
@@ -144,18 +163,24 @@ fn finish(o: &Opt, result: Result<()>) -> Result<()> {
     result
 }
 fn connect(o: &Opt) -> Result<()> {
-    let me = lib(
-        r#"FROM_PANE=$1; require_tmux; ensure_agent_ids; p="$(self_pane)"; require_agent_pane "$p"; echo "$p""#,
-        &[o.from],
-    )?;
+    let tmux = Tmux::from_env().map_err(|_| 1)?;
+    let p = &mut panes(&tmux, o.from);
+    require(&tmux)?;
+    identity::ensure_agent_ids(&mut adapters::Real(&tmux), &adapters::sessions_dir(), None)
+        .map_err(|e| {
+            eprintln!("{e}");
+            1
+        })?;
+    let me = ok(p.self_pane(""))?;
+    ok(p.require_agent_pane(&me))?;
     if o.list {
-        return picker::list(&me);
+        return picker::list(p, &me);
     }
     let agent = !o.from.is_empty() && !o.popup;
     let mut picker = picker::Picker::default();
     let target = match o.target {
         "" if agent => return fail("pass what to connect to: codex, claude, a name or a pane id"),
-        "" => match picker.pick(&me, o.all)? {
+        "" => match picker.pick(p, &me, o.all)? {
             Some(t) => t,
             None => return Ok(()),
         },
@@ -165,42 +190,40 @@ fn connect(o: &Opt) -> Result<()> {
         return fail("nothing selected");
     }
     let peer = if agent {
-        target::resolve(&me, &target)?
+        target::resolve(p, &me, &target)?
     } else {
-        lib("resolve_pane \"$1\"", &[&target])?
+        ok(p.resolve_pane(&target))?
     };
-    lib("require_agent_pane \"$1\"", &[&peer])?;
+    ok(p.require_agent_pane(&peer))?;
     if peer == me {
         return fail("cannot connect a pane to itself");
     }
-    form::name(&me, &peer, o.name, agent)?;
-    let msg = lib(
-        r#"add_peer "$1" "$2"; add_peer "$2" "$1"; refresh_labels
- echo "connected $(label "$1") <-> $(label "$2")""#,
-        &[&me, &peer],
-    )?;
+    form::name(p, &me, &peer, o.name, agent)?;
+    ok(p.add_peer(&me, &peer))?;
+    ok(p.add_peer(&peer, &me))?;
+    ok(p.refresh_labels(true))?;
+    let msg = format!("connected {} <-> {}", p.label(&me), p.label(&peer));
     println!("{msg}");
     if o.popup {
         tm(&["display-message", &msg])?;
     }
-    notice(&me, &peer);
+    notice(p, &me, &peer);
     Ok(())
 }
-fn notice(me: &str, peer: &str) {
+fn notice(p: &P, me: &str, peer: &str) {
     let win = "#{session_name}:#{window_index}";
     let here = display(me, win);
     if here == display(peer, win) || !display(peer, "#{@parent}").is_empty() {
         return;
     }
-    let cmd = lib("pane_command \"$1\"", &[peer]).unwrap_or_default();
+    let cmd = pane_command(p.tmux, peer).unwrap_or_default();
     if !cmd.contains("claude") && !cmd.contains("codex") {
         return;
     }
-    let get = |body| lib(body, &[me, peer]).unwrap_or_default();
-    let name = get("pane_name \"$1\"");
-    let dest = get("pane_name \"$2\"");
-    let cmd = get("pane_command \"$1\"");
-    let project = get("pane_project \"$1\"");
+    let name = p.pane_name(me);
+    let dest = p.pane_name(peer);
+    let cmd = pane_command(p.tmux, me).unwrap_or_default();
+    let project = target::pane_project(p.tmux, me);
     let msg = format!(
         "{name} ({cmd}, project {project}, window {here}) is now connected to you, \
          at the user's request. It may send you requests with tmux-ask; \
