@@ -13,7 +13,6 @@ file	crates/core/src/turn.rs	-	415
 file	crates/store/src/board_git.rs	-	520
 file	crates/store/src/mailbox.rs	-	460
 file	crates/store/src/mission_store.rs	-	336
-file	crates/store/src/registry.rs	-	608
 fn	crates/cli/src/cmd/ask_parse.rs	read_message_file	55
 fn	crates/cli/src/cmd/config.rs	catalog	55
 fn	crates/cli/src/cmd/config.rs	project	87
@@ -49,8 +48,6 @@ fn	crates/store/src/mailbox.rs	migrate_one	84
 fn	crates/store/src/mailbox.rs	pending	77
 fn	crates/store/src/mailbox.rs	transition	73
 fn	crates/store/src/mailbox.rs	wake	53
-fn	crates/store/src/registry.rs	reconcile	52
-fn	crates/store/src/registry.rs	snapshot	87
 fn	crates/store/src/sha256.rs	sha256	67
 fn	crates/tmux/src/prompt.rs	prompt_input_matches	54
 fn	crates/tmux/src/snapshot.rs	parse	56
