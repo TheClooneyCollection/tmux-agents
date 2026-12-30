@@ -6,7 +6,6 @@ file	crates/cli/src/cmd/shell_history.rs	-	309
 file	crates/cli/src/cmd/shell_run.rs	-	307
 file	crates/core/src/config/projects.rs	-	439
 file	crates/core/src/state.rs	-	400
-file	crates/core/src/turn.rs	-	415
 file	crates/store/src/mailbox.rs	-	460
 file	crates/store/src/mission_store.rs	-	336
 fn	crates/cli/src/cmd/ask_parse.rs	read_message_file	55
