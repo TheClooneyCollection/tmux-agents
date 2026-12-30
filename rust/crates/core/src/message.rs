@@ -60,6 +60,105 @@ fn lookup<'a>(values: &Values<'a>, key: &[u8]) -> Option<&'a [u8]> {
     values.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
 }
 
+/// The `tmux-ask` options before the message text.
+#[derive(Default)]
+struct Scan<'a> {
+    values: Values<'a>,
+    flags: Vec<&'a [u8]>,
+    target: &'a [u8],
+    /// The index of the first message word.
+    rest: usize,
+}
+
+/// How the option scan ends: an early answer, or the options read.
+enum Scanned<'a> {
+    Done(Ask),
+    Options(Scan<'a>),
+}
+
+impl<'a> Scan<'a> {
+    fn read(args: &[&'a [u8]], notes: &mut impl FnMut(&str)) -> Result<Scanned<'a>, String> {
+        let mut scan = Scan::default();
+        let mut i = 0;
+        while i < args.len() {
+            let arg = args[i];
+            i += 1;
+            if arg == b"-h" || arg == b"--help" {
+                return Ok(Scanned::Done(Ask::Help));
+            }
+            if arg == b"--" {
+                break;
+            }
+            if let Some(noun) = needs(arg) {
+                if let Some(done) = scan.value(args, i, noun, notes)? {
+                    return Ok(Scanned::Done(done));
+                }
+                i += 1;
+            } else if matches!(arg, b"--reply" | b"--notice" | b"--note" | b"--any") {
+                if !scan.flags.contains(&arg) {
+                    scan.flags.push(arg);
+                }
+            } else if arg.starts_with(b"-") {
+                return Ok(Scanned::Done(Ask::Usage));
+            } else if scan.target.is_empty() {
+                scan.target = arg;
+            } else {
+                i -= 1;
+                break;
+            }
+        }
+        scan.rest = i;
+        Ok(Scanned::Options(scan))
+    }
+
+    /// The option at `args[i - 1]` and its value at `args[i]`.
+    fn value(
+        &mut self,
+        args: &[&'a [u8]],
+        i: usize,
+        noun: &str,
+        notes: &mut impl FnMut(&str),
+    ) -> Result<Option<Ask>, String> {
+        let arg = args[i - 1];
+        let name = String::from_utf8_lossy(arg);
+        if arg == b"--from" && i == args.len() {
+            return Ok(Some(Ask::Error));
+        }
+        if i == args.len() || (args[i].is_empty() && (arg == b"--summary" || arg == b"--mission")) {
+            return Err(format!("{name} needs {noun}"));
+        }
+        if (arg == b"--summary" || arg == b"--message-file") && lookup(&self.values, arg).is_some()
+        {
+            return Err(format!("{name} may only be used once"));
+        }
+        if arg == b"--request-id" {
+            notes("tmux-ask: --request-id is no longer needed");
+        }
+        match self.values.iter_mut().find(|(k, _)| *k == arg) {
+            Some(slot) => slot.1 = args[i],
+            None => self.values.push((arg, args[i])),
+        }
+        Ok(None)
+    }
+
+    fn flag(&self, name: &[u8]) -> bool {
+        self.flags.contains(&name)
+    }
+
+    /// The message kind and the log it goes to.
+    fn kind(&self) -> (&'static [u8], &'static [u8]) {
+        if self.flag(b"--note") {
+            (b"note", b"note")
+        } else if self.flag(b"--notice") {
+            (b"notice", b"note")
+        } else if self.flag(b"--reply") {
+            (b"reply", b"report")
+        } else {
+            (b"request", b"request")
+        }
+    }
+}
+
 /// Parse `tmux-ask` arguments. `Err` holds the text after `tmux-ask: `.
 /// `notes` receives each deprecation note as it is met, before any later
 /// error, like Python's `print(..., file=sys.stderr)`. `token` draws the
@@ -69,81 +168,25 @@ pub fn parse_ask(
     mut notes: impl FnMut(&str),
     token: impl FnOnce() -> io::Result<String>,
 ) -> Result<Ask, String> {
-    let mut values: Values = Vec::new();
-    let mut flags: Vec<&[u8]> = Vec::new();
-    let mut target: &[u8] = b"";
-    let mut i = 0;
-    while i < args.len() {
-        let arg = args[i];
-        i += 1;
-        if arg == b"-h" || arg == b"--help" {
-            return Ok(Ask::Help);
-        }
-        if arg == b"--" {
-            break;
-        }
-        if let Some(noun) = needs(arg) {
-            let name = String::from_utf8_lossy(arg);
-            if arg == b"--from" && i == args.len() {
-                return Ok(Ask::Error);
-            }
-            if i == args.len()
-                || (args[i].is_empty() && (arg == b"--summary" || arg == b"--mission"))
-            {
-                return Err(format!("{name} needs {noun}"));
-            }
-            if (arg == b"--summary" || arg == b"--message-file") && lookup(&values, arg).is_some() {
-                return Err(format!("{name} may only be used once"));
-            }
-            if arg == b"--request-id" {
-                notes("tmux-ask: --request-id is no longer needed");
-            }
-            match values.iter_mut().find(|(k, _)| *k == arg) {
-                Some(slot) => slot.1 = args[i],
-                None => values.push((arg, args[i])),
-            }
-            i += 1;
-        } else if matches!(arg, b"--reply" | b"--notice" | b"--note" | b"--any") {
-            if !flags.contains(&arg) {
-                flags.push(arg);
-            }
-        } else if arg.starts_with(b"-") {
-            return Ok(Ask::Usage);
-        } else if target.is_empty() {
-            target = arg;
-        } else {
-            i -= 1;
-            break;
-        }
-    }
-    let flag = |name: &[u8]| flags.contains(&name);
-    let value = |key: &[u8]| lookup(&values, key).unwrap_or(b"");
-    if target.is_empty() && !flag(b"--reply") {
+    let scan = match Scan::read(args, &mut notes)? {
+        Scanned::Done(ask) => return Ok(ask),
+        Scanned::Options(scan) => scan,
+    };
+    let flag = |name: &[u8]| scan.flag(name);
+    let value = |key: &[u8]| lookup(&scan.values, key).unwrap_or(b"");
+    if scan.target.is_empty() && !flag(b"--reply") {
         return Ok(Ask::Usage);
     }
     if flag(b"--note") && (flag(b"--reply") || flag(b"--notice")) {
         return Err("--note conflicts with --reply and --notice".into());
     }
-    let positional = i < args.len();
-    let file = lookup(&values, b"--message-file").is_some();
+    let positional = scan.rest < args.len();
+    let file = lookup(&scan.values, b"--message-file").is_some();
     let summary = value(b"--summary");
     if !summary.is_empty() && file && positional {
         return Err("--summary with --message-file cannot also take positional text".into());
     }
-    let kind: &[u8] = if flag(b"--note") {
-        b"note"
-    } else if flag(b"--notice") {
-        b"notice"
-    } else if flag(b"--reply") {
-        b"reply"
-    } else {
-        b"request"
-    };
-    let log: &[u8] = match kind {
-        b"request" => b"request",
-        b"reply" => b"report",
-        _ => b"note",
-    };
+    let (kind, log) = scan.kind();
     let token = token().map_err(|e| format!("cannot draw a message ID: {e}"))?;
     let retain = !summary.is_empty() || (file && positional);
     let pointer = if retain {
@@ -152,9 +195,9 @@ pub fn parse_ask(
         String::new()
     };
     let bit = |b: bool| if b { b"1".to_vec() } else { b"0".to_vec() };
-    let message = args[i..].join(&b' ');
+    let message = args[scan.rest..].join(&b' ');
     Ok(Ask::Send(vec![
-        target.to_vec(),
+        scan.target.to_vec(),
         value(b"--from").to_vec(),
         value(b"--mission").to_vec(),
         kind.to_vec(),
