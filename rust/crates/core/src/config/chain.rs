@@ -16,111 +16,132 @@ fn role_name(role: &[u8]) -> Result<&[u8], Bytes> {
 pub fn parse(action: &[u8], args: &[Bytes]) -> Result<Vec<Bytes>, Bytes> {
     let claim = action == b"role";
     if !claim && args.first().is_some_and(|a| a == b"set") {
-        let [_, role, agent, tail @ ..] = args else {
-            return Err(b"set requires ROLE AGENT [-- ARGS]".to_vec());
-        };
-        let role = role_name(role)?;
-        if agent.is_empty() {
-            return Err(b"agent must not be empty".to_vec());
-        }
-        if tail.first().is_some_and(|a| a != b"--") {
-            return Err(b"agent arguments must follow --".to_vec());
-        }
-        let options = tail.get(1..).unwrap_or_default();
-        if options.iter().any(|a| {
-            a.is_empty()
-                || String::from_utf8_lossy(a)
-                    .chars()
-                    .any(|c| c.is_whitespace() || matches!(c, '\x1c'..='\x1f'))
-        }) {
-            return Err(b"role args are space-separated without quoting; each argument must be nonempty and contain no whitespace".to_vec());
-        }
-        if agent.iter().any(|b| b"\t\n\r".contains(b)) {
-            return Err(b"role values must not contain tab, LF or CR".to_vec());
+        return parse_set(args);
+    }
+    let Some(o) = options(args, claim)? else {
+        return Ok(vec![b"help".to_vec()]);
+    };
+    if claim {
+        if o.role.is_empty() {
+            return Err(b"usage: tmux-agents role ROLE [--from ME]".to_vec());
         }
         return Ok(vec![
-            b"set".to_vec(),
-            role.to_vec(),
-            agent.clone(),
-            if options.is_empty() {
-                b"none".to_vec()
-            } else {
-                options.join(&b' ')
-            },
+            b"claim".to_vec(),
+            role_name(o.role)?.to_vec(),
+            o.caller.to_vec(),
         ]);
     }
-    let mut role: &[u8] = b"";
-    let mut caller: &[u8] = b"";
-    let mut flags = Vec::new();
-    let mut overrides = Vec::new();
+    let flag = |key: &[u8]| vec![b'0' + u8::from(o.flags.contains(&key))];
+    let mut out = vec![
+        b"query".to_vec(),
+        o.role.to_vec(),
+        o.caller.to_vec(),
+        flag(b"--sources"),
+        flag(b"--args"),
+    ];
+    out.extend(o.overrides);
+    Ok(out)
+}
+
+/// `chain set ROLE AGENT [-- ARGS]`.
+fn parse_set(args: &[Bytes]) -> Result<Vec<Bytes>, Bytes> {
+    let [_, role, agent, tail @ ..] = args else {
+        return Err(b"set requires ROLE AGENT [-- ARGS]".to_vec());
+    };
+    let role = role_name(role)?;
+    if agent.is_empty() {
+        return Err(b"agent must not be empty".to_vec());
+    }
+    if tail.first().is_some_and(|a| a != b"--") {
+        return Err(b"agent arguments must follow --".to_vec());
+    }
+    let options = tail.get(1..).unwrap_or_default();
+    if options.iter().any(|a| {
+        a.is_empty()
+            || String::from_utf8_lossy(a)
+                .chars()
+                .any(|c| c.is_whitespace() || matches!(c, '\x1c'..='\x1f'))
+    }) {
+        return Err(b"role args are space-separated without quoting; each argument must be nonempty and contain no whitespace".to_vec());
+    }
+    if agent.iter().any(|b| b"\t\n\r".contains(b)) {
+        return Err(b"role values must not contain tab, LF or CR".to_vec());
+    }
+    Ok(vec![
+        b"set".to_vec(),
+        role.to_vec(),
+        agent.clone(),
+        if options.is_empty() {
+            b"none".to_vec()
+        } else {
+            options.join(&b' ')
+        },
+    ])
+}
+
+/// The role, caller, flags and role overrides of a chain or role command.
+#[derive(Default)]
+struct Options<'a> {
+    role: &'a [u8],
+    caller: &'a [u8],
+    flags: Vec<&'a [u8]>,
+    overrides: Vec<Bytes>,
+}
+
+/// The next argument, which must be nonempty.
+fn value<'a>(
+    fields: &mut impl Iterator<Item = &'a [u8]>,
+    missing: impl FnOnce() -> Bytes,
+) -> Result<&'a [u8], Bytes> {
+    fields.next().filter(|v| !v.is_empty()).ok_or_else(missing)
+}
+
+/// `None` when help was asked for.
+fn options(args: &[Bytes], claim: bool) -> Result<Option<Options<'_>>, Bytes> {
+    let mut o = Options::default();
     let mut fields = args.iter().map(Vec::as_slice);
     while let Some(arg) = fields.next() {
         match arg {
-            b"-h" | b"--help" => return Ok(vec![b"help".to_vec()]),
+            b"-h" | b"--help" => return Ok(None),
             b"--from" => {
-                let value = fields
-                    .next()
-                    .filter(|v| !v.is_empty())
-                    .ok_or_else(|| b"--from needs a name".to_vec())?;
-                if !claim && !caller.is_empty() {
+                let value = value(&mut fields, || b"--from needs a name".to_vec())?;
+                if !claim && !o.caller.is_empty() {
                     return Err(b"duplicate --from".to_vec());
                 }
-                caller = value;
+                o.caller = value;
             }
             _ if claim => {
                 if arg.starts_with(b"-") {
                     return Err([b"unknown option: ", arg].concat());
                 }
-                if !role.is_empty() {
+                if !o.role.is_empty() {
                     return Err(b"expected one ROLE".to_vec());
                 }
-                role = arg;
+                o.role = arg;
             }
             b"--args" | b"--sources" => {
-                if flags.contains(&arg) {
+                if o.flags.contains(&arg) {
                     return Err([b"duplicate ", arg].concat());
                 }
-                flags.push(arg)
+                o.flags.push(arg)
             }
             _ if arg
                 .strip_prefix(b"--")
                 .is_some_and(|r| ROLES.contains(&canonical(r))) =>
             {
-                let agent = fields
-                    .next()
-                    .filter(|v| !v.is_empty())
-                    .ok_or_else(|| [arg, b" needs an agent"].concat())?;
-                overrides.extend([arg.to_vec(), agent.to_vec()]);
+                let agent = value(&mut fields, || [arg, b" needs an agent"].concat())?;
+                o.overrides.extend([arg.to_vec(), agent.to_vec()]);
             }
             _ if ROLES.contains(&canonical(arg)) => {
-                if !role.is_empty() {
+                if !o.role.is_empty() {
                     return Err(b"select only one chain role".to_vec());
                 }
-                role = arg;
+                o.role = arg;
             }
             _ => return Err([b"unknown chain role or argument '", arg, b"'"].concat()),
         }
     }
-    if claim {
-        if role.is_empty() {
-            return Err(b"usage: tmux-agents role ROLE [--from ME]".to_vec());
-        }
-        return Ok(vec![
-            b"claim".to_vec(),
-            role_name(role)?.to_vec(),
-            caller.to_vec(),
-        ]);
-    }
-    let flag = |key: &[u8]| vec![b'0' + u8::from(flags.contains(&key))];
-    let mut out = vec![
-        b"query".to_vec(),
-        role.to_vec(),
-        caller.to_vec(),
-        flag(b"--sources"),
-        flag(b"--args"),
-    ];
-    out.extend(overrides);
-    Ok(out)
+    Ok(Some(o))
 }
 
 fn base64(data: &[u8]) -> Bytes {
