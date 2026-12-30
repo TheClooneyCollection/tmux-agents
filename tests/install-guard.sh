@@ -112,6 +112,21 @@ mkdir -p "$tmp/forced-codex"
 env -i PATH="$tmp/stubs:$PATH" HOME="$tmp/home" CODEX_HOME="$tmp/forced-codex" \
   TMUX_AGENTS_CODEX_HOMES='' /bin/bash "$tmp/worktree/install.sh" --force > "$tmp/output" 2>&1
 check 'force bypasses worktree and outside-home guards' test -L "$tmp/forced-codex/skills/tmux-agents"
+# A release clone fetches its own tag; a copy nested in a tagged repository
+# never takes that repository's tag.
+git -C "$tmp/repo" tag v9.9.8
+env -i PATH="$tmp/stubs:$PATH" HOME="$tmp/home" TMUX_AGENTS_CODEX_HOMES='' TMUX_AGENTS_RELEASE_URL="file://$tmp/none" \
+  /bin/bash "$tmp/repo/copy/install.sh" --dry-run > "$tmp/output" 2>&1
+check 'nested copy ignores outer tag' test -z "$(grep -F tmux-agents-rs "$tmp/output")"
+git init -q "$tmp/release-clone"
+cp -R "$tmp/copy/". "$tmp/release-clone/"
+git -C "$tmp/release-clone" add -A
+git -C "$tmp/release-clone" -c user.name=Test -c user.email=test@example.com commit -qm release
+git -C "$tmp/release-clone" tag v9.9.9
+env -i PATH="$tmp/stubs:$PATH" HOME="$tmp/home" TMUX_AGENTS_CODEX_HOMES='' TMUX_AGENTS_RELEASE_URL="file://$tmp/none" \
+  /bin/bash "$tmp/release-clone/install.sh" --dry-run > "$tmp/output" 2>&1
+check 'release clone fetches its own tag' contains "$tmp/output" "would: download file://$tmp/none/v9.9.9/tmux-agents-rs-v9.9.9-"
+check 'release fetch stays under HOME' contains "$tmp/output" "would: install $tmp/home/.local/share/tmux-agents-rs/v9.9.9/"
 # Only a private server advertises the sentinel through settings/global env.
 "$real_tmux" -L "$sock" -f /dev/null new-session -d -s test /bin/cat
 "$real_tmux" -L "$sock" set -g default-shell /bin/sh

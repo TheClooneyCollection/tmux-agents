@@ -91,6 +91,22 @@ Publish separately:
 gh release create vX.Y.Z --target main --title "vX.Y.Z: <concise summary>"
 ```
 
+### Release binaries
+
+Publishing the release starts `.github/workflows/release.yml`:
+
+- It builds `tmux-agents-rs` for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`.
+- It attaches `tmux-agents-rs-vX.Y.Z-<target>.tar.gz` and `SHA256SUMS` to the release.
+- `install.sh` in a clone on that tag fetches the matching archive and checks its SHA-256.
+- Check the release has five assets before announcing it:
+
+  ```sh
+  gh release view vX.Y.Z --json assets --jq '.assets[].name'
+  ```
+
+- If a build failed, rerun the failed jobs; never upload a binary built by hand.
+- To try the workflow without releasing, run it with `workflow_dispatch` on a scratch branch. A dispatch run keeps the archives as workflow artifacts and publishes nothing.
+
 ## Release notes
 
 - Start with one or two plain summary sentences.

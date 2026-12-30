@@ -24,6 +24,7 @@ cd tmux-agents
 - links the `tmux-agents`, `tmux-agents-setup`, `tmux-agents-perf` and `agent-chain` skills into `~/.claude/skills/` and your Codex home
 - copies the Codex rules (Codex skips symlinked `.rules` files)
 - preserves real files and directories at link destinations unless `--force` backs them up as `DEST.bak.YYYYmmddHHMMSS` before linking
+- on a release tag, downloads that release's prebuilt `tmux-agents-rs` for your platform (macOS arm64 or x86_64, Linux x86_64 or arm64), checks it against the release's `SHA256SUMS` and links it into `~/.local/bin`; see [the Rust binary](#the-rust-binary)
 
 Then add these to your own config (`install.sh` prints them with your paths). Or tell your agent "set up tmux-agents": it shows each change, asks once, backs up and applies it:
 
@@ -45,6 +46,16 @@ Then add these to your own config (`install.sh` prints them with your paths). Or
 </details>
 
 Update the actual installed checkout: on a branch, use `git pull --ff-only`; for a detached/tag install, use `git fetch --tags` and `git checkout <new-tag>` with your chosen tag. Then re-run `./install.sh` there to refresh rules and rebuild skill links. The installer does not migrate skills CLI copies (`~/.agents/skills/`) or their lock metadata; CLI copies and checkout links can coexist and diverge.
+
+## The Rust binary
+
+On a release tag, `install.sh` keeps the binary in `~/.local/share/tmux-agents-rs/<tag>/<target>/` (`XDG_DATA_HOME` to change), so a rerun needs no network.
+
+- A local build in `rust/target/release/` wins and is linked instead.
+- A checksum mismatch stops the installation before anything is written.
+- Without network or a prebuilt binary for your platform, it runs `cargo build --release` in `rust/` when `cargo` is on `PATH`. Otherwise it says how to get the binary and installs everything else.
+- A `--home` sandbox fetches only when `TMUX_AGENTS_RELEASE=<tag>` is set.
+- `TMUX_AGENTS_RELEASE_URL` changes where the downloads come from.
 
 ## Try a sandbox install
 

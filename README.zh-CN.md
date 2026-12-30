@@ -47,6 +47,8 @@ cd tmux-agents
 ./install.sh            # --dry-run to see what it does first
 ```
 
+在 release tag 上，安装器还会下载适合你平台的预编译 `tmux-agents-rs`，并校验它的 SHA-256。没有网络时，如果有 `cargo`，就用它从源码构建。
+
 按照安装器输出的步骤配置 tmux、PATH 和 Claude 权限。详细步骤和 skills CLI 安装方式见[安装与升级](docs/guides/install.md)。
 
 ## 快速上手

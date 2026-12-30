@@ -47,6 +47,8 @@ cd tmux-agents
 ./install.sh            # --dry-run to see what it does first
 ```
 
+On a release tag, the installer also fetches the prebuilt `tmux-agents-rs` for your platform and checks its SHA-256. Without network it builds it with `cargo` when available.
+
 Follow the installer's printed steps to configure tmux, PATH and Claude permissions. See [installation and upgrades](docs/guides/install.md) for details and skills CLI installation.
 
 ## Quick start

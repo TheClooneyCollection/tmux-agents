@@ -1,0 +1,98 @@
+name: Release binaries
+# Builds tmux-agents-rs for each target and writes SHA256SUMS. A published
+# release gets them as assets; a workflow_dispatch run is a dry run that only
+# keeps them as workflow artifacts and never creates a tag or a release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      label:
+        description: Version label for the archive names (dry run, nothing is published)
+        default: v0.0.0-dry-run
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: /bin/bash --noprofile --norc -eo pipefail {0}
+env:
+  LABEL: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.label || 'v0.0.0-dry-run' }}
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Check the label
+        run: |
+          [[ "$LABEL" =~ ^v[0-9][0-9A-Za-z.-]*$ ]] || { echo "bad label: $LABEL" >&2; exit 1; }
+      - name: Select the toolchain from rust-toolchain.toml
+        working-directory: rust
+        run: |
+          rustup show active-toolchain
+          rustup target add "$TARGET"
+      - name: Build
+        working-directory: rust
+        run: cargo build --release --locked --target "$TARGET" --bin tmux-agents-rs
+      - name: Package
+        run: |
+          mkdir -p "$RUNNER_TEMP/dist"
+          bin="rust/target/$TARGET/release/tmux-agents-rs"
+          file "$bin"
+          tar -czf "$RUNNER_TEMP/dist/tmux-agents-rs-$LABEL-$TARGET.tar.gz" -C "${bin%/*}" tmux-agents-rs -C "$PWD" LICENSE
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: tmux-agents-rs-${{ matrix.target }}
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
+  checksums:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: tmux-agents-rs-*
+          path: dist
+          merge-multiple: true
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: |
+          [ "$(find . -name '*.tar.gz' | wc -l)" -eq 4 ] || { ls -l; exit 1; }
+          sha256sum -- *.tar.gz >SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: release-assets
+          path: dist
+          if-no-files-found: error
+  publish:
+    needs: checksums
+    if: ${{ github.event_name == 'release' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-assets
+          path: dist
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$LABEL" dist/* --repo "$GITHUB_REPOSITORY"

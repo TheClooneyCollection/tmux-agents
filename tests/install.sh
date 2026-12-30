@@ -204,6 +204,54 @@ HOME="$internal_home" CODEX_HOME="$internal_home/.codex" BIN_DIR="$tmp/external-
 check 'sandbox links Rust executable' test -L "$internal_home/.local/bin/tmux-agents-rs"
 check 'Rust link resolves to local build' test "$internal_home/.local/bin/tmux-agents-rs" -ef "$rust_bin"
 check 'outside bin ignored' test ! -e "$tmp/external-bin"
+# A release install fetches its archive, served here from a file URL; the
+# copied checkout has no build, and cargo is a stub that records its call.
+rm -rf "$checkout/rust"
+mkdir -p "$checkout/rust" "$tmp/release/v9.9.9" "$tmp/pkg"
+: >"$checkout/rust/Cargo.toml"
+fetch_install() {
+  local home="$1" url="$2" cargo="$3"; shift 3
+  TMUX_AGENTS_RELEASE=v9.9.9 TMUX_AGENTS_RELEASE_URL="$url" CARGO="$cargo" XDG_DATA_HOME="$home/data" \
+    /bin/bash "$checkout/install.sh" --home "$home" "$@" >"$tmp/fetch-output" 2>&1
+}
+fetch_install "$tmp/fetch-dry" "file://$tmp/release" "$tmp/no-cargo" --dry-run
+archive="$(sed -n "s|^would: download file://$tmp/release/v9.9.9/||p" "$tmp/fetch-output")"
+check 'dry run names the archive for this platform' test -n "$archive"
+check 'dry run names the installed binary' contains "$tmp/fetch-output" "would: install $tmp/fetch-dry/data/tmux-agents-rs/v9.9.9/"
+check 'fetch dry run writes nothing' test ! -e "$tmp/fetch-dry"
+printf '#!/bin/sh\necho prebuilt\n' >"$tmp/pkg/tmux-agents-rs"
+chmod +x "$tmp/pkg/tmux-agents-rs"
+tar -czf "$tmp/release/v9.9.9/$archive" -C "$tmp/pkg" tmux-agents-rs
+sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+(cd "$tmp/release/v9.9.9" && sha256 "$archive") >"$tmp/release/v9.9.9/SHA256SUMS"
+fetch_install "$tmp/fetch-ok" "file://$tmp/release" "$tmp/no-cargo"
+fetched="$tmp/fetch-ok/data/tmux-agents-rs/v9.9.9/${archive#tmux-agents-rs-v9.9.9-}"
+fetched="${fetched%.tar.gz}/tmux-agents-rs"
+check 'matching archive installed' contains "$tmp/fetch-output" "installed $fetched"
+check 'command links the fetched binary' test "$tmp/fetch-ok/.local/bin/tmux-agents-rs" -ef "$fetched"
+check 'fetched binary runs' test "$("$tmp/fetch-ok/.local/bin/tmux-agents-rs")" = prebuilt
+fetch_install "$tmp/fetch-ok" "file://$tmp/offline" "$tmp/no-cargo"
+check 'rerun keeps the fetched binary offline' contains "$tmp/fetch-output" "kept $tmp/fetch-ok/.local/bin/tmux-agents-rs"
+check 'rerun downloads nothing' test -z "$(grep -F -e 'could not download' -e installed "$tmp/fetch-output")"
+cp "$tmp/release/v9.9.9/SHA256SUMS" "$tmp/good-sums"
+printf '%064d  %s\n' 0 "$archive" >"$tmp/release/v9.9.9/SHA256SUMS"
+if fetch_install "$tmp/fetch-bad" "file://$tmp/release" "$tmp/no-cargo"; then check 'checksum mismatch refused' false; else check 'checksum mismatch refused' true; fi
+check 'mismatch names the archive' contains "$tmp/fetch-output" "refusing install: $archive does not match its SHA-256"
+check 'mismatch writes no binary' test ! -e "$tmp/fetch-bad/data"
+check 'mismatch writes no links' test ! -e "$tmp/fetch-bad/.local" -a ! -e "$tmp/fetch-bad/.claude"
+mv "$tmp/good-sums" "$tmp/release/v9.9.9/SHA256SUMS"
+printf '#!/bin/sh\nprintf "%%s\\n" "$PWD $*" >>"%s"\nmkdir -p target/release\nprintf "#!/bin/sh\\necho built\\n" >target/release/tmux-agents-rs\nchmod +x target/release/tmux-agents-rs\n' \
+  "$tmp/cargo-calls" >"$tmp/cargo"
+chmod +x "$tmp/cargo"
+fetch_install "$tmp/fetch-cargo" "file://$tmp/offline" "$tmp/cargo"
+check 'no network falls back to cargo' test "$(cat "$tmp/cargo-calls")" = "$checkout/rust build --release --locked"
+check 'fallback says why it builds' contains "$tmp/fetch-output" "could not download file://$tmp/offline/v9.9.9/$archive; building tmux-agents-rs"
+check 'command links the source build' test "$tmp/fetch-cargo/.local/bin/tmux-agents-rs" -ef "$checkout/rust/target/release/tmux-agents-rs"
+rm -rf "$checkout/rust/target"
+fetch_install "$tmp/fetch-none" "file://$tmp/offline" "$tmp/no-cargo"
+check 'no network and no cargo still installs' test -L "$tmp/fetch-none/.local/bin/tmux-ask"
+check 'no cargo gives a clear message' contains "$tmp/fetch-output" 'tmux-agents-rs is not installed. Install Rust (https://rustup.rs) and rerun,'
+check 'no cargo leaves no Rust link' test ! -e "$tmp/fetch-none/.local/bin/tmux-agents-rs"
 # Direct calls must not print, must keep settings cache, and work without tmux.
 . "$here/bin/lib.sh"
 result=''
