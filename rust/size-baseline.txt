@@ -1,6 +1,5 @@
 # Size-limit violators that may only shrink. See ci/rust_sizes.py.
 # kind	path	name	lines
-file	crates/cli/src/cmd/shell_run.rs	-	307
 fn	crates/cli/src/cmd/mission.rs	execute	100
 fn	crates/cli/src/cmd/work.rs	transaction	66
 fn	crates/core/src/config/chain.rs	parse	107
