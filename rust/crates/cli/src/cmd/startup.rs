@@ -322,7 +322,7 @@ impl Observer<'_> {
 /// `_agent_work ARGS...`: the work unit in this process, else lib.sh's.
 fn work(args: &[&OsStr]) -> Result<(), u8> {
     let argv: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
-    if let Some(code) = cmd::work::run(&argv) {
+    if let Some(code) = crate::trace::call("work", || cmd::work::run(&argv)) {
         return if code == ExitCode::SUCCESS {
             Ok(())
         } else {

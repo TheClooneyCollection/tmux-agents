@@ -23,7 +23,8 @@ fn usage(mission: &str) -> Option<String> {
     let dir = crate::cmd::mission::mission_directory(None).ok()?;
     let log = dir.join(format!("{mission}.log"));
     let argv: Vec<OsString> = vec!["usage".into(), log.into_os_string()];
-    let out = capture(|| crate::cmd::mission::run(&argv)).map_or_else(|_| Vec::new(), |(_, o)| o);
+    let out = capture(|| crate::trace::call("mission", || crate::cmd::mission::run(&argv)))
+        .map_or_else(|_| Vec::new(), |(_, o)| o);
     let out = String::from_utf8_lossy(&out);
     let line = out.split('\n').next().unwrap_or_default();
     let line = line.trim_matches([' ', '\t']);

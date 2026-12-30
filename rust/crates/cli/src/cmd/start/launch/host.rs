@@ -263,7 +263,7 @@ pub fn detect(cx: &Ctx, pane: &OsStr) -> i32 {
 fn work(cx: &Ctx, pane: &OsStr, action: &str, value: &str) -> Res<()> {
     let args: [&OsStr; 4] = [pane, action.as_ref(), value.as_ref(), "".as_ref()];
     let argv: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
-    match crate::cmd::work::run(&argv) {
+    match crate::trace::call("work", || crate::cmd::work::run(&argv)) {
         Some(code) if code == ExitCode::SUCCESS => Ok(()),
         Some(_) => Err(1),
         None => cx.call(r#"_agent_work "$@""#, &args),

@@ -61,7 +61,7 @@ fn status(code: ExitCode) -> Result<(), Fail> {
 /// `agent_restore_work PANE ID`.
 fn restore_work(sh: &Shell, pane: &str, id: &str) -> Result<(), Fail> {
     let argv: Vec<OsString> = [pane, "restore", id, ""].map(OsString::from).into();
-    match crate::cmd::work::run(&argv) {
+    match crate::trace::call("work", || crate::cmd::work::run(&argv)) {
         Some(code) => status(code),
         None => sh
             .call(

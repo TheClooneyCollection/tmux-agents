@@ -253,7 +253,7 @@ fn dispatch(args: &[OsString]) -> Result<ExitCode, String> {
     };
     let mut argv = vec!["profile".into(), command];
     argv.extend_from_slice(tail);
-    Ok(super::config::run(&argv).unwrap_or(ExitCode::FAILURE))
+    Ok(crate::trace::call("config", || super::config::run(&argv)).unwrap_or(ExitCode::FAILURE))
 }
 
 pub fn run(args: &[OsString]) -> Outcome {

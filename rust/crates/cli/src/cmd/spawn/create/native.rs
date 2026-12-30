@@ -44,7 +44,7 @@ fn migrate_turn_state(tmux: &Tmux, sh: &Shell) -> Result<(), Fail> {
 fn set_state(sh: &Shell, pane: &[u8], state: &str) {
     let pane = OsStr::from_bytes(pane);
     let argv: Vec<OsString> = vec![pane.into(), "state".into(), state.into(), "".into()];
-    if crate::cmd::work::run(&argv).is_none() {
+    if crate::trace::call("work", || crate::cmd::work::run(&argv)).is_none() {
         let _ = sh.call(r#"agent_set_state "$1" "$2""#, &[pane, state.as_ref()]);
     }
 }

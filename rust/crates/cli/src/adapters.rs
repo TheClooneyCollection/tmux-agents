@@ -134,7 +134,7 @@ fn registry(action: &str, args: &[&OsStr]) -> Status {
     argv.extend(args.iter().map(|a| a.to_os_string()));
     // SAFETY: umask has no preconditions; the old mask is put back below.
     let mask = unsafe { libc::umask(0o077) };
-    let done = cmd::core::run(&argv);
+    let done = crate::trace::call("core", || cmd::core::run(&argv));
     // SAFETY: as above.
     unsafe { libc::umask(mask) };
     match done {
@@ -192,7 +192,7 @@ fn quiet<T>(f: impl FnOnce() -> T) -> T {
 pub fn save_work(pane: &str) -> Status {
     let args: [&OsStr; 4] = [pane.as_ref(), "save".as_ref(), "".as_ref(), "".as_ref()];
     let argv: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
-    match cmd::work::run(&argv) {
+    match crate::trace::call("work", || cmd::work::run(&argv)) {
         Some(code) => status(code),
         None => lib("_agent_work", &args),
     }

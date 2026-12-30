@@ -105,7 +105,7 @@ fn status(ran: std::io::Result<std::process::ExitStatus>) -> Status {
 pub(crate) fn work(pane: &str, op: &str, value: &str, extra: &str) -> Status {
     let args = [pane, op, value, extra];
     let argv: Vec<OsString> = args.iter().map(OsString::from).collect();
-    match crate::cmd::work::run(&argv) {
+    match crate::trace::call("work", || crate::cmd::work::run(&argv)) {
         Some(code) if code == std::process::ExitCode::SUCCESS => Ok(()),
         Some(code) => Err(exit_code(code)),
         None => {
