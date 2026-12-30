@@ -289,3 +289,6 @@ fn valid(value: &V, spec: V) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests;

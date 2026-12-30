@@ -14,12 +14,10 @@ import termios
 import time
 import unittest
 
-# The relay harness the deleted run suite shared. Snapshot still loads the
-# Python module until bin/ goes (T97w).
+# The relay harness the deleted run suite shared.
 BIN = Path(__file__).resolve().parents[1] / 'bin'
 CLI = BIN / 'tmux-agents'
-RUN = runpy.run_path(str(BIN / 'tmux-agents-run'))
-Terminal = RUN['Terminal']
+RUST = os.environ.get('TMUX_AGENTS_IMPL') == 'rust'
 STUB = """
 import os, select, signal, sys, tty
 tty.setraw(0)
@@ -79,13 +77,24 @@ class Relay:
         return buf
 
 
+# The Rust leg runs these cases on the binary's run unit in cargo
+# (ta-term inject/tests.rs: repaint_resumes_split_sequences,
+# sync_defers_admission_and_disconnect_drops_owner,
+# exit_drain_keeps_hidden_cursor, frames_take_admitted_owner_keys_only).
+# Only the bash leg loads the Python module, so deleting bin/ drops this class.
+@unittest.skipIf(RUST, 'cargo runs the Rust Snapshot cases')
 class Snapshot(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        run = runpy.run_path(str(BIN / 'tmux-agents-run'))
+        cls.terminal, cls.streams = staticmethod(run['Terminal']), staticmethod(run['Streams'])
+
     def test_resume(self):
         for data, tail in [(b'\033[2mabc\033[22m\r\n\xe4', b'\xb8\xad'),
                            (b'12345678', b'9'), (b'x\033[2;', b'3Hy')]:
-            source = Terminal(8, 4)
+            source = self.terminal(8, 4)
             source.observe(data)
-            client = Terminal(8, 4)
+            client = self.terminal(8, 4)
             client.observe(source.repaint())
             for t in (source, client):
                 t.observe(tail)
@@ -93,8 +102,8 @@ class Snapshot(unittest.TestCase):
             self.assertEqual((client.x, client.y), (source.x, source.y))
 
     def test_sync_and_disconnect(self):
-        streams = RUN['Streams']()
-        terminal = Terminal()
+        streams = self.streams()
+        terminal = self.terminal()
         terminal.sync_until = 12
         a, b = socket.socketpair()
         with a, b:
@@ -111,8 +120,8 @@ class Snapshot(unittest.TestCase):
             self.assertFalse(streams.pending)
 
     def test_exit_drain_and_hidden_cursor(self):
-        streams = RUN['Streams']()
-        terminal = Terminal()
+        streams = self.streams()
+        terminal = self.terminal()
         terminal.observe(b'\033[?25l')
         a, b = socket.socketpair()
         with a, b:
@@ -125,17 +134,17 @@ class Snapshot(unittest.TestCase):
         self.assertIn(b'\033[?25h', terminal.repaint())
 
     def test_frames(self):
-        streams = RUN['Streams']()
+        streams = self.streams()
         a, b = socket.socketpair()
         with a, b:
             streams.add(a, False)
-            streams.prepare([], [], Terminal(), 0, True)
+            streams.prepare([], [], self.terminal(), 0, True)
             b.sendall(b'\0\0\0\1x')
             self.assertFalse(streams.service([a], [], None, None))
             streams.add(a, True)
             b.sendall(b'\0\0\0\1z')
             self.assertFalse(streams.service([a], [], None, None))
-            streams.prepare([], [], Terminal(), 0, True)
+            streams.prepare([], [], self.terminal(), 0, True)
             self.assertEqual(streams.service([a], [], None, None), b'z')
             b.sendall(b'\0\0\0')
             self.assertFalse(streams.service([a], [], None, None))

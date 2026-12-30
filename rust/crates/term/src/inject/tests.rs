@@ -105,3 +105,126 @@ fn streams_buffer_until_admitted_and_drop_slow_readers() {
     assert!(streams.pending.is_empty());
     assert_eq!(streams.owner, None);
 }
+
+// The `tests/agents_attach.py` Snapshot cases, run here on the Rust leg.
+
+fn idle() -> crate::pty::Io {
+    let (pid, master, outgoing) = (0, -1, vec![]);
+    crate::pty::Io {
+        pid,
+        master,
+        outgoing,
+        rows: 24,
+        cols: 80,
+        keyboard: true,
+    }
+}
+
+fn received(peer: &mut UnixStream, len: usize) -> Vec<u8> {
+    use std::io::Read;
+    peer.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+        .unwrap();
+    let mut out = vec![0; len];
+    peer.read_exact(&mut out).unwrap();
+    out
+}
+
+#[test]
+fn repaint_resumes_split_sequences() {
+    let cases: [(&[u8], &[u8]); 3] = [
+        (b"\x1b[2mabc\x1b[22m\r\n\xe4", b"\xb8\xad"),
+        (b"12345678", b"9"),
+        (b"x\x1b[2;", b"3Hy"),
+    ];
+    for (data, tail) in cases {
+        let mut source = Terminal::new(8, 4);
+        source.observe(data, false, 1.);
+        let mut client = Terminal::new(8, 4);
+        client.observe(&source.repaint(), false, 1.);
+        for t in [&mut source, &mut client] {
+            t.observe(tail, false, 1.);
+        }
+        for (actual, expected) in client.grid.iter().zip(&source.grid) {
+            assert_eq!(actual.cells, expected.cells, "{data:?}");
+        }
+        assert_eq!((client.x, client.y), (source.x, source.y), "{data:?}");
+    }
+}
+
+#[test]
+fn sync_defers_admission_and_disconnect_drops_owner() {
+    let mut streams = Streams::default();
+    let mut t = Terminal::new(80, 24);
+    t.sync_until = 12.;
+    let (owner, mut peer) = pair();
+    let fd = owner.as_raw_fd();
+    streams.add(owner, true, true);
+    let (mut reads, mut writes) = (vec![], vec![]);
+    assert_eq!(
+        streams.prepare(&mut reads, &mut writes, &t, 11., true),
+        Some(12.)
+    );
+    // Output during the sync window lands in the repaint, not twice.
+    streams.broadcast(b"once");
+    t.observe(b"once", false, 11.);
+    streams.prepare(&mut reads, &mut writes, &t, 12., true);
+    streams.broadcast(b"live");
+    let expected = [t.repaint(), b"live".to_vec()].concat();
+    assert_eq!(received(&mut peer, expected.len()), expected);
+    drop(peer);
+    streams.service(&mut idle(), &[fd], &[], &mut t).unwrap();
+    assert_eq!(streams.owner, None);
+    assert!(streams.pending.is_empty());
+}
+
+#[test]
+fn exit_drain_keeps_hidden_cursor() {
+    let mut streams = Streams::default();
+    let mut t = Terminal::new(80, 24);
+    t.observe(b"\x1b[?25l", false, 1.);
+    let (watcher, mut peer) = pair();
+    streams.add(watcher, false, false);
+    let expected = t.repaint();
+    streams.prepare(&mut vec![], &mut vec![], &t, 0., true);
+    streams.drain();
+    let sent = received(&mut peer, expected.len());
+    assert!(sent.windows(6).any(|w| w == b"\x1b[?25l"));
+    assert_eq!(streams.pending[0].buf.as_deref(), Some(b"".as_slice()));
+    t.observe(b"\x1b[?25h", false, 1.);
+    assert!(t.repaint().windows(6).any(|w| w == b"\x1b[?25h"));
+}
+
+#[test]
+fn frames_take_admitted_owner_keys_only() {
+    use std::io::Write;
+    let mut streams = Streams::default();
+    let mut t = Terminal::new(80, 24);
+    let mut io = idle();
+    let (watcher, mut watching) = pair();
+    let watcher_fd = watcher.as_raw_fd();
+    streams.add(watcher, false, false);
+    streams.prepare(&mut vec![], &mut vec![], &t, 0., true);
+    watching.write_all(b"\0\0\0\x01x").unwrap();
+    assert!(streams
+        .service(&mut io, &[watcher_fd], &[], &mut t)
+        .unwrap()
+        .is_empty());
+    let (owner, mut keys) = pair();
+    let fd = owner.as_raw_fd();
+    streams.add(owner, true, false);
+    keys.write_all(b"\0\0\0\x01z").unwrap();
+    // Not admitted yet: the frame waits in the socket.
+    assert!(streams
+        .service(&mut io, &[fd], &[], &mut t)
+        .unwrap()
+        .is_empty());
+    streams.prepare(&mut vec![], &mut vec![], &t, 0., true);
+    assert_eq!(streams.service(&mut io, &[fd], &[], &mut t).unwrap(), b"z");
+    keys.write_all(b"\0\0\0").unwrap();
+    assert!(streams
+        .service(&mut io, &[fd], &[], &mut t)
+        .unwrap()
+        .is_empty());
+    keys.write_all(b"\x01x\0\0\0\x01y").unwrap();
+    assert_eq!(streams.service(&mut io, &[fd], &[], &mut t).unwrap(), b"xy");
+}

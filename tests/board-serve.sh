@@ -609,12 +609,12 @@ initialized=false;responseData={view:'current',projects:[],start_project:'',proj
    a,b=sorted([luminance(tokens[fg]),luminance(tokens[bg])]);ratio=(b+.05)/(a+.05)
    assert ratio>=7,(fg,bg,ratio,tokens)
  # Registered Markdown and report reading use the same HTTP handler with a stub snapshot.
- import importlib.util
+ # The Rust leg runs the binary's board-serve unit, which takes its snapshot
+ # from TMUX_AGENTS_RUST_DIR/tmux-agents-board; the bash leg loads the module.
  import threading
  from urllib.parse import urlencode
- sys.path.insert(0,str(Path(helper).parent))
- spec=importlib.util.spec_from_file_location('board_serve',helper)
- module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+ rust_doc=os.environ.get('TMUX_AGENTS_IMPL')=='rust'
+ DOC_LIMIT=512*1024
  repo=tmp/'doc-repo';repo.mkdir();(repo/'docs').mkdir()
  outside=tmp/'outside.md';outside.write_text('outside secret')
  os.environ['HOME']=str(tmp)
@@ -645,7 +645,7 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
  (repo/'docs/next.md').write_text('# Next')
  (repo/'docs/private.md').write_text('not registered')
  (repo/'docs/not-markdown.txt').write_text('not Markdown')
- (repo/'docs/large.md').write_bytes(b'x'*(module.DOC_LIMIT+1))
+ (repo/'docs/large.md').write_bytes(b'x'*(DOC_LIMIT+1))
  (repo/'docs/link.md').symlink_to(outside)
  worktree=tmp/'doc-worktree';worktree.mkdir();(worktree/'work.md').write_text('# Worktree')
  files=['docs/missing.md','docs/plan.md','docs/next.md','docs/not-markdown.txt','docs/large.md','docs/link.md','../outside.md','~/outside.md','~/doc-repo/docs/plan.md']
@@ -660,10 +660,22 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
  docs.append(dict(report=linked,expires=expiry,source='report'))
  doc_mission=dict(id='M85-1',worktree=str(worktree),docs=docs)
  doc_data=dict(projects=[dict(project='doc-fixture',repo=str(repo),missions=[doc_mission])])
- stub=tmp/'doc-snapshot';stub.write_text('#!/usr/bin/env python3\nprint('+repr(json.dumps(doc_data))+')\n');stub.chmod(0o755)
- doc_server=module.BoardHTTPServer(('127.0.0.1',0),module.make_handler(stub))
- thread=threading.Thread(target=doc_server.serve_forever,daemon=True);thread.start()
- doc_base=f'http://127.0.0.1:{doc_server.server_port}'
+ stub=tmp/'doc-bin/tmux-agents-board';stub.parent.mkdir()
+ stub.write_text('#!/usr/bin/env python3\nprint('+repr(json.dumps(doc_data))+')\n');stub.chmod(0o755)
+ if rust_doc:
+  doc_server=subprocess.Popen([os.environ['TMUX_AGENTS_RS'],'board-serve','0'],stdout=subprocess.PIPE,text=True,
+                              env=dict(os.environ,TMUX_AGENTS_RUST_DIR=str(stub.parent)))
+  assert select.select([doc_server.stdout],[],[],10)[0],'Rust doc server did not announce readiness'
+  doc_base=doc_server.stdout.readline().strip().split(' ',2)[2]
+  assert doc_base.startswith('http://127.0.0.1:'),doc_base
+ else:
+  import importlib.util
+  sys.path.insert(0,str(Path(helper).parent))
+  spec=importlib.util.spec_from_file_location('board_serve',helper)
+  module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+  doc_server=module.BoardHTTPServer(('127.0.0.1',0),module.make_handler(stub))
+  thread=threading.Thread(target=doc_server.serve_forever,daemon=True);thread.start()
+  doc_base=f'http://127.0.0.1:{doc_server.server_port}'
  def document_response(**values):
   url=doc_base+'/doc?'+urlencode(dict(project='doc-fixture',mission='M85-1',**values))
   try:
@@ -671,11 +683,13 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
   except HTTPError as error:return error.code,error.read().decode()
  try:
   # Use a strict snapshot boundary to prove project names never become argv.
+  # A failed assertion fails the snapshot, so the request would get a 503.
   stub.write_text('#!/usr/bin/env python3\nimport sys\nassert sys.argv[1:] in (["--json"], ["--json", "--projects"], ["--json", "--running"])\nprint('+repr(json.dumps(doc_data))+')\n')
+  # The in-process module also proves the name is never opened as a path.
   opened_paths=[]
   def audit(event,args):
    if event=='open': opened_paths.append(str(args[0]))
-  sys.addaudithook(audit)
+  if not rust_doc: sys.addaudithook(audit)
   for name in ('../doc-repo/docs/plan.md',str(outside)):
    opened_paths.clear()
    with urlopen(doc_base+'/board.json?'+urlencode(dict(view='project',project=name))) as response:
@@ -763,7 +777,8 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
   (duplicate/(report+'.txt')).write_text('duplicate')
   assert document_response(report=report)[0]==404
  finally:
-  doc_server.shutdown();doc_server.server_close();thread.join(timeout=5)
+  if rust_doc: doc_server.terminate();doc_server.communicate(timeout=5)
+  else: doc_server.shutdown();doc_server.server_close();thread.join(timeout=5)
 
  # Like terminal labels, ambiguous short author names stay fully qualified.
  log=missions/'M1.log'; saved_log=log.read_text()
@@ -1044,8 +1059,10 @@ with socket.socket() as occupied:
 print('PASS: board serve routes, views, readiness gate, startup signals, footer and q/INT/TERM/HUP/error server cleanup')
 PY
 # Snapshot cache: single flight, stale on slow refresh, 503 only without a good snapshot.
-# The module test runs on the bash leg only; cargo covers the Rust cache
-# (cmd/board_serve/http.rs: routes, slow_refresh_shares_flight_and_serves_stale).
+# The module test runs on the bash leg only; cargo covers the same cases for
+# the Rust cache in cmd/board_serve/http.rs (routes,
+# slow_refresh_shares_flight_and_serves_stale, five_waiters_share_one_flight,
+# optional_start_snapshot_is_not_waited_on_and_never_stale).
 if [ "${TMUX_AGENTS_IMPL:-}" != rust ]; then
 python3 - "$here/bin/tmux-agents-board-serve.py" "$tmp" <<'PY'
 import sys

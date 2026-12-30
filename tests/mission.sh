@@ -159,11 +159,42 @@ check 'operation help' mission add --help
 check 'option-like title' test "$("$here/bin/tmux-agents" mission add --from tester -- --title)" = M15
 check 'option-like title preserved' grep -qx title=--title "$dir/M15.mission"
 # Publish failure must not append either an explicit or implicit status log.
-# Inject failures at the Python filesystem boundary on the bash leg. Cargo
-# covers the Rust boundary (store atomic.rs publish_or_keep_old, lock.rs
-# directory_retries); the Rust leg only allocates the same next ID.
+# The bash leg injects failures at the Python filesystem boundary. The Rust
+# leg runs the binary under an ignored SIGXFSZ and a zero file size limit, so
+# the staged record write fails with EFBIG; stderr and stdout stay a pipe and
+# /dev/null, which the limit does not cover. Cargo covers the store seams
+# (mission_store.rs foreign_lock_and_cleanup, atomic.rs publish_or_keep_old).
+# Called through check.
+# shellcheck disable=SC2329
+unwritable() {
+  local err
+  if err="$( (trap '' XFSZ; ulimit -f 0; mission "$@" >/dev/null) 2>&1)"; then return 1; fi
+  [ "$err" = 'tmux-agents-mission: cannot publish mission record' ] || { printf '%s\n' "$err" >&2; return 1; }
+}
 if [ "${TMUX_AGENTS_IMPL:-}" = rust ]; then
-  check 'next mission after skipped injection' test "$(mission add Contended)" = M16
+  cp "$dir/M1.log" "$tmp/log-before"
+  cp "$dir/M1.mission" "$tmp/record-before"
+  check 'failed log publication rejected' unwritable log M1 'must not appear'
+  check 'failed log leaves log unchanged' cmp -s "$dir/M1.log" "$tmp/log-before"
+  check 'failed set publication rejected' unwritable set M1 --status active
+  check 'failed set leaves log unchanged' cmp -s "$dir/M1.log" "$tmp/log-before"
+  check 'failed publication leaves record unchanged' cmp -s "$dir/M1.mission" "$tmp/record-before"
+  check 'failed publication leaves no staged record' test -z "$(find "$dir" -name '.M1.*')"
+  # A held lock outlasts every retry: the writer gives up and leaves it alone.
+  mkdir "$dir/.lock"
+  check 'held lock rejects writer after retries' reject add Contended
+  check 'held lock names the retry boundary' grep -Fq 'locked after retries' "$tmp/err"
+  check 'rejected writer keeps foreign lock' test -d "$dir/.lock"
+  check 'rejected writer allocates nothing' test ! -e "$dir/M16.mission"
+  # Released within the retry window (2s), the waiting writer acquires it.
+  mission add Contended >"$tmp/contended" &
+  writer=$!
+  sleep 0.3
+  check 'writer waits on held lock' kill -0 "$writer"
+  rmdir "$dir/.lock"
+  check 'writer retries then acquires released lock' wait "$writer"
+  check 'retried writer gets next ID' test "$(cat "$tmp/contended")" = M16
+  check 'retried writer releases lock' test ! -d "$dir/.lock"
 else
 export MISSION_PYTHON
 MISSION_PYTHON="$(command -v python3)"

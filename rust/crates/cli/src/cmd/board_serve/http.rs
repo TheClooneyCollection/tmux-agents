@@ -404,6 +404,86 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 
+    fn gated(ttl: f64, load: Loader) -> Cache {
+        let (wait, hard) = (Duration::from_secs(2), Duration::from_secs(3));
+        let slots = Default::default();
+        Cache {
+            slots,
+            load,
+            ttl,
+            wait,
+            hard,
+        }
+    }
+
+    fn settle(slot: &Slot) {
+        let (lock, ready) = &**slot;
+        let entry = lock.lock().unwrap();
+        let idle = ready.wait_timeout_while(entry, Duration::from_secs(3), |e| e.busy);
+        assert!(!idle.unwrap().0.busy);
+    }
+
+    #[test]
+    fn five_waiters_share_one_flight() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let (release, gate) = mpsc::channel();
+        let gate = Mutex::new(gate);
+        let mut cache = gated(
+            60.,
+            Arc::new(move |_| {
+                count.fetch_add(1, Ordering::SeqCst);
+                let gate = gate.lock().unwrap();
+                gate.recv_timeout(Duration::from_secs(3)).ok()?;
+                data()
+            }),
+        );
+        // Without a good snapshot the hard limit ends the wait unavailable.
+        cache.hard = Duration::from_millis(50);
+        assert!(cache.get(1).is_none());
+        cache.hard = Duration::from_secs(3);
+        // Early callers wait on the open flight, late ones read its fresh value.
+        let out: Vec<_> = thread::scope(|scope| {
+            let waiters: Vec<_> = (0..5).map(|_| scope.spawn(|| cache.get(1))).collect();
+            release.send(()).unwrap();
+            waiters.into_iter().map(|w| w.join().unwrap()).collect()
+        });
+        assert!(out.iter().all(|o| o
+            .as_ref()
+            .is_some_and(|(v, _, stale)| v.len() == 1 && !stale)));
+        assert!(cache.get(1).is_some_and(|(_, _, stale)| !stale));
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "fresh cache reran");
+    }
+
+    #[test]
+    fn optional_start_snapshot_is_not_waited_on_and_never_stale() {
+        let starts = Arc::new(AtomicUsize::new(0));
+        let count = starts.clone();
+        let (release, gate) = mpsc::channel();
+        let gate = Mutex::new(gate);
+        let cache = gated(
+            1e-4,
+            Arc::new(move |flag| {
+                if flag.is_empty() && count.fetch_add(1, Ordering::SeqCst) > 0 {
+                    let gate = gate.lock().unwrap();
+                    gate.recv_timeout(Duration::from_secs(3)).ok()?;
+                }
+                data()
+            }),
+        );
+        assert!(cache.get(2).is_some_and(|(_, _, stale)| !stale));
+        // Past the start slot's 20x TTL, so its refresh starts and blocks.
+        thread::sleep(Duration::from_millis(10));
+        let begun = Instant::now();
+        let (values, _, stale) = cache.get(2).unwrap();
+        assert!(begun.elapsed() < Duration::from_millis(250));
+        assert!(values.len() == 2 && !stale);
+        assert!(cache.slots[1].0.lock().unwrap().busy);
+        release.send(()).unwrap();
+        settle(&cache.slots[1]);
+        assert_eq!(starts.load(Ordering::SeqCst), 2);
+    }
+
     #[test]
     fn ensure_matches_only_same_page() {
         let app = server(Arc::new(|_| None));
