@@ -52,6 +52,14 @@ done
 grep -Fq 'rerun install.sh from the installation checkout' "$tmp/layout.err" || fail 'repair instructions missing'
 if grep -Fq 'broken skill symlink' "$tmp/layout.out"; then fail 'warning leaked to stdout'; fi
 echo 'ok: isolated layout activation warns and explains repair'
+# Until reinstall the bin dir has no impl.sh or notes-lib.sh link. tmux-notes
+# came after v1.9.0; link it as a later pre-impl.sh install would have.
+[ ! -e "$BIN_DIR/impl.sh" ] || fail 'old install already links impl.sh'
+ln -s "$checkout/bin/tmux-notes" "$BIN_DIR/tmux-notes"
+"$BIN_DIR/tmux-ask" --help >/dev/null </dev/null || fail 'tmux-ask before reinstall'
+"$BIN_DIR/tmux-agent-report" --help >/dev/null </dev/null || fail 'tmux-agent-report before reinstall'
+[ "$("$BIN_DIR/tmux-notes" --count </dev/null)" = 0 ] || fail 'tmux-notes --count before reinstall'
+echo 'ok: entry points run through their own links before reinstall'
 /bin/bash "$checkout/install.sh" --home "$HOME" >"$tmp/new.log" 2>&1 </dev/null
 for dest in "$HOME/.claude/skills" "$HOME/.codex/skills" "$CODEX_HOME/skills" "$tmp/home/extra/skills"; do
   for skill in tmux-agents tmux-agents-setup tmux-agents-perf agent-chain; do

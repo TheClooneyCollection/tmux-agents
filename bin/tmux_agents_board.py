@@ -606,7 +606,7 @@ def main() -> None:
             data = '\n'.join(snapshot.base + board['data']) + '\n'
             options.pop('TMUX_AGENTS_RUST_SKIP', None)
             subprocess.run(['bash', '-c', '. "$1/impl.sh"; agents_module --exec render',
-                            'board', mission.HERE],
+                            'board', Path(__file__).resolve().parent],
                            input=os.fsencode(data), env=options, check=True)
     if cache:
         cache.write_text(json.dumps(projects))
