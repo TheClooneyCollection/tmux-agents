@@ -71,8 +71,10 @@ fn sleep_once(delay: &std::ffi::OsStr) -> Result<()> {
 }
 
 fn header(line: &str) -> Result<()> {
-    let mut child = HOST
-        .command("LIST_NOW=$(date +%s) LIST_PREVIEW=1 LC_ALL=C agents_module render")
+    let mut child = module::command("render")
+        .env("LIST_NOW", chip::now().to_string())
+        .env("LIST_PREVIEW", "1")
+        .env("LC_ALL", "C")
         .stdin(Stdio::piped())
         .spawn()
         .map_err(|_| Error::Fail)?;
@@ -96,19 +98,30 @@ pub(super) fn live(p: &str) -> Result<()> {
 
 pub(super) fn closed(target: &str) -> Result<()> {
     let id = target.strip_prefix("closed:").unwrap_or(target);
-    HOST.call("ensure_agent_ids", &[])?;
+    use ta_store::identity::{agent_name_by_id, record_get};
+    ensure_ids()?;
     actions::valid(id)?;
-    let fields = HOST.call(
-        r#"parent=$(agent_name_by_id "$(record_get "$1" parent)")
-printf '%s\n' "${parent:-$(record_get "$1" parent_name)}"
-for key in name started worked last_turn turns activity kind dir id; do
-printf '%s\n' "$(record_get "$1" "$key")"
-done"#,
-        &[id],
-    )?;
-    let mut values = fields.split('\n');
-    let [parent, name, start, worked, last, turns, activity, kind, dir, session] =
-        std::array::from_fn(|_| values.next().unwrap_or(""));
+    let root = crate::adapters::sessions_dir();
+    let get = |key: &str| {
+        String::from_utf8_lossy(&record_get(&root, id, key.as_bytes()).unwrap_or_default())
+            .into_owned()
+    };
+    let parent = agent_name_by_id(&mut crate::adapters::Plain, &root, &get("parent"))
+        .filter(|v| !v.is_empty())
+        .map(|v| String::from_utf8_lossy(&v).into_owned())
+        .unwrap_or_else(|| get("parent_name"));
+    let [name, start, worked, last, turns, activity, kind, dir, session] = [
+        "name",
+        "started",
+        "worked",
+        "last_turn",
+        "turns",
+        "activity",
+        "kind",
+        "dir",
+        "id",
+    ]
+    .map(get);
     header(&format!(
         "V\t{name}\t{start}\t{worked}\t{last}\t{turns}\t\t\t\t\t\t1\t{activity}"
     ))?;

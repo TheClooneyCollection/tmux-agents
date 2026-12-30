@@ -138,6 +138,25 @@ fn render(rows: &[Row], spin: &str, t: u64, blink: i64) -> String {
         segments.join(" #[fg=colour240]·#[default] ")
     )
 }
+fn pane_rows() -> Result<String> {
+    let mut panes = Command::new("tmux")
+        .args(["list-panes", "-a", "-F", PANES])
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|_| Error::Fail)?;
+    let input = panes.stdout.take().ok_or(Error::Fail)?;
+    let data = module::capture(
+        module::command("render")
+            .env("LIST_CHIP", "1")
+            .env("LC_ALL", "C")
+            .stdin(input),
+    );
+    if !panes.wait().is_ok_and(|s| s.success()) {
+        return Err(Error::Fail);
+    }
+    data
+}
+
 pub(super) fn chip(
     spin: Option<&str>,
     settings: &mut ta_core::settings::Settings<impl FnMut() -> Vec<u8>>,
@@ -170,10 +189,7 @@ pub(super) fn chip(
             &custom
         }
     });
-    let data = HOST.call(
-        r#"tmux list-panes -a -F "$1" | LIST_CHIP=1 LC_ALL=C agents_module render"#,
-        &[PANES],
-    )?;
+    let data = pane_rows()?;
     let rows: Vec<_> = data.lines().filter_map(|l| row(l, &prefix, t)).collect();
     if rows.is_empty() {
         if tm(&["show-options", "-gv", "status"]).is_ok_and(|s| s == "2") {

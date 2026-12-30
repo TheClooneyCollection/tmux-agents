@@ -276,19 +276,6 @@ pub fn ensure_agent_id(tmux: &Tmux, pane: &str, wrapper: bool) -> Option<String>
     }
 }
 
-/// `command -v python3` succeeds.
-pub fn python3_on_path() -> bool {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).any(|dir| {
-        let file = dir.join("python3").into_os_string();
-        let Ok(c) = std::ffi::CString::new(file.as_bytes()) else {
-            return false;
-        };
-        // SAFETY: c is a valid NUL-terminated path for the duration of the call.
-        unsafe { libc::access(c.as_ptr(), libc::X_OK) == 0 }
-    })
-}
-
 /// Plain `tmux` for `ta_store::identity`, as bash runs it: `TMUX`, when
 /// set, picks the server, else the default server.
 pub struct Plain;

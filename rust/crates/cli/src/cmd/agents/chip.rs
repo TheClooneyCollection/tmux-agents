@@ -14,10 +14,11 @@ use ta_tmux::{
 };
 mod bindings;
 mod display;
+pub(super) mod module;
 const HOST: Adapter = Adapter("tmux-agents");
 const PID: &str = "@tmux_agents_chip_pid";
 const FORMAT: &str = "status-format[0]";
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -62,44 +63,44 @@ fn quiet(args: &[&str]) -> String {
 }
 fn launch(args: &[OsString], mode: &str) -> Outcome {
     let mut c = match mode {
-        "list" => HOST.command("agents_module --exec core names"),
+        "list" => {
+            let mut c = module::command("core");
+            c.arg("names");
+            c
+        }
         "attach" | "run" | "mcp" => {
-            let mut c = HOST.command(r#"agents_module --exec "$@""#);
-            c.args(args);
+            let mut c = module::command(mode);
+            c.args(&args[1..]);
             c
         }
         _ => {
             let sub = if mode == "resume" { "status" } else { mode };
             let mut c = Command::new(format!("{}/tmux-agents-{sub}", here()));
-            c.args(&args[1..]);
+            c.args(&args[1..])
+                .env_remove("TMUX_AGENTS_RUST_SCRIPT")
+                .env_remove("TMUX_AGENTS_RUST_DIR");
             c
         }
     };
     use std::os::unix::process::CommandExt;
     // A successful exec never returns to main for tracing.
     crate::trace::record("agents", true);
-    let err = c
-        .env_remove("TMUX_AGENTS_RUST_SCRIPT")
-        .env_remove("TMUX_AGENTS_RUST_DIR")
-        .exec();
+    let err = c.exec();
     eprintln!("tmux-agents: {err}");
     std::process::exit(127)
 }
 pub fn run(args: &[OsString]) -> Outcome {
     let mode = args.first()?.to_str()?;
-    // A legacy symlink may lack the adjacent lib.sh needed by Adapter.
-    if !crate::fallback::bin_dir().join("lib.sh").is_file() {
+    let unit = match mode {
+        "list" | "--sweep-closed" => "core",
+        "--chip" | "--chip-daemon" => "render",
+        "attach" | "run" | "mcp" => mode,
+        _ => "",
+    };
+    if !unit.is_empty() && !module::selected(unit) {
         return None;
     }
     let arg = args.get(1).map(|a| a.to_str()).unwrap_or(Some(""))?;
-    if matches!(
-        mode,
-        "attach" | "run" | "list" | "mcp" | "board" | "--status"
-    ) {
-        if let Err(e) = require_python3() {
-            return HOST.finish(Err(e));
-        }
-    }
     match mode {
         "attach" | "run" | "list" | "mcp" | "resume" | "status" | "role" | "ci" | "open"
         | "board" | "start" | "chain-config" | "chain-profile" | "main-sequence" | "chain"
@@ -120,10 +121,7 @@ pub fn run(args: &[OsString]) -> Outcome {
         }
         "--codex-pins" | "--shell-binding" | "--chip" | "--chip-layout" | "--chip-daemon"
         | "--sweep-closed" => {
-            let guard = match mode {
-                "--chip" => require_python3().and_then(|_| require_tmux()),
-                _ => require_tmux(),
-            };
+            let guard = require_tmux();
             HOST.finish(guard.and_then(|_| match mode {
                 "--codex-pins" => bindings::pins(arg),
                 "--shell-binding" => bindings::install(),
@@ -146,7 +144,7 @@ fn sweep() -> Result<()> {
         dir,
         || {
             let registry = dir.with_file_name("registry");
-            HOST.call(r#"agents_module core sweep "$1""#, &[registry.to_str()?])
+            module::capture(module::command("core").arg("sweep").arg(registry))
                 .ok()
                 .map(|s| s.lines().map(|l| l.as_bytes().to_vec()).collect())
         },
@@ -157,17 +155,6 @@ fn sweep() -> Result<()> {
         Error::Fail
     })
 }
-/// `require_python3`.
-pub(super) fn require_python3() -> Result<()> {
-    match crate::adapters::python3_on_path() {
-        true => Ok(()),
-        false => Err(Error::Die(
-            "Python 3.9+ is required (python3 not found on PATH)".into(),
-        )),
-    }
-}
-/// `require_tmux`. Without TMUX bash may still reach the default server,
-/// which only plain `tmux` finds, so that case stays with lib.sh.
 pub(super) fn require_tmux() -> Result<()> {
     match Tmux::from_env() {
         Ok(tmux) => tmux.require_tmux().map_err(Error::Die),

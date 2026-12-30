@@ -81,23 +81,26 @@ pub(super) fn attach(args: &[&str]) -> Result<()> {
 }
 
 fn resume(id: &str, client: &str) -> Result<String> {
-    let out = Command::new("/bin/bash")
-        .args([
-            "-c",
-            r#"exec "$0" --resume-id "$1" 2>&1"#,
-            &format!("{}/tmux-spawn", here()),
-            id,
-        ])
-        .output()
+    use std::io::Read;
+    let (mut reader, writer) = io::pipe().map_err(|_| Error::Fail)?;
+    let mut child = Command::new(format!("{}/tmux-spawn", here()))
+        .args(["--resume-id", id])
+        .stdout(writer.try_clone().map_err(|_| Error::Fail)?)
+        .stderr(writer)
+        .spawn()
         .map_err(|_| Error::Fail)?;
-    if !out.status.success() {
+    let mut output = Vec::new();
+    let read = reader.read_to_end(&mut output);
+    let status = child.wait().map_err(|_| Error::Fail)?;
+    read.map_err(|_| Error::Fail)?;
+    if !status.success() {
         tm(&[
             "display-message",
             "-c",
             client,
             "-d",
             "6000",
-            String::from_utf8_lossy(&out.stdout).trim_end_matches('\n'),
+            String::from_utf8_lossy(&output).trim_end_matches('\n'),
         ])?;
         return Err(Error::Fail);
     }

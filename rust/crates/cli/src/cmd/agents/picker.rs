@@ -1,3 +1,4 @@
+use super::chip::{self, module};
 use crate::{cmd::peers::Adapter, units::Outcome};
 use std::{
     env,
@@ -109,15 +110,15 @@ impl View {
 }
 
 pub fn run(args: &[OsString]) -> Outcome {
-    if !crate::fallback::bin_dir().join("lib.sh").is_file() {
-        return None;
-    }
     let a = args
         .iter()
         .map(|v| v.to_str())
         .collect::<Option<Vec<_>>>()?;
     let mode = a.first().copied().unwrap_or("");
     let arg = a.get(1).copied().unwrap_or("");
+    if matches!(mode, "--preview-info" | "--closed-info") && !module::selected("render") {
+        return None;
+    }
     HOST.finish(match mode {
         "--list" | "--initial-list" => return list(mode == "--initial-list"),
         "--toggle" | "--toggle-scope" => View::parse(arg).toggle(mode == "--toggle"),
@@ -151,18 +152,46 @@ fn position(rows: &[u8], name: &[u8]) -> String {
     String::new()
 }
 
+fn ensure_ids() -> Result<()> {
+    ta_store::identity::ensure_agent_ids(
+        &mut crate::adapters::Plain,
+        &crate::adapters::sessions_dir(),
+        None,
+    )
+    .map_err(|e| {
+        eprintln!("{e}");
+        Error::Fail
+    })
+}
+
 fn list(initial: bool) -> Outcome {
+    // Until T97p the launcher owns the no-server preflight, including
+    // the order of its dependency diagnostics (fzf-required.sh).
+    if !initial && var("TMUX").is_empty() {
+        return None;
+    }
     // Leave mixed list/render selections to the original pipeline.
     let view = View::parse(&var("FZF_PROMPT"));
-    let script = r#"if [ -n "${BOARD_HINT:-}" ] || [ "${LIST_PREVIEW:-}" = 1 ] || [ "${LIST_BOARD:-}" = 1 ] || [ "${LIST_CHIP:-}" = 1 ] || ! _rust_selected list || ! _rust_selected render; then exit 42; fi
-if [ "$1" = false ]; then require_python3; require_tmux; fi
-shift
-ensure_agent_ids
-TMUX_AGENTS_RUST_DIR="$_impl_dir" exec "$_rust_bin" list-build "$(sessions_dir)" "$@""#;
-    let out = HOST
-        .command(script)
+    if !var("BOARD_HINT").is_empty()
+        || ["LIST_PREVIEW", "LIST_BOARD", "LIST_CHIP"]
+            .iter()
+            .any(|k| var(k) == "1")
+        || !module::selected("list")
+        || !module::selected("render")
+    {
+        return None;
+    }
+    if !initial {
+        if let Err(e) = chip::require_tmux() {
+            return HOST.finish(Err(e));
+        }
+    }
+    if let Err(e) = ensure_ids() {
+        return HOST.finish(Err(e));
+    }
+    let out = module::command("list-build")
+        .arg(crate::adapters::sessions_dir())
         .args([
-            &initial.to_string(),
             PROJECTION,
             view.mode(),
             view.scope(),
@@ -171,9 +200,10 @@ TMUX_AGENTS_RUST_DIR="$_impl_dir" exec "$_rust_bin" list-build "$(sessions_dir)"
         .stderr(Stdio::inherit())
         .output()
         .ok()?;
-    if out.status.code() == Some(42) {
-        return None;
-    }
+    write_rows(out, initial)
+}
+
+fn write_rows(out: std::process::Output, initial: bool) -> Outcome {
     let mut rows = out.stdout;
     if initial && out.status.success() {
         while rows.last() == Some(&10) {
