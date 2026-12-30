@@ -16,6 +16,19 @@ All installs discover Codex accounts only from environment variables, never tmux
 settings; export the account map before installing profiles configured only in tmux.
 Runtime discovery is unchanged: empty account maps still fall back to tmux settings.
 
+### The Rust binary
+
+These environment variables control how `install.sh` gets `tmux-agents-rs` when the checkout has no local build in `rust/target/release/`:
+
+| Variable | Effect |
+| --- | --- |
+| `TMUX_AGENTS_RELEASE` | Release tag to fetch. Defaults to the exact `v*` tag of a release clone. A `--home` sandbox fetches only when it is set. A copy nested in another repository never takes that repository's tag. |
+| `TMUX_AGENTS_RELEASE_URL` | Base URL of the release downloads. Defaults to this project's GitHub releases. `file://` URLs work, for tests. |
+| `XDG_DATA_HOME` | The binary is kept in `XDG_DATA_HOME/tmux-agents-rs/<tag>/<target>/` (default `~/.local/share`). A sandbox ignores a value outside its home. |
+| `CARGO` | cargo for the source build fallback (default `cargo`). |
+
+The archive is `tmux-agents-rs-<tag>-<target>.tar.gz`, checked against the release's `SHA256SUMS`. A mismatch stops the installation before any write. If the download fails or the platform has no prebuilt binary, the installer runs `cargo build --release --locked` in `rust/`. Without cargo it prints how to get the binary and installs the rest. Linux binaries link against glibc; there is no musl build.
+
 ## Agent selection and manual delivery
 
 ### Choosing an agent

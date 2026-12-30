@@ -96,6 +96,7 @@ gh release create vX.Y.Z --target main --title "vX.Y.Z: <concise summary>"
 Publishing the release starts `.github/workflows/release.yml`:
 
 - It builds `tmux-agents-rs` for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`.
+- The Linux builds run on Ubuntu 22.04 and link against glibc; there is no musl build.
 - It attaches `tmux-agents-rs-vX.Y.Z-<target>.tar.gz` and `SHA256SUMS` to the release.
 - `install.sh` in a clone on that tag fetches the matching archive and checks its SHA-256.
 - Check the release has five assets before announcing it:
