@@ -10,74 +10,79 @@
 /// 2 for East Asian wide and emoji, 1 otherwise. `cp` may be negative or out
 /// of range after decoding malformed bytes, as in the awk.
 pub fn charwidth(cp: i64) -> i64 {
-    if cp < 32
-        || (127..160).contains(&cp)
-        || (768..=879).contains(&cp)
-        || (6832..=6911).contains(&cp)
-        || (7616..=7679).contains(&cp)
-        || (8203..=8207).contains(&cp)
-        || (8234..=8238).contains(&cp)
-        || (8294..=8297).contains(&cp)
-        || (8400..=8447).contains(&cp)
-        || (65024..=65039).contains(&cp)
-        || (65056..=65071).contains(&cp)
-        || (917760..=917999).contains(&cp)
-    {
-        return 0;
-    }
-    let wide = cp >= 4352
-        && (cp <= 4447
-            || cp == 8986
-            || cp == 8987
-            || cp == 9001
-            || cp == 9002
-            || (9193..=9196).contains(&cp)
-            || cp == 9200
-            || cp == 9203
-            || (9725..=9726).contains(&cp)
-            || (9748..=9749).contains(&cp)
-            || (9800..=9811).contains(&cp)
-            || cp == 9855
-            || cp == 9875
-            || cp == 9889
-            || (9898..=9899).contains(&cp)
-            || (9917..=9918).contains(&cp)
-            || (9924..=9925).contains(&cp)
-            || cp == 9934
-            || cp == 9940
-            || cp == 9962
-            || (9970..=9971).contains(&cp)
-            || cp == 9973
-            || cp == 9978
-            || cp == 9981
-            || cp == 9989
-            || (9994..=9995).contains(&cp)
-            || cp == 10024
-            || cp == 10060
-            || cp == 10062
-            || (10067..=10069).contains(&cp)
-            || cp == 10071
-            || (10133..=10135).contains(&cp)
-            || cp == 10160
-            || cp == 10175
-            || (11035..=11036).contains(&cp)
-            || cp == 11088
-            || cp == 11093
-            || ((11904..=42191).contains(&cp) && cp != 12351)
-            || (44032..=55203).contains(&cp)
-            || (63744..=64255).contains(&cp)
-            || (65040..=65049).contains(&cp)
-            || (65072..=65135).contains(&cp)
-            || (65281..=65376).contains(&cp)
-            || (65504..=65510).contains(&cp)
-            || (127744..=129791).contains(&cp)
-            || (131072..=262141).contains(&cp));
-    if wide {
+    let within = |ranges: &[(i64, i64)]| ranges.iter().any(|&(lo, hi)| lo <= cp && cp <= hi);
+    if cp < 32 || within(ZERO) {
+        0
+    } else if within(WIDE) {
         2
     } else {
         1
     }
 }
+
+/// Inclusive code point ranges of zero width, besides everything below 32.
+const ZERO: &[(i64, i64)] = &[
+    (127, 159),
+    (768, 879),
+    (6832, 6911),
+    (7616, 7679),
+    (8203, 8207),
+    (8234, 8238),
+    (8294, 8297),
+    (8400, 8447),
+    (65024, 65039),
+    (65056, 65071),
+    (917760, 917999),
+];
+
+/// Inclusive code point ranges of double width; `ZERO` wins where they meet.
+const WIDE: &[(i64, i64)] = &[
+    (4352, 4447),
+    (8986, 8987),
+    (9001, 9002),
+    (9193, 9196),
+    (9200, 9200),
+    (9203, 9203),
+    (9725, 9726),
+    (9748, 9749),
+    (9800, 9811),
+    (9855, 9855),
+    (9875, 9875),
+    (9889, 9889),
+    (9898, 9899),
+    (9917, 9918),
+    (9924, 9925),
+    (9934, 9934),
+    (9940, 9940),
+    (9962, 9962),
+    (9970, 9971),
+    (9973, 9973),
+    (9978, 9978),
+    (9981, 9981),
+    (9989, 9989),
+    (9994, 9995),
+    (10024, 10024),
+    (10060, 10060),
+    (10062, 10062),
+    (10067, 10069),
+    (10071, 10071),
+    (10133, 10135),
+    (10160, 10160),
+    (10175, 10175),
+    (11035, 11036),
+    (11088, 11088),
+    (11093, 11093),
+    (11904, 12350),
+    (12352, 42191),
+    (44032, 55203),
+    (63744, 64255),
+    (65040, 65049),
+    (65072, 65135),
+    (65281, 65376),
+    (65504, 65510),
+    (127744, 129791),
+    (131072, 262141),
+];
 
 /// The awk `decode`: returns `(cells, bytes)` for the sequence at `at`.
 /// `bytes` comes from the lead byte only and may run past the end of `s`.
