@@ -51,7 +51,7 @@ fn check_name(name: &[u8]) -> Result<(), Error> {
     }
 }
 
-pub(super) fn catalog(argv: &[Bytes]) -> Result<Bytes, Error> {
+pub(crate) fn catalog(argv: &[Bytes]) -> Result<Bytes, Error> {
     let Some((cmd, args)) = argv.split_first() else {
         return Err(error(b"unknown catalog command", 255));
     };

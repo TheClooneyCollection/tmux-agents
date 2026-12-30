@@ -7,7 +7,11 @@ use std::{
     os::unix::{ffi::OsStrExt, fs::PermissionsExt},
     process::{Command, ExitCode, Stdio},
 };
-use ta_core::{config::profiles, ids, kv, launch, settings::Settings};
+use ta_core::{
+    config::active::{self, Active},
+    ids, launch,
+    settings::Settings,
+};
 use ta_tmux::{cmd::Tmux, options};
 
 const HELP: &str = "usage: tmux-agents chain-profile save NAME FILE|-
@@ -74,48 +78,69 @@ pub(super) fn trusted(t: &Tmux) -> Option<String> {
     (value.strip_suffix(b"\n").unwrap_or(&value) == id.as_bytes()).then_some(id)
 }
 
-fn validate(data: &[u8]) -> Result<(), String> {
-    if data.iter().any(|c| matches!(c,0..=8|11..=31|127)) {
-        return Err("control byte in definition".into());
-    }
-    let lines: Vec<_> = kv::lines_of(data).collect();
-    if lines.len() != 7 {
-        return Err("expected seven canonical rows".into());
-    }
-    let mut agents = Vec::new();
-    for (role, line) in profiles::ROLES.into_iter().zip(lines) {
-        let parts: Vec<_> = line.split(|b| *b == b'\t').collect();
-        let role = std::str::from_utf8(role).unwrap();
-        if parts.len() != 3
-            || parts[0] != role.as_bytes()
-            || parts[1].is_empty()
-            || parts[1].contains(&b' ')
-        {
-            return Err(format!("invalid {role} row"));
-        }
-        agents.push((role, OsStr::from_bytes(parts[1])));
-    }
-    let tmux = Tmux::from_env().ok();
-    if let Some(t) = &tmux {
+/// Print `chain profile: MSG` and fail quietly.
+fn profile_error(msg: Vec<u8>) -> String {
+    let _ = io::stderr().write_all(&[b"chain profile: ", &msg[..], b"\n"].concat());
+    String::new()
+}
+
+/// `[ -n "${TMUX:-}" ] && require_tmux`.
+fn require(tmux: Option<&Tmux>) -> Result<(), String> {
+    if let Some(t) = tmux {
         t.require_tmux().map_err(|e| {
             eprintln!("tmux-agents-chain-profile: {e}");
             String::new()
         })?
     }
-    let mut settings = Settings::new(|| {
-        tmux.as_ref()
-            .map_or_else(Vec::new, |t| options::show_options(Some(t)))
-    });
-    let homes = options::codex_homes(tmux.as_ref(), &mut settings);
-    for (role, agent) in agents {
-        if !known(agent, &homes) {
-            return Err(format!(
-                "unknown {role} agent '{}'",
-                agent.to_string_lossy()
-            ));
-        }
-    }
     Ok(())
+}
+
+/// `resolve_codex_homes`, with no settings outside tmux.
+fn codex_homes(tmux: Option<&Tmux>) -> OsString {
+    let mut settings =
+        Settings::new(|| tmux.map_or_else(Vec::new, |t| options::show_options(Some(t))));
+    options::codex_homes(tmux, &mut settings)
+}
+
+/// The agent checks of `chain_profile_validate_rows`, after its tmux check.
+fn check_agents(
+    rows: &[(Vec<u8>, Vec<u8>); 7],
+    tmux: Option<&Tmux>,
+    homes: &OsStr,
+) -> Result<(), String> {
+    require(tmux)?;
+    active::check_agents(rows, |a| known(OsStr::from_bytes(a), homes)).map_err(profile_error)
+}
+
+/// `chain_profile_validate_rows` with the Codex homes it resolves itself.
+fn validate(data: &[u8]) -> Result<(), String> {
+    let rows = active::rows(data).map_err(profile_error)?;
+    let tmux = Tmux::from_env().ok();
+    let homes = codex_homes(tmux.as_ref());
+    check_agents(&rows, tmux.as_ref(), &homes)
+}
+
+/// `chain_options_parse` with no overrides, then `chain_profile_select NAME`.
+fn select(name: &OsStr) -> Result<Option<Active>, String> {
+    let tmux = Tmux::from_env().ok();
+    require(tmux.as_ref())?;
+    let argv = [b"select".to_vec(), name.as_bytes().to_vec()];
+    let selection = super::config::catalog::catalog(&argv).map_err(|e| {
+        let _ = io::stderr().write_all(&e.stderr);
+        String::new()
+    })?;
+    let Some((name, rows)) = active::split_selection(&selection) else {
+        return Ok(None);
+    };
+    let homes = codex_homes(tmux.as_ref());
+    let rows = active::rows(&rows).map_err(profile_error)?;
+    check_agents(&rows, tmux.as_ref(), &homes)?;
+    let random = active::random().map_err(|e| {
+        let _ = io::stderr().write_all(&[&e[..], b"\n"].concat());
+        String::new()
+    })?;
+    let picked = Active::from_rows(&name, rows, homes.as_bytes());
+    picked.freeze(random).map(Some).map_err(profile_error)
 }
 
 fn caller(from: &OsStr) -> Result<OsString, String> {
@@ -216,29 +241,18 @@ fn switch(args: &[OsString]) -> Result<(), String> {
     }
     let pane = caller(from)?;
     let id = root(&pane, None)?;
-    let selection = helper(
-        "chain-profile",
-        r#"
-chain_options_parse
-chain_profile_select "$1" || exit 1
-printf '%s\t%s\t%s' "$chain_profile_blob" "$chain_profile_name" "$chain_profile_revision"
-"#,
-        &[name],
-    )?;
-    let mut fields = selection.splitn(2, |b| *b == b'\t');
-    let blob = fields.next().unwrap();
-    if blob.is_empty() {
+    let Some(picked) = select(name)? else {
         return Err("profile selection is empty".into());
-    }
+    };
     root(&pane, Some(&id))?;
     helper(
         "chain-profile",
         r#"chain_profile_publish "$1" "$2""#,
-        &[OsStr::from_bytes(&id), OsStr::from_bytes(blob)],
+        &[OsStr::from_bytes(&id), OsStr::from_bytes(&picked.blob)],
     )
     .map_err(|_| "could not publish profile")?;
     io::stdout()
-        .write_all(&[id.as_slice(), b"\t", fields.next().unwrap(), b"\n"].concat())
+        .write_all(&[&id[..], b"\t", &picked.name, b"\t", &picked.revision, b"\n"].concat())
         .map_err(|e| e.to_string())
 }
 

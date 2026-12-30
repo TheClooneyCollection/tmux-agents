@@ -1,5 +1,5 @@
 //! `tmux-agents-config`: chain fields, the projects file and the profile catalog.
-mod catalog;
+pub(crate) mod catalog;
 mod project;
 
 use crate::units::Outcome;

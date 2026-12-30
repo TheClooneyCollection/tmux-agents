@@ -5,8 +5,10 @@ use super::super::plan::{self, Agent};
 use super::shell::{argv, die, is_tty, tty, Ctx, Res};
 use std::{
     ffi::{OsStr, OsString},
-    os::unix::ffi::OsStrExt,
+    io::{self, Write},
+    os::unix::ffi::{OsStrExt, OsStringExt},
 };
+use ta_core::config::active;
 
 /// A frozen profile: its blob, name, revision and main arguments.
 pub struct Frozen {
@@ -41,10 +43,6 @@ fn take(cx: &mut Ctx, key: &str) -> OsString {
     value
 }
 
-const DECODE: &str = r#". "$here/tmux-agents-chain-profile.sh"
-chain_profile_decode "$1" || exit 1
-printf '%s\0' "$chain_profile_name" "$chain_profile_revision" "$chain_profile_codex_homes" "$chain_main_args""#;
-
 impl Inner {
     /// Lines 29 to 55, in their order. A frozen profile replaces the Codex homes.
     pub fn from_env(cx: &mut Ctx) -> Res<Self> {
@@ -58,14 +56,17 @@ impl Inner {
         let frozen = if blob.is_empty() {
             None
         } else {
-            let Ok(out) = cx.lib(DECODE, &[&blob]) else {
+            let decoded = active::decode(blob.as_bytes()).map_err(|msg| {
+                let _ = io::stderr().write_all(&[b"chain profile: ", &msg[..], b"\n"].concat());
+            });
+            let Ok(decoded) = decoded else {
                 return die("invalid frozen chain profile");
             };
-            let mut fields = out.split(|&b| b == 0).map(OsStr::from_bytes);
-            let mut next = || fields.next().unwrap_or_default().to_owned();
-            let (name, revision) = (next(), next());
-            cx.codex_homes = next();
-            let main_args = next();
+            let text = |b: Vec<u8>| OsString::from_vec(b);
+            let [main, ..] = decoded.rows;
+            let (name, revision) = (text(decoded.name), text(decoded.revision));
+            cx.codex_homes = text(decoded.codex_homes);
+            let main_args = text(main.args);
             Some(Frozen {
                 blob,
                 name,
