@@ -214,7 +214,10 @@ fn wrapped(from: &str, ids: bool, me: bool) -> Result<()> {
 fn wrapper_peers(args: &[&str]) -> Result<String> {
     let mut argv = vec!["wrapper-peers"];
     argv.extend_from_slice(args);
-    match native::core(&argv) {
+    let native = native::core(&argv);
+    // Discovery starts on either route; suites tell it from other core calls.
+    crate::trace::record("core.wrapper-peers", native.is_some());
+    match native {
         Some(out) => out.map_err(|()| Error::Fail),
         None => HOST.call(r#"agents_core wrapper-peers "$@""#, args),
     }

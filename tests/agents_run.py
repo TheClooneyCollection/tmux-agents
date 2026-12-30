@@ -99,13 +99,14 @@ class Relay(unittest.TestCase):
         with mock.patch.dict(os.environ, TMUX=path+',1,0', TMUX_PANE='%0'):
             def starts_discovery():
                 if os.environ.get('TMUX_AGENTS_IMPL') == 'rust':
-                    # Rust peers runs agents_core wrapper-peers in its own bash host.
+                    # Rust peers traces the wrapper-peers call, in process or not.
                     path = core.state_root() / 'discovery.trace'
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text('')
                     subprocess.run([BIN / 'tmux-peers', '--from', 'host'], capture_output=True,
                                    check=True, env=dict(os.environ, TMUX_AGENTS_RUST_TRACE=str(path)))
-                    return 'core\thandled\n' in path.read_text()
+                    return any(line.startswith('core.wrapper-peers\t')
+                               for line in path.read_text().splitlines())
                 trace = subprocess.run(['/bin/bash', '-x', BIN / 'tmux-peers', '--from', 'host'],
                                        capture_output=True, check=True)
                 return b'agents_core wrapper-peers' in trace.stderr
