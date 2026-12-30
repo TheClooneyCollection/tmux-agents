@@ -98,6 +98,14 @@ class Relay(unittest.TestCase):
         subprocess.check_call([*tmux, 'set', '-p', '-t', '%0', '@agent_id', 'a000000000001'])
         with mock.patch.dict(os.environ, TMUX=path+',1,0', TMUX_PANE='%0'):
             def starts_discovery():
+                if os.environ.get('TMUX_AGENTS_IMPL') == 'rust':
+                    # Rust peers runs agents_core wrapper-peers in its own bash host.
+                    path = core.state_root() / 'discovery.trace'
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text('')
+                    subprocess.run([BIN / 'tmux-peers', '--from', 'host'], capture_output=True,
+                                   check=True, env=dict(os.environ, TMUX_AGENTS_RUST_TRACE=str(path)))
+                    return 'core\thandled\n' in path.read_text()
                 trace = subprocess.run(['/bin/bash', '-x', BIN / 'tmux-peers', '--from', 'host'],
                                        capture_output=True, check=True)
                 return b'agents_core wrapper-peers' in trace.stderr

@@ -267,7 +267,11 @@ pub fn run<H: Hooks>(
         let mut hooks = make(&root, &registration);
         Ok(session(child, &mut hooks)?)
     })();
-    unregister(&registry, &registration)?;
+    // The child ran (or its exec failed), so a decline here is final.
+    unregister(&registry, &registration).map_err(|e| match e {
+        Error::Registry(reg::Error::Decline) => Error::Value("Decline".into()),
+        e => e,
+    })?;
     body
 }
 

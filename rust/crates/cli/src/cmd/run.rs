@@ -3,7 +3,7 @@
 
 use super::core::registry::Live;
 use crate::units::Outcome;
-use std::{cell::Cell, env, ffi::OsString, process::ExitCode};
+use std::{env, ffi::OsString, process::ExitCode};
 use ta_store::registry::Error as RegError;
 use ta_term::{
     inject::{Inject, Timing},
@@ -38,16 +38,14 @@ pub fn run(args: &[OsString]) -> Outcome {
         idle: seconds("TMUX_ASK_IDLE_SECS", 8.)?,
         delay: seconds("TMUX_ASK_ENTER_DELAY", 0.5)?,
     };
-    let started = Cell::new(false);
     let mut live = Live(Tmux::from_env().ok());
     let result = pty::run(args, Some(&mut live), |root, registration| {
-        started.set(true);
         Inject::new(root, registration, timing)
     });
     match result {
         Ok(code) => Some(ExitCode::from(code as u8)),
-        // Nothing ran yet, so Python can take the whole invocation.
-        Err(Error::Registry(RegError::Decline)) if !started.get() => None,
+        // Only registration declines, before anything ran: Python takes over.
+        Err(Error::Registry(RegError::Decline)) => None,
         Err(e) => {
             eprintln!("tmux-agents run: {e}");
             Some(ExitCode::from(1))
