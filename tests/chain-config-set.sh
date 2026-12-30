@@ -267,24 +267,21 @@ if profile use B --from catalog-helper > "$tmp/out" 2> "$tmp/err"; then exit 1; 
 echo 'ok root switch, fresh revisions, malformed snapshot repair and caller authorization'
 
 # A root can exit after use checks identity but before its publisher commits.
-# Wrap only the shared publication boundary, leaving the real locked write intact.
+# Hold only publication's live root recheck, leaving the real locked write
+# intact, through a tmux stub that either implementation reaches.
 mkdir "$tmp/use-race"
-cp "$here/bin/tmux-agents-chain-profile" "$tmp/use-race/tmux-agents-chain-profile"
-ln -s "$here/bin/impl.sh" "$tmp/use-race/impl.sh"
-ln -s "$here/bin/lib.sh" "$tmp/use-race/lib.sh"
-export CATALOG_PROFILE_HELPER="$here/bin/tmux-agents-chain-profile.sh"
 export CATALOG_BARRIER_READY="$tmp/use-ready" CATALOG_BARRIER_RELEASE="$tmp/use-release"
-cat > "$tmp/use-race/tmux-agents-chain-profile.sh" <<'RUNTIME'
-# shellcheck source=bin/tmux-agents-chain-profile.sh
-. "$CATALOG_PROFILE_HELPER"
-eval "$(declare -f chain_profile_publish | sed '1s/chain_profile_publish/chain_profile_publish_after_barrier/')"
-chain_profile_publish() {
-  printf 'ready\n' > "$CATALOG_BARRIER_READY"
-  IFS= read -r _release < "$CATALOG_BARRIER_RELEASE" || return 1
-  chain_profile_publish_after_barrier "$@"
-}
+cat > "$tmp/use-race/tmux" <<RUNTIME
+#!/bin/bash
+case "\$*" in
+  *'#{pane_id}	#{@agent_id}	#{@agent}	#{@role}	#{@parent}	#{pane_dead}	#{@shell}'*)
+    printf 'ready\n' > "\$CATALOG_BARRIER_READY"
+    IFS= read -r _release < "\$CATALOG_BARRIER_RELEASE" || exit 1 ;;
+esac
+exec $(command -v tmux) "\$@"
 RUNTIME
-python3 - "$tmp" "$root_id" "$(sessions_dir)" <<'PYRACE'
+chmod +x "$tmp/use-race/tmux"
+CATALOG_PROFILE="$here/bin/tmux-agents-chain-profile" python3 - "$tmp" "$root_id" "$(sessions_dir)" <<'PYRACE'
 import os
 import pathlib
 import selectors
@@ -306,8 +303,8 @@ os.mkfifo(ready)
 os.mkfifo(release)
 ready_fd = os.open(ready, os.O_RDONLY | os.O_NONBLOCK)
 release_fd = os.open(release, os.O_RDWR | os.O_NONBLOCK)
-process = subprocess.Popen([str(tmp / 'use-race/tmux-agents-chain-profile'),
-                            'use', 'B', '--from', 'catalog-main'],
+process = subprocess.Popen([os.environ['CATALOG_PROFILE'], 'use', 'B', '--from', 'catalog-main'],
+                           env=dict(os.environ, PATH=str(tmp / 'use-race') + ':' + os.environ['PATH']),
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 try:
     with selectors.DefaultSelector() as events:

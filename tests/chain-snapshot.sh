@@ -523,10 +523,29 @@ check 'generic main does not receive chain brief' bash -c '! grep -Fq "start the
 # Failure before publication returns nonzero and leaves no bootstrap pane/record.
 mkdir "$tmp/failing-bin"
 for entry in "$B/"*; do [ ! -f "$entry" ] || cp "$entry" "$tmp/failing-bin/"; done
-printf '\nchain_profile_publish() { return 1; }\n' >>"$tmp/failing-bin/tmux-agents-chain-profile.sh"
+# Fail only publication's live root recheck, in either implementation. A
+# publish-hook.sh next to the stub runs first with $pane set to the publishing
+# root (a file, as the inner launcher does not inherit the caller's variables).
+mkdir "$tmp/failing-tmux"
+cat >"$tmp/failing-tmux/tmux" <<FAILTMUX
+#!/bin/bash
+case "\$*" in
+  *'#{pane_id}	#{@agent_id}	#{@agent}	#{@role}	#{@parent}	#{pane_dead}	#{@shell}'*)
+    [ ! -f "$tmp/failing-tmux/publish-hook.sh" ] || /bin/bash -c '. "\$1/lib.sh"
+      for f in "\$(sessions_dir)"/a*; do
+        id="\${f##*/}"
+        [ "\$(record_get "\$id" chain_root)" = "\$id" ] && [ -z "\$(record_get "\$id" chain_active)" ] || continue
+        pane="\$(find_pane_by_id "\$id")"
+      done
+      . "\$2"' _ "$B" "$tmp/failing-tmux/publish-hook.sh"
+    exit 1 ;;
+esac
+exec $(command -v tmux) "\$@"
+FAILTMUX
+chmod +x "$tmp/failing-tmux/tmux"
 windows_before="$(tmux list-windows -a -F '#{window_id}' | sort)"
 records_before="$(find "$(sessions_dir)" -type f -name 'a*' | sort)"
-if "$tmp/failing-bin/tmux-agents-start" chain "$tmp/project" --target work --profile A >"$tmp/failed-out" 2>"$tmp/failed-err"; then
+if PATH="$tmp/failing-tmux:$PATH" "$tmp/failing-bin/tmux-agents-start" chain "$tmp/project" --target work --profile A >"$tmp/failed-out" 2>"$tmp/failed-err"; then
   check 'bootstrap publication must fail' false
 fi
 check 'bootstrap failure returns no success pane' test ! -s "$tmp/failed-out"
@@ -578,6 +597,8 @@ for mode in ('explicit', 'default', 'generic', 'failed'):
         subprocess.run([str(bin_dir / 'tmux-agents-chain-profile'), 'default', 'set', 'A'], check=True)
     launcher = (tmp / 'failing-bin' if mode == 'failed' else bin_dir) / 'tmux-agents-start'
     args = [str(launcher), 'chain', str(tmp / 'project')]
+    if mode == 'failed':
+        args = ['env', 'PATH=' + str(tmp / 'failing-tmux') + ':' + str(tmp / 'bin') + ':' + os.environ['PATH']] + args
     if mode != 'default':
         args += ['--profile', 'generic' if mode == 'generic' else 'A']
     # Registration happens before publication. Rollback removes session records
@@ -664,10 +685,10 @@ for mode in ('claim', 'window'):
         library = copied / 'lib.sh'
         library.write_text(library.read_text().replace('format_given_name() {', 'original_format_given_name() {') +
                            '\nformat_given_name() {\n  ' + hook + '  original_format_given_name "$@"\n}\n')
-    else:
-        library = copied / 'tmux-agents-chain-profile.sh'
-        library.write_text(library.read_text() + '\nchain_profile_publish() {\n  ' + hook + '  return 1\n}\n')
     environment = dict(os.environ, M100_RACE_OPTIONS=str(observed), M100_RACE_RECORD=str(record_copy))
+    if mode == 'window':
+        (tmp / 'failing-tmux' / 'publish-hook.sh').write_text(hook)
+        environment.update(PATH=str(tmp / 'failing-tmux') + ':' + os.environ['PATH'])
     if mode == 'window':
         result = subprocess.run([str(copied / 'tmux-agents-start'), 'chain', str(tmp / 'project'),
                                  '--profile', 'A', '--target', 'work'], env=environment, capture_output=True)
@@ -694,6 +715,7 @@ for mode in ('claim', 'window'):
     assert len(records) == 1 and records[0].read_bytes() == record_copy.read_bytes(), mode
     assert not (tmp / 'args' / (pane[1:] + '.args')).exists(), mode
     records[0].unlink()
+    (tmp / 'failing-tmux' / 'publish-hook.sh').unlink(missing_ok=True)
     tmux('kill-pane', '-t', pane)
     print('ok    replacement identity and record survive', mode)
 PYRACES

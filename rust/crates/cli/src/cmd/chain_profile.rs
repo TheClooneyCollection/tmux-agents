@@ -2,6 +2,7 @@ mod main;
 mod scope;
 use crate::{fallback, units::Outcome};
 use main::{caller, check_main};
+pub(super) use scope::{base64, lookup, parse_records, publish, read_records, records_text, Scope};
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -145,6 +146,24 @@ fn select(name: &OsStr) -> Result<Option<Active>, String> {
     picked.freeze(random).map(Some).map_err(profile_error)
 }
 
+/// `pane_agent_id PANE`, one trailing newline dropped.
+fn pane_agent_id(pane: &OsStr) -> Vec<u8> {
+    let out = Command::new("tmux")
+        .args([
+            OsStr::new("display-message"),
+            "-p".as_ref(),
+            "-t".as_ref(),
+            pane,
+        ])
+        .arg("#{@agent_id}")
+        .stderr(Stdio::null())
+        .output();
+    let out = out.ok().filter(|o| o.status.success()).map(|o| o.stdout);
+    let out = out.unwrap_or_default();
+    out.strip_suffix(b"\n")
+        .map_or_else(|| out.clone(), <[u8]>::to_vec)
+}
+
 fn root(pane: &OsStr, previous: Option<&[u8]>) -> Result<Vec<u8>, String> {
     let changed = "chain identity changed during selection";
     let failure = if previous.is_some() {
@@ -153,22 +172,10 @@ fn root(pane: &OsStr, previous: Option<&[u8]>) -> Result<Vec<u8>, String> {
         "cannot verify chain root"
     };
     check_main(pane)?;
-    let id = if let Ok(t) = Tmux::from_env() {
-        let snapshot = super::chain_config::Snapshot::read(&t).map_err(|_| failure)?;
-        snapshot.root(pane.as_bytes()).unwrap_or_default().to_vec()
-    } else {
-        helper(
-            "chain-profile",
-            r#"chain_profile_find_root "$1" && printf %s "$chain_profile_root""#,
-            &[pane],
-        )
-        .map_err(|_| failure)?
-    };
-    let current = helper("chain-profile", r#"pane_agent_id "$1""#, &[pane]).unwrap_or_default();
-    if id.is_empty()
-        || current.strip_suffix(b"\n").unwrap_or(&current) != id
-        || previous.is_some_and(|p| p != id)
-    {
+    let (panes, records) = scope::snapshot().map_err(|()| failure)?;
+    let found = scope::Scope::new(&panes, &records).find_root(pane.as_bytes());
+    let id = found.map(|r| r.id).unwrap_or_default();
+    if id.is_empty() || pane_agent_id(pane) != id || previous.is_some_and(|p| p != id) {
         return Err(if previous.is_some() {
             changed
         } else {
@@ -194,12 +201,7 @@ fn switch(args: &[OsString]) -> Result<(), String> {
         return Err("profile selection is empty".into());
     };
     root(&pane, Some(&id))?;
-    helper(
-        "chain-profile",
-        r#"chain_profile_publish "$1" "$2""#,
-        &[OsStr::from_bytes(&id), OsStr::from_bytes(&picked.blob)],
-    )
-    .map_err(|_| "could not publish profile")?;
+    scope::publish(&id, &picked.blob, b"").map_err(|()| "could not publish profile")?;
     io::stdout()
         .write_all(&[&id[..], b"\t", &picked.name, b"\t", &picked.revision, b"\n"].concat())
         .map_err(|e| e.to_string())

@@ -1,84 +1,91 @@
 use super::{Error, Options, Result, Row, HOST};
+use crate::cmd::chain_profile::{lookup, parse_records, read_records, records_text, Scope};
 use std::{
     collections::BTreeMap,
     env, fs,
     io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 use ta_core::{
+    config::profiles,
     ids::valid_agent_id,
     json::{self, Value},
+    launch::{warn_launch_hooks, warn_missing_role},
+    roles,
+    settings::Settings,
 };
 use ta_store::{
     notes,
     paths::{mission_root, Paths},
 };
-// Keep the shared profile reader's snapshot on stdin, including large live records.
-fn pipe(cmd: &mut Command, data: &str) -> Result<String> {
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|_| Error::Fail)?;
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(data.as_bytes())
-        .map_err(|_| Error::Fail)?;
-    let out = child.wait_with_output().map_err(|_| Error::Fail)?;
-    if !out.status.success() {
-        return Err(Error::Fail);
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
+use ta_tmux::{cmd::Tmux, options};
+/// `chain_profile_read_records` over the status snapshot.
 pub(super) fn profile_records(snapshot: &str) -> Result<String> {
-    pipe(
-        &mut HOST.command(
-            r#". "${0%/*}/tmux-agents-chain-profile.sh"
-chain_profile_panes="$(cat)"
-chain_profile_read_records
-printf %s "$chain_profile_records""#,
-        ),
-        snapshot,
-    )
+    let records = read_records(snapshot.as_bytes()).map_err(|()| Error::Fail)?;
+    Ok(String::from_utf8_lossy(&records_text(&records)).into_owned())
 }
+/// Launch warnings, then the live chain profile and its members, or the
+/// resolved roles when no profile is active. Stdout waits for success.
 pub(super) fn profile(snapshot: &str, records: &str, me: &Row, p: &Row, peer: bool) -> Result<()> {
-    let mut cmd = HOST.command(r#". "${0%/*}/tmux-agents-chain-profile.sh"
-IFS= read -r -d '' chain_profile_panes
-chain_profile_records="$(cat)"
-chain_profile_snapshot_ready=1
-warn_launch_hooks "$1" "$2" "$3" "$4"
-warn_missing_role "$1" "$4" "$3" >&2
-chain_profile_lookup "$5"
-if [ -n "$chain_profile_blob" ]; then
- printf 'chain: root=%s active=%s revision=%s\nfuture roles:\n' "$chain_profile_root" "$chain_profile_name" "$chain_profile_revision"
- chain_roles_print '' 1 1
- [ "$6" = actual ] || _chain_profile_scope members "$5"
-fi
-if [ "$6" = actual ]; then _chain_profile_scope actual "$5"
-elif [ -z "$chain_profile_blob" ]; then
- echo roles:
- chain_roles_resolve
- chain_roles_print '' 1 1
-fi"#);
-    cmd.args([
-        me[10],
-        me[17],
-        me[1],
-        me[2],
-        p[0],
-        if peer { "actual" } else { "members" },
-    ]);
-    print!(
-        "{}",
-        pipe(
-            &mut cmd,
-            &format!("{}\0{records}", snapshot.trim_end_matches('\n'))
-        )?
-    );
+    let mut out = warn_launch_hooks(me[10], me[17], me[1].as_bytes(), me[2]);
+    let _ = std::io::stderr().write_all(&warn_missing_role(me[10], me[2], me[1].as_bytes()));
+    let records = parse_records(records.as_bytes());
+    let scope = Scope::new(snapshot.as_bytes(), &records);
+    let owner = p[0].as_bytes();
+    let (root, active) = lookup(&scope, owner).map_err(|()| Error::Fail)?;
+    if let (Some(root), Some(active)) = (&root, &active) {
+        for part in [
+            b"chain: root=",
+            &root.id[..],
+            b" active=",
+            &active.name,
+            b" revision=",
+        ] {
+            out.extend_from_slice(part);
+        }
+        out.extend_from_slice(&active.revision);
+        out.extend_from_slice(b"\nfuture roles:\n");
+        for (role, row) in profiles::ROLES.iter().zip(&active.rows) {
+            let args = if row.args.is_empty() {
+                b"-"
+            } else {
+                &row.args[..]
+            };
+            out.extend([*role, &row.agent, args, &row.source].join(&b'\t'));
+            out.push(b'\n');
+        }
+        if !peer {
+            out.extend(scope.members(false, owner));
+        }
+    }
+    if peer {
+        out.extend(scope.members(true, owner));
+    } else if active.is_none() {
+        out.extend_from_slice(b"roles:\n");
+        out.extend(resolved_roles()?);
+    }
+    let _ = std::io::stdout().write_all(&out);
     Ok(())
+}
+/// `chain_roles_resolve; chain_roles_print '' 1 1` with no overrides.
+fn resolved_roles() -> Result<Vec<u8>> {
+    let tmux = Tmux::from_env().ok();
+    let mut settings = Settings::new(|| {
+        tmux.as_ref()
+            .map_or_else(Vec::new, |t| options::show_options(Some(t)))
+    });
+    let homes = options::codex_homes(tmux.as_ref(), &mut settings);
+    let known = |a: &std::ffi::OsStr| crate::cmd::chain_profile::known(a, &homes);
+    let rows = roles::resolve(
+        &[],
+        &roles::Overrides::new(),
+        |k: &str| env::var_os(k),
+        &mut settings,
+        known,
+    )
+    .map_err(Error::Die)?;
+    roles::print(&rows, "", true, true).map_err(Error::Die)
 }
 fn files(dir: &Path) -> impl Iterator<Item = PathBuf> {
     fs::read_dir(dir)
