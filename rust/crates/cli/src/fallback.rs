@@ -9,6 +9,7 @@ use std::{
 
 const SCRIPT: &str = "TMUX_AGENTS_RUST_SCRIPT";
 const DIR: &str = "TMUX_AGENTS_RUST_DIR";
+const SKIP: &str = "TMUX_AGENTS_RUST_SKIP";
 
 pub fn bin_dir() -> PathBuf {
     if let Some(dir) = env::var_os(DIR) {
@@ -64,12 +65,14 @@ pub fn exec(unit: &Unit, args: &[OsString], bin: &Path) -> ExitCode {
         }
         Legacy::Internal => return crate::usage(),
     };
-    let err = command
-        .args(args)
-        .env_remove(SCRIPT)
-        .env_remove(DIR)
-        .env("TMUX_AGENTS_RUST_SKIP", "1")
-        .exec();
+    command.args(args).env_remove(SCRIPT).env_remove(DIR);
+    // Only impl.sh reads the skip flag; other legacy children must not inherit it.
+    if matches!(unit.legacy, Legacy::Script(_) | Legacy::Work) {
+        command.env(SKIP, "1");
+    } else {
+        command.env_remove(SKIP);
+    }
+    let err = command.exec();
     eprintln!("tmux-agents-rs: {}: {err}", unit.name);
     ExitCode::from(if err.kind() == std::io::ErrorKind::NotFound {
         127
@@ -141,5 +144,39 @@ exit 42
         fs::remove_dir_all(dir).unwrap();
         assert_eq!(output.status.code(), Some(42), "{output:?}");
         assert_eq!(events, "before\nstub\tfallback\n");
+    }
+
+    #[test]
+    fn python_legacy_without_skip() {
+        if env::var_os("TA_TEST_PY_CHILD").is_some() {
+            let stub = Unit {
+                name: "stub",
+                run: |_| None,
+                legacy: Legacy::Python("tmux_agents_stub.py"),
+            };
+            let _ = crate::dispatch(&stub, &[]);
+            panic!("exec returned");
+        }
+        let dir = env::temp_dir().join(format!("ta-fallback-py-{}", process::id()));
+        fs::create_dir(&dir).unwrap();
+        let python = dir.join("python3");
+        fs::write(
+            &python,
+            "#!/bin/sh\n[ -z \"${TMUX_AGENTS_RUST_SKIP+x}\" ] || exit 1\nexit 43\n",
+        )
+        .unwrap();
+        fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:/usr/bin:/bin", dir.display());
+        let output = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "fallback::tests::python_legacy_without_skip"])
+            .env("TA_TEST_PY_CHILD", "1")
+            .env(SKIP, "1")
+            .env(DIR, &dir)
+            .env("PATH", path)
+            .env_remove("TMUX_AGENTS_RUST_TRACE")
+            .output()
+            .unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(output.status.code(), Some(43), "{output:?}");
     }
 }
