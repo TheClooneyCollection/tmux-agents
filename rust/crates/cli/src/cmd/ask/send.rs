@@ -11,14 +11,14 @@ use shell::{call, capture, die, fail, feed, pe, status, trim};
 
 use super::deliver::host;
 use crate::cmd::ask_parse::{read_message_file, read_message_stdin, stdin_has_data};
-use crate::{fallback::bin_dir, units::Outcome};
+use crate::units::Outcome;
 use std::{
     env,
     ffi::{OsStr, OsString},
     io::IsTerminal,
     os::unix::ffi::OsStrExt,
     path::Path,
-    process::{Command, ExitCode, Stdio},
+    process::{ExitCode, Stdio},
 };
 use ta_core::message::{ask_token, parse_ask, Ask};
 use ta_core::names::{is_target, valid_name};
@@ -253,7 +253,7 @@ pub(super) fn direct_target(name: &str) -> bool {
 
 /// `"$here/tmux-agents-mission" show --from FROM --log 0 -- MISSION`.
 pub(super) fn mission_show(from: &str, mission: &str) -> R<String> {
-    let mut cmd = Command::new(bin_dir().join("tmux-agents-mission"));
+    let mut cmd = crate::self_exe::self_exe("tmux-agents-mission");
     cmd.args(["show", "--from", from, "--log", "0", "--", mission]);
     capture(&mut cmd)
 }

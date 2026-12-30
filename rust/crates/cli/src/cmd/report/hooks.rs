@@ -208,7 +208,7 @@ fn sync(p: &str, session: &str, claude: bool) -> Result<()> {
     };
     if eligible && record(&id, "id")? != session {
         record_set(&id, b"id", session.as_bytes())?;
-        let _ = Command::new(bin_dir().join("tmux-agents-project-sync"))
+        let _ = crate::self_exe::self_exe("tmux-agents-project-sync")
             .args(["--pane", p, session])
             .status();
     }

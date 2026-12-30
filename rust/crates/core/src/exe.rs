@@ -5,6 +5,7 @@
 
 use std::{
     env,
+    ffi::OsString,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::Command,
@@ -33,6 +34,21 @@ pub fn own(bin: &Path, name: &str) -> Command {
     cmd
 }
 
+/// [`command`] as words for a shell line run later, where `argv[0]` cannot
+/// be set: the sibling file, else this binary in its UNIT form (`unit`)
+/// with `bin` passed on, as [`own`] does.
+pub fn words(bin: &Path, name: &str, unit: &[&str]) -> Vec<OsString> {
+    let sibling = bin.join(name);
+    if sibling.is_file() {
+        return vec![std::path::absolute(&sibling).unwrap_or(sibling).into()];
+    }
+    let mut dir = OsString::from(format!("{DIR}="));
+    dir.push(std::path::absolute(bin).unwrap_or_else(|_| bin.to_owned()));
+    let mut argv = vec!["env".into(), dir, current().into_os_string()];
+    argv.extend(unit.iter().map(OsString::from));
+    argv
+}
+
 /// The running binary, resolved through any link it was started by.
 pub fn current() -> PathBuf {
     let exe = env::current_exe().unwrap_or_else(|_| "tmux-agents-rs".into());
@@ -58,7 +74,13 @@ mod tests {
         assert_eq!(env_of(&cmd, SCRIPT), Some(None));
         assert_eq!(env_of(&cmd, DIR), Some(None));
         let own = command(&dir, "tmux-agents-mission");
+        assert_eq!(words(&dir, "tmux-ask", &["ask"]), [dir.join("tmux-ask")]);
+        let line = words(&dir, "tmux-mission", &["mission", "run"]);
         fs::remove_dir_all(&dir).unwrap();
+        let mut pin = OsString::from(format!("{DIR}="));
+        pin.push(&dir);
+        let unit = [current().into(), "mission".into(), "run".into()];
+        assert_eq!(line, [["env".into(), pin].as_slice(), &unit].concat());
         assert_eq!(own.get_program(), current());
         assert_eq!(env_of(&own, SCRIPT), Some(None));
         assert_eq!(env_of(&own, DIR), Some(Some(dir.as_os_str())));

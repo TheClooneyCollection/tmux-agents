@@ -3,7 +3,6 @@
 use crate::identity::{Result, ToolError};
 use std::{
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -65,16 +64,10 @@ pub(super) fn note(
         }
         return Err(failed("notes_write", i32::from(e.status())));
     }
-    let script = bin.join("tmux-agents-notes-digest.sh");
-    let executable = script
-        .metadata()
-        .is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
-    if executable {
-        let _ = ta_core::exe::own(bin, "tmux-agents-notes-digest.sh")
-            .args(["--start", to_id])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
+    let _ = ta_core::exe::own(bin, "tmux-agents-notes-digest.sh")
+        .args(["--start", to_id])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
     Ok(())
 }

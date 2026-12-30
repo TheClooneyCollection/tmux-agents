@@ -10,7 +10,8 @@ pub(in crate::cmd::agents) fn command(unit: &str) -> Command {
     if unit != "list-build" {
         return crate::adapters::module::agents_module(unit);
     }
-    let mut cmd = Command::new(env::current_exe().expect("resolve tmux-agents-rs"));
+    // Internal units have no command name: the binary itself, in the UNIT form.
+    let mut cmd = Command::new(ta_core::exe::current());
     cmd.arg(unit)
         .env_remove("TMUX_AGENTS_RUST_SCRIPT")
         .env("TMUX_AGENTS_RUST_DIR", here());

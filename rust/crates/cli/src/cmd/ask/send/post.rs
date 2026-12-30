@@ -101,7 +101,7 @@ fn log(req: &Req, me: &str, report: &[u8]) -> R<()> {
     } else {
         "message"
     };
-    let mut cmd = Command::new(bin_dir().join("tmux-agents-mission"));
+    let mut cmd = crate::self_exe::self_exe("tmux-agents-mission");
     cmd.args([
         "log",
         "--from",

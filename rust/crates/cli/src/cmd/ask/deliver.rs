@@ -121,7 +121,7 @@ fn waiting(p: &str, stamp: &str) {
     };
     let _ = host::quiet(|| crate::turn_state::work(p, "message", stamp, ""));
     if previous.is_empty() {
-        let mut chip = std::process::Command::new(bin_dir().join("tmux-agents"));
+        let mut chip = crate::self_exe::self_exe("tmux-agents");
         chip.args(["--chip-layout", "on"]);
         let null = std::process::Stdio::null;
         let _ = chip.stdout(null()).stderr(null()).status();

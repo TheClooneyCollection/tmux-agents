@@ -122,8 +122,8 @@ fn same_shell(expected: &str, current: &str) -> bool {
 
 /// `verify_resume_shell PANE`: only a live interactive shell with no agent
 /// identity can host an in-place resume. This binary in the foreground,
-/// `self_name`, reads as `bash`.
-pub fn verify_resume_shell(tmux: &Tmux, pane: &str, self_name: &OsStr) -> Result<(), Fail> {
+/// under any of `self_names`, reads as `bash`.
+pub fn verify_resume_shell(tmux: &Tmux, pane: &str, self_names: &[OsString]) -> Result<(), Fail> {
     if !pane_alive(tmux, pane) {
         return die(format!("pane '{pane}' is not live"));
     }
@@ -154,7 +154,10 @@ pub fn verify_resume_shell(tmux: &Tmux, pane: &str, self_name: &OsStr) -> Result
         false,
     )?;
     let mut current = pane_command(tmux, pane)?;
-    if current.as_bytes() == self_name.as_bytes() {
+    if self_names
+        .iter()
+        .any(|n| n.as_bytes() == current.as_bytes())
+    {
         current = "bash".to_owned();
     }
     let (expected, current) = (shell_base(&shell), shell_base(&current));

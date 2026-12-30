@@ -57,14 +57,7 @@ pub fn temp_file() -> Result<PathBuf, Fail> {
 }
 
 /// The request the child reads as its first prompt, with the progress ask.
-pub fn write_task(
-    bin: &Path,
-    a: &Args,
-    c: &Caller,
-    name: &str,
-    p: &Plan,
-    agent: &OsStr,
-) -> Result<(), Fail> {
+pub fn write_task(a: &Args, c: &Caller, name: &str, p: &Plan, agent: &OsStr) -> Result<(), Fail> {
     let mut task = a.task.as_bytes().to_vec();
     task.extend_from_slice(
         format!(
@@ -74,7 +67,7 @@ pub fn write_task(
         )
         .as_bytes(),
     );
-    let formats = Formats::parse(&fs::read(bin.join("tmux_agents_messages.txt")).map_err(|_| 1u8)?);
+    let formats = Formats::parse(crate::cmd::core::mailbox::MESSAGES.as_bytes());
     let envelope = Envelope {
         kind: "request",
         sender: c.me.as_bytes(),

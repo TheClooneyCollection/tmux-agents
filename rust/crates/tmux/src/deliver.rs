@@ -152,19 +152,11 @@ pub fn start(bin: &Path, p: &str, file: &Path) -> bool {
     ok(set.arg(OsStr::from_bytes(&home)).stderr(Stdio::null()));
     let mut xdg = b"XDG_STATE_HOME=".to_vec();
     xdg.extend_from_slice(&home);
-    let mut ask = bin.as_os_str().as_bytes().to_vec();
-    ask.extend_from_slice(b"/tmux-ask");
-    let words: [&[u8]; 8] = [
-        b"env",
-        b"-u",
-        b"TMUX_ASK_IDENTITY_LOCKED",
-        &xdg,
-        &ask,
-        b"--deliver",
-        p.as_bytes(),
-        file.as_os_str().as_bytes(),
-    ];
-    for word in words {
+    let ask = ta_core::exe::words(bin, "tmux-ask", &["ask"]);
+    let head: [&[u8]; 4] = [b"env", b"-u", b"TMUX_ASK_IDENTITY_LOCKED", &xdg];
+    let ask = ask.iter().map(|w| w.as_bytes());
+    let tail: [&[u8]; 3] = [b"--deliver", p.as_bytes(), file.as_os_str().as_bytes()];
+    for word in head.into_iter().chain(ask).chain(tail) {
         cmd.extend_from_slice(&shell_quote(word));
         cmd.push(b' ');
     }

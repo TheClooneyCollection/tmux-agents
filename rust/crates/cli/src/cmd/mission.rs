@@ -1,4 +1,4 @@
-use crate::{fallback::bin_dir, units::Outcome};
+use crate::units::Outcome;
 use std::{
     env,
     ffi::OsString,
@@ -181,7 +181,7 @@ fn notify(a: &cli::Args, author: &str, text: &str) -> Result<()> {
     };
     let peer = a.get("--notify");
     if !dispatch(&PENDING, || {
-        Command::new(bin_dir().join("tmux-ask"))
+        crate::self_exe::self_exe("tmux-ask")
             .args(["--from", author, mode, peer, text])
             .env("TMUX_ASK_SKIP_AUTO_LOG", "1")
             .status()

@@ -17,7 +17,7 @@ pub use records::{finish, record, set};
 use super::shell::Shell;
 use super::{die, env_text, Fail};
 use crate::adapters::{project, sessions_dir, Real};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::process::Stdio;
 use ta_store::identity;
@@ -61,13 +61,13 @@ pub fn init(tmux: &Tmux, _sh: &Shell) -> Result<(), Fail> {
 /// `--here`: `require_tmux`, this pane must be a plain interactive shell,
 /// then `migrate_turn_state`. This binary in the pane's foreground reads
 /// as `bash`, the interpreter bash saw there.
-pub fn init_here(tmux: &Tmux, _sh: &Shell, self_name: &OsStr) -> Result<(), Fail> {
+pub fn init_here(tmux: &Tmux, _sh: &Shell, self_names: &[OsString]) -> Result<(), Fail> {
     require_tmux(tmux)?;
     let pane = env_text("TMUX_PANE");
     if pane.is_empty() {
         return die("--here requires a live tmux shell pane");
     }
-    records::verify_resume_shell(tmux, &pane, self_name)?;
+    records::verify_resume_shell(tmux, &pane, self_names)?;
     migrate_turn_state(tmux)
 }
 

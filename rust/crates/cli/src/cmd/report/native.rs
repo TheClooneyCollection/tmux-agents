@@ -9,10 +9,9 @@
 use super::{fail, Result};
 use crate::adapters::{self, sessions_dir, Real};
 use crate::cmd::peers::Adapter;
-use crate::fallback::bin_dir;
 use crate::turn_state::{self, Event};
 use std::io::{self, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 use ta_core::launch::{warn_launch_hooks, warn_missing_role};
@@ -167,7 +166,7 @@ pub(super) fn needs_you(pane: &str, text: &str) -> Result<()> {
     warning.extend(warn_missing_role("1", &role, name.as_bytes()));
     let _ = io::stderr().write_all(&warning);
     turn_state::event(pane, &Event::Attention(text))?;
-    let mut chip = Command::new(bin_dir().join("tmux-agents"));
+    let mut chip = crate::self_exe::self_exe("tmux-agents");
     chip.args(["--chip-layout", "on"]);
     let _ = chip.stdout(Stdio::null()).stderr(Stdio::null()).status();
     Ok(())

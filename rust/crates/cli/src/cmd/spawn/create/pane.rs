@@ -55,7 +55,7 @@ fn new_name(tmux: &Tmux, a: &Args, kind: &str, cwd: &str, format: &str) -> Resul
 /// Name, session, identity, task file and session id, in bash order.
 pub fn plan(
     tmux: &Tmux,
-    sh: &Shell,
+    _sh: &Shell,
     a: &mut Args,
     c: &Caller,
     ch: &Choice,
@@ -96,7 +96,7 @@ pub fn plan(
         task: !a.task.is_empty(),
     };
     if p.task {
-        write_task(sh.bin(), a, c, &p.name, &p, &ch.agent)?;
+        write_task(a, c, &p.name, &p, &ch.agent)?;
     }
     Ok(p)
 }

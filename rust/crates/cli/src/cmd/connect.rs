@@ -228,7 +228,7 @@ fn notice(p: &P, me: &str, peer: &str) {
          at the user's request. It may send you requests with tmux-ask; \
          you can message it too: tmux-ask --from {dest} {name} ..."
     );
-    let _ = Command::new(bin_dir().join("tmux-ask"))
+    let _ = crate::self_exe::self_exe("tmux-ask")
         .args(["--from", me, "--notice", &dest, &msg])
         .stdout(Stdio::null())
         .status();

@@ -10,7 +10,7 @@ use std::{
 use ta_core::message::{message_body, Envelope, Formats};
 
 /// The printf formats `bin/tmux_agents_messages.txt` installs, built in.
-const MESSAGES: &str = include_str!("../../../../../../bin/tmux_agents_messages.txt");
+pub(crate) const MESSAGES: &str = include_str!("../../../../../../bin/tmux_agents_messages.txt");
 use ta_store::{
     mailbox,
     messages::{self, RetainError},

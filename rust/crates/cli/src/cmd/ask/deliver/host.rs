@@ -5,6 +5,7 @@
 //! as `agents_module core` does, so a decline still reaches Python there.
 
 use crate::adapters::{sessions_dir, Plain};
+use crate::cmd::core::mailbox::MESSAGES;
 use crate::fallback::bin_dir;
 use std::{
     env,
@@ -16,9 +17,6 @@ use std::{
     process::{Command, ExitCode, ExitStatus, Stdio},
 };
 use ta_core::message::{message_body, Envelope, Formats};
-
-/// The printf formats `bin/tmux_agents_messages.txt` installs, built in.
-const MESSAGES: &str = include_str!("../../../../../../../bin/tmux_agents_messages.txt");
 use ta_store::{identity, lock, messages, paths::Paths};
 use ta_tmux::{cmd::Tmux, deliver as pane};
 

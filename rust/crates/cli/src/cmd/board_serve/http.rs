@@ -18,7 +18,7 @@ mod request;
 use request::{allowed, decode};
 
 fn snapshot(flag: &str) -> Option<Value> {
-    let mut cmd = Command::new(crate::fallback::bin_dir().join("tmux-agents-board"));
+    let mut cmd = crate::self_exe::self_exe("tmux-agents-board");
     cmd.arg("--json").args(Some(flag).filter(|s| !s.is_empty()));
     let body = output(cmd, Duration::from_secs(60))?;
     json::parse(&body).filter(|v| *v != Value::Null)

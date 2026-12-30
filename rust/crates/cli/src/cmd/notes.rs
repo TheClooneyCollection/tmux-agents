@@ -5,7 +5,7 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     io::{self, Write},
-    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
 };
@@ -210,13 +210,9 @@ pub(crate) fn read(id: &str, after: &str, all: bool, keep: bool) -> notes::Resul
 
 /// `notes_start_digest`: start the receiver's idle observer after a publish.
 /// The observer is this binary's `notes-digest` unit, quiet as the shell
-/// helper ran it; the script must still be installed and executable.
+/// helper ran it.
 pub fn start_digest(bin: &Path, receiver: &str) {
-    let script = bin.join("tmux-agents-notes-digest.sh");
-    let executable = script
-        .metadata()
-        .is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
-    if !executable || crate::cmd::notes_digest::find_pane(receiver).is_empty() {
+    if crate::cmd::notes_digest::find_pane(receiver).is_empty() {
         return;
     }
     let _ = ta_core::exe::own(bin, "tmux-agents-notes-digest.sh")
