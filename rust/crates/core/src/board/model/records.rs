@@ -15,7 +15,7 @@ use std::path::{Component, Path};
 type Entry = [String; 4];
 
 fn lines(path: &Path) -> (Vec<u8>, Vec<String>) {
-    let raw = fs::read(path).unwrap_or_default();
+    let raw = crate::mission::format::by_name(path, fs::read(path).unwrap_or_default());
     let lines = record::lines(&raw).map(decode).collect();
     (raw, lines)
 }

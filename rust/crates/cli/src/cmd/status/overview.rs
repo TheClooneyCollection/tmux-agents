@@ -165,7 +165,8 @@ fn logs(dir: &Path, name: &str, full: bool) {
         .collect();
     records.sort();
     for path in records {
-        let Ok(record) = fs::read_to_string(&path) else {
+        let raw = fs::read(&path).map(ta_core::mission::format::record);
+        let Ok(Ok(record)) = raw.map(String::from_utf8) else {
             continue;
         };
         let field = |k: &str| record.lines().rev().find_map(|line| line.strip_prefix(k));
@@ -173,7 +174,7 @@ fn logs(dir: &Path, name: &str, full: bool) {
             continue;
         }
         let log = path.with_extension("log");
-        if let Ok(data) = fs::read(&log) {
+        if let Ok(data) = fs::read(&log).map(ta_core::mission::format::rows) {
             println!("{} recent log:", log.file_name().unwrap().to_string_lossy());
             tail(&data, 3);
         }

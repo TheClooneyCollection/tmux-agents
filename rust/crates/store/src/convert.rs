@@ -57,9 +57,73 @@ fn bytes(Converted { value, lossy }: Converted<Map<String, Value>>) -> Converted
     }
 }
 
+/// A mission record as a JSON object: a key seen more than once (`doc`,
+/// `doc-root`) becomes an array of its values in file order.
+pub fn mission_record(raw: &[u8]) -> Converted<Vec<u8>> {
+    let mut lossy = Vec::new();
+    let mut map = Map::new();
+    for line in kv::lines_of(raw) {
+        let Some(i) = line.iter().position(|&b| b == b'=') else {
+            continue;
+        };
+        let key = String::from_utf8_lossy(&line[..i]).into_owned();
+        if std::str::from_utf8(line).is_err() {
+            lossy.push(key.clone());
+        }
+        let text = Value::String(String::from_utf8_lossy(&line[i + 1..]).into_owned());
+        match map.get_mut(&key) {
+            Some(Value::Array(items)) => items.push(text),
+            Some(first) => *first = Value::Array(vec![first.take(), text]),
+            None => drop(map.insert(key, text)),
+        }
+    }
+    lossy.dedup();
+    bytes(Converted { value: map, lossy })
+}
+
+/// A TSV log or task file as JSON Lines, each row an array of its columns;
+/// the report names rows (from 1) that held bytes that are no UTF-8.
+pub fn tsv_rows(raw: &[u8]) -> Converted<Vec<u8>> {
+    let (mut value, mut lossy) = (Vec::new(), Vec::new());
+    for (n, line) in kv::lines_of(raw).enumerate() {
+        let row: Vec<Value> = line
+            .split(|&b| b == b'\t')
+            .map(|col| Value::String(String::from_utf8_lossy(col).into_owned()))
+            .collect();
+        if std::str::from_utf8(line).is_err() {
+            lossy.push(format!("line {}", n + 1));
+        }
+        value.extend(ta_core::json::dumps(&Value::Array(row)).into_bytes());
+        value.push(b'\n');
+    }
+    Converted { value, lossy }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mission_files_convert_and_read_back_the_same() {
+        let raw = b"id=M1\ndoc=a.md\nbrief=x=y\ndoc=b.md\n";
+        let out = mission_record(raw);
+        assert_eq!(
+            out.value,
+            b"{\"brief\":\"x=y\",\"doc\":[\"a.md\",\"b.md\"],\"id\":\"M1\"}\n"
+        );
+        assert!(out.lossy.is_empty());
+        assert_eq!(mission_record(b"brief=\xff\nbrief=ok\n").lossy, ["brief"]);
+        let back = ta_core::mission::format::record(out.value);
+        assert_eq!(back, b"brief=x=y\ndoc=a.md\ndoc=b.md\nid=M1\n");
+        let log = b"1\tme\tnote\tcaf\xe9\n2\tme\tdone\tok\n";
+        let out = tsv_rows(log);
+        assert_eq!(out.lossy, ["line 1"]);
+        let back = ta_core::mission::format::rows(out.value);
+        assert_eq!(
+            back,
+            "1\tme\tnote\tcaf\u{fffd}\n2\tme\tdone\tok\n".as_bytes()
+        );
+    }
 
     #[test]
     fn kv_record_converts_and_reads_back_the_same() {

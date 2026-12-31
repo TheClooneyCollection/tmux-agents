@@ -17,7 +17,7 @@ pub use task_file::{change_tasks, read_tasks};
 
 pub fn read(path: &Path) -> Result<Vec<u8>> {
     match fs::read(path) {
-        Ok(v) => Ok(v),
+        Ok(v) => Ok(ta_core::mission::format::by_name(path, v)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(vec![]),
         Err(e) => Err(e.into()),
     }
@@ -284,6 +284,25 @@ mod tests {
     use super::task_file::transaction;
     use super::*;
     use ta_core::mission::tasks::Live;
+
+    #[test]
+    fn mission_files_in_the_new_format_read_as_the_old() {
+        let dir = env::temp_dir().join(format!("ta-mission-json-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let old = b"id=M1\ndoc=a.md\nstatus=active\ndoc=b.md\n";
+        let log = b"1\tme\tnote\thi\n";
+        let files = [
+            ("M1.mission", crate::convert::mission_record(old).value),
+            ("M1.log", crate::convert::tsv_rows(log).value),
+        ];
+        for (name, bytes) in &files {
+            fs::write(dir.join(name), bytes).unwrap();
+        }
+        let record = read(&dir.join("M1.mission")).unwrap();
+        assert_eq!(record, b"doc=a.md\ndoc=b.md\nid=M1\nstatus=active\n");
+        assert_eq!(read(&dir.join("M1.log")).unwrap(), log);
+        fs::remove_dir_all(dir).unwrap();
+    }
     const INITIAL: &[u8] = b"id=M1\nstatus=needs-decision\nfuture=a=\\b\xff\nupdated=1\n";
     struct Fixture(PathBuf);
     impl Fixture {
