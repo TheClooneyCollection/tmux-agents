@@ -273,5 +273,6 @@ check 'completion lists chain-config role flags' grep -q -- '--researcher' "$tmp
 check 'completion lists start chain' grep -q -- '--no-pick' "$tmp/completion"
 "$B/tmux-agents" generate man >"$tmp/man"
 check 'manual lists the family' grep -q 'main\\-sequence' "$tmp/man"
-check 'role typo suggests the role' sh -c '"$1" chain-config wokrer 2>&1 | grep -q "similar value exists: .worker."' _ "$B/tmux-agents"
+if "$B/tmux-agents" chain-config wokrer >"$tmp/typo" 2>&1; then check 'role typo fails' false; fi
+check 'role typo suggests the role' grep -q "similar value exists: .worker." "$tmp/typo"
 exit "$fail"
