@@ -181,7 +181,8 @@ fn animate(
             if !quiet(&["show-options", "-gv", FORMAT]).contains("@chip") {
                 break "chip line";
             }
-            template = display::chip(Some("@@SPIN@@"), settings).unwrap_or_default();
+            template = display::chip(&mut super::live::Live(settings), Some("@@SPIN@@"))
+                .unwrap_or_default();
             last = t;
         }
         let line = template.replace("@@SPIN@@", frames.next().unwrap());

@@ -1,4 +1,5 @@
 use super::*;
+use ta_tmux::ports::Chip;
 pub(super) const FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const RED: &str = "fg=white,bg=red,bold";
 const GOLD: &str = "fg=black,bg=colour214,bold";
@@ -138,44 +139,24 @@ fn render(rows: &[Row], spin: &str, t: u64, blink: i64) -> String {
         segments.join(" #[fg=colour240]·#[default] ")
     )
 }
-fn pane_rows() -> Result<String> {
-    let panes = ta_tmux::cmd::command()
-        .args(["list-panes", "-a", "-F", PANES])
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(|_| Error::Fail)?;
-    if !panes.status.success() {
-        return Err(Error::Fail);
-    }
-    let rows = crate::cmd::render::small::chip(&panes.stdout);
+fn pane_rows(c: &mut dyn Chip) -> Result<String> {
+    let rows = crate::cmd::render::small::chip(&c.panes(PANES)?);
     Ok(String::from_utf8_lossy(&rows).trim_end_matches('\n').into())
 }
 
-pub(super) fn chip(
-    spin: Option<&str>,
-    settings: &mut ta_core::settings::Settings<impl FnMut() -> Vec<u8>>,
-) -> Result<String> {
-    let prefix = format!(
-        "{}-",
-        options::get(
-            settings,
-            "TMUX_AGENTS_PREFIX",
-            "@tmux_agents_session_prefix",
-            "agents"
-        )
-        .to_string_lossy()
+/// The chip line: per-project counts and one focused agent, or nothing
+/// (turning the second status line off) when no agent runs.
+pub(super) fn chip(c: &mut dyn Chip, spin: Option<&str>) -> Result<String> {
+    let prefix = c.setting(
+        "TMUX_AGENTS_PREFIX",
+        "@tmux_agents_session_prefix",
+        "agents",
     );
-    let blink = options::get(
-        settings,
-        "TMUX_AGENTS_BLINK_SECS",
-        "@tmux_agents_blink_secs",
-        "60",
-    )
-    .to_string_lossy()
-    .parse()
-    .unwrap_or(0);
-    let t = now();
-    let custom = env::var("CHIP_SPIN").unwrap_or_default();
+    let prefix = format!("{prefix}-");
+    let blink = c.setting("TMUX_AGENTS_BLINK_SECS", "@tmux_agents_blink_secs", "60");
+    let blink = blink.parse().unwrap_or(0);
+    let t = c.now();
+    let custom = c.spin();
     let spin = spin.unwrap_or_else(|| {
         if custom.is_empty() {
             FRAMES[(t % 10) as usize]
@@ -183,23 +164,24 @@ pub(super) fn chip(
             &custom
         }
     });
-    let data = pane_rows()?;
+    let data = pane_rows(c)?;
     let rows: Vec<_> = data.lines().filter_map(|l| row(l, &prefix, t)).collect();
     if rows.is_empty() {
-        if tm(&["show-options", "-gv", "status"]).is_ok_and(|s| s == "2") {
-            tm(&[
-                "run-shell",
-                "-b",
-                &format!("{} --chip-layout off", line("tmux-agents")),
-            ])?;
+        if c.tmux(&["show-options", "-gv", "status"])
+            .is_ok_and(|s| s == "2")
+        {
+            let off = format!("{} --chip-layout off", c.agents_line());
+            c.tmux(&["run-shell", "-b", &off])?;
         }
         return Ok(String::new());
     }
     Ok(render(&rows, spin, t, blink))
 }
-pub(super) fn status() -> Result<()> {
+
+/// `--status`: the one-line sub agent summary, and whether listing worked.
+pub(super) fn status(c: &mut dyn Chip) -> (String, Result<()>) {
     const STATUS:&str="#{pane_id} #{?@parent,1,0} #{pane_dead} #{window_bell_flag} #{?#{==:#{@state},done},1,0} #{?@member,#{@member},0}";
-    let data = tm(&["list-panes", "-a", "-F", STATUS]);
+    let data = c.tmux(&["list-panes", "-a", "-F", STATUS]);
     let mut seen = std::collections::HashSet::new();
     let (mut n, mut b, mut d) = (0, 0, 0);
     for line in data.as_deref().unwrap_or_default().lines() {
@@ -216,14 +198,14 @@ pub(super) fn status() -> Result<()> {
             }
         }
     }
-    print!("active subagents: {n}");
+    let mut text = format!("active subagents: {n}");
     if b > 0 {
-        print!(" · {b} needs you")
+        text.push_str(&format!(" · {b} needs you"))
     }
     if d > 0 {
-        print!(" · {d} done")
+        text.push_str(&format!(" · {d} done"))
     }
-    data.map(drop)
+    (text, data.map(drop))
 }
 const PANES:&str="#{pane_id}\t#{?@agent,#{@agent},-}\t#{pane_dead}\t#{?@state,#{@state},-}\t#{session_name}\t#{?@perm_since,#{@perm_since},-}\t#{?@activity,#{@activity},-}\t#{?@parent,#{@parent},-}\t#{?@attention_since,#{@attention_since},-}\t#{?@msg_waiting_since,#{@msg_waiting_since},-}\t#{?@member,#{@member},0}\t#{?@tracked,#{@tracked},0}\t#{?@shell,#{@shell},0}\t#{?@codex_startup_wait,1,0}";
 
@@ -244,25 +226,5 @@ fn focus(r: &Row, icons: &[&str], t: u64, blink: i64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn focus_rotates_only_between_urgent_rows() {
-        let make = |name, wait| {
-            row(&format!("%1\t{name}\t0\tworking\tagents-projects-abcdefghijk\t-\treading\t%0\t-\t{wait}\t0\t1\t0\t0\tchild"),"agents-",100).unwrap()
-        };
-        let rows = [
-            make("worker", "-"),
-            make("first", "20"),
-            make("second", "80"),
-        ];
-        let a = render(&rows, "SPIN", 100, 60);
-        assert!(a.contains("✉ second: message waiting · waiting on child"));
-        assert!(!a.contains(",blink"));
-        assert!(a.contains("abcdefghi…#[default]"));
-        assert!(a.contains("✉ 2 "));
-        assert!(a.contains("SPIN 1"));
-        let b = render(&rows, "SPIN", 104, 60);
-        assert!(b.contains(",blink] ✉ first:"));
-    }
-}
+#[path = "display_tests.rs"]
+mod tests;

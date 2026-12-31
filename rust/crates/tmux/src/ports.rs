@@ -285,6 +285,20 @@ pub trait Picker {
     /// Replace this process with the picker again.
     fn reopen(&mut self, args: &[&str]) -> Result<()>;
 }
+/// What the status chip reads and does.
+pub trait Chip {
+    /// A setting: env override, else the global tmux option, else DEFAULT.
+    fn setting(&mut self, env: &str, option: &str, default: &str) -> String;
+    fn now(&self) -> u64;
+    /// `CHIP_SPIN`, a fixed spinner frame for tests (empty when unset).
+    fn spin(&self) -> String;
+    /// `tmux list-panes -a -F FORMAT`, raw.
+    fn panes(&mut self, format: &str) -> Result<Vec<u8>>;
+    /// `tmux ARGS`, stderr shared: stdout without trailing newlines.
+    fn tmux(&mut self, args: &[&str]) -> Result<String>;
+    /// `tmux-agents` as a quoted shell line.
+    fn agents_line(&self) -> String;
+}
 pub trait Files {
     fn entries(&self, path: &Path) -> Vec<PathBuf>;
     fn is_file(&self, path: &Path) -> bool;

@@ -14,6 +14,7 @@ use ta_tmux::{
 };
 mod bindings;
 mod display;
+mod live;
 pub(super) mod module;
 const HOST: Adapter = Adapter("tmux-agents");
 const PID: &str = "@tmux_agents_chip_pid";
@@ -92,7 +93,11 @@ pub fn run(args: &[OsString]) -> Outcome {
             arg,
             args.get(2).and_then(|s| s.to_str()).unwrap_or(""),
         )),
-        "--status" => HOST.finish(display::status()),
+        "--status" => HOST.finish({
+            let (text, res) = display::status(&mut live::Live(&mut options::settings(None)));
+            print!("{text}");
+            res
+        }),
         "--chip-ensure" => HOST.finish(ensure()),
         "--codex-pins" if env::var_os("TMUX").is_none_or(|s| s.is_empty()) => {
             Some(ExitCode::FAILURE)
@@ -100,13 +105,16 @@ pub fn run(args: &[OsString]) -> Outcome {
         "--codex-pins" | "--shell-binding" | "--chip" | "--chip-layout" | "--chip-daemon"
         | "--sweep-closed" => {
             let guard = require_tmux();
-            HOST.finish(guard.and_then(|_| match mode {
-                "--codex-pins" => bindings::pins(arg),
-                "--shell-binding" => bindings::install(),
-                "--chip-layout" => bindings::layout(matches!(arg, "" | "on")),
-                "--chip-daemon" => bindings::daemon(),
-                "--sweep-closed" => sweep(),
-                _ => display::chip(None, &mut options::settings(None)).map(|s| print!("{s}")),
+            HOST.finish(guard.and_then(|_| {
+                match mode {
+                    "--codex-pins" => bindings::pins(arg),
+                    "--shell-binding" => bindings::install(),
+                    "--chip-layout" => bindings::layout(matches!(arg, "" | "on")),
+                    "--chip-daemon" => bindings::daemon(),
+                    "--sweep-closed" => sweep(),
+                    _ => display::chip(&mut live::Live(&mut options::settings(None)), None)
+                        .map(|s| print!("{s}")),
+                }
             }))
         }
         _ => super::cli::dispatch(args),
