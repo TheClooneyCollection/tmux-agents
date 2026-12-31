@@ -22,7 +22,8 @@ pub fn change_tasks(
     live: impl FnOnce() -> Live,
 ) -> Result<String> {
     transaction(dir, a, now, live, |p, data| {
-        replace(p, data, None, None).map_err(|_| "cannot publish mission tasks".into())
+        let data = super::on_disk(p, data);
+        replace(p, &data, None, None).map_err(|_| "cannot publish mission tasks".into())
     })
 }
 pub(super) fn transaction(

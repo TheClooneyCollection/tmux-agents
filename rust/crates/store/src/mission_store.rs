@@ -93,8 +93,22 @@ fn render(raw: &[u8], edits: &Edits, docs: &Edits) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
+/// The bytes a mission file holds on disk: `data` as is, or in the format 2
+/// layout (`json`): a record as one JSON object, a log or task file as JSON
+/// Lines. `data` is always the old layout, which every reader takes.
+pub(crate) fn layout(path: &Path, data: &[u8], json: bool) -> Vec<u8> {
+    use crate::convert::{mission_record, tsv_rows};
+    match (json, path.extension().and_then(|e| e.to_str())) {
+        (true, Some("mission")) => mission_record(data).value,
+        (true, Some("log" | "tasks")) => tsv_rows(data).value,
+        _ => data.to_vec(),
+    }
+}
+fn on_disk(path: &Path, data: &[u8]) -> Vec<u8> {
+    layout(path, data, crate::state_version::writes_new())
+}
 fn publish(path: &Path, data: &[u8]) -> Result<()> {
-    replace(path, data, None, None).map_err(|e| match e {
+    replace(path, &on_disk(path, data), None, None).map_err(|e| match e {
         ReplaceError::TemporaryRecordError(_) => "cannot create temporary record".into(),
         _ => "cannot publish mission record".into(),
     })
@@ -189,11 +203,12 @@ impl Update<'_> {
             ))
         }
         if !log.is_empty() {
+            let log_path = path.with_extension("log");
             fs::OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open(path.with_extension("log"))?
-                .write_all(&record::encode(&log))?
+                .open(&log_path)?
+                .write_all(&on_disk(&log_path, &record::encode(&log)))?
         }
         Ok((old, new))
     }
@@ -301,6 +316,22 @@ mod tests {
         let record = read(&dir.join("M1.mission")).unwrap();
         assert_eq!(record, b"doc=a.md\ndoc=b.md\nid=M1\nstatus=active\n");
         assert_eq!(read(&dir.join("M1.log")).unwrap(), log);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn format_two_mission_files_are_json_and_read_back() {
+        let dir = env::temp_dir().join(format!("ta-mission-v2-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let record = b"doc=a.md\ndoc=b.md\nid=M1\n".as_slice();
+        let rows = b"1\tme\tnote\thi\n2\tme\tstatus\tx\n".as_slice();
+        for (name, data) in [("M1.mission", record), ("M1.log", rows), ("M1.tasks", rows)] {
+            let path = dir.join(name);
+            let bytes = layout(&path, data, true);
+            assert!(bytes.starts_with(b"{") || bytes.starts_with(b"["), "{name}");
+            assert_eq!(layout(&path, data, false), data);
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(read(&path).unwrap(), data, "{name}");
+        }
         fs::remove_dir_all(dir).unwrap();
     }
     const INITIAL: &[u8] = b"id=M1\nstatus=needs-decision\nfuture=a=\\b\xff\nupdated=1\n";
