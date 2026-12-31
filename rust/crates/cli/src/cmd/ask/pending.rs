@@ -76,11 +76,9 @@ fn info(path: &str) -> Info {
         Path::new(path).with_extension("meta")
     };
     let data = fs::read_to_string(meta).unwrap_or_default();
-    for line in data.split_inclusive('\n') {
-        if let Some((key, value)) = line.strip_suffix('\n').and_then(|l| l.split_once('=')) {
-            if let Some(field) = m.get_mut(key) {
-                *field = value.to_owned()
-            }
+    for (key, value) in ta_store::mailbox::meta_fields(&data) {
+        if let Some(field) = m.get_mut(key.as_str()) {
+            *field = value
         }
     }
     if m["queued_at"].is_empty() {

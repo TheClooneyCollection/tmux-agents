@@ -136,11 +136,9 @@ fn metadata(file: &Path) -> Meta {
         .map(|key| (key.to_string(), String::new()))
         .collect();
     let raw = fs::read_to_string(file.with_extension("meta")).unwrap_or_default();
-    for line in raw.split_inclusive('\n') {
-        if let Some((k, v)) = line.strip_suffix('\n').and_then(|s| s.split_once('=')) {
-            if let Some(item) = m.get_mut(k) {
-                *item = v.to_owned()
-            }
+    for (k, v) in mailbox::meta_fields(&raw) {
+        if let Some(item) = m.get_mut(k.as_str()) {
+            *item = v
         }
     }
     if ["from_name", "to_name", "kind"]

@@ -15,9 +15,24 @@ pub struct Converted<T> {
 
 /// A key=value record (first position, last value) as a JSON object.
 pub fn kv_record(raw: &[u8]) -> Converted<Map<String, Value>> {
+    object(kv::fields(raw))
+}
+
+/// A mailbox `.meta` file: like [`kv_record`], but a last line with no
+/// newline is dropped, as the readers drop it.
+pub fn meta_record(raw: &[u8]) -> Converted<Vec<u8>> {
+    let pairs = raw.split_inclusive(|&b| b == b'\n').filter_map(|line| {
+        let line = line.strip_suffix(b"\n")?;
+        let i = line.iter().position(|&b| b == b'=')?;
+        Some((&line[..i], &line[i + 1..]))
+    });
+    bytes(object(pairs))
+}
+
+fn object<'a>(pairs: impl IntoIterator<Item = kv::Field<'a>>) -> Converted<Map<String, Value>> {
     let mut lossy = Vec::new();
     let mut value = Map::new();
-    for (k, v) in kv::fields(raw) {
+    for (k, v) in pairs {
         let key = String::from_utf8_lossy(k).into_owned();
         let text = String::from_utf8_lossy(v).into_owned();
         if std::str::from_utf8(k).is_err() || std::str::from_utf8(v).is_err() {
@@ -30,7 +45,10 @@ pub fn kv_record(raw: &[u8]) -> Converted<Map<String, Value>> {
 
 /// The record's bytes in the new format.
 pub fn kv_record_bytes(raw: &[u8]) -> Converted<Vec<u8>> {
-    let Converted { value, lossy } = kv_record(raw);
+    bytes(kv_record(raw))
+}
+
+fn bytes(Converted { value, lossy }: Converted<Map<String, Value>>) -> Converted<Vec<u8>> {
     let mut bytes = ta_core::json::dumps(&Value::Object(value)).into_bytes();
     bytes.push(b'\n');
     Converted {

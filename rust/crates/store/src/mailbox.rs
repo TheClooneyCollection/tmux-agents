@@ -35,6 +35,22 @@ fn digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// A `.meta` file's fields: one JSON object (the 4.0 format), or
+/// `key=value` lines that each end in a newline. Later keys win.
+pub fn meta_fields(raw: &str) -> Vec<(String, String)> {
+    if let Some(fields) = ta_core::kv::json_fields(raw.as_bytes()) {
+        let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
+        return fields
+            .into_iter()
+            .map(|(k, v)| (text(k), text(v)))
+            .collect();
+    }
+    raw.split_inclusive('\n')
+        .filter_map(|line| line.strip_suffix('\n')?.split_once('='))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect()
+}
+
 pub fn mailbox(root: &Path, aid: &str) -> io::Result<PathBuf> {
     if !valid_agent_id(aid) {
         return Err(invalid("invalid recipient"));
@@ -197,6 +213,26 @@ pub fn acknowledge<'a>(source: &Path, kind: &str, sender: &'a str) -> io::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meta_fields_read_both_formats() {
+        let pairs = |v: &[(&str, &str)]| -> Vec<(String, String)> {
+            v.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        let old = "kind=ask\nfrom_name=a=b\nkind=reply\ncut=off";
+        assert_eq!(
+            meta_fields(old),
+            pairs(&[("kind", "ask"), ("from_name", "a=b"), ("kind", "reply")])
+        );
+        let new = crate::convert::meta_record(old.as_bytes()).value;
+        let new = String::from_utf8(new).unwrap();
+        assert_eq!(
+            meta_fields(&new),
+            pairs(&[("from_name", "a=b"), ("kind", "reply")])
+        );
+    }
     use crate::registry;
     use ta_core::json::Value;
     const CHILD: &str = "a123456789abc";

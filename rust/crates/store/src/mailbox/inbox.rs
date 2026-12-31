@@ -71,13 +71,18 @@ fn inbox(dir: &Path) -> io::Result<Vec<PathBuf>> {
 
 fn message(path: &Path, read: bool) -> io::Result<Message> {
     let raw = fs::read_to_string(path.with_extension("meta"))?;
-    let meta = raw
-        .lines()
-        .map(|line| {
-            line.split_once('=')
-                .ok_or_else(|| invalid("invalid metadata"))
-        })
-        .collect::<io::Result<std::collections::HashMap<_, _>>>()?;
+    let meta: std::collections::HashMap<String, String> = if raw.trim_start().starts_with('{') {
+        super::meta_fields(&raw).into_iter().collect()
+    } else {
+        raw.lines()
+            .map(|line| {
+                let (k, v) = line
+                    .split_once('=')
+                    .ok_or_else(|| invalid("invalid metadata"))?;
+                Ok((k.to_owned(), v.to_owned()))
+            })
+            .collect::<io::Result<_>>()?
+    };
     let field = |k: &str| {
         meta.get(k)
             .map(|s| s.to_string())
