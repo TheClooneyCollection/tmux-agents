@@ -38,7 +38,22 @@ ln -s "$here/bin/tmux-agents-codex-startup.sh" "$BIN_DIR/tmux-agents-codex-start
 removed_bin="impl.sh lib.sh notes-lib.sh turn-state.sh tmux_agents_messages.txt tmux_terminal.py tmux_agents_ask.py tmux_agents_board.py tmux_agents_board_git.py tmux_agents_config.py tmux_agents_core.py tmux_agents_list.py tmux_agents_mission.py tmux-agents-board-serve.py tmux-agents-chain-profile.sh tmux-agents-chain-resume.sh tmux-agents-list.awk tmux-agents-projects.sh"
 for f in $removed_bin; do ln -s "$here/bin/$f" "$BIN_DIR/$f"; done
 binary="$here/rust/target/release/tmux-agents-rs"
+legacy="$HOME/.local/share/tmux-agents/bin"
+mkdir -p "$legacy"
+touch "$legacy/tmux-live"
+ln -s "$legacy/tmux-live" "$BIN_DIR/tmux-live"
+ln -s "$here/bin/tmux-obsolete" "$BIN_DIR/tmux-obsolete"
+ln -s ../.local/share/tmux-agents/bin/tmux-old "$BIN_DIR/tmux-old"
+ln -s "$legacy/tmux-old" "$BIN_DIR/tmux-alias"
+ln -s "$tmp/foreign/bin/tmux-other" "$BIN_DIR/tmux-other"
+install --dry-run
+check 'dry run preserves stale link' test -L "$BIN_DIR/tmux-old"
 install
+check 'drops stale checkout command' test ! -L "$BIN_DIR/tmux-obsolete"
+check 'drops stale relative install command' test ! -L "$BIN_DIR/tmux-old"
+for name in tmux-live tmux-alias tmux-other; do
+  check "preserves $name" test -L "$BIN_DIR/$name"
+done
 check 'install hint uses current chain role flags' contains "$tmp/output" 'tmux-agents start chain [DIR] [--new-window] [--main AGENT] [--interface AGENT] [--worker AGENT]'
 check 'retired mission helper link removed' test ! -L "$BIN_DIR/tmux-agents-helper-usage.pl"
 check 'retired records link removed' test ! -L "$BIN_DIR/tmux-agents-records.awk"

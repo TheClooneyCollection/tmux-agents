@@ -303,24 +303,23 @@ remove_retired_link() {
   fi
 }
 
-remove_retired_link "$here/bin/tmux-agents-codex-startup.sh" "$bin_dir/tmux-agents-codex-startup.sh"
-remove_retired_link "$here/bin/tmux-agents-helper-usage.pl" "$bin_dir/tmux-agents-helper-usage.pl"
-remove_retired_link "$here/bin/tmux-agents-records.awk" "$bin_dir/tmux-agents-records.awk"
-remove_retired_link "$here/bin/tmux-agents-board.pl" "$bin_dir/tmux-agents-board.pl"
-remove_retired_link "$here/bin/tmux-agents-board-git.pl" "$bin_dir/tmux-agents-board-git.pl"
-remove_retired_link "$here/bin/tmux-agents-chain-profile-store.pl" "$bin_dir/tmux-agents-chain-profile-store.pl"
-remove_retired_link "$here/bin/tmux-clear-context" "$bin_dir/tmux-clear-context"
+# Older checkouts linked each command by its own name. Leave aliases, live
+# commands and links into other checkouts alone, even with --force.
+for entry in "$bin_dir"/tmux-*; do
+  [ -L "$entry" ] && [ ! -e "$entry" ] || continue
+  name="${entry##*/}"
+  remove_retired_link "$here/bin/$name" "$entry"
+  legacy_bin="$HOME/.local/share/tmux-agents/bin"
+  if [ -d "$legacy_bin" ] && [ ! "$legacy_bin" -ef "$here/bin" ]; then
+    remove_retired_link "$legacy_bin/$name" "$entry"
+  fi
+done
 remove_retired_link "$here/skills/chain-reset" "$HOME/.claude/skills/chain-reset"
-# Remove only our retired command link; do not delete a user's own executable.
-if [ -L "$bin_dir/tmux-request-state" ] && [ "$(readlink "$bin_dir/tmux-request-state")" = "$here/bin/tmux-request-state" ]; then
-  run rm "$bin_dir/tmux-request-state"
-fi
 
-# The removed bash, Python and awk files an older install linked.
+# Other removed bash and Python files an older install linked.
 for f in impl.sh lib.sh notes-lib.sh turn-state.sh tmux_agents_messages.txt tmux_terminal.py \
   tmux_agents_ask.py tmux_agents_board.py tmux_agents_board_git.py tmux_agents_config.py \
-  tmux_agents_core.py tmux_agents_list.py tmux_agents_mission.py tmux-agents-board-serve.py \
-  tmux-agents-chain-profile.sh tmux-agents-chain-resume.sh tmux-agents-list.awk tmux-agents-projects.sh; do
+  tmux_agents_core.py tmux_agents_list.py tmux_agents_mission.py; do
   remove_retired_link "$here/bin/$f" "$bin_dir/$f"
 done
 
