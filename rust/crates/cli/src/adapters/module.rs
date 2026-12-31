@@ -21,10 +21,10 @@ pub(crate) fn rust_bin() -> PathBuf {
     }
 }
 
-/// `agents_module UNIT` (`_agents_argv`): `$_rust_bin UNIT`.
+/// `agents_module UNIT` (`_agents_argv`): `$_rust_bin __unit UNIT`.
 pub(crate) fn agents_module(unit: &str) -> Command {
     let mut cmd = Command::new(rust_bin());
-    cmd.arg(unit);
+    cmd.args(ta_core::exe::unit_words(&[unit]));
     cmd
 }
 

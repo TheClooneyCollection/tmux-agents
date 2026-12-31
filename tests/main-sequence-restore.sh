@@ -73,7 +73,7 @@ STUB
   cold_rs="$tmp/cold-bin/tmux-agents-rs"
   cat > "$cold_rs" <<'STUB'
 #!/bin/sh
-if [ "$1" = board-serve ]; then printf '%s\n' "$2" > "$TEST_LOG/cold-port"; exit 0; fi
+if [ "$1 $2" = "__unit board-serve" ]; then printf '%s\n' "$3" > "$TEST_LOG/cold-port"; exit 0; fi
 exec "$REAL_RS" "$@"
 STUB
   chmod +x "$tmp/cold-bin/"*
@@ -134,7 +134,7 @@ absent() { ! contains "$1"; }
 )
 # Main-launch args: a resume row resumes through the main role's adapter, and
 # only an explicit name= row passes --name.
-launcher() { "$TMUX_AGENTS_RS" fixture project-launcher "$tmp/alpha" "$@"; }
+launcher() { "$TMUX_AGENTS_RS" __unit fixture project-launcher "$tmp/alpha" "$@"; }
 lacks() { ! grep -qF -- "$1" <<<"$2"; }
 line="$(launcher fixture "$id" 0)"
 grep -qF "'--' '--resume' '$id'" <<<"$line"

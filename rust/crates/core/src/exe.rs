@@ -17,6 +17,10 @@ use std::{
 /// The stub directory variable; see the module docs.
 pub const STUB_DIR: &str = "TMUX_AGENTS_STUB_DIR";
 
+/// The hidden first argument that runs a unit: `tmux-agents-rs __unit UNIT
+/// [ARGS...]`. Without it the binary is the `tmux-agents` user CLI.
+pub const UNIT: &str = "__unit";
+
 /// `TMUX_AGENTS_STUB_DIR` when set and not empty.
 pub fn stub_dir() -> Option<PathBuf> {
     env::var_os(STUB_DIR)
@@ -56,7 +60,7 @@ pub fn own(name: &str) -> Command {
 }
 
 /// [`command`] as words for a shell line run later, where `argv[0]` cannot
-/// be set: the stub, else this binary in its UNIT form (`unit`), named by
+/// be set: the stub, else this binary as `__unit UNIT...` (`unit`), named by
 /// [`linked`] so the line's agents keep the links directory on PATH. A set
 /// stub directory rides along as `env TMUX_AGENTS_STUB_DIR=...`.
 pub fn words(name: &str, unit: &[&str]) -> Vec<OsString> {
@@ -71,8 +75,17 @@ pub fn words(name: &str, unit: &[&str]) -> Vec<OsString> {
         argv.extend(["env".into(), pin]);
     }
     argv.push(linked().into_os_string());
-    argv.extend(unit.iter().map(OsString::from));
+    argv.extend(unit_words(unit));
     argv
+}
+
+/// `__unit UNIT...`, or nothing when `unit` is empty (the user CLI).
+pub fn unit_words(unit: &[&str]) -> Vec<OsString> {
+    let head = (!unit.is_empty()).then_some(UNIT);
+    head.into_iter()
+        .chain(unit.iter().copied())
+        .map(OsString::from)
+        .collect()
 }
 
 /// The running binary, resolved through any link it was started by.
@@ -145,6 +158,16 @@ mod tests {
         assert_eq!(by_dir, Some(links.join(BINARY)));
         assert_eq!(canonical, Some(exe));
         assert_eq!(other, None);
+    }
+
+    #[test]
+    fn units_run_behind_the_hidden_prefix() {
+        assert_eq!(unit_words(&["startup"]), ["__unit", "startup"]);
+        assert_eq!(
+            unit_words(&["mission", "run"]),
+            ["__unit", "mission", "run"]
+        );
+        assert!(unit_words(&[]).is_empty());
     }
 
     #[test]

@@ -118,7 +118,7 @@ value="$(LC_ALL=en_US.UTF-8 /bin/bash -c '. "$1"; agents_session_for "$2"' setti
 check 'session helper replaces non-ASCII bytes one by one' test "$value" = helpers----proj
 tmux set -gu @tmux_agents_session_prefix
 # The chip command is the binary's agents unit.
-chip_cmd="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)/${TMUX_AGENTS_RS##*/} agents"
+chip_cmd="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)/${TMUX_AGENTS_RS##*/} __unit agents"
 tmux set -g @tmux_agents_chip_fps 1
 "$B/tmux-agents" --chip-layout on
 value="$(tmux show -gv 'status-format[0]')"

@@ -6,7 +6,7 @@ CHAIN_ENV_ROLES=(MAIN DESIGNER SECONDARY WORKER REVIEWER RUNNER RESEARCHER)
 
 # Fixture operations always use the checkout build, even in the bash leg.
 _fixture() {
-  "$_fixture_root/rust/target/release/tmux-agents-rs" "$@"
+  "$_fixture_root/rust/target/release/tmux-agents-rs" __unit "$@"
 }
 
 pane_alive() {

@@ -145,7 +145,7 @@ if [ ! -x "$binary" ] && [ -z "${TMUX_AGENTS_RS:-}" ]; then
   done
 fi
 [ -x "$binary" ] || { echo 'tmux-agents: run install.sh' >&2; exit 1; }
-exec "$binary" @ARGS@ "$@"
+exec "$binary" __unit @ARGS@ "$@"
 "#
             .replace("@ARGS@", &words.join(" "));
             let path = format!("{bin}/{}", link.name);

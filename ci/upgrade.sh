@@ -57,8 +57,8 @@ for tag in v1 v2; do
   chmod +x "$file"
 done
 touch -t 200001010000 "$assets/v2/target/tmux-agents-rs"
-[ "$("$tmp/relative" --help)" = 'v1 agents --help' ] || fail 'newest installed asset'
-[ "$(TMUX_AGENTS_RS="$file" "$tmp/relative" --help)" = 'v2 agents --help' ] || fail 'explicit override'
+[ "$("$tmp/relative" --help)" = 'v1 __unit agents --help' ] || fail 'newest installed asset'
+[ "$(TMUX_AGENTS_RS="$file" "$tmp/relative" --help)" = 'v2 __unit agents --help' ] || fail 'explicit override'
 mv "$tmp/build" "$binary"
 tmux -L "$sock" -f /dev/null new-session -d -s work -c "$tmp" /bin/cat
 tmux -L "$sock" set -g default-shell /bin/sh

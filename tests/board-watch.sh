@@ -7,13 +7,22 @@ here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-board-watch.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
+# The bare binary is the user CLI: `tmux-agents-rs board` is `tmux-agents
+# board`, never the internal board unit (that one is `__unit board`).
+ln -s "$TMUX_AGENTS_RS" "$tmp/bin/tmux-agents"
+for args in 'board --help' 'board --watch --help' 'mission --help'; do
+  # shellcheck disable=SC2086 # the words split on purpose
+  bare="$("$TMUX_AGENTS_RS" $args 2>&1)" linked="$("$tmp/bin/tmux-agents" $args 2>&1)"
+  [ "$bare" = "$linked" ] && [ -n "$bare" ] || { echo "FAIL tmux-agents-rs $args differs from tmux-agents $args" >&2; exit 1; }
+done
+rm "$tmp/bin/tmux-agents"
 cp "$here/bin/tmux-agents-board" "$tmp/bin/"
 # The stub renderer stands in for the binary's board data unit.
 export TEST_REAL_RS="$TMUX_AGENTS_RS" TEST_RENDER="$tmp/render.pl"
 export TMUX_AGENTS_RS="$tmp/tmux-agents-rs"
 cat > "$TMUX_AGENTS_RS" <<'STUB'
 #!/bin/sh
-if [ "$1" = board ]; then exec perl "$TEST_RENDER"; fi
+if [ "$1 $2" = "__unit board" ]; then exec perl "$TEST_RENDER"; fi
 exec "$TEST_REAL_RS" "$@"
 STUB
 chmod +x "$TMUX_AGENTS_RS"

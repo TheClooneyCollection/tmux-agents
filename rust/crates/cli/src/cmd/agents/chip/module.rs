@@ -2,14 +2,14 @@
 use super::*;
 
 /// `agents_module UNIT`. `list-build` is the launcher's direct
-/// `$_rust_bin list-build`, which no unit selection gates.
+/// `$_rust_bin __unit list-build`, which no unit selection gates.
 pub(in crate::cmd::agents) fn command(unit: &str) -> Command {
     if unit != "list-build" {
         return crate::adapters::module::agents_module(unit);
     }
-    // Internal units have no command name: the binary itself, in the UNIT form.
+    // Internal units have no command name: the binary itself, behind `__unit`.
     let mut cmd = Command::new(ta_core::exe::current());
-    cmd.arg(unit);
+    cmd.args(ta_core::exe::unit_words(&[unit]));
     cmd
 }
 

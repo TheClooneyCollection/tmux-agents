@@ -18,6 +18,11 @@ pub fn run(args: &[OsString]) -> Outcome {
     }
 }
 
+/// Whether `tmux-agents WORD` is a user subcommand (`board`, `resume`, ...).
+pub fn is_selector(word: &str) -> bool {
+    cli::is_selector(word)
+}
+
 fn unknown_argument(key: &str) -> ta_tmux::panes::Error {
     ta_tmux::panes::Error::Die(format!(
         "unknown argument: {key} (try tmux-agents status; run tmux-agents --help)"

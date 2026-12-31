@@ -70,7 +70,7 @@ check() {
 
 echo "Explicit user attention through the public CLI"
 # The chip command is the binary's agents unit.
-chip_cmd="$B/tmux-agents-rs agents"
+chip_cmd="$B/tmux-agents-rs __unit agents"
 for role in top-level sub-agent; do
   reset
   if [ "$role" = top-level ]; then tmux set -pu -t %1 @parent; else tmux set -p -t %1 @parent %0; fi

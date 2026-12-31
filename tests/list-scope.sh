@@ -165,7 +165,7 @@ check 'empty window has no selectable rows' test "$(wc -l <"$tmp/empty" | tr -d 
 # The reload runs the bash script, or the Rust binary's agents unit when
 # this leg selects it.
 rust_list=
-if [ -n "${TMUX_AGENTS_RS:-}" ]; then rust_list="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)/${TMUX_AGENTS_RS##*/} agents"; fi
+if [ -n "${TMUX_AGENTS_RS:-}" ]; then rust_list="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)/${TMUX_AGENTS_RS##*/} __unit agents"; fi
 # shellcheck disable=SC2329
 reloads() { [ "$1" = "$2('$B/tmux-agents' --list)" ] || [ "$1" = "$2($rust_list --list)" ]; }
 a="$("$B/tmux-agents" --toggle 'agents · all windows> ')"

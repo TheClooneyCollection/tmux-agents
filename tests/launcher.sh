@@ -300,9 +300,9 @@ import sys,json
 args=open(sys.argv[1],'rb').read().split(b'\0')[:-1]
 notify=next(a for a in args if a.startswith(b'notify='))
 notify=json.loads(notify.split(b'=',1)[1])
-# The report command is one word (bash script) or two (binary and unit).
+# The report command is one word (a stub) or three (binary, __unit, unit).
 i=notify.index('--agent-id')
-assert i in (1, 2) and notify[-1]=='--codex-notify' and len(notify)==i+3
+assert i in (1, 3) and notify[-1]=='--codex-notify' and len(notify)==i+3
 assert notify[i+1].startswith('a') and len(notify[i+1])==13
 assert not any(b'approvals_reviewer' in a for a in args)
 assert any(b'notify=[' in a for a in args)
@@ -438,7 +438,7 @@ for pane, main, secondary, worker, homes in [
     assert all(role in prompt for role in ['main', 'designer', 'interface', 'worker', 'reviewer', 'runner', 'researcher'])
     assert 'env' in prompt and ('option' in prompt if worker == 'claude' else 'extra' in prompt)
     notify=json.loads(next(a for a in args if a.startswith(b'notify=')).split(b'=',1)[1])
-    assert '--agent-id' in notify[1:3]
+    assert '--agent-id' in notify[1:4]
     subprocess.run(notify+[json.dumps({'type':'agent-turn-complete', 'thread-id':'chain-'+pane,
                    'input-messages':['ordinary initial chain prompt'], 'last-assistant-message':'Done'})],check=True)
 PYTEST

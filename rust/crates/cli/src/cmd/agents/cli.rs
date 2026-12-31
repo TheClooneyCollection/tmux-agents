@@ -47,6 +47,11 @@ fn generate() -> Command {
         .subcommand(Command::new("man"))
 }
 
+/// A `tmux-agents` subcommand or its alias: the user CLI owns this word.
+pub(super) fn is_selector(word: &str) -> bool {
+    root().find_subcommand(word).is_some()
+}
+
 pub(super) fn dispatch(args: &[OsString]) -> Outcome {
     // Parse the selector only. Each unit owns its tail, including opaque agent arguments.
     let selector = args.first()?.to_str()?;
@@ -109,6 +114,21 @@ fn manual(out: &mut dyn io::Write) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hidden_unit_word_stays_out_of_help_completions_and_man() {
+        let mut text = root().render_long_help().to_string();
+        for shell in [Shell::Bash, Shell::Zsh, Shell::Fish] {
+            let mut bytes = Vec::new();
+            clap_complete::generate(shell, &mut root(), "tmux-agents", &mut bytes);
+            text.push_str(&String::from_utf8(bytes).unwrap());
+        }
+        let mut bytes = Vec::new();
+        manual(&mut bytes).unwrap();
+        text.push_str(&String::from_utf8(bytes).unwrap());
+        assert!(!text.contains(ta_core::exe::UNIT));
+        assert!(!is_selector(ta_core::exe::UNIT));
+    }
     #[test]
     fn standalone_tools_have_reference_sections_and_are_not_root_selectors() {
         let mut bytes = Vec::new();

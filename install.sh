@@ -341,7 +341,7 @@ generate_reference() {
   shift
   if [ "$dry" -eq 1 ]; then echo "would: generate $dest"; return; fi
   tmp="$(mktemp "$dest.XXXXXX")"
-  if ! "$rust_link" agents generate "$@" >"$tmp" || [ ! -s "$tmp" ]; then
+  if ! "$rust_link" __unit agents generate "$@" >"$tmp" || [ ! -s "$tmp" ]; then
     rm -f "$tmp"
     die "failed to generate $dest"
   fi
@@ -416,5 +416,5 @@ EOF
 # Upgrade this server only. Outside tmux, the normal tmux command targets its
 # default server; a missing server is expected and does not start one.
 if [ -z "$sandbox_home" ] && [ "$dry" -eq 0 ] && command -v tmux >/dev/null 2>&1 && tmux list-sessions >/dev/null 2>&1; then
-  "$rust_link" migrate
+  "$rust_link" __unit migrate
 fi

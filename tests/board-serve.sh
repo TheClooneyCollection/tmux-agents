@@ -69,7 +69,7 @@ try:
    return response.read(),response.headers
  port=int(base.rsplit(':',1)[1])
  # Automatic sequence startup reuses the actual board listener without owning it.
- ensure=[os.environ['TMUX_AGENTS_RS'],'board-serve']
+ ensure=[os.environ['TMUX_AGENTS_RS'],'__unit','board-serve']
  ensured=subprocess.run([*ensure,str(port),'--ensure'],capture_output=True,text=True,timeout=5)
  assert ensured.returncode==0,(ensured.stdout,ensured.stderr)
  assert process.poll() is None,'ensuring a board terminated the existing server'
@@ -652,7 +652,7 @@ A **bold** and *emphasized* paragraph with `inline <code>`.
  doc_data=dict(projects=[dict(project='doc-fixture',repo=str(repo),missions=[doc_mission])])
  stub=tmp/'doc-bin/tmux-agents-board';stub.parent.mkdir()
  stub.write_text('#!/usr/bin/env python3\nprint('+repr(json.dumps(doc_data))+')\n');stub.chmod(0o755)
- doc_server=subprocess.Popen([os.environ['TMUX_AGENTS_RS'],'board-serve','0'],stdout=subprocess.PIPE,text=True,
+ doc_server=subprocess.Popen([os.environ['TMUX_AGENTS_RS'],'__unit','board-serve','0'],stdout=subprocess.PIPE,text=True,
                              env=dict(os.environ,TMUX_AGENTS_STUB_DIR=str(stub.parent)))
  assert select.select([doc_server.stdout],[],[],10)[0],'Rust doc server did not announce readiness'
  doc_base=doc_server.stdout.readline().strip().split(' ',2)[2]
@@ -782,7 +782,7 @@ for args in [('--serve','--running'),('--projects','--serve'),('--serve','--all'
 # the FIFO writer opened; releasing the gate is an event, not a guessed sleep.
 rust=tmp/'bin/gated-rust'
 rust.write_text('#!/bin/sh\n'
-                'if [ "$1" = board-serve ]; then\n'
+                'if [ "$2" = board-serve ]; then\n'
                 '  printf "%s\\n" "$$" >"$SERVE_PID"\n'
                 '  IFS= read -r go <"$SERVE_GATE"\n'
                 'fi\n'
@@ -868,7 +868,7 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
  env['SERVE_GATE']=str(gate)
  command=[cli,'board',*args]
  if startup_signal:
-  command=[env['TMUX_AGENTS_RS'],'board-ui',*args]
+  command=[env['TMUX_AGENTS_RS'],'__unit','board-ui',*args]
  child=subprocess.Popen(command,stdin=slave,stdout=slave,stderr=subprocess.PIPE,env=env,preexec_fn=terminal)
  os.close(slave)
  data=b''

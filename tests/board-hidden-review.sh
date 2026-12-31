@@ -83,7 +83,7 @@ if case in ('all','documents'):
  # document from it, before and after its last pane is hidden.
  import select
  from urllib.request import urlopen
- server=subprocess.Popen([os.environ['TMUX_AGENTS_RS'],'board-serve','0'],cwd=tmp/'beta',
+ server=subprocess.Popen([os.environ['TMUX_AGENTS_RS'],'__unit','board-serve','0'],cwd=tmp/'beta',
                          stdout=subprocess.PIPE,text=True,env={k:v for k,v in os.environ.items() if k!='TMUX_AGENTS_STUB_DIR'})
  try:
   assert select.select([server.stdout],[],[],10)[0],'board-serve did not announce readiness'

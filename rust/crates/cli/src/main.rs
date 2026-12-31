@@ -11,8 +11,45 @@ use std::{env, ffi::OsString, process::ExitCode};
 use units::UNITS;
 
 fn usage() -> ExitCode {
-    eprintln!("usage: tmux-agents-rs --version | -V | --units | --names | UNIT [ARGS...]");
+    eprintln!(
+        "usage: tmux-agents-rs [ARGS...] | __unit UNIT [ARGS...] | --version | -V | --units | --names"
+    );
     ExitCode::from(2)
+}
+
+/// What the bare binary runs: the `tmux-agents` user CLI, a unit behind the
+/// hidden `__unit` word, or one of the install flags.
+#[derive(Debug, PartialEq)]
+enum Route {
+    Flag(&'static str),
+    /// The unit and how many leading words selected it.
+    Unit(&'static str, usize),
+    Usage,
+}
+
+fn unit_named(name: &str) -> Option<&'static units::Unit> {
+    UNITS.iter().find(|u| u.name == name)
+}
+
+fn route(args: &[OsString]) -> Route {
+    let first = args.first().and_then(|s| s.to_str());
+    match first {
+        Some("--version" | "-V") => Route::Flag("--version"),
+        Some("--units") => Route::Flag("--units"),
+        Some("--names") => Route::Flag("--names"),
+        Some(ta_core::exe::UNIT) => match args.get(1).and_then(|s| s.to_str()).and_then(unit_named)
+        {
+            Some(unit) => Route::Unit(unit.name, 2),
+            None => Route::Usage,
+        },
+        // Lines an older binary left in tmux (`tmux-agents-rs agents
+        // --chip-ensure` in status-format) keep running until the next
+        // `--chip-layout`. Remove after 4.0 with the bin/ stubs.
+        Some(name) if !cmd::agents::is_selector(name) && unit_named(name).is_some() => {
+            Route::Unit(unit_named(name).map_or("", |u| u.name), 1)
+        }
+        _ => Route::Unit("agents", 0),
+    }
 }
 
 fn main() -> ExitCode {
@@ -25,28 +62,24 @@ fn main() -> ExitCode {
         let args: Vec<OsString> = prefix.chain(argv).collect();
         return dispatch(called.unit, &args);
     }
-    match argv.next().as_deref().and_then(|s| s.to_str()) {
-        Some("--version" | "-V") => println!("{} {}", self_exe::BINARY, version::text()),
-        Some("--units") => {
-            for unit in UNITS {
-                if unit.public {
-                    println!("{}", unit.name);
-                }
+    let args: Vec<OsString> = argv.collect();
+    match route(&args) {
+        Route::Flag("--version") => println!("{} {}", self_exe::BINARY, version::text()),
+        Route::Flag("--units") => {
+            for unit in UNITS.iter().filter(|u| u.public) {
+                println!("{}", unit.name);
             }
         }
-        Some("--names") => {
+        Route::Flag(_) => {
             for name in self_exe::names() {
                 println!("{name}");
             }
         }
-        Some(name) => {
-            let Some(unit) = UNITS.iter().find(|u| u.name == name) else {
-                return usage();
-            };
-            let args: Vec<OsString> = argv.collect();
-            return dispatch(unit, &args);
+        Route::Unit(name, skip) => {
+            let unit = unit_named(name).expect("routed units exist");
+            return dispatch(unit, &args[skip..]);
         }
-        None => return usage(),
+        Route::Usage => return usage(),
     }
     ExitCode::SUCCESS
 }
@@ -72,4 +105,63 @@ fn invalid_text_arguments_are_final() {
         dispatch(unit, &[OsString::from_vec(vec![255])]),
         ExitCode::from(2)
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn route_of(args: &[&str]) -> Route {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        route(&args)
+    }
+
+    /// `tmux-agents-rs ARGS` is `tmux-agents ARGS`: the agents unit with
+    /// every argument, as the `tmux-agents` link runs it.
+    #[test]
+    fn the_bare_binary_is_the_user_cli() {
+        let link = self_exe::called("tmux-agents".as_ref()).unwrap();
+        assert_eq!((link.unit.name, link.prefix.len()), ("agents", 0));
+        for args in [
+            &["board", "--watch"][..],
+            &["mission", "list"],
+            &["list"],
+            &["status"],
+            &["resume"],
+            &["run", "x"],
+            &["chain"],
+            &["start"],
+            &["generate", "completion", "bash"],
+            &["--client", "c"],
+            &["--help"],
+            &[],
+        ] {
+            assert_eq!(route_of(args), Route::Unit("agents", 0), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn units_run_only_behind_the_hidden_word() {
+        assert_eq!(route_of(&["__unit", "board"]), Route::Unit("board", 2));
+        assert_eq!(
+            route_of(&["__unit", "list-build"]),
+            Route::Unit("list-build", 2)
+        );
+        assert_eq!(
+            route_of(&["__unit", "mission", "run"]),
+            Route::Unit("mission", 2)
+        );
+        assert_eq!(route_of(&["__unit", "nope"]), Route::Usage);
+        assert_eq!(route_of(&["__unit"]), Route::Usage);
+        assert_eq!(route_of(&["--names"]), Route::Flag("--names"));
+        assert_eq!(route_of(&["-V"]), Route::Flag("--version"));
+    }
+
+    #[test]
+    fn older_unit_lines_still_run_where_no_command_shadows_them() {
+        let chip = route_of(&["agents", "--chip-ensure"]);
+        assert_eq!(chip, Route::Unit("agents", 1));
+        assert_eq!(route_of(&["startup"]), Route::Unit("startup", 1));
+        assert_eq!(route_of(&["nope"]), Route::Unit("agents", 0));
+    }
 }

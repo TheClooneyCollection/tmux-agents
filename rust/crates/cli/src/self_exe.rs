@@ -8,7 +8,8 @@ use std::{
     process::Command,
 };
 
-/// The name that keeps the UNIT form: `tmux-agents-rs UNIT [ARGS...]`.
+/// The binary's own name: the `tmux-agents` user CLI, with units behind
+/// `tmux-agents-rs __unit UNIT [ARGS...]`.
 pub const BINARY: &str = "tmux-agents-rs";
 
 /// What a command name runs: its unit, after the arguments its script added.
@@ -21,8 +22,8 @@ fn unit(name: &str) -> Option<&'static Unit> {
     UNITS.iter().find(|u| u.name == name && u.public)
 }
 
-/// `basename "$0"`'s unit. None keeps the UNIT form, as for `tmux-agents-rs`
-/// itself or a copy under a name that is not a command.
+/// `basename "$0"`'s unit. None leaves the choice to the arguments, as for
+/// `tmux-agents-rs` itself or a copy under a name that is not a command.
 pub fn called(argv0: &OsStr) -> Option<Called> {
     let base = Path::new(argv0).file_name()?.to_str()?;
     if base == BINARY {
@@ -51,7 +52,7 @@ pub fn self_exe(name: &str) -> Command {
 }
 
 /// [`self_exe`] as shell words, for a command line tmux runs later: this
-/// binary in NAME's UNIT form, or its stub.
+/// binary as `__unit` NAME's unit, or its stub.
 pub fn self_argv(name: &str) -> Vec<OsString> {
     let Some(target) = called(OsStr::new(name)) else {
         return ta_core::exe::words(name, &[]);
@@ -72,7 +73,7 @@ pub fn self_line(name: &str) -> String {
 }
 
 /// The program name for messages: `basename "$0"` when this process was
-/// started as a command, else `default` (the UNIT form).
+/// started as a command, else `default` (the bare binary).
 pub fn program(default: &str) -> String {
     let argv0 = env::args_os().next().unwrap_or_default();
     let base = Path::new(&argv0).file_name().and_then(OsStr::to_str);

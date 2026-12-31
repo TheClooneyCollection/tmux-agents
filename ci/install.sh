@@ -39,11 +39,11 @@ verify() {
   for shell in bash zsh fish powershell elvish; do
     file="$XDG_DATA_HOME/tmux-agents-rs/completions/tmux-agents.$shell"
     grep -q 'tmux-ask' "$file" || fail "missing standalone completion: $file"
-    "$binary" agents generate completion "$shell" | cmp - "$file" || fail "wrong completion: $file"
+    "$binary" __unit agents generate completion "$shell" | cmp - "$file" || fail "wrong completion: $file"
   done
   file="$XDG_DATA_HOME/man/man1/tmux-agents.1"
   grep -Fxq '.SH tmux-ask' "$file" || fail "missing standalone manual section"
-  "$binary" agents generate man | cmp - "$file" || fail "wrong manual: $file"
+  "$binary" __unit agents generate man | cmp - "$file" || fail "wrong manual: $file"
   # Every command name, and the binary's own, links the checkout build.
   assert_link "$BIN_DIR/tmux-agents-rs" "$binary"
   while IFS= read -r command; do

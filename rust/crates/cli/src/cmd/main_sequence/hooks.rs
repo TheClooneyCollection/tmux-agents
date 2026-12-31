@@ -139,10 +139,14 @@ impl Ctx {
         Ok(())
     }
 
-    /// `_agents_argv board-serve`: `$_rust_bin board-serve`.
+    /// `_agents_argv board-serve`: `$_rust_bin __unit board-serve`.
     fn board_serve(&self) -> Vec<Vec<u8>> {
         let bin = crate::adapters::module::rust_bin();
-        vec![bin.as_os_str().as_bytes().to_vec(), b"board-serve".to_vec()]
+        let unit = ta_core::exe::unit_words(&["board-serve"]);
+        let unit = unit.iter().map(|w| w.as_bytes().to_vec());
+        std::iter::once(bin.as_os_str().as_bytes().to_vec())
+            .chain(unit)
+            .collect()
     }
 }
 

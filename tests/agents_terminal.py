@@ -25,7 +25,7 @@ class HistoryRow(str):
 
 class Replay:
     def __init__(self, cols=80, rows=24):
-        self.args = [os.environ['TMUX_AGENTS_RS'], 'term-replay', str(cols), str(rows)]
+        self.args = [os.environ['TMUX_AGENTS_RS'], '__unit', 'term-replay', str(cols), str(rows)]
 
     def query(self, *args):
         return json.loads(subprocess.check_output([*self.args, *args]))

@@ -3,7 +3,7 @@
 set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
 . "$here/tests/helpers/environment.sh"
-export TEST_BOARD_RENDER="$TMUX_AGENTS_RS"$'\tboard'
+export TEST_BOARD_RENDER="$TMUX_AGENTS_RS"$'\t__unit\tboard'
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-board.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/state/tmux-agents/test/sessions" "$tmp/state/tmux-agents/missions/project"

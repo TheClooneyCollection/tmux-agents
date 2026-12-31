@@ -57,7 +57,7 @@ here, tmp=map(Path,sys.argv[1:])
 repo=tmp/'project'; repo.mkdir()
 cli=str(here/'bin/tmux-agents')
 def unit(name):
- return [os.environ['TMUX_AGENTS_RS'],name]
+ return [os.environ['TMUX_AGENTS_RS'],'__unit',name]
 def git(*args):
  return subprocess.check_output([os.environ['BOARD_REAL_GIT'],'-C',str(repo),*args],text=True).strip()
 def mission(*args):

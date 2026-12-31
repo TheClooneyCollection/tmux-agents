@@ -24,7 +24,7 @@ State follows running turns: turn end means idle at the top level and done for s
 
 ## Code
 
-Every command runs in one Rust binary, `tmux-agents-rs`, built from the workspace in `rust/`. `install.sh` links each `tmux-*` name to it, and the binary picks the command from `argv[0]` (or from its first argument, as in `tmux-agents-rs ask`).
+Every command runs in one Rust binary, `tmux-agents-rs`, built from the workspace in `rust/`. `install.sh` links each `tmux-*` name to it, and the binary picks the command from `argv[0]`. Run by its own name, `tmux-agents-rs ARGS` is `tmux-agents ARGS`; internal callers reach a unit through the hidden `tmux-agents-rs __unit UNIT ARGS`, which help and completions leave out.
 
 | Crate | Role |
 | --- | --- |
