@@ -85,18 +85,15 @@ pub(super) fn route(o: &Options) -> Result<Option<(String, &'static str, bool)>>
     if !live() {
         return Ok(None);
     }
-    let Some(n) = ta_core::turn::notify_fields(o.json.as_bytes()) else {
-        return Ok(None);
-    };
-    if n.kind != b"agent-turn-complete" || n.thread.is_empty() {
+    let n = ta_core::turn::notify_fields(o.json.as_bytes());
+    if n.kind != "agent-turn-complete" || n.thread.is_empty() {
         return Ok(None);
     }
     target(o, n)
 }
 
 fn target(o: &Options, n: ta_core::turn::Notify) -> Result<Option<(String, &'static str, bool)>> {
-    let thread = String::from_utf8_lossy(&n.thread);
-    let to = String::from_utf8_lossy(&n.to);
+    let (thread, to) = (n.thread.as_str(), n.to.as_str());
     let mut rebound = "";
     let mut suffix = String::new();
     let mut pane = String::new();
@@ -109,27 +106,22 @@ fn target(o: &Options, n: ta_core::turn::Notify) -> Result<Option<(String, &'sta
         }
         let known = option(&pane, "codex_thread")?;
         let recorded = record(o.agent, "id")?;
-        (rebound, suffix) = binding_change(&thread, &known, &recorded);
-        bind(&pane, &thread)?;
+        (rebound, suffix) = binding_change(thread, &known, &recorded);
+        bind(&pane, thread)?;
     }
-    log_notify(&thread, &to, &n.last_words, &suffix);
+    log_notify(thread, to, &n.last_words, &suffix);
     if pane.is_empty() {
-        pane = resolve(&thread, &to)?;
+        pane = resolve(thread, to)?;
     }
     if pane.is_empty() {
         return Ok(None);
     }
-    sync(&pane, &thread, false)?;
-    Ok(Some((
-        pane,
-        rebound,
-        n.user_input == b"1" && !o.agent.is_empty(),
-    )))
+    sync(&pane, thread, false)?;
+    Ok(Some((pane, rebound, n.user_input && !o.agent.is_empty())))
 }
 
 /// Append one line to `/tmp/tmux-agents-UID/notify.log`; errors are ignored.
-fn log_notify(thread: &str, to: &str, last_words: &[u8], suffix: &str) {
-    let words = String::from_utf8_lossy(last_words);
+fn log_notify(thread: &str, to: &str, words: &str, suffix: &str) {
     // SAFETY: getuid has no preconditions.
     let dir = format!("/tmp/tmux-agents-{}", unsafe { libc::getuid() });
     let to = if to.is_empty() { "-" } else { to };
@@ -213,7 +205,7 @@ fn sync(p: &str, session: &str, claude: bool) -> Result<()> {
 }
 
 pub(super) fn start(p: &str) -> Result<()> {
-    let (kind, session) = ta_core::turn::prompt_kind(&input()).ok_or(1)?;
+    let (kind, session) = ta_core::turn::prompt_kind(&input());
     if !session.is_empty() {
         sync(p, &session, true)?;
     }

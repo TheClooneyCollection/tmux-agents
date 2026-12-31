@@ -134,7 +134,7 @@ fn read_with(r: &mut dyn Notes, id: &str, after: &str, all: bool, keep: bool) ->
     let printed = r.out(notes::listing(&selected).as_bytes());
     printed.map_err(|e| notes::died("notes output", e))?;
     match selected.last().filter(|_| !keep) {
-        Some(last) => inbox.advance(&notes::perl_num(last.id)),
+        Some(last) => inbox.advance(&last.id.to_string()),
         None => Ok(()),
     }
 }

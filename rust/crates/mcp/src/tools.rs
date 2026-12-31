@@ -158,7 +158,7 @@ fn read_notes(paths: &Paths, id: &str, args: &Map) -> Result<V> {
         .replace('\r', "\n");
     if get(args, "keep_unread") != Some(&V::Bool(true)) {
         if let Some(last) = selected.last() {
-            inbox.advance(&notes::perl_num(last.id)).map_err(error)?;
+            inbox.advance(&last.id.to_string()).map_err(error)?;
         }
     }
     Ok(object(&[("text", s(&text))]))

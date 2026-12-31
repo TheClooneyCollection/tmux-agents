@@ -262,7 +262,7 @@ fn check(identity: &str, secs: u64) -> u8 {
     let Some(last) = found.last() else {
         return GONE;
     };
-    let watermark = notes::perl_num(last.id);
+    let watermark = last.id.to_string();
     let since = if m.at.is_empty() {
         idle.to_string()
     } else {

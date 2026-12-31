@@ -87,7 +87,7 @@ fn registry_sync() -> ExitCode {
     }
 }
 
-/// Perl's `$!` text, without Rust's `(os error N)` suffix.
+/// An I/O error's text, without Rust's `(os error N)` suffix.
 fn strerror(e: &io::Error) -> String {
     let text = e.to_string();
     match text.rfind(" (os error ") {
@@ -96,12 +96,9 @@ fn strerror(e: &io::Error) -> String {
     }
 }
 
-fn perl_error(e: &io::Error, line: u32) -> String {
-    if e.kind() == io::ErrorKind::TimedOut {
-        e.to_string()
-    } else {
-        format!("{} at -e line {line}.", strerror(e))
-    }
+/// A failed I/O step: what it was doing, then the error.
+fn io_error(e: &io::Error, step: &str) -> String {
+    format!("tmux-agents work: {step}: {}", strerror(e))
 }
 
 struct Job<'a> {
@@ -116,7 +113,7 @@ struct Job<'a> {
 }
 
 impl Job<'_> {
-    /// `Ok(true)` when tmux options changed; `Err` is the Perl `die` text.
+    /// `Ok(true)` when tmux options changed; `Err` is the message to print.
     fn transaction(&self, time: impl FnOnce() -> u64) -> Result<bool, String> {
         let pane = self.pane;
         if !state::valid_pane(pane) {
@@ -125,12 +122,10 @@ impl Job<'_> {
         if !self.now.is_empty() && !state::number(self.now) {
             return Err(state::INVALID_CLOCK.to_string());
         }
-        let _work = sessions::work_lock(self.dir, pane)
-            .map_err(|e| perl_error(&e, state::LINE_WORK_LOCK))?;
+        let _work = sessions::work_lock(self.dir, pane).map_err(|e| io_error(&e, "work lock"))?;
         let now = state::clock(self.now, time).map_err(|d| d.to_string())?;
         let row = self.read_row()?;
         let Some((found, mut v)) = state::parse_row(&row) else {
-            eprintln!("{}", state::NO_ROW_WARNING);
             return Ok(false);
         };
         if found != pane {
@@ -172,7 +167,7 @@ impl Job<'_> {
             .arg(state::format())
             .stderr(Stdio::inherit())
             .output()
-            .map_err(|e| perl_error(&e, state::LINE_TMUX_READ))?;
+            .map_err(|e| io_error(&e, "tmux read"))?;
         Ok(row.stdout)
     }
 
@@ -193,13 +188,13 @@ impl Job<'_> {
 
     /// Updates the session record under its lock.
     fn save_record(&self, id: &[u8], op: &[u8], now: u64, v: &state::Values) -> Result<(), String> {
-        let _record = sessions::record_lock(self.dir, id)
-            .map_err(|e| perl_error(&e, state::LINE_RECORD_LOCK))?;
+        let _record =
+            sessions::record_lock(self.dir, id).map_err(|e| io_error(&e, "record lock"))?;
         let mut record = sessions::read(self.dir, id).unwrap_or_default();
         state::update_record(&mut record, id, self.pane, op, now, v);
         sessions::write(self.dir, id, &record).map_err(|e| match e {
-            sessions::WriteError::Open(e) => perl_error(&e, state::LINE_RECORD_OPEN),
-            sessions::WriteError::Close(e) => perl_error(&e, state::LINE_RECORD_CLOSE),
+            sessions::WriteError::Open(e) => io_error(&e, "record write"),
+            sessions::WriteError::Close(e) => io_error(&e, "record write"),
         })
     }
 }

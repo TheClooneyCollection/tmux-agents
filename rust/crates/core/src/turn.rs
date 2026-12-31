@@ -6,7 +6,7 @@ mod payload;
 mod plan;
 
 use crate::json::{self, Value};
-use payload::{classify, get, headers, is_uuid, perl_bytes, perl_str, top};
+use payload::{classify, get, headers, is_uuid, text, top};
 pub use plan::{
     asks_question, begin_plan, delivery_starts, end_plan, event_applies, perm_off_resumes,
     perm_on_applies, tool_plan, BeginEnd, BeginPlan, EndPlan, Marks, Tool, ToolStep,
@@ -52,10 +52,9 @@ impl PromptKind {
 }
 
 /// `prompt_kind`: classify a Claude `UserPromptSubmit` payload and return its
-/// session ID when it is a UUID. None when the Perl classifier dies, which
-/// fails the hook.
-pub fn prompt_kind(payload: &[u8]) -> Option<(PromptKind, String)> {
-    let j = top(payload)?;
+/// session ID when it is a UUID.
+pub fn prompt_kind(payload: &[u8]) -> (PromptKind, String) {
+    let j = top(payload);
     let kind = match get(&j, "prompt") {
         Some(Value::String(p)) => classify(p),
         _ => PromptKind::Local,
@@ -64,22 +63,39 @@ pub fn prompt_kind(payload: &[u8]) -> Option<(PromptKind, String)> {
         Some(Value::String(s)) if is_uuid(s) => s.clone(),
         _ => String::new(),
     };
-    Some((kind, session))
+    (kind, session)
 }
 
 /// A Codex notify payload's routing fields as `tmux-agent-report` reads them.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Notify {
-    pub kind: Vec<u8>,
-    pub thread: Vec<u8>,
-    pub to: Vec<u8>,
-    pub last_words: Vec<u8>,
-    pub user_input: Vec<u8>,
+    pub kind: String,
+    pub thread: String,
+    pub to: String,
+    /// The first 80 characters of the last answer, whitespace runs as one
+    /// space.
+    pub last_words: String,
+    /// The turn came from the user: inputs with no tmux-ask header.
+    pub user_input: bool,
 }
 
-/// The bytes the notify parser prints; None when it fails (report exits 0).
-pub fn notify_output(payload: &[u8]) -> Option<Vec<u8>> {
-    let j = top(payload)?;
+/// Whitespace runs as one space, cut to `n` characters.
+fn squeeze(text: &str, n: usize) -> String {
+    let mut words = String::new();
+    let mut run = false;
+    for c in text.chars() {
+        if !c.is_whitespace() {
+            words.push(c);
+        } else if !run {
+            words.push(' ');
+        }
+        run = c.is_whitespace();
+    }
+    words.chars().take(n).collect()
+}
+
+pub fn notify_fields(payload: &[u8]) -> Notify {
+    let j = top(payload);
     let inputs = get(&j, "input-messages");
     let to = match inputs {
         Some(Value::Array(items)) => items
@@ -93,41 +109,20 @@ pub fn notify_output(payload: &[u8]) -> Option<Vec<u8>> {
     };
     // Codex names a new session in a side thread whose whole answer is
     // {"title": ...}; that is not the agent ending a turn.
-    let last = perl_str(get(&j, "last-assistant-message"));
+    let last = text(get(&j, "last-assistant-message"));
     let titled = last.trim_start().starts_with('{')
         && matches!(json::parse(&last), Some(Value::Object(f)) if f.len() == 1 && f.contains_key("title"));
-    let kind = if titled {
-        "title".into()
-    } else {
-        perl_str(get(&j, "type"))
-    };
-    let mut words = String::new();
-    let mut run = false;
-    for c in last.chars() {
-        if !c.is_whitespace() {
-            words.push(c);
-        } else if !run {
-            words.push(' ');
-        }
-        run = c.is_whitespace();
+    Notify {
+        kind: if titled {
+            "title".into()
+        } else {
+            text(get(&j, "type"))
+        },
+        thread: text(get(&j, "thread-id")),
+        to: to.to_owned(),
+        last_words: squeeze(&last, 80),
+        user_input: matches!(inputs, Some(Value::Array(_))) && to.is_empty(),
     }
-    let words: String = words.chars().take(80).collect();
-    let user_input = matches!(inputs, Some(Value::Array(_))) && to.is_empty();
-    let thread = perl_str(get(&j, "thread-id"));
-    let flag = if user_input { "1" } else { "0" };
-    Some(perl_bytes(&[&kind, &thread, to, &words, flag].join("\x1f")))
-}
-
-pub fn notify_fields(payload: &[u8]) -> Option<Notify> {
-    let mut f = read_fields(&notify_output(payload)?, 0x1f, 5).into_iter();
-    let mut next = || f.next().unwrap_or_default();
-    Some(Notify {
-        kind: next(),
-        thread: next(),
-        to: next(),
-        last_words: next(),
-        user_input: next(),
-    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,16 +131,12 @@ pub enum EndMatch {
     Current,
     /// `stale`: a newer delivery still has a turn to run.
     Stale,
-    /// The matcher died and printed nothing.
-    Failed,
 }
 
 /// Does a notify's `input-messages` hold the latest delivered token? Only
 /// complete new-form header tokens count, never a substring or an empty ID.
 pub fn end_match(payload: &[u8], latest: &[u8], rebound: &[u8]) -> EndMatch {
-    let Some(j) = top(payload) else {
-        return EndMatch::Failed;
-    };
+    let j = top(payload);
     let stale = |yes| {
         if yes {
             EndMatch::Stale
@@ -216,13 +207,11 @@ mod tests {
     }
 
     fn start(prompt: &str) -> PromptKind {
-        prompt_kind(&object(&[("prompt", s(prompt))])).unwrap().0
+        prompt_kind(&object(&[("prompt", s(prompt))])).0
     }
 
     fn session(id: &str) -> String {
-        prompt_kind(&object(&[("prompt", s("user")), ("session_id", s(id))]))
-            .unwrap()
-            .1
+        prompt_kind(&object(&[("prompt", s("user")), ("session_id", s(id))])).1
     }
 
     /// request-hooks.sh `notify`: one input message, last words `finished`.
@@ -371,11 +360,11 @@ mod tests {
     #[test]
     fn old_and_new_notify_header_routes_receiver() {
         for msg in [old_body("notice"), body("notice", TOKEN)] {
-            let n = notify_fields(&notify(&msg)).unwrap();
-            assert_eq!(n.to, b"receiver");
-            assert_eq!(n.thread, b"turn-test");
-            assert_eq!(n.kind, b"agent-turn-complete");
-            assert_eq!(n.user_input, b"0");
+            let n = notify_fields(&notify(&msg));
+            assert_eq!(n.to, "receiver");
+            assert_eq!(n.thread, "turn-test");
+            assert_eq!(n.kind, "agent-turn-complete");
+            assert!(!n.user_input);
         }
     }
 
@@ -403,10 +392,7 @@ mod tests {
             ("prompt", s(&body("notice", TOKEN))),
             ("session_id", s(SESSION)),
         ]);
-        assert_eq!(
-            prompt_kind(&payload),
-            Some((PromptKind::Notice, SESSION.into()))
-        );
+        assert_eq!(prompt_kind(&payload), (PromptKind::Notice, SESSION.into()));
         assert_eq!(
             session("11111111-2222-4333-8444-555555555555"),
             "11111111-2222-4333-8444-555555555555"
@@ -427,10 +413,10 @@ mod tests {
     fn claude_missing_session_retains_resume_id() {
         assert_eq!(
             prompt_kind(&object(&[("prompt", s("user"))])),
-            Some((PromptKind::Local, String::new()))
+            (PromptKind::Local, String::new())
         );
         let numeric = object(&[("session_id", Value::from(1))]);
-        assert_eq!(prompt_kind(&numeric).unwrap().1, "");
+        assert_eq!(prompt_kind(&numeric).1, "");
     }
 
     #[test]
@@ -495,7 +481,7 @@ mod tests {
     fn legacy_tokenless_delivery_can_finish() {
         let payload = notify("[request from sender to receiver via tmux-ask]");
         assert_eq!(end_guard(&payload, b"", b""), proceed(false));
-        assert_eq!(notify_fields(&payload).unwrap().to, b"receiver");
+        assert_eq!(notify_fields(&payload).to, "receiver");
     }
 
     #[test]
@@ -525,7 +511,7 @@ mod tests {
             end_guard(&payload, TOKEN.as_bytes(), b"rebound"),
             proceed(true)
         );
-        assert_eq!(notify_fields(&payload).unwrap().user_input, b"1");
+        assert!(notify_fields(&payload).user_input);
     }
 
     #[test]
@@ -719,39 +705,39 @@ mod tests {
     #[test]
     fn first_codex_notify_enables_tracking() {
         let payload = br#"{"type":"agent-turn-complete","thread-id":"tracking-thread","input-messages":["[request from boss to legacy via tmux-ask] task"],"last-assistant-message":"done"}"#;
-        let n = notify_fields(payload).unwrap();
+        let n = notify_fields(payload);
         assert_eq!(
-            (n.thread.as_slice(), n.to.as_slice()),
-            (&b"tracking-thread"[..], &b"legacy"[..])
+            (n.thread.as_str(), n.to.as_str()),
+            ("tracking-thread", "legacy")
         );
     }
 
     #[test]
     fn plain_codex_first_notify_binds_stable_identity() {
         let plain = br#"{"type":"agent-turn-complete","thread-id":"plain-thread","input-messages":["hello"],"last-assistant-message":"hello back"}"#;
-        let n = notify_fields(plain).unwrap();
-        assert_eq!(n.to, b"");
-        assert_eq!(n.user_input, b"1");
-        assert_eq!(n.last_words, b"hello back");
+        let n = notify_fields(plain);
+        assert_eq!(n.to, "");
+        assert!(n.user_input);
+        assert_eq!(n.last_words, "hello back");
         assert_eq!(end_plan("working", false, "").state, "idle");
         // A title side thread stays inert.
         let side = br#"{"type":"agent-turn-complete","thread-id":"side-thread","last-assistant-message":"{\"title\":\"Title\"}"}"#;
-        assert_eq!(notify_fields(side).unwrap().kind, b"title");
+        assert_eq!(notify_fields(side).kind, "title");
         let two =
             br#"{"type":"agent-turn-complete","last-assistant-message":" {\"title\":1,\"x\":2}"}"#;
-        assert_eq!(notify_fields(two).unwrap().kind, b"agent-turn-complete");
+        assert_eq!(notify_fields(two).kind, "agent-turn-complete");
     }
 
     #[test]
     fn manual_new_logs_old_binding_and_normal_context() {
         let payload = br#"{"type":"agent-turn-complete","thread-id":"t","last-assistant-message":"  done\n\t now  "}"#;
-        let n = notify_fields(payload).unwrap();
-        assert_eq!(n.last_words, b" done now ");
-        assert_eq!(n.to, b"");
-        assert_eq!(n.user_input, b"0");
+        let n = notify_fields(payload);
+        assert_eq!(n.last_words, " done now ");
+        assert_eq!(n.to, "");
+        assert!(!n.user_input);
         let long = "x".repeat(90);
         let payload = object(&[("last-assistant-message", s(&long))]);
-        assert_eq!(notify_fields(&payload).unwrap().last_words.len(), 80);
+        assert_eq!(notify_fields(&payload).last_words.len(), 80);
     }
 
     #[test]
@@ -760,22 +746,16 @@ mod tests {
     }
 
     #[test]
-    fn perl_failures_and_bytes() {
-        assert_eq!(prompt_kind(b"[]"), None);
-        assert_eq!(prompt_kind(b"true"), None);
-        assert_eq!(
-            prompt_kind(b"not json"),
-            Some((PromptKind::Local, String::new()))
-        );
-        assert_eq!(notify_output(b"[1]"), None);
-        assert_eq!(end_match(b"[]", b"m1", b""), EndMatch::Failed);
+    fn non_object_payloads_read_as_empty() {
+        let local = (PromptKind::Local, String::new());
+        for raw in [&b"[]"[..], b"true", b"not json"] {
+            assert_eq!(prompt_kind(raw), local);
+            assert_eq!(notify_fields(raw).kind, "");
+        }
+        assert_eq!(end_match(b"[]", b"m1", b""), EndMatch::Current);
         assert_eq!(end_guard(b"[]", b"m1", b""), proceed(false));
-        let latin = object(&[("last-assistant-message", s("caf\u{e9}"))]);
-        assert!(notify_output(&latin).unwrap().ends_with(b"caf\xe9\x1f0"));
-        let wide = object(&[("last-assistant-message", s("caf\u{e9}\u{2603}"))]);
-        assert!(notify_output(&wide)
-            .unwrap()
-            .ends_with("caf\u{e9}\u{2603}\x1f0".as_bytes()));
+        let words = object(&[("last-assistant-message", s("caf\u{e9}\n\t \u{2603}"))]);
+        assert_eq!(notify_fields(&words).last_words, "caf\u{e9} \u{2603}");
     }
 
     #[test]

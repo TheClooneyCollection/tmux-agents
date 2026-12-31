@@ -1,5 +1,5 @@
 //! Read-only views of a note selection: listing, hook summary, snapshot, digest.
-use super::{clock, perl_num, Note};
+use super::{clock, time_value, Note};
 use std::collections::BTreeMap;
 use ta_core::json::{self, Value};
 
@@ -42,7 +42,6 @@ pub fn senders(notes: &[Note]) -> Vec<Sender> {
 
 /// `notes_snapshot`: one JSON line describing the selection.
 pub fn snapshot(notes: &[Note]) -> String {
-    let num = |v: f64| json::number(perl_num(v));
     let text = |s: &str| Value::String(s.into());
     let count = |n: usize| Value::from(n);
     let sender = |s: Sender| {
@@ -50,7 +49,7 @@ pub fn snapshot(notes: &[Note]) -> String {
             ("name", text(&s.name)),
             ("count", count(s.count)),
             ("latest", text(&s.latest)),
-            ("latest_at", num(s.latest_at)),
+            ("latest_at", time_value(s.latest_at)),
         ];
         Value::Object(fields.into_iter().map(|(k, v)| (k.into(), v)).collect())
     };
@@ -61,9 +60,9 @@ pub fn snapshot(notes: &[Note]) -> String {
             "senders",
             Value::Array(senders(notes).into_iter().map(sender).collect()),
         ),
-        ("latest_id", num(latest.map_or(0.0, |n| n.id))),
+        ("latest_id", Value::from(latest.map_or(0, |n| n.id))),
         ("latest", text(&first_line(latest.map_or("", |n| &n.text)))),
-        ("latest_at", num(latest.map_or(0.0, |n| n.at))),
+        ("latest_at", time_value(latest.map_or(0.0, |n| n.at))),
         ("latest_from", text(latest.map_or("", |n| &n.from_name))),
     ];
     let object = Value::Object(fields.into_iter().map(|(k, v)| (k.into(), v)).collect());
@@ -115,9 +114,9 @@ pub fn listing(notes: &[Note]) -> String {
     let mut out = String::new();
     for (sender, mut group) in groups(notes) {
         out.push_str(&format!("{sender}:\n"));
-        group.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.id.total_cmp(&b.id)));
+        group.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.id.cmp(&b.id)));
         for n in group {
-            let id = perl_num(n.id);
+            let id = n.id;
             out.push_str(&format!(
                 "  {} {id} [{}] {}\n",
                 clock(n.at),

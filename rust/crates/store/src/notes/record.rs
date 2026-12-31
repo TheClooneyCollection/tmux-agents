@@ -1,23 +1,22 @@
-//! Record names, JSON fields and the Perl number and time formats notes use.
+//! Record names, JSON fields and the time formats notes use.
 use std::{fs, path::Path};
 use ta_core::json::{self, Value};
 
-/// Perl's default number stringification (`%.15g`) for the ranges notes use.
-pub fn perl_num(value: f64) -> String {
-    if value == 0.0 || !value.is_finite() {
-        return "0".into();
+/// A Unix time as a JSON number: whole seconds as an integer, otherwise the
+/// shortest decimal that reads back the same.
+pub fn time_value(at: f64) -> Value {
+    if at.fract() == 0.0 && (0.0..9e15).contains(&at) {
+        return Value::from(at as u64);
     }
-    let exponent = value.abs().log10().floor() as i32;
-    let decimals = (14 - exponent).max(0) as usize;
-    let text = format!("{value:.decimals$}");
-    if text.contains('.') {
-        text.trim_end_matches('0').trim_end_matches('.').into()
-    } else {
-        text
-    }
+    json::Number::from_f64(at).map_or(Value::from(0), Value::Number)
 }
 
-/// Local `HH:MM` of a Unix time, truncated as Perl's localtime does.
+/// [`time_value`] as text.
+pub fn time_text(at: f64) -> String {
+    time_value(at).to_string()
+}
+
+/// Local `HH:MM` of a Unix time, truncated to the minute.
 pub fn clock(at: f64) -> String {
     let time = at as libc::time_t;
     // SAFETY: tm is plain data that localtime_r fills from a valid time_t.
@@ -29,9 +28,8 @@ pub fn clock(at: f64) -> String {
     format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
 }
 
-/// Perl's `^\d+(?:\.\d+)?$`, where `$` also matches before a final newline.
+/// ASCII digits, with one `.digits` fraction when `fraction`.
 pub(super) fn digits(text: &str, fraction: bool) -> bool {
-    let text = text.strip_suffix('\n').unwrap_or(text);
     let (whole, part) = match text.split_once('.') {
         Some((whole, part)) if fraction => (whole, Some(part)),
         _ => (text, None),
@@ -61,7 +59,7 @@ pub(super) fn record_name(name: &str) -> bool {
 
 #[derive(Clone, Debug)]
 pub struct Note {
-    pub id: f64,
+    pub id: u64,
     pub message_id: String,
     pub at: f64,
     pub from_name: String,
@@ -72,10 +70,13 @@ fn field<'a>(fields: &'a json::Map<String, Value>, key: &str) -> Option<&'a Valu
     fields.get(key)
 }
 fn number(value: Option<&Value>) -> f64 {
+    value.and_then(json::text).map_or(0.0, |t| numify(&t))
+}
+fn count(value: Option<&Value>) -> u64 {
     match value {
-        Some(Value::Bool(true)) => 1.0,
-        Some(v) => json::text(v).map_or(0.0, |t| numify(&t)),
-        None => 0.0,
+        Some(Value::Number(n)) => n.as_u64().unwrap_or(0),
+        Some(Value::String(t)) => t.trim().parse().unwrap_or(0),
+        _ => 0,
     }
 }
 fn string(value: Option<&Value>) -> String {
@@ -88,7 +89,7 @@ pub(super) fn parse_note(raw: &[u8]) -> Option<Note> {
     let at = field(&fields, "at").filter(|v| **v != Value::Null)?;
     Some(Note {
         at: number(Some(at)),
-        id: number(field(&fields, "id")),
+        id: count(field(&fields, "id")),
         message_id: string(field(&fields, "message_id")),
         from_name: string(field(&fields, "from_name")),
         text: string(field(&fields, "text")),
@@ -137,14 +138,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn perl_numbers() {
-        // Expected values printed by perl -MJSON::PP for the same inputs.
-        assert_eq!(perl_num(0.0), "0");
-        assert_eq!(perl_num(3.0), "3");
-        assert_eq!(perl_num(1767012345.678912), "1767012345.67891");
-        assert_eq!(perl_num(1767012345.1234567), "1767012345.12346");
-        assert_eq!(perl_num(1234.10), "1234.1");
-        assert_eq!(perl_num(12.0), "12");
+    fn times() {
+        assert_eq!(time_text(0.0), "0");
+        assert_eq!(time_text(3.0), "3");
+        assert_eq!(time_text(1767012345.678912), "1767012345.678912");
+        assert_eq!(time_text(1234.10), "1234.1");
+        assert_eq!(time_text(-1.0), "-1.0");
     }
 
     #[test]
@@ -155,13 +154,14 @@ mod tests {
         assert!(!record_name("00000000000000000001-no-token.json"));
         assert!(!record_name("invalid.json"));
         assert!(!record_name("0000000000000000001-m0a.json"));
-        assert!(digits("12\n", false) && digits("1.5", true) && !digits("1.5", false));
+        assert!(digits("12", false) && digits("1.5", true) && !digits("1.5", false));
+        assert!(!digits("12\n", false));
         assert!(!digits("", false) && !digits("1.", true) && !digits("-1", false));
         assert!(parse_note(br#"{"id":1}"#).is_none());
         assert!(parse_note(br#"{"at":null}"#).is_none());
         assert!(parse_note(b"[1]").is_none());
         let note = parse_note(br#"{"at":"5","id":2,"from_name":"x","text":"t"}"#).unwrap();
-        assert_eq!((note.at, note.id, note.message_id.as_str()), (5.0, 2.0, ""));
+        assert_eq!((note.at, note.id, note.message_id.as_str()), (5.0, 2, ""));
     }
 
     #[test]

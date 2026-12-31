@@ -1,5 +1,5 @@
-//! Hook payload parsing as the Perl helpers read it: tmux-ask headers,
-//! top-level JSON and Perl stringification.
+//! Hook payload parsing: tmux-ask headers, the top-level JSON object and
+//! its text fields.
 
 use super::PromptKind;
 use crate::json::{self, Value};
@@ -14,7 +14,7 @@ pub(super) struct Header<'a> {
     pub(super) len: usize,
 }
 
-/// Perl `\S+`: a run of characters up to the first whitespace.
+/// A name: a run of characters up to the first whitespace.
 pub(super) fn name(s: &str) -> Option<(&str, &str)> {
     let end = s.find(char::is_whitespace).unwrap_or(s.len());
     (end > 0).then(|| s.split_at(end))
@@ -55,14 +55,11 @@ pub(super) fn headers(s: &str) -> impl Iterator<Item = Header<'_>> {
     s.match_indices('[').filter_map(|(i, _)| header(&s[i..]))
 }
 
-/// Perl's view of the top-level hook payload: `eval { decode_json } || {}`.
-/// None when Perl dies on it (an array or `true` is not a hash). Other
-/// scalars read as an empty hash.
-pub(super) fn top(input: &[u8]) -> Option<json::Map<String, Value>> {
+/// The top-level hook payload; anything but a JSON object reads as empty.
+pub(super) fn top(input: &[u8]) -> json::Map<String, Value> {
     match std::str::from_utf8(input).ok().and_then(json::parse) {
-        Some(Value::Object(fields)) => Some(fields),
-        Some(Value::Array(_) | Value::Bool(true)) => None,
-        _ => Some(json::Map::new()),
+        Some(Value::Object(fields)) => fields,
+        _ => json::Map::new(),
     }
 }
 
@@ -70,27 +67,12 @@ pub(super) fn get<'a>(fields: &'a json::Map<String, Value>, key: &str) -> Option
     fields.get(key)
 }
 
-/// Perl stringification of a decoded value, `// ""` for undef. Reference
-/// addresses are not reproducible; they only need to be non-empty.
-pub(super) fn perl_str(value: Option<&Value>) -> String {
-    match value {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::Bool(b)) => if *b { "1" } else { "0" }.into(),
-        Some(Value::Number(n)) => n.to_string(),
-        Some(Value::String(n)) => n.clone(),
-        Some(Value::Array(_)) => "ARRAY(0x0)".into(),
-        Some(Value::Object(_)) => "HASH(0x0)".into(),
-    }
-}
-
-/// Perl `print` of a character string without an output layer: Latin-1 when
-/// every character fits a byte, UTF-8 otherwise.
-pub(super) fn perl_bytes(s: &str) -> Vec<u8> {
-    if s.chars().any(|c| c as u32 > 0xff) {
-        s.as_bytes().to_vec()
-    } else {
-        s.chars().map(|c| c as u8).collect()
-    }
+/// A string or number field as text; empty for anything else.
+pub(super) fn text(value: Option<&Value>) -> String {
+    value
+        .and_then(json::text)
+        .map(|t| t.into_owned())
+        .unwrap_or_default()
 }
 
 /// Unwrap `<pasted_content id="X">...</pasted_content id="X">` spanning the

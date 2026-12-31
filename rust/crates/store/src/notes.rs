@@ -16,7 +16,7 @@ use ta_core::ids::valid_agent_id;
 
 mod record;
 mod view;
-pub use record::{clock, fast_count, perl_num, Note};
+pub use record::{clock, fast_count, time_text, time_value, Note};
 use record::{digits, hex_id, numify, parse_note, record_name};
 pub use view::{digest, first_line, listing, senders, snapshot, summary, Sender};
 
@@ -114,7 +114,7 @@ impl NewNote<'_> {
             text: &'a str,
         }
         let stored = Stored {
-            at: ta_core::json::number(perl_num(at)),
+            at: time_value(at),
             from_id: self.from_id,
             from_name: self.from_name,
             id,
@@ -163,7 +163,7 @@ impl Inbox {
         if !digits(through, false) {
             return Err(Error::Died("invalid note cutoff".into()));
         }
-        let through: u64 = through.trim_end().parse().unwrap_or(u64::MAX);
+        let through: u64 = through.parse().unwrap_or(u64::MAX);
         let through = through.min(self.sequence);
         if through > self.cursor {
             put(&*self.store, ".cursor", through.to_string().as_bytes())?;
@@ -173,11 +173,7 @@ impl Inbox {
     }
 
     pub fn publish(&mut self, note: &NewNote) -> Result<()> {
-        if !hex_id(
-            note.message_id
-                .strip_suffix('\n')
-                .unwrap_or(note.message_id),
-        ) {
+        if !hex_id(note.message_id) {
             return Err(Error::Died("invalid note ID".into()));
         }
         // Publication time is display/filter data; sequence is the read boundary.
@@ -207,7 +203,7 @@ impl Inbox {
     /// Notes after a publication-time cutoff, unread only unless `all`.
     pub fn select(&self, after: &str, all: bool) -> Vec<Note> {
         let after = numify(after);
-        let unread = |n: &&Note| all || n.id > self.cursor as f64;
+        let unread = |n: &&Note| all || n.id > self.cursor;
         let mut notes: Vec<Note> = self
             .notes
             .iter()
@@ -215,7 +211,7 @@ impl Inbox {
             .filter(unread)
             .cloned()
             .collect();
-        notes.sort_by(|a, b| a.id.total_cmp(&b.id));
+        notes.sort_by_key(|n| n.id);
         notes
     }
 }
@@ -308,9 +304,9 @@ mod tests {
     #[test]
     fn publish_select_and_cursor() {
         let (root, paths) = store("cycle");
-        let now = perl_num(now().floor());
-        let old = perl_num(now.parse::<f64>().unwrap() - 7200.0);
-        let expired = perl_num(now.parse::<f64>().unwrap() - 604801.0);
+        let now = time_text(now().floor());
+        let old = time_text(now.parse::<f64>().unwrap() - 7200.0);
+        let expired = time_text(now.parse::<f64>().unwrap() - 604801.0);
         write(&paths, RECEIVER, &note("m01", "b", Some(&now), "one\nmore")).unwrap();
         write(&paths, RECEIVER, &note("m02", "a", Some(&old), "two")).unwrap();
         write(&paths, RECEIVER, &note("m03", "b", Some(&expired), "gone")).unwrap();
@@ -395,10 +391,10 @@ mod tests {
     }
 
     #[test]
-    fn views_match_perl() {
+    fn views() {
         let (root, paths) = store("views");
         let base = now().floor();
-        let at = |d: f64| perl_num(base + d);
+        let at = |d: f64| time_text(base + d);
         let long = "\u{4e2d}".repeat(90) + "\nsecond";
         write(&paths, RECEIVER, &note("m1", "zed", Some(&at(0.0)), "z1")).unwrap();
         write(&paths, RECEIVER, &note("m2", "amy", Some(&at(2.5)), &long)).unwrap();

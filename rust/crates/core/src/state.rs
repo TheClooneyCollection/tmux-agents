@@ -32,36 +32,27 @@ pub const KEYS: [&str; 18] = [
 
 pub type Record = BTreeMap<Vec<u8>, Vec<u8>>;
 
-/// A Perl `die`: its message and the `-e` line it reports.
+/// A refused accounting step: its message.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Die {
-    pub line: u32,
     pub message: &'static str,
 }
 
 impl std::fmt::Display for Die {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} at -e line {}.", self.message, self.line)
+        write!(f, "tmux-agents work: {}", self.message)
     }
 }
 
-const fn die(line: u32, message: &'static str) -> Die {
-    Die { line, message }
+const fn die(message: &'static str) -> Die {
+    Die { message }
 }
-pub const INVALID_PANE: Die = die(4, "invalid pane");
-pub const INVALID_CLOCK: Die = die(5, "invalid clock");
-pub const INVALID_ID: Die = die(32, "invalid agent id");
-pub const INVALID_WAIT: Die = die(77, "invalid wait timestamp");
-pub const UNKNOWN_OP: Die = die(85, "unknown accounting operation");
-pub const UPDATE_FAILED: Die = die(120, "accounting update failed");
-/// Perl line numbers of `die "$!"` sites, for I/O errors.
-pub const LINE_WORK_LOCK: u32 = 6;
-pub const LINE_TMUX_READ: u32 = 14;
-pub const LINE_RECORD_LOCK: u32 = 131;
-pub const LINE_RECORD_OPEN: u32 = 154;
-pub const LINE_RECORD_CLOSE: u32 = 156;
-/// `$found eq $pane` with no tmux row warns under `use warnings`.
-pub const NO_ROW_WARNING: &str = "Use of uninitialized value $found in string eq at -e line 17.";
+pub const INVALID_PANE: Die = die("invalid pane");
+pub const INVALID_CLOCK: Die = die("invalid clock");
+pub const INVALID_ID: Die = die("invalid agent id");
+pub const INVALID_WAIT: Die = die("invalid wait timestamp");
+pub const UNKNOWN_OP: Die = die("unknown accounting operation");
+pub const UPDATE_FAILED: Die = die("accounting update failed");
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Values([Vec<u8>; KEYS.len()]);
@@ -307,7 +298,7 @@ mod tests {
         assert_eq!(clock(b"", || 42), Ok(42));
         assert_eq!(clock(b"100", || 42), Ok(100));
         assert_eq!(clock(b"1x", || 42), Err(INVALID_CLOCK));
-        assert_eq!(INVALID_CLOCK.to_string(), "invalid clock at -e line 5.");
+        assert_eq!(INVALID_CLOCK.to_string(), "tmux-agents work: invalid clock");
     }
 
     #[test]

@@ -26,7 +26,7 @@ fn inbox() -> Box {
 
 impl Box {
     fn write(&self, message_id: &str, text: &str, age: f64) {
-        let at = notes::perl_num(self.world.now - age);
+        let at = notes::time_text(self.world.now - age);
         let note = NewNote {
             from_id: SENDER,
             from_name: "sender",
