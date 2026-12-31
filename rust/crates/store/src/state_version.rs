@@ -51,6 +51,16 @@ fn parse(raw: &[u8]) -> Marker {
         .map_or(Marker::Unreadable, Marker::Format)
 }
 
+/// Whether writers use the format 2 layouts: the marker of this process's
+/// state (`$XDG_STATE_HOME`, `$HOME`) says 2 or more. Read once per process.
+pub fn writes_new() -> bool {
+    static NEW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *NEW.get_or_init(|| {
+        let paths = crate::paths::Paths::from_env();
+        matches!(read(paths.base()), Ok(Marker::Format(n)) if n >= 2)
+    })
+}
+
 /// The marker's bytes for `version`.
 pub fn render(version: u32) -> Vec<u8> {
     format!("{{\"version\":{version}}}\n").into_bytes()

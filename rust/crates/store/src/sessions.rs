@@ -32,7 +32,22 @@ pub fn read(dir: &Path, id: &[u8]) -> Option<Record> {
     Some(kv::any_fields(&raw).into_iter().collect())
 }
 
+/// The record's bytes: `key=value` lines, or the JSON object once the state
+/// is format 2.
 pub fn render(record: &Record) -> Vec<u8> {
+    render_as(record, crate::state_version::writes_new())
+}
+
+/// [`render`] in the format 2 layout (`json`) or the format 1 one.
+pub fn render_as(record: &Record, json: bool) -> Vec<u8> {
+    let old = render_old(record);
+    match json {
+        true => crate::convert::kv_record_bytes(&old).value,
+        false => old,
+    }
+}
+
+fn render_old(record: &Record) -> Vec<u8> {
     let mut out = Vec::new();
     for (key, value) in record {
         out.extend_from_slice(key);
@@ -89,6 +104,18 @@ mod tests {
         write(&dir, id.as_bytes(), &r).unwrap();
         assert_eq!(fs::read(dir.join(id)).unwrap(), b"kind=claude\nname=y\n");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn format_two_records_render_as_json_and_read_back() {
+        let mut r = Record::new();
+        r.insert(b"name".to_vec(), b"x=y".to_vec());
+        r.insert(b"kind".to_vec(), b"codex".to_vec());
+        let json = render_as(&r, true);
+        assert_eq!(json, b"{\"kind\":\"codex\",\"name\":\"x=y\"}\n");
+        assert_eq!(render_as(&r, false), b"kind=codex\nname=x=y\n");
+        let back: Record = kv::any_fields(&json).into_iter().collect();
+        assert_eq!(back, r);
     }
 
     #[test]
