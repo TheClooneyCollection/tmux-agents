@@ -11,16 +11,6 @@ fn parse(s: &[u8]) -> Option<f64> {
     n.is_finite().then_some(n)
 }
 
-/// A number field: its decimal value, 0 when it holds none.
-pub fn number(s: &[u8]) -> f64 {
-    parse(s).unwrap_or(0.0)
-}
-
-/// Whether a field holds a number, compared as one rather than as text.
-pub fn looks_numeric(s: &[u8]) -> bool {
-    parse(s).is_some()
-}
-
 /// A flag field holding the number 1.
 pub fn field_is_one(s: &[u8]) -> bool {
     parse(s) == Some(1.0)
@@ -85,19 +75,6 @@ mod tests {
         assert!(!numeric(b"-"));
         assert!(!numeric(b"1.5"));
         assert!(!numeric(b" 1"));
-    }
-
-    #[test]
-    fn numbers_are_whole_fields() {
-        assert_eq!(number(b""), 0.0);
-        assert_eq!(number(b"12abc"), 0.0);
-        assert_eq!(number(b"  7"), 7.0);
-        assert_eq!(number(b"1.5e2"), 150.0);
-        assert_eq!(number(b"-3"), -3.0);
-        assert_eq!(number(b".5"), 0.5);
-        assert_eq!(number(b"."), 0.0);
-        assert_eq!(number(b"inf"), 0.0);
-        assert!(looks_numeric(b" 7 ") && !looks_numeric(b"7x") && !looks_numeric(b"-"));
     }
 
     #[test]
