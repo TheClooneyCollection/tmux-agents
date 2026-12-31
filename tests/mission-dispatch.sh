@@ -66,7 +66,21 @@ with tempfile.TemporaryDirectory(prefix="tmux-mission-dispatch.") as temporary:
         for open_stdin in (False, True):
             stdout, stderr = run(dispatcher + args, open_stdin=open_stdin, expected=1)
             assert stdout == "", stdout
-            assert "unknown argument: " + args[0] in stderr, stderr
+            assert ("unexpected argument" if args[0].startswith("-") else "unrecognized subcommand") in stderr, stderr
+            assert args[0] in stderr, stderr
+    for args, suggestion in [(["statuz"], "status"), (["status", "--notse"], "--notes"),
+                             (["open", "--frmo"], "--from")]:
+        err = run(dispatcher + args, expected=1)[1]
+        assert "similar" in err and suggestion in err, err
+    for args in (["status", "--"], ["open", "--from=me", "target"], ["resume", "--missions", "invalid"]):
+        run(dispatcher + args, expected=1)
+    assert "Usage: tmux-agents open" in run(dispatcher + ["open", "--help"])[0]
+    assert "Usage: tmux-agents" in run(dispatcher + ["--help"])[0]
+    assert "Usage: tmux-peers" in run([str(root / "bin/tmux-peers"), "--help"])[0]
     assert not calls.exists(), calls.read_text() if calls.exists() else ""
     print("PASS: mission dispatch ignores stdin; malformed commands fail before picker/tmux")
 PYTEST
+
+"$here/bin/tmux-agents" generate completion bash | /bin/bash -n
+manual=$("$here/bin/tmux-agents" generate man)
+[[ $manual == *".TH"* && $manual == *"status"* ]]

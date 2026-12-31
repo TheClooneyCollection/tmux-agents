@@ -64,3 +64,18 @@ Every command runs in this binary. On a release tag, `install.sh` keeps the bina
 Run `./install.sh --home /tmp/tmux-agents-home` to try the installer in a separate home; add `--dry-run` to preview.
 
 Details: [installer guards and account discovery](../reference/commands/installation.md#installation).
+
+### Shell completions and manual page
+
+Generate files for the installed version in a writable directory. Replace
+`bash` with `zsh`, `fish`, `powershell` or `elvish` for another shell.
+
+```sh
+tmux-agents generate completion bash > tmux-agents.bash
+source ./tmux-agents.bash
+tmux-agents generate man > tmux-agents.1
+man ./tmux-agents.1
+```
+
+The completion script covers the top-level commands and options registered
+with clap. Use `tmux-agents COMMAND --help` for each command's full syntax.

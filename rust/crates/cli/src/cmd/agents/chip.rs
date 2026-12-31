@@ -58,7 +58,7 @@ fn quiet(args: &[&str]) -> String {
         })
         .unwrap_or_default()
 }
-fn launch(args: &[OsString], mode: &str) -> Outcome {
+pub(super) fn launch(args: &[OsString], mode: &str) -> Outcome {
     let mut c = match mode {
         "list" => {
             let mut c = module::command("core");
@@ -86,14 +86,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     let mode = args.first()?.to_str()?;
     let arg = args.get(1).map(|a| a.to_str()).unwrap_or(Some(""))?;
     match mode {
-        "attach" | "run" | "list" | "mcp" | "resume" | "status" | "role" | "ci" | "open"
-        | "board" | "start" | "chain-config" | "chain-profile" | "main-sequence" | "chain"
-        | "mission" => launch(args, mode),
         "rust" => Some(crate::retired::rust_command()),
-        "-h" | "--help" => {
-            print!("{HELP}");
-            Some(ExitCode::SUCCESS)
-        }
         "--prefix-d" => HOST.finish(prefix()),
         "--alert" => HOST.finish(alert(
             arg,
@@ -116,7 +109,7 @@ pub fn run(args: &[OsString]) -> Outcome {
                 _ => display::chip(None, &mut options::settings(None)).map(|s| print!("{s}")),
             }))
         }
-        _ => HOST.finish(Err(super::unknown_argument(mode))),
+        _ => super::cli::dispatch(args),
     }
 }
 fn sweep() -> Result<()> {
@@ -213,16 +206,7 @@ fn ensure() -> Result<()> {
     }
     Ok(())
 }
-const HELP: &str = r#"usage: tmux-agents [--client NAME]
-
-Lists sub agents and persistent shells with a live preview.
-Bound to prefix + a.
-
-Commands: run AGENT [ARGS...], attach [--input] NAME, list, mcp (stdio), status, resume, role ROLE [--from ME], ci [--watch] [REF], open NAME [--from ME], board [--current-all|--running|--projects] [--all] [--watch [SECS]], start AGENT, start chain, chain-config, chain-profile, chain (project picker),
-          main-sequence (configured project session group), mission (project records).
-mcp, run, attach: Experimental: tested with stub agents; behaviour may change.
-Run tmux-agents COMMAND --help for its flags.
-
+pub(super) const KEYS: &str = r#"Picker keys:
   enter   open it: hidden agents in a popup (prefix + d closes), others jump
   ctrl-o  jump to it full screen (prefix + L jumps back)
   ctrl-x  dismiss (close its subtree)

@@ -9,6 +9,9 @@ publish = false
 
 [workspace.dependencies]
 libc = "0.2"
+clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
+clap_complete = "4"
+clap_mangen = "0.2"
 
 [workspace.lints.clippy]
 too_many_lines = "warn"

@@ -19,36 +19,19 @@ struct Options<'a> {
     handoff: bool,
     full: bool,
 }
-fn die(s: &str) -> Outcome {
-    HOST.finish(Err(Error::Die(s.into())))
-}
 pub fn run(args: &[OsString]) -> Outcome {
-    let mut o = Options::default();
-    let mut args = args.iter();
-    while let Some(a) = args.next() {
-        match a.to_str()? {
-            "--from" => match args.next().and_then(|s| s.to_str()) {
-                Some(s) if !s.is_empty() => o.from = s,
-                _ => return die("--from needs a name"),
-            },
-            "--missions" => {
-                if args.next().is_some_and(|s| s == "full") {
-                    o.full = true
-                } else {
-                    return die("--missions accepts full");
-                }
-            }
-            "--notes" => o.notes = true,
-            "--handoff" => o.handoff = true,
-            "-h" | "--help" => {
-                println!("usage: tmux-agents status [--from ME] [--notes] [--handoff] [--missions full] [PEER]");
-                return Some(ExitCode::SUCCESS);
-            }
-            s if s.starts_with('-') => return die(&format!("unknown option: {s}")),
-            _ if !o.peer.is_empty() => return die("expected one PEER"),
-            s => o.peer = s,
-        }
-    }
+    use super::arguments::{self, value};
+    let m = match arguments::parse(arguments::status().bin_name("tmux-agents status"), args) {
+        Ok(m) => m,
+        Err(code) => return Some(code),
+    };
+    let o = Options {
+        from: value(&m, "from"),
+        peer: value(&m, "PEER"),
+        notes: m.get_flag("notes"),
+        handoff: m.get_flag("handoff"),
+        full: m.contains_id("missions"),
+    };
     if wrapper() {
         return screen(&o, None);
     }

@@ -5,7 +5,7 @@ use std::{
     env,
     ffi::OsString,
     io::Write,
-    process::{Command, ExitCode, Stdio},
+    process::{Command, Stdio},
 };
 use ta_tmux::{
     cmd::Tmux,
@@ -21,26 +21,15 @@ pub(super) fn shell(tmux: &Tmux, p: &str) -> bool {
 }
 const HOST: Adapter = Adapter("tmux-peers");
 pub fn run(args: &[OsString]) -> Outcome {
-    let mut args = args.iter();
-    let (mut from, mut ids, mut me, mut refresh) = ("", false, false, false);
-    while let Some(arg) = args.next() {
-        match arg.to_str()? {
-            "--from" => {
-                from = match args.next() {
-                    Some(s) => s.to_str()?,
-                    None => return Some(ExitCode::FAILURE),
-                }
-            }
-            "--me" => me = true,
-            "--ids" => ids = true,
-            "--refresh" => refresh = true,
-            "-h" | "--help" => {
-                println!("usage: tmux-peers [--from ME] [--me] [--ids] [--refresh]");
-                return Some(ExitCode::SUCCESS);
-            }
-            s => return HOST.finish(Err(Error::Die(format!("unknown option: {s}")))),
-        }
-    }
+    use super::arguments::{self, value};
+    let m = match arguments::parse(arguments::peers(), args) {
+        Ok(m) => m,
+        Err(code) => return Some(code),
+    };
+    let from = value(&m, "from");
+    let ids = m.get_flag("ids");
+    let me = m.get_flag("me");
+    let refresh = m.get_flag("refresh");
     if !refresh && wrapper() {
         return HOST.finish(wrapped(from, ids, me));
     }

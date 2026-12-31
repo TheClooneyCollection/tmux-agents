@@ -1,4 +1,5 @@
 pub mod chip;
+mod cli;
 pub mod picker;
 
 use crate::units::Outcome;

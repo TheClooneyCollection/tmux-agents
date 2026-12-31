@@ -1,46 +1,20 @@
 use super::peers::Adapter;
 use crate::units::Outcome;
-use std::{
-    ffi::OsString,
-    process::{ExitCode, Stdio},
-};
+use std::{ffi::OsString, process::Stdio};
 use ta_tmux::{
     cmd::Tmux,
     panes::{Env, Error, Panes, Result},
 };
 
 const HOST: Adapter = Adapter("tmux-agents-open");
-const USAGE: &str = "usage: tmux-agents open NAME [--from ME]";
-
 pub fn run(args: &[OsString]) -> Outcome {
-    let mut args = args.iter();
-    let (mut name, mut from) = ("", "");
-    while let Some(arg) = args.next() {
-        match arg.to_str()? {
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Some(ExitCode::SUCCESS);
-            }
-            "--from" => {
-                let Some(value) = args.next().filter(|s| !s.is_empty()) else {
-                    return HOST.finish(Err(Error::Die("--from needs a name".into())));
-                };
-                if !from.is_empty() {
-                    return HOST.finish(Err(Error::Die("duplicate --from".into())));
-                }
-                from = value.to_str()?;
-            }
-            s if s.starts_with('-') => {
-                return HOST.finish(Err(Error::Die(format!("unknown option: {s}"))))
-            }
-            s if name.is_empty() => name = s,
-            _ => return HOST.finish(Err(Error::Die("expected one agent name".into()))),
-        }
-    }
-    if name.is_empty() {
-        eprintln!("{USAGE}");
-        return Some(ExitCode::FAILURE);
-    }
+    use super::arguments::{self, value};
+    let m = match arguments::parse(arguments::open().bin_name("tmux-agents open"), args) {
+        Ok(m) => m,
+        Err(code) => return Some(code),
+    };
+    let from = value(&m, "from");
+    let name = value(&m, "NAME");
     let t = Tmux::from_env_or_plain();
     HOST.finish(open(&t, name, from))
 }

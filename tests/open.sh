@@ -129,5 +129,5 @@ echo 'ok failed switch or popup scheduling does not report success'
 [ "$(TMUX_AGENTS_ID=a000000000001 TMUX_PANE=%1 run target)" = 'opened target' ]
 [ "$(CLAUDECODE=1 TMUX_AGENTS_ID=a000000000001 TMUX_PANE=%1 run target)" = 'opened target' ]
 TMUX_PANE=%1 reject target
-run --help | grep -F 'open NAME [--from ME]'
+run --help | grep -F 'Usage: tmux-agents open [OPTIONS] <NAME>'
 echo 'PASS: open'

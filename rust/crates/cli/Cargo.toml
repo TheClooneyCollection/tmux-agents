@@ -10,6 +10,9 @@ path = "src/main.rs"
 
 [dependencies]
 libc.workspace = true
+clap.workspace = true
+clap_complete.workspace = true
+clap_mangen.workspace = true
 ta-core = { path = "../core" }
 ta-store = { path = "../store" }
 ta-tmux = { path = "../tmux" }
