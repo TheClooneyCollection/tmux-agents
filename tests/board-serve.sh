@@ -850,14 +850,14 @@ def startup_diagnostics(child, pid_file):
  finally:
   for _,stream in errors: stream.close()
 
-def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current-running', expected_all=False, rust_hup=False):
+def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current-running', expected_all=False, startup_signal=None):
  master,slave=pty.openpty()
  fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',30,width,0,0))
  def terminal():
   os.setsid()
   # Startup cancellation needs no controlling terminal. Otherwise session
   # leader exit sends HUP to the child and can conceal missing server cleanup.
-  if not rust_hup: fcntl.ioctl(0,termios.TIOCSCTTY,0)
+  if not startup_signal: fcntl.ioctl(0,termios.TIOCSCTTY,0)
  pid_file=tmp/'server.pid'
  pid_file.unlink(missing_ok=True)
  env=dict(os.environ, TMPDIR=str(tmp), SERVE_PID=str(pid_file), NO_COLOR='1', TMUX_AGENTS_PREFIX='agents')
@@ -867,7 +867,7 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
  gate_write=os.open(gate,os.O_RDWR)
  env['SERVE_GATE']=str(gate)
  command=[cli,'board',*args]
- if rust_hup:
+ if startup_signal:
   command=[env['TMUX_AGENTS_RS'],'board-ui',*args]
  child=subprocess.Popen(command,stdin=slave,stdout=slave,stderr=subprocess.PIPE,env=env,preexec_fn=terminal)
  os.close(slave)
@@ -881,18 +881,18 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
   while (not pid_file.exists() or not pid_file.read_text().strip()) and child.poll() is None and time.monotonic()<deadline:
    select.select([],[],[],.05)
   assert pid_file.exists(), ('server wrapper not reached',args,child.poll(),data)
-  if rust_hup:
-   # The wrapper is alive and waiting on our FIFO. Only the Rust parent gets HUP.
+  if startup_signal:
+   # The wrapper is alive and waiting on our FIFO. Only the parent gets the signal.
    server_pid=int(pid_file.read_text())
    assert not gone(server_pid)
-   child.send_signal(signal.SIGHUP)
+   child.send_signal(startup_signal)
    deadline=time.monotonic()+8
    while b'\x1b[?25h' not in data and time.monotonic()<deadline:
     if select.select([master],[],[],.1)[0]: data+=os.read(master,65536)
    assert b'\x1b[?25h' in data and b'\x1b[?25l' not in data,data
-   assert gone(server_pid),f'orphan during Rust startup: {server_pid}'
+   assert gone(server_pid),f'orphan during startup after {startup_signal}: {server_pid}'
    os.close(master);master=None
-   assert child.wait(timeout=8)==128+signal.SIGHUP,child.returncode
+   assert child.wait(timeout=8)==128+startup_signal,(startup_signal,child.returncode)
    return
   assert not select.select([master],[],[],0)[0], 'watch painted before server readiness'
   os.write(gate_write,b'go\n')
@@ -967,8 +967,10 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
 
 for n in range(3,7):
  (missions/f'M{n}.mission').write_text(f'id=M{n}\ntitle=Earlier done {n}\nowner=absent\nstatus=done\ncreated=1\nupdated={n}\n')
-# HUP during startup reaches the parent before the server is ready.
-watch(['--watch','1','--serve','0'],rust_hup=True)
+# HUP, TERM or INT during startup reaches the parent before the server is
+# ready: it stops the server, restores the cursor and exits 128+signal.
+for sig in (signal.SIGHUP,signal.SIGTERM,signal.SIGINT):
+ watch(['--watch','1','--serve','0'],startup_signal=sig)
 watch(['--watch','1','--serve','0'])
 watch(['--serve','0','--watch','1','--running'],stop=signal.SIGTERM,expected_view='running')
 watch(['--watch','1','--projects','--serve','0'],stop=signal.SIGHUP,expected_view='projects')

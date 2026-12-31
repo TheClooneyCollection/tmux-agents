@@ -259,8 +259,54 @@ def run(height=12, watch=True, extra=None, animate=False, quit_signal=False, tog
     assert not list(Path(temp).glob('tmux-agents-board-projects.*')), 'watch left cache/frame files behind'
     return data
 
-# Write failures under a quit signal: the Bash printf injection is gone with
-# Bash (M151 T97w2); cargo injects them in watch.rs.
+# Frame write failures. stdin is the controlling PTY that stty restores;
+# stdout is a second PTY whose master the test closes, so the next frame write
+# fails with EIO and no hangup signal reaches the board. watch.rs tests the
+# row-level injection; these runs prove the exits on the real binary.
+def failed_write(sig=None):
+    master, slave = pty.openpty()
+    out_master, out_slave = pty.openpty()
+    original = termios.tcgetattr(slave)
+    def terminal():
+        os.setsid()
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    process = subprocess.Popen([board, '--watch', '1'], stdin=slave, stdout=out_slave,
+                               stderr=subprocess.PIPE, env=base, preexec_fn=terminal)
+    os.close(out_slave)
+    try:
+        output = b''
+        deadline = time.monotonic() + 6
+        while b'\x1b[J' not in output and time.monotonic() < deadline:
+            if select.select([out_master], [], [], .1)[0]: output += os.read(out_master, 65536)
+        assert b'\x1b[J' in output, ('no first frame', sig, output)
+        if sig:
+            # Stopped, the board cannot write before the terminal is gone and
+            # the quit signal is pending: it must win over the write error.
+            process.send_signal(signal.SIGSTOP)
+        os.close(out_master); out_master = None
+        if sig:
+            process.send_signal(sig)
+            process.send_signal(signal.SIGCONT)
+        code = process.wait(timeout=8)
+        stderr = process.stderr.read()
+        if sig:
+            assert (code, stderr) == (128 + sig, b''), (sig, code, stderr)
+        else:
+            assert code == 1 and stderr.startswith(b'tmux-agents board: ') and b'Input/output error' in stderr, (code, stderr)
+        restored = termios.tcgetattr(master)
+        for state in (original, restored): state[3] &= ~getattr(termios, 'PENDIN', 0)
+        assert restored == original, (sig, original, restored)
+        assert not list(Path(temp).glob('tmux-agents-board-projects.*')), (sig, 'cache leak')
+    finally:
+        for fd in (master, slave, out_master):
+            if fd is not None: os.close(fd)
+        if process.poll() is None: process.kill(); process.wait(timeout=5)
+        process.stderr.close()
+
+failed_write()
+for quit_signal in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    failed_write(quit_signal)
+
 for initial_view in ('current-running', 'current', 'running', 'projects'):
     run(initial_view=initial_view, extra={'TEST_VIEWS': '1', 'NO_COLOR': '1'})
 
