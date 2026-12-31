@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 unicode-width.workspace = true
 libc.workspace = true
+rustix.workspace = true
 ta-core = { path = "../core" }
 ta-store = { path = "../store" }
 

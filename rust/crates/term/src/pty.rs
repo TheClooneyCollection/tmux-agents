@@ -17,7 +17,10 @@ use std::{
     path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
-pub use sys::{exit_code, isatty, restore_tty, set_winsize, setraw, spawn, winsize, Child};
+pub(crate) use sys::fd;
+pub use sys::{
+    exit_code, isatty, restore_tty, select, set_winsize, setraw, spawn, winsize, Child, Winsize,
+};
 use ta_core::{ids, json::Value};
 use ta_store::{
     atomic, lock,

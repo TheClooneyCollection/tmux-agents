@@ -1,8 +1,12 @@
 //! Locks stay on the original inode until the returned file is closed.
+use rustix::{
+    fs::FlockOperation,
+    io::{self as rio, FdFlags},
+};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Write},
-    os::unix::{fs::DirBuilderExt, io::AsRawFd},
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
@@ -16,17 +20,16 @@ pub enum Mode {
 }
 
 fn acquire(file: &File, path: &Path, mode: Mode, timeout: Option<Duration>) -> io::Result<()> {
-    let flag = match mode {
-        Mode::Shared => libc::LOCK_SH,
-        Mode::Exclusive => libc::LOCK_EX,
+    let operation = match mode {
+        Mode::Shared => FlockOperation::NonBlockingLockShared,
+        Mode::Exclusive => FlockOperation::NonBlockingLockExclusive,
     };
     let start = Instant::now();
     loop {
-        // SAFETY: the borrowed file owns this descriptor throughout the syscall.
-        if unsafe { libc::flock(file.as_raw_fd(), flag | libc::LOCK_NB) } == 0 {
+        let Err(error) = rustix::fs::flock(file, operation) else {
             return Ok(());
-        }
-        let error = io::Error::last_os_error();
+        };
+        let error = io::Error::from(error);
         if error.kind() != io::ErrorKind::WouldBlock || timeout.is_none() {
             return Err(error);
         }
@@ -90,11 +93,7 @@ pub fn with_lock(path: &Path, blocking: bool) -> io::Result<File> {
 /// Clear `FD_CLOEXEC` so children inherit the lock, like Perl's raised `$^F`
 /// or a shell's `exec 9>>lock`.
 pub fn keep_across_exec(file: &File) -> io::Result<()> {
-    // SAFETY: the borrowed file owns this descriptor throughout the syscall.
-    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFD, 0) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
+    Ok(rio::fcntl_setfd(file, FdFlags::empty())?)
 }
 
 #[derive(Debug)]
@@ -143,9 +142,7 @@ mod tests {
         process::{Command, Stdio},
     };
     fn cloexec(file: &File) -> bool {
-        // SAFETY: the borrowed file owns this descriptor throughout the syscall.
-        let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFD) };
-        flags & libc::FD_CLOEXEC != 0
+        rio::fcntl_getfd(file).unwrap().contains(FdFlags::CLOEXEC)
     }
     fn python_holder(path: &Path) -> std::process::Child {
         let guard = locked(path, true).unwrap();

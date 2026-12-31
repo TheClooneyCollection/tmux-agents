@@ -1,8 +1,12 @@
 //! `tmux-agents attach NAME` (`bin/tmux-agents-attach`): watch a direct
 //! wrapper's stream; with `--input`, also take keyboard and window control.
 
-use crate::pty::{isatty, setraw, winsize, Error, Result};
+use crate::pty::{self, isatty, setraw, winsize, Error, Result};
 use libc::{c_int, c_void};
+use rustix::{
+    stdio::stdin,
+    termios::{self, OptionalActions, Termios},
+};
 use std::{
     fs::File,
     io::{self, Read, Write},
@@ -115,22 +119,6 @@ fn signals() -> io::Result<(UnixStream, UnixStream)> {
     Ok((events, writer))
 }
 
-fn fd_set(fds: &[RawFd]) -> io::Result<libc::fd_set> {
-    // SAFETY: a zeroed fd_set is valid and FD_ZERO clears it.
-    let mut set: libc::fd_set = unsafe { mem::zeroed() };
-    // SAFETY: as above.
-    unsafe { libc::FD_ZERO(&mut set) };
-    for &fd in fds {
-        if !(0..libc::FD_SETSIZE as RawFd).contains(&fd) {
-            let message = "filedescriptor out of range in select()";
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
-        }
-        // SAFETY: the descriptor is inside the set's range.
-        unsafe { libc::FD_SET(fd, &mut set) };
-    }
-    Ok(set)
-}
-
 /// Readable descriptors, then writable ones as `-fd - 1`.
 type Ready = Vec<RawFd>;
 
@@ -138,34 +126,10 @@ fn writable(fd: RawFd) -> RawFd {
     -fd - 1
 }
 
-/// One `select.select(reads, writes, [])` call. Select, not poll: macOS
-/// poll does not support ttys.
+/// One `select.select(reads, writes, [])` call.
 fn select(reads: &[RawFd], writes: &[RawFd], deadline: Option<Instant>) -> io::Result<Ready> {
-    let max = reads.iter().chain(writes).max().map_or(0, |fd| fd + 1);
-    let (mut r, mut w) = (fd_set(reads)?, fd_set(writes)?);
-    let mut tv;
-    let timeout = match deadline {
-        None => ptr::null_mut(),
-        Some(deadline) => {
-            let left = deadline.saturating_duration_since(Instant::now());
-            tv = libc::timeval {
-                tv_sec: left.as_secs() as libc::time_t,
-                tv_usec: left.subsec_micros() as libc::suseconds_t,
-            };
-            &mut tv
-        }
-    };
-    // SAFETY: both sets and the timeout live across the call.
-    os(unsafe { libc::select(max, &mut r, &mut w, ptr::null_mut(), timeout) })?;
-    // SAFETY: FD_ISSET reads sets select filled.
-    let hit = |set: &libc::fd_set, fd: RawFd| unsafe { libc::FD_ISSET(fd, set) };
-    let mut ready: Ready = reads.iter().copied().filter(|&fd| hit(&r, fd)).collect();
-    ready.extend(
-        writes
-            .iter()
-            .filter(|&&fd| hit(&w, fd))
-            .map(|&fd| writable(fd)),
-    );
+    let (mut ready, writes) = pty::select(reads, writes, deadline)?;
+    ready.extend(writes.into_iter().map(writable));
     Ok(ready)
 }
 
@@ -268,18 +232,13 @@ fn write_once(data: &[u8]) -> io::Result<()> {
     retry(|| fd_file(1).write(data)).map(drop)
 }
 
-fn tcgetattr() -> io::Result<libc::termios> {
-    // SAFETY: a zeroed termios is valid; tcgetattr fills it.
-    let mut saved: libc::termios = unsafe { mem::zeroed() };
-    // SAFETY: as above.
-    os(unsafe { libc::tcgetattr(0, &mut saved) })?;
-    Ok(saved)
+fn tcgetattr() -> io::Result<Termios> {
+    Ok(termios::tcgetattr(stdin())?)
 }
 
 /// `termios.tcsetattr(0, termios.TCSANOW, saved)`.
-fn restore(saved: &libc::termios) -> io::Result<()> {
-    // SAFETY: tcsetattr reads the borrowed mode.
-    os(unsafe { libc::tcsetattr(0, libc::TCSANOW, saved) }).map(drop)
+fn restore(saved: &Termios) -> io::Result<()> {
+    Ok(termios::tcsetattr(stdin(), OptionalActions::Now, saved)?)
 }
 
 /// The `try` body: raw mode, the alternate screen, then the relay.
@@ -363,7 +322,6 @@ mod tests {
         let fd = a.as_raw_fd();
         let ready = select(&[fd], &[fd], Some(Instant::now())).unwrap();
         assert_eq!(ready, vec![fd, writable(fd)]);
-        assert!(select(&[libc::FD_SETSIZE as RawFd], &[], None).is_err());
     }
 
     #[test]

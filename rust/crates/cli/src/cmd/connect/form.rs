@@ -1,6 +1,11 @@
 use super::{display, fail, ok, pane_command, tm, Result, P};
+use rustix::{
+    event::{poll, PollFd, PollFlags, Timespec},
+    termios::{self, LocalModes, OptionalActions, SpecialCodeIndex},
+};
 use std::{
     io::{self, IsTerminal},
+    os::fd::BorrowedFd,
     time::{Duration, Instant},
 };
 use ta_core::names;
@@ -102,34 +107,24 @@ fn draw(fields: &[Field], cur: usize, prev: usize) {
 }
 // Defer termination and suspension until the original tty mode is restored.
 fn key(count: usize) -> String {
-    // SAFETY: all signal sets and terminal settings are local, initialized
-    // before use. The CLI is single threaded during interactive input.
-    unsafe {
-        let mut saved = std::mem::zeroed();
-        if libc::tcgetattr(0, &mut saved) != 0 {
-            return String::new();
-        }
-        let mut signals = std::mem::zeroed();
-        let mut previous = std::mem::zeroed();
-        libc::sigemptyset(&mut signals);
-        for sig in INTERRUPTS {
-            libc::sigaddset(&mut signals, sig);
-        }
-        if libc::pthread_sigmask(libc::SIG_BLOCK, &signals, &mut previous) != 0 {
-            return String::new();
-        }
-        let mut mode = saved;
-        mode.c_lflag &= !(libc::ICANON | libc::ECHO);
-        mode.c_cc[libc::VMIN] = 1;
-        mode.c_cc[libc::VTIME] = 0;
-        let mut result = String::new();
-        if libc::tcsetattr(0, libc::TCSANOW, &mode) == 0 {
-            result = read_key(0, count);
-            libc::tcsetattr(0, libc::TCSANOW, &saved);
-        }
-        libc::pthread_sigmask(libc::SIG_SETMASK, &previous, std::ptr::null_mut());
-        result
+    let stdin = rustix::stdio::stdin();
+    let Ok(saved) = termios::tcgetattr(stdin) else {
+        return String::new();
+    };
+    let Some(previous) = block_interrupts() else {
+        return String::new();
+    };
+    let mut mode = saved.clone();
+    mode.local_modes -= LocalModes::ICANON | LocalModes::ECHO;
+    mode.special_codes[SpecialCodeIndex::VMIN] = 1;
+    mode.special_codes[SpecialCodeIndex::VTIME] = 0;
+    let mut result = String::new();
+    if termios::tcsetattr(stdin, OptionalActions::Now, &mode).is_ok() {
+        result = read_key(stdin, count);
+        let _ = termios::tcsetattr(stdin, OptionalActions::Now, &saved);
     }
+    set_mask(&previous);
+    result
 }
 
 const INTERRUPTS: [i32; 5] = [
@@ -140,48 +135,66 @@ const INTERRUPTS: [i32; 5] = [
     libc::SIGTSTP,
 ];
 
-fn read_key(fd: i32, count: usize) -> String {
+/// Block `INTERRUPTS`; returns the previous mask. rustix has no safe
+/// signal mask calls.
+fn block_interrupts() -> Option<libc::sigset_t> {
+    // SAFETY: both sets are local and initialized by sigemptyset or
+    // pthread_sigmask before use. The CLI is single threaded here.
+    unsafe {
+        let (mut signals, mut previous) = (std::mem::zeroed(), std::mem::zeroed());
+        libc::sigemptyset(&mut signals);
+        for sig in INTERRUPTS {
+            libc::sigaddset(&mut signals, sig);
+        }
+        (libc::pthread_sigmask(libc::SIG_BLOCK, &signals, &mut previous) == 0).then_some(previous)
+    }
+}
+
+fn set_mask(mask: &libc::sigset_t) {
+    // SAFETY: the mask came from pthread_sigmask.
+    unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, mask, std::ptr::null_mut()) };
+}
+
+fn interrupt_pending() -> bool {
+    // SAFETY: sigpending fills the local set before sigismember reads it.
+    unsafe {
+        let mut pending = std::mem::zeroed();
+        libc::sigpending(&mut pending);
+        INTERRUPTS
+            .iter()
+            .any(|&sig| libc::sigismember(&pending, sig) == 1)
+    }
+}
+
+fn read_key(fd: BorrowedFd, count: usize) -> String {
     let mut input = Vec::new();
     // Escape sequences share one deadline. Check blocked signals between polls.
     let deadline = (count > 1).then(|| Instant::now() + Duration::from_secs(1));
-    let mut poll = libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    };
     loop {
         let wait = match deadline {
             Some(end) if Instant::now() >= end => return String::new(),
             Some(end) => end
                 .saturating_duration_since(Instant::now())
-                .as_millis()
-                .clamp(1, 100) as i32,
-            None => 100,
+                .clamp(Duration::from_millis(1), Duration::from_millis(100)),
+            None => Duration::from_millis(100),
         };
-        let mut byte = 0u8;
-        // SAFETY: poll and read each receive a single writable element.
-        unsafe {
-            let mut pending = std::mem::zeroed();
-            libc::sigpending(&mut pending);
-            if INTERRUPTS
-                .iter()
-                .any(|&sig| libc::sigismember(&pending, sig) == 1)
-            {
-                return String::new();
-            }
-            match libc::poll(&mut poll, 1, wait) {
-                0 => continue,
-                -1 => return String::new(),
-                _ => {}
-            }
-            if libc::read(fd, (&mut byte as *mut u8).cast(), 1) != 1 {
-                return String::new();
-            }
+        if interrupt_pending() {
+            return String::new();
         }
-        if byte == b'\n' {
+        let wait = Timespec::try_from(wait).expect("at most 100 ms");
+        match poll(&mut [PollFd::new(&fd, PollFlags::IN)], Some(&wait)) {
+            Ok(0) => continue,
+            Err(_) => return String::new(),
+            Ok(_) => {}
+        }
+        let mut byte = [0u8];
+        if rustix::io::read(fd, &mut byte) != Ok(1) {
+            return String::new();
+        }
+        if byte[0] == b'\n' {
             return String::from_utf8_lossy(&input).into_owned();
         }
-        input.push(byte);
+        input.push(byte[0]);
         match std::str::from_utf8(&input) {
             Ok(text) if text.chars().count() == count => return text.into(),
             Err(e) if e.error_len().is_some() => {
@@ -239,14 +252,14 @@ mod tests {
     use super::*;
     use std::{
         io::Write,
-        os::unix::{io::AsRawFd, net::UnixStream},
+        os::{fd::AsFd, unix::net::UnixStream},
     };
 
     #[test]
     fn key_reads_one_character_or_an_arrow_suffix_without_reading_ahead() {
         let (input, mut writer) = UnixStream::pair().unwrap();
         writer.write_all("名\x1b[A\n".as_bytes()).unwrap();
-        let fd = input.as_raw_fd();
+        let fd = input.as_fd();
         assert_eq!(read_key(fd, 1), "名");
         assert_eq!(read_key(fd, 1), "\x1b");
         assert_eq!(read_key(fd, 2), "[A");

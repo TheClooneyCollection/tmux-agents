@@ -1,18 +1,16 @@
 //! The pty half of `relay` and the `run` body around it.
 
-use super::sys::{self, isatty, os, read, set_winsize, winsize, Child, Signals};
-use libc::{c_int, c_void, pid_t};
+use super::sys::{self, isatty, read, set_winsize, winsize, Child, Signals, Winsize};
+use libc::c_int;
 use std::{
     io::{self, Write},
-    mem,
     os::fd::{AsRawFd, RawFd},
-    ptr,
     time::Instant,
 };
 
 /// Relay state the socket half shares.
 pub struct Io {
-    pub pid: pid_t,
+    pub pid: c_int,
     pub master: RawFd,
     /// Bytes waiting for the pty master.
     pub outgoing: Vec<u8>,
@@ -70,7 +68,7 @@ impl Hooks for () {}
 /// `resize(master, terminal)`.
 pub fn resize(io: &mut Io, hooks: &mut dyn Hooks) -> io::Result<()> {
     if !isatty(0) {
-        let size = libc::winsize {
+        let size = Winsize {
             ws_row: io.rows,
             ws_col: io.cols,
             ws_xpixel: 0,
@@ -87,56 +85,17 @@ pub fn resize(io: &mut Io, hooks: &mut dyn Hooks) -> io::Result<()> {
     Ok(())
 }
 
-fn fd_set(fds: &[RawFd]) -> io::Result<libc::fd_set> {
-    // SAFETY: a zeroed fd_set is valid and FD_ZERO clears it.
-    let mut set: libc::fd_set = unsafe { mem::zeroed() };
-    // SAFETY: as above.
-    unsafe { libc::FD_ZERO(&mut set) };
-    for &fd in fds {
-        if !(0..libc::FD_SETSIZE as RawFd).contains(&fd) {
-            let message = "filedescriptor out of range in select()";
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
-        }
-        // SAFETY: the descriptor is inside the set's range.
-        unsafe { libc::FD_SET(fd, &mut set) };
-    }
-    Ok(set)
-}
-
-type Ready = (Vec<RawFd>, Vec<RawFd>);
-
 /// `select.select(reads, writes, [], timeout)`, retried on EINTR.
 pub(super) fn select(
     reads: &[RawFd],
     writes: &[RawFd],
     deadline: Option<Instant>,
-) -> io::Result<Ready> {
-    let max = reads.iter().chain(writes).max().map_or(0, |fd| fd + 1);
+) -> io::Result<sys::Ready> {
     loop {
-        let (mut r, mut w) = (fd_set(reads)?, fd_set(writes)?);
-        let mut tv;
-        let timeout = match deadline {
-            None => ptr::null_mut(),
-            Some(deadline) => {
-                let left = deadline.saturating_duration_since(Instant::now());
-                tv = libc::timeval {
-                    tv_sec: left.as_secs() as libc::time_t,
-                    tv_usec: left.subsec_micros() as libc::suseconds_t,
-                };
-                &mut tv
-            }
-        };
-        // SAFETY: both sets and the timeout live across the call.
-        match os(unsafe { libc::select(max, &mut r, &mut w, ptr::null_mut(), timeout) }) {
+        match sys::select(reads, writes, deadline) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
-            Ok(_) => {}
+            result => return result,
         }
-        // SAFETY: FD_ISSET reads sets select filled.
-        let hit = |set: &libc::fd_set, fd: RawFd| unsafe { libc::FD_ISSET(fd, set) };
-        let ready = reads.iter().copied().filter(|&fd| hit(&r, fd)).collect();
-        let writable = writes.iter().copied().filter(|&fd| hit(&w, fd)).collect();
-        return Ok((ready, writable));
     }
 }
 
@@ -152,8 +111,7 @@ fn signals(io: &mut Io, hooks: &mut dyn Hooks, events: RawFd) -> io::Result<()> 
                 resize(io, hooks)?;
             }
         } else if sig != libc::SIGCHLD {
-            // SAFETY: killpg only sends a signal.
-            if let Err(e) = os(unsafe { libc::killpg(io.pid, sig) }) {
+            if let Err(e) = sys::killpg(io.pid, sig) {
                 if e.raw_os_error() != Some(libc::ESRCH) {
                     return Err(e);
                 }
@@ -193,15 +151,10 @@ fn keyboard(io: &mut Io, keys: &mut Vec<u8>) -> io::Result<()> {
 }
 
 fn flush(io: &mut Io) -> io::Result<()> {
-    let data = io.outgoing.as_ptr().cast::<c_void>();
-    // SAFETY: the buffer is valid for its length.
-    let n = unsafe { libc::write(io.master, data, io.outgoing.len()) };
-    match usize::try_from(n) {
+    match sys::write(io.master, &io.outgoing) {
         Ok(n) => drop(io.outgoing.drain(..n)),
-        Err(_) => match io::Error::last_os_error() {
-            e if e.kind() == io::ErrorKind::WouldBlock => {}
-            e => return Err(e),
-        },
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+        Err(e) => return Err(e),
     }
     Ok(())
 }
@@ -253,7 +206,7 @@ pub fn relay(child: &Child, events: RawFd, hooks: &mut dyn Hooks) -> io::Result<
         }
         // SIGCHLD wakes select; check before sleeping too. Then drain output.
         if status.is_none() {
-            status = sys::wait(io.pid, libc::WNOHANG)?;
+            status = sys::wait(io.pid, false)?;
         }
         if status.is_some() {
             deadline = Some(now);
@@ -293,7 +246,7 @@ pub fn session(child: Child, hooks: &mut dyn Hooks) -> io::Result<i32> {
     }
     let status = match status? {
         Some(status) => status,
-        None => sys::wait(pid, 0)?.unwrap_or(0),
+        None => sys::wait(pid, true)?.unwrap_or(0),
     };
     Ok(sys::exit_code(status))
 }

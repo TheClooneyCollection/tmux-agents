@@ -8,8 +8,8 @@ use super::*;
 use std::{
     env,
     ffi::OsString,
-    fs, io, mem,
-    os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+    fs, io,
+    os::fd::{AsRawFd, OwnedFd, RawFd},
     os::unix::fs::{FileTypeExt, PermissionsExt},
     path::PathBuf,
     process::{self, Command, Stdio},
@@ -87,9 +87,7 @@ fn stub() {
 }
 
 fn write(fd: RawFd, data: &[u8]) {
-    // SAFETY: the buffer is valid for its length.
-    let n = unsafe { libc::write(fd, data.as_ptr().cast(), data.len()) };
-    assert_eq!(usize::try_from(n).ok(), Some(data.len()));
+    assert_eq!(sys::write(fd, data).unwrap(), data.len());
 }
 
 fn self_argv(test: &str) -> Vec<String> {
@@ -122,29 +120,19 @@ fn registry(state: &Path) -> PathBuf {
 }
 
 fn openpty() -> (OwnedFd, OwnedFd) {
-    let (mut master, mut slave) = (0, 0);
-    let (path, mode, size) = (ptr(), ptr(), ptr());
-    // SAFETY: openpty fills two descriptors that are then owned here.
-    assert_eq!(
-        unsafe { libc::openpty(&mut master, &mut slave, path, mode, size) },
-        0
-    );
-    // SAFETY: as above.
-    unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) }
-}
-
-fn ptr<T>() -> *mut T {
-    std::ptr::null_mut()
+    sys::openpty().unwrap()
 }
 
 fn modes(fd: RawFd) -> [libc::tcflag_t; 4] {
-    // SAFETY: a zeroed termios is valid; tcgetattr fills it.
-    let mut t: libc::termios = unsafe { mem::zeroed() };
-    // SAFETY: as above.
-    assert_eq!(unsafe { libc::tcgetattr(fd, &mut t) }, 0);
+    let t = rustix::termios::tcgetattr(sys::fd(fd)).unwrap();
     // Turning ICANON back on sets PENDIN on macOS.
-    let lflag = t.c_lflag & !libc::PENDIN;
-    [t.c_iflag, t.c_oflag, t.c_cflag, lflag]
+    let lflag = t.local_modes - rustix::termios::LocalModes::PENDIN;
+    [
+        t.input_modes.bits(),
+        t.output_modes.bits(),
+        t.control_modes.bits(),
+        lflag.bits(),
+    ]
 }
 
 fn wrapper(state: &Path, name: &str, argv: &[String], stdio: [Stdio; 3]) -> Command {
@@ -290,7 +278,7 @@ fn relays_io_signals_and_resize_then_unregisters() {
     let pid = Value::Number(tty.child.id().to_string());
     assert!(alive(&live) && reg::py_eq(get(&live, "pid").unwrap(), &pid));
     assert_eq!(field(&live, "address"), format!("unix:{}", sock.display()));
-    let size = libc::winsize {
+    let size = Winsize {
         ws_row: 24,
         ws_col: 101,
         ws_xpixel: 0,

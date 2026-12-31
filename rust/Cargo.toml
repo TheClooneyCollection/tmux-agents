@@ -9,6 +9,7 @@ publish = false
 
 [workspace.dependencies]
 libc = "0.2"
+rustix = { version = "1", features = ["event", "fs", "net", "pipe", "process", "pty", "std", "stdio", "termios"] }
 clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 clap_complete = "4"
 clap_mangen = "0.2"

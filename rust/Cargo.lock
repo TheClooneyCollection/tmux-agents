@@ -231,6 +231,7 @@ dependencies = [
  "clap_mangen",
  "libc",
  "pulldown-cmark",
+ "rustix",
  "ta-core",
  "ta-mcp",
  "ta-store",
@@ -261,6 +262,7 @@ name = "ta-store"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "rustix",
  "sha2",
  "ta-core",
  "tempfile",
@@ -271,6 +273,7 @@ name = "ta-term"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "rustix",
  "ta-core",
  "ta-store",
  "unicode-width",

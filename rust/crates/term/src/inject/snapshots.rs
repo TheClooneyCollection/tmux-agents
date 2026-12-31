@@ -6,10 +6,9 @@ use crate::emulator::Terminal;
 use std::{
     io::{self, Read, Write},
     os::{
-        fd::{AsRawFd, FromRawFd, RawFd},
+        fd::{AsRawFd, RawFd},
         unix::net::UnixStream,
     },
-    ptr,
 };
 use ta_store::mailbox::same_user;
 
@@ -50,15 +49,10 @@ fn text(terminal: &Terminal, peek: bool, kind: &str, waiting_prompt: bool) -> Ve
 
 fn accept(listener: RawFd) -> io::Result<UnixStream> {
     loop {
-        // SAFETY: accept with null address pointers only returns a descriptor.
-        let fd = unsafe { libc::accept(listener, ptr::null_mut(), ptr::null_mut()) };
-        if fd >= 0 {
-            // SAFETY: the new descriptor is owned by nobody else.
-            return Ok(unsafe { UnixStream::from_raw_fd(fd) });
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::Interrupted {
-            return Err(e);
+        match rustix::net::accept(crate::pty::fd(listener)) {
+            Ok(fd) => return Ok(UnixStream::from(fd)),
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(e) => return Err(e.into()),
         }
     }
 }

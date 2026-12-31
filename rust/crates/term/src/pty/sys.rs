@@ -1,70 +1,112 @@
 //! Pty, process, signal and tty system calls for the wrapper.
 
-use libc::{c_int, c_void, pid_t};
+use libc::{c_int, c_void};
+use rustix::{
+    event::{fd_set_insert, fd_set_num_elements, FdSetElement, FdSetIter, Timespec},
+    fs::{self, Mode, OFlags},
+    io::{self as rio, Errno, FdFlags},
+    process::{self, Pid, Signal, WaitOptions},
+    pty::{self as rpty, OpenptFlags},
+    termios::{
+        self, ControlModes, InputModes, LocalModes, OptionalActions, OutputModes, SpecialCodeIndex,
+        Termios,
+    },
+};
 use std::{
     ffi::OsString,
     io, mem,
-    os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd},
     os::unix::process::CommandExt,
     path::Path,
     process::{Command, Stdio},
     ptr,
     sync::atomic::{AtomicI32, Ordering::Relaxed},
+    time::Instant,
 };
 
-pub(super) fn os(result: c_int) -> io::Result<c_int> {
-    if result < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(result)
-    }
+pub use rustix::termios::Winsize;
+
+/// The relay passes descriptors as raw numbers: 0 and fds owned by a
+/// [`Child`], [`Signals`] or the socket half (its listener too), all open
+/// while it runs.
+pub(crate) fn fd(raw: RawFd) -> BorrowedFd<'static> {
+    // SAFETY: every caller passes a descriptor that stays open across the
+    // call; none is kept past the relay that owns it.
+    unsafe { BorrowedFd::borrow_raw(raw) }
 }
 
-pub(super) fn read(fd: RawFd, buf: &mut [u8]) -> io::Result<usize> {
+pub(super) fn read(raw: RawFd, buf: &mut [u8]) -> io::Result<usize> {
     loop {
-        // SAFETY: the buffer is valid for its length.
-        let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast::<c_void>(), buf.len()) };
-        match usize::try_from(n) {
-            Ok(n) => return Ok(n),
-            Err(_) => match io::Error::last_os_error() {
-                e if e.kind() == io::ErrorKind::Interrupted => continue,
-                e => return Err(e),
-            },
+        match rio::read(fd(raw), &mut *buf) {
+            Err(Errno::INTR) => continue,
+            result => return result.map_err(io::Error::from),
         }
     }
 }
 
-fn set_flag(fd: RawFd, get: c_int, set: c_int, flag: c_int) -> io::Result<()> {
-    // SAFETY: fcntl on a descriptor the caller owns.
-    let flags = os(unsafe { libc::fcntl(fd, get) })?;
-    // SAFETY: as above.
-    os(unsafe { libc::fcntl(fd, set, flags | flag) }).map(drop)
+pub(super) fn write(raw: RawFd, data: &[u8]) -> io::Result<usize> {
+    rio::write(fd(raw), data).map_err(io::Error::from)
 }
 
-fn cloexec(fd: RawFd) -> io::Result<()> {
-    set_flag(fd, libc::F_GETFD, libc::F_SETFD, libc::FD_CLOEXEC)
+/// Readable descriptors, then writable ones.
+pub type Ready = (Vec<RawFd>, Vec<RawFd>);
+
+fn fd_set(fds: &[RawFd], nfds: RawFd) -> Vec<FdSetElement> {
+    let mut set = vec![FdSetElement::default(); fd_set_num_elements(fds.len(), nfds)];
+    for &fd in fds {
+        fd_set_insert(&mut set, fd);
+    }
+    set
 }
 
-pub(super) fn nonblocking(fd: RawFd) -> io::Result<()> {
-    set_flag(fd, libc::F_GETFL, libc::F_SETFL, libc::O_NONBLOCK)
+/// One `select(reads, writes, [])` call. Select, not poll: macOS poll does
+/// not support ttys. rustix sizes the sets, so there is no `FD_SETSIZE` cap.
+pub fn select(reads: &[RawFd], writes: &[RawFd], deadline: Option<Instant>) -> io::Result<Ready> {
+    let nfds = reads.iter().chain(writes).max().map_or(0, |fd| fd + 1);
+    let (mut r, mut w) = (fd_set(reads, nfds), fd_set(writes, nfds));
+    let timeout = deadline.map(|deadline| {
+        let left = deadline.saturating_duration_since(Instant::now());
+        Timespec::try_from(left).unwrap_or(Timespec {
+            tv_sec: i64::MAX,
+            tv_nsec: 0,
+        })
+    });
+    // SAFETY: callers pass only descriptors they keep open across the call.
+    unsafe { rustix::event::select(nfds, Some(&mut r), Some(&mut w), None, timeout.as_ref()) }?;
+    let (r, w): (Vec<RawFd>, Vec<RawFd>) =
+        (FdSetIter::new(&r).collect(), FdSetIter::new(&w).collect());
+    let ready = reads.iter().copied().filter(|fd| r.contains(fd)).collect();
+    let writable = writes.iter().copied().filter(|fd| w.contains(fd)).collect();
+    Ok((ready, writable))
 }
 
-pub fn isatty(fd: RawFd) -> bool {
-    // SAFETY: isatty only inspects the descriptor.
-    unsafe { libc::isatty(fd) == 1 }
+fn cloexec(fd: impl AsFd) -> io::Result<()> {
+    let flags = rio::fcntl_getfd(&fd)?;
+    Ok(rio::fcntl_setfd(fd, flags | FdFlags::CLOEXEC)?)
 }
 
-pub fn winsize(fd: RawFd) -> io::Result<libc::winsize> {
-    // SAFETY: a zeroed winsize is valid; TIOCGWINSZ fills it.
-    let mut size: libc::winsize = unsafe { mem::zeroed() };
-    // SAFETY: as above.
-    os(unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut size) })?;
-    Ok(size)
+pub(super) fn nonblocking(raw: RawFd) -> io::Result<()> {
+    let flags = fs::fcntl_getfl(fd(raw))?;
+    Ok(fs::fcntl_setfl(fd(raw), flags | OFlags::NONBLOCK)?)
 }
 
-pub fn set_winsize(fd: RawFd, size: &libc::winsize) -> io::Result<()> {
-    // SAFETY: TIOCSWINSZ reads the borrowed winsize.
-    os(unsafe { libc::ioctl(fd, libc::TIOCSWINSZ, size) }).map(drop)
+pub fn isatty(raw: RawFd) -> bool {
+    termios::isatty(fd(raw))
+}
+
+pub fn winsize(raw: RawFd) -> io::Result<Winsize> {
+    Ok(termios::tcgetwinsize(fd(raw))?)
+}
+
+pub fn set_winsize(raw: RawFd, size: &Winsize) -> io::Result<()> {
+    Ok(termios::tcsetwinsize(fd(raw), *size)?)
+}
+
+/// `os.killpg(pid, sig)`; an unknown signal number is `EINVAL`.
+pub(super) fn killpg(pid: c_int, sig: c_int) -> io::Result<()> {
+    let pid = Pid::from_raw(pid).ok_or(Errno::SRCH)?;
+    let sig = Signal::from_named_raw(sig).ok_or(Errno::INVAL)?;
+    Ok(process::kill_process_group(pid, sig)?)
 }
 
 static WAKE: AtomicI32 = AtomicI32::new(-1);
@@ -97,24 +139,21 @@ pub(super) struct Signals {
 }
 impl Signals {
     pub(super) fn install() -> io::Result<Self> {
-        let mut fds = [0; 2];
-        // SAFETY: pipe fills two descriptors that are then owned here.
-        os(unsafe { libc::pipe(fds.as_mut_ptr()) })?;
-        // SAFETY: as above.
-        let (events, writer) =
-            unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-        cloexec(events.as_raw_fd())?;
-        cloexec(writer.as_raw_fd())?;
+        let (events, writer) = rustix::pipe::pipe()?;
+        cloexec(&events)?;
+        cloexec(&writer)?;
         nonblocking(writer.as_raw_fd())?;
         WAKE.store(writer.as_raw_fd(), Relaxed);
         for sig in CAUGHT {
             // SAFETY: a zeroed sigaction with an empty mask is valid, and the
-            // handler only writes one byte.
+            // handler only writes one byte. rustix has no safe sigaction.
             unsafe {
                 let mut action: libc::sigaction = mem::zeroed();
                 action.sa_sigaction = wake as *const () as libc::sighandler_t;
                 libc::sigemptyset(&mut action.sa_mask);
-                os(libc::sigaction(sig, &action, ptr::null_mut()))?;
+                if libc::sigaction(sig, &action, ptr::null_mut()) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
             }
         }
         Ok(Self {
@@ -131,21 +170,26 @@ impl Drop for Signals {
 
 /// The forked child and the pty master.
 pub struct Child {
-    pub pid: pid_t,
+    pub pid: c_int,
     pub master: OwnedFd,
+}
+
+/// `openpty()`: a master and its slave, both close-on-exec.
+pub(super) fn openpty() -> io::Result<(OwnedFd, OwnedFd)> {
+    let master = rpty::openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY)?;
+    cloexec(&master)?;
+    rpty::grantpt(&master)?;
+    rpty::unlockpt(&master)?;
+    let name = rpty::ptsname(&master, Vec::new())?;
+    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC;
+    let slave = fs::open(name.as_c_str(), flags, Mode::empty())?;
+    Ok((master, slave))
 }
 
 /// `pty.fork()` and the child's `execvp`, sized like the outer tty.
 pub fn spawn(argv: &[OsString], name: &str, socket: &Path) -> io::Result<Child> {
     let initial = if isatty(0) { Some(winsize(0)?) } else { None };
-    let (mut master, mut slave) = (0, 0);
-    let (path, mode, size) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-    // SAFETY: openpty fills two descriptors that are then owned here.
-    os(unsafe { libc::openpty(&mut master, &mut slave, path, mode, size) })?;
-    // SAFETY: as above.
-    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
-    cloexec(master.as_raw_fd())?;
-    cloexec(slave.as_raw_fd())?;
+    let (master, slave) = openpty()?;
     if let Some(size) = initial {
         set_winsize(slave.as_raw_fd(), &size)?;
     }
@@ -162,25 +206,32 @@ pub fn spawn(argv: &[OsString], name: &str, socket: &Path) -> io::Result<Child> 
     // child keeps the SIGPIPE and SIGXFSZ ignores its interpreter set.
     unsafe {
         command.pre_exec(|| {
-            // setsid, then the pty becomes the controlling terminal.
-            os(libc::login_tty(0))?;
+            // login_tty(0): setsid, then the pty becomes the controlling terminal.
+            process::setsid()?;
+            process::ioctl_tiocsctty(rustix::stdio::stdin())?;
             libc::signal(libc::SIGPIPE, libc::SIG_IGN);
             libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
             Ok(())
         })
     };
-    let pid = command.spawn()?.id() as pid_t;
+    let pid = command.spawn()?.id() as c_int;
     Ok(Child { pid, master })
 }
 
-pub(super) fn wait(pid: pid_t, flags: c_int) -> io::Result<Option<c_int>> {
-    let mut status = 0;
+/// `waitpid(pid, 0)` when `block`, else `WNOHANG`: the raw status once
+/// reaped, `None` while it still runs.
+pub(super) fn wait(pid: c_int, block: bool) -> io::Result<Option<c_int>> {
+    let pid = Pid::from_raw(pid).ok_or(Errno::CHILD)?;
+    let flags = if block {
+        WaitOptions::empty()
+    } else {
+        WaitOptions::NOHANG
+    };
     loop {
-        // SAFETY: waitpid writes the status of our own child.
-        match os(unsafe { libc::waitpid(pid, &mut status, flags) }) {
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
-            Ok(done) => return Ok((done != 0).then_some(status)),
+        match process::waitpid(Some(pid), flags) {
+            Err(Errno::INTR) => continue,
+            Err(e) => return Err(e.into()),
+            Ok(done) => return Ok(done.map(|(_, status)| status.as_raw())),
         }
     }
 }
@@ -195,29 +246,40 @@ pub fn exit_code(status: c_int) -> i32 {
 }
 
 /// `termios.tcgetattr(fd)` then `tty.setraw(fd)`; returns the saved mode.
-pub fn setraw(fd: RawFd) -> io::Result<libc::termios> {
-    // SAFETY: a zeroed termios is valid; tcgetattr fills it.
-    let mut saved: libc::termios = unsafe { mem::zeroed() };
-    // SAFETY: as above.
-    os(unsafe { libc::tcgetattr(fd, &mut saved) })?;
-    let mut mode = saved;
-    mode.c_iflag &= !(libc::IGNBRK | libc::BRKINT | libc::IGNPAR | libc::PARMRK)
-        & !(libc::INPCK | libc::ISTRIP | libc::INLCR | libc::IGNCR | libc::ICRNL)
-        & !(libc::IXON | libc::IXANY | libc::IXOFF);
-    mode.c_oflag &= !libc::OPOST;
-    mode.c_cflag &= !(libc::PARENB | libc::CSIZE);
-    mode.c_cflag |= libc::CS8;
-    mode.c_lflag &= !(libc::ECHO | libc::ECHOE | libc::ECHOK | libc::ECHONL | libc::ICANON)
-        & !(libc::IEXTEN | libc::ISIG | libc::NOFLSH | libc::TOSTOP);
-    mode.c_cc[libc::VMIN] = 1;
-    mode.c_cc[libc::VTIME] = 0;
-    // SAFETY: tcsetattr reads the borrowed mode.
-    os(unsafe { libc::tcsetattr(fd, libc::TCSAFLUSH, &mode) })?;
+pub fn setraw(raw: RawFd) -> io::Result<Termios> {
+    let saved = termios::tcgetattr(fd(raw))?;
+    let mut mode = saved.clone();
+    mode.input_modes &= !(InputModes::IGNBRK
+        | InputModes::BRKINT
+        | InputModes::IGNPAR
+        | InputModes::PARMRK
+        | InputModes::INPCK
+        | InputModes::ISTRIP
+        | InputModes::INLCR
+        | InputModes::IGNCR
+        | InputModes::ICRNL
+        | InputModes::IXON
+        | InputModes::IXANY
+        | InputModes::IXOFF);
+    mode.output_modes &= !OutputModes::OPOST;
+    mode.control_modes &= !(ControlModes::PARENB | ControlModes::CSIZE);
+    mode.control_modes |= ControlModes::CS8;
+    mode.local_modes &= !(LocalModes::ECHO
+        | LocalModes::ECHOE
+        | LocalModes::ECHOK
+        | LocalModes::ECHONL
+        | LocalModes::ICANON
+        | LocalModes::IEXTEN
+        | LocalModes::ISIG
+        | LocalModes::NOFLSH
+        | LocalModes::TOSTOP);
+    mode.special_codes[SpecialCodeIndex::VMIN] = 1;
+    mode.special_codes[SpecialCodeIndex::VTIME] = 0;
+    termios::tcsetattr(fd(raw), OptionalActions::Flush, &mode)?;
     Ok(saved)
 }
 
 /// `restore_tty(saved)`.
-pub fn restore_tty(saved: &libc::termios) -> io::Result<()> {
-    // SAFETY: tcsetattr reads the borrowed mode.
-    os(unsafe { libc::tcsetattr(0, libc::TCSADRAIN, saved) }).map(drop)
+pub fn restore_tty(saved: &Termios) -> io::Result<()> {
+    Ok(termios::tcsetattr(fd(0), OptionalActions::Drain, saved)?)
 }

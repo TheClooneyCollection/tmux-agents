@@ -3,12 +3,13 @@
 
 use crate::{
     emulator::Terminal,
-    pty::{set_winsize, Io},
+    pty::{set_winsize, Io, Winsize},
 };
+use rustix::event::{poll, PollFd, PollFlags, Timespec};
 use std::{
     io::{self, Read, Write},
     os::{
-        fd::{AsRawFd, RawFd},
+        fd::{AsFd, AsRawFd, RawFd},
         unix::net::UnixStream,
     },
     time::{Duration, Instant},
@@ -118,28 +119,27 @@ impl Streams {
     pub(super) fn drain(&mut self) {
         let deadline = Instant::now() + Duration::from_millis(200);
         loop {
-            let mut fds: Vec<libc::pollfd> = self
+            let mut fds: Vec<PollFd> = self
                 .pending
                 .iter()
                 .filter(|s| s.buf.as_ref().is_some_and(|b| !b.is_empty()))
-                .map(|s| libc::pollfd {
-                    fd: s.conn.as_raw_fd(),
-                    events: libc::POLLOUT,
-                    revents: 0,
-                })
+                .map(|s| PollFd::new(&s.conn, PollFlags::OUT))
                 .collect();
             let left = deadline.saturating_duration_since(Instant::now());
             if fds.is_empty() || left.is_zero() {
                 return;
             }
-            let ms = left.as_millis().max(1) as libc::c_int;
-            // SAFETY: the array is valid for its length across the call.
-            let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) };
-            if n < 0 && !blocked(&io::Error::last_os_error()) {
-                return;
+            let timeout = Timespec::try_from(left).ok();
+            if let Err(e) = poll(&mut fds, timeout.as_ref()) {
+                if !blocked(&e.into()) {
+                    return;
+                }
             }
-            for pfd in fds.iter().filter(|p| p.revents != 0) {
-                if let Some(i) = self.index(pfd.fd) {
+            let ready: Vec<RawFd> = (fds.iter().filter(|p| !p.revents().is_empty()))
+                .map(|p| p.as_fd().as_raw_fd())
+                .collect();
+            for fd in ready {
+                if let Some(i) = self.index(fd) {
                     self.flush(i);
                 }
             }
@@ -218,7 +218,7 @@ impl Streams {
             let n = u16::from_be_bytes([self.frame[2], self.frame[3]]);
             if rows != 0 {
                 if n != 0 && u32::from(rows) * u32::from(n) <= 1_000_000 {
-                    let size = libc::winsize {
+                    let size = Winsize {
                         ws_row: rows,
                         ws_col: n,
                         ws_xpixel: 0,
