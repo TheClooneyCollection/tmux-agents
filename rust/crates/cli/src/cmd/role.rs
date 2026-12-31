@@ -2,8 +2,8 @@ use super::peers::Adapter;
 use crate::units::Outcome;
 use std::{
     ffi::OsString,
-    os::unix::ffi::{OsStrExt, OsStringExt},
-    process::{Command, ExitCode, Stdio},
+    os::unix::ffi::OsStringExt,
+    process::{Command, Stdio},
 };
 use ta_core::config::chain;
 use ta_store::{identity::record_get, paths::Paths};
@@ -15,20 +15,15 @@ use ta_tmux::{
 const HOST: Adapter = Adapter("tmux-agents-role");
 
 pub fn run(args: &[OsString]) -> Outcome {
-    let args = args
-        .iter()
-        .map(|a| a.as_bytes().to_vec())
-        .collect::<Vec<_>>();
-    let fields = match chain::parse(b"role", &args) {
-        Ok(v) => v,
-        Err(msg) => return HOST.finish(Err(Error::Die(String::from_utf8(msg).ok()?))),
+    use super::chain_args;
+    let cmd = chain_args::role().bin_name("tmux-agents role");
+    let m = match chain_args::parse(cmd, args, 1) {
+        Ok(m) => m,
+        Err(code) => return Some(code),
     };
-    if fields[0] == b"help" {
-        println!("usage: tmux-agents role ROLE [--from ME]");
-        return Some(ExitCode::SUCCESS);
-    }
-    let role = std::str::from_utf8(&fields[1]).ok()?;
-    let from = std::str::from_utf8(&fields[2]).ok()?;
+    let role = std::str::from_utf8(chain_args::os(&m, "ROLE")).ok()?;
+    let role = ta_core::roles::canon(role).ok()?;
+    let from = std::str::from_utf8(chain_args::os(&m, "from")).ok()?;
     let tmux = Tmux::from_env_or_plain();
     let mut panes = Panes::new(&tmux, HOST, Env::from_env(HOST.0, from));
     HOST.finish(claim(&mut panes, role))

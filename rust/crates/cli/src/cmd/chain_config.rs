@@ -12,14 +12,6 @@ use ta_core::{kv, roles, settings::Settings};
 use ta_store::paths::Paths;
 use ta_tmux::{cmd::Tmux, options};
 
-const HELP:&str="usage: tmux-agents chain-config [ROLE] [--from NAME] [--main AGENT] [--interface AGENT] [--worker AGENT] [--args] [--sources]
-       tmux-agents chain-config set ROLE AGENT [-- ARGS]
-Set args are space-separated without quoting; whitespace inside an argument is rejected.
-Roles: main designer interface worker reviewer runner researcher (secondary aliases interface).
-TSV role/agent, optionally args then source; one role without flags prints its agent.
-Outside tmux (TMUX unset), only environment/defaults apply; an inaccessible TMUX is an error.
-In a named chain, shows future role settings; otherwise shows legacy defaults.";
-
 fn quote(value: &[u8]) -> Vec<u8> {
     let mut out = vec![b'\''];
     for &byte in value {
@@ -276,21 +268,11 @@ fn query(fields: &[Vec<u8>]) -> Result<Vec<u8>, String> {
 }
 
 pub fn run(args: &[OsString]) -> Outcome {
-    let args: Vec<_> = args.iter().map(|s| s.as_bytes().to_vec()).collect();
-    // The config unit parses these fields in process, including usage errors.
-    let parsed = super::config::chain_fields(b"chain-config", &args);
-    let fields = match parsed {
+    let fields = match super::chain_args::config_fields(args) {
         Ok(f) => f,
-        Err(error) => {
-            let _ = io::stderr().write_all(&error.stderr);
-            return Some(ExitCode::FAILURE);
-        }
+        Err(code) => return Some(code),
     };
     let result = match fields[0].as_slice() {
-        b"help" => {
-            println!("{HELP}");
-            return Some(ExitCode::SUCCESS);
-        }
         b"set" => set(&fields),
         _ => query(&fields),
     };

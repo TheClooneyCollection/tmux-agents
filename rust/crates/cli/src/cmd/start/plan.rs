@@ -4,10 +4,6 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use ta_core::{roles, roles::Resolved, state::valid_agent_id};
 
-pub const USAGE: &str = "usage: tmux-agents start AGENT [--name NAME [--exact]] [--role ROLE] [-- ARGS...]
-       tmux-agents start ROLE [--name NAME] [-- ARGS...]
-       tmux-agents start chain [DIR] [--new-window] [--target session[:index]] [--name NAME] [--profile NAME] [--pick|--no-pick] [--main AGENT] [--main-resume ID] [--interface AGENT (alias --secondary)] [--worker AGENT] [--designer AGENT] [--reviewer AGENT] [--runner AGENT] [--researcher AGENT]
-";
 const KEYS: &str = "agent agent_id tracked launch_hooks parent orphan_of member role mission peers peer_names closed state state_since worked last_turn turns turn_start turn_work turn_active started perm_since codex_startup_wait msg_waiting_since work_closed work_restored activity attention_since explicit_needs_you asking codex_thread notes_idle_since notes_digest_at notes_digest_sent_at turn_began last_delivered last_requester shell shell_command_id";
 pub fn usage_status(args: &[OsString]) -> Option<i32> {
     let help = |v: &OsString| v == "-h" || v == "--help";
@@ -17,6 +13,20 @@ pub fn usage_status(args: &[OsString]) -> Option<i32> {
         Some(k) if help(k) || k == "chain" && args.get(1).is_some_and(help) => Some(0),
         _ => None,
     }
+}
+
+/// Whether `--` ends the launcher options: the last word, or one before agent
+/// arguments, that is not the value of --name or --role.
+fn separated(args: &[OsString]) -> bool {
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        match word.as_bytes() {
+            b"--name" | b"--role" => drop(words.next()),
+            b"--" => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 #[derive(Default, Debug)]
@@ -32,48 +42,26 @@ pub struct Chain {
     skip: bool,
 }
 
-type Args<'a> = std::iter::Peekable<std::slice::Iter<'a, OsString>>;
-fn value(it: &mut Args, flag: &str, what: &str) -> Result<OsString, String> {
-    it.next()
-        .filter(|s| !s.is_empty() && !s.as_bytes().starts_with(b"--"))
-        .cloned()
-        .ok_or_else(|| format!("{flag} needs {what}"))
-}
-
 impl Chain {
     pub fn parse(args: &[OsString]) -> Result<Self, String> {
-        let mut c = Self::default();
-        let mut flags = Vec::new();
-        let mut it = args.iter().peekable();
-        while let Some(arg) = it.next() {
-            let flag = arg.to_string_lossy();
-            match flag.as_ref() {
-                "--new-window" => c.new_window = true,
-                "--pick" => c.force = true,
-                "--no-pick" => c.skip = true,
-                "--profile" if !c.profile.is_empty() => return Err("duplicate --profile".into()),
-                "--profile" => c.profile = value(&mut it, &flag, "a name")?,
-                "--target" => {
-                    c.target = value(&mut it, &flag, "a value")?;
-                    if c.target.as_bytes().starts_with(b":") {
-                        return Err("--target requires a session name before the colon".into());
-                    }
-                }
-                "--name" => c.window = value(&mut it, &flag, "a value")?,
-                "--main-resume" => {
-                    c.resume = Some(
-                        it.next_if(|v| !v.as_bytes().starts_with(b"--"))
-                            .cloned()
-                            .unwrap_or_default(),
-                    )
-                }
-                f if f.starts_with("--") && roles::canon(&f[2..]).is_ok() => {
-                    flags.extend([arg.clone(), value(&mut it, f, "an agent")?]);
-                }
-                f if f.starts_with('-') => return Err(format!("unknown chain argument '{f}'")),
-                _ if c.dir.is_some() => return Err("only one directory is allowed".into()),
-                _ => c.dir = Some(arg.clone()),
-            }
+        use crate::cmd::chain_args::{self, start};
+        let m =
+            chain_args::matches(start::chain_tail(), args).map_err(|e| chain_args::message(&e))?;
+        let value = |key: &str| m.get_one::<OsString>(key).cloned();
+        let c = Self {
+            dir: value("DIR"),
+            window: value("name").unwrap_or_default(),
+            target: value("target").unwrap_or_default(),
+            new_window: m.get_flag("new-window"),
+            resume: value("main-resume"),
+            profile: value("profile").unwrap_or_default(),
+            force: m.get_flag("pick"),
+            skip: m.get_flag("no-pick"),
+            ..Self::default()
+        };
+        let flags = chain_args::overrides(&m);
+        if c.target.as_bytes().starts_with(b":") {
+            return Err("--target requires a session name before the colon".into());
         }
         if c.force && c.skip {
             return Err("--pick conflicts with --no-pick".into());
@@ -81,8 +69,8 @@ impl Chain {
         if c.force && (!flags.is_empty() || !c.profile.is_empty()) {
             return Err("--pick conflicts with --profile and role flags".into());
         }
-        c.overrides = roles::parse_options(&flags)?;
-        Ok(c)
+        let overrides = roles::parse_options(&flags)?;
+        Ok(Self { overrides, ..c })
     }
 
     pub fn pick<E>(
@@ -165,38 +153,24 @@ impl Agent {
     }
 
     fn options(&mut self, args: &[OsString]) -> Result<(bool, bool), String> {
-        let mut it = args.iter().peekable();
-        let mut explicit = false;
-
-        while let Some(arg) = it.next() {
-            match arg.to_string_lossy().as_ref() {
-                "--name" => {
-                    self.name = it
-                        .next()
-                        .filter(|n| !n.is_empty())
-                        .ok_or("--name needs a name")?
-                        .clone()
-                }
-                "--role" => {
-                    self.role =
-                        roles::canon(&value(&mut it, "--role", "a role")?.to_string_lossy())?
-                }
-                "--exact" => {
-                    self.exact = true;
-                    explicit = true;
-                }
-                "--" => {
-                    self.args = it.cloned().collect();
-                    return Ok((true, explicit));
-                }
-                f => {
-                    return Err(format!(
-                        "unknown launcher argument '{f}' (agent arguments follow --)"
-                    ))
-                }
-            }
+        use crate::cmd::chain_args::{self, start};
+        let m =
+            chain_args::matches(start::agent_tail(), args).map_err(|e| chain_args::message(&e))?;
+        if let Some(name) = m.get_one::<OsString>("name") {
+            self.name = name.clone();
         }
-        Ok((false, explicit))
+        if let Some(role) = m.get_one::<OsString>("role") {
+            self.role = roles::canon(&role.to_string_lossy())?;
+        }
+        let explicit = m.get_flag("exact");
+        self.exact |= explicit;
+        self.args = m
+            .get_many::<OsString>("ARGS")
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        Ok((separated(args), explicit))
     }
     fn apply_role(&mut self, pwd: &OsStr, defaults: &OsStr, given: bool) {
         if self.name.is_empty() {
@@ -528,5 +502,28 @@ mod tests {
         assert!(rotation_guard("%1", id, "%1\n%2", false).is_none());
         let guard = rotation_guard("%1", id, "%1", false).unwrap();
         assert_eq!(guard,"#{==:#{@agent_id}:#{@codex_wrapper_id}:#{@agent}#{@tracked}#{@shell}#{@launch_hooks}#{@parent}#{@role}#{@state},a000000000088:a000000000088:}");
+    }
+
+    #[test]
+    fn clap_options_keep_the_launcher_rules() {
+        // A bare -- still ends the options, so role defaults are not added.
+        assert_eq!(agent("main --").unwrap().args, Vec::<OsString>::new());
+        assert_eq!(agent("main").unwrap().args, argv("--model sonnet"));
+        let a = agent("codex --name a --name -b --role worker --role secondary").unwrap();
+        assert_eq!((a.name, a.role), ("-b".into(), "interface"));
+        assert!(agent("codex --name").is_err());
+        assert!(agent("codex --role mystery").is_err());
+        assert!(agent("codex --help").is_err());
+        let c = Chain::parse(&argv("--name a --name b --main-resume --secondary x")).unwrap();
+        assert_eq!((c.window, c.resume), ("b".into(), Some(OsString::new())));
+        assert_eq!(c.overrides.get("interface"), Some(&OsString::from("x")));
+        for bad in [
+            "--profile a --profile b",
+            "--worker a --worker b",
+            "--name --x",
+            "a b",
+        ] {
+            assert!(Chain::parse(&argv(bad)).is_err(), "{bad}");
+        }
     }
 }

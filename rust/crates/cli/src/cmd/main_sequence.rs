@@ -20,30 +20,6 @@ use ta_core::{projects, settings::Settings};
 use ta_store::paths::Paths;
 use ta_tmux::options;
 
-const HELP: &str = "usage: tmux-agents main-sequence [--add-missing] [--no-attach]
-       tmux-agents main-sequence diff [--json]
-       tmux-agents main-sequence list
-       tmux-agents main-sequence add DIR [name=NAME] [role=main] [shell] [command=CMD] [resume=ID] [--at N]
-       tmux-agents main-sequence set DIR|NAME resume=ID|command=CMD
-       tmux-agents main-sequence unset DIR|NAME resume|command
-
-Open configured projects in line order, then join a separate main-N client.
---add-missing adds missing window names to an existing group.
---no-attach creates no client session and does not attach.
-Settings: TMUX_MAIN_SEQUENCE_SESSION / _CONFIG / _AGENT / _SOCKET.
-Config: ${XDG_CONFIG_HOME:-$HOME/.config}/tmux-agents/projects;
-fallback: ~/.config/tmux-main-sequence/projects. No built-in projects.
---at N inserts before project N (1-based); omitted means append.
-Lines: DIR [name=NAME] [role=main] [shell] [command=CMD] [resume=ID]. Quote paths/values with spaces.
-diff compares config with the live main group, read-only (no attach or autosave).
-Exit: 0 match, 1 differences, 2 error; --json emits structured rows.
-Resume fix: tmux-agents main-sequence set NAME resume=ID
-Main windows autosave order, names, directories and current session IDs.
-Main layout: left main, top-right board, bottom-right shell.
-command= runs in the default shell, then leaves an interactive shell.
-shell and command= open plain windows and ignore resume= with a warning.
-";
-
 /// `Err` is the exit status `set -e` would leave with.
 pub(super) type Run<T = ()> = Result<T, u8>;
 type Loaded = Settings<Box<dyn FnMut() -> Vec<u8>>>;
@@ -245,11 +221,7 @@ impl Ctx {
         cmd
     }
 
-    fn diff(&self, args: &[OsString]) -> Run {
-        if args.len() > 1 || args.first().is_some_and(|a| a != "--json") {
-            eprint!("{HELP}");
-            return Err(2);
-        }
+    fn diff(&self, json: bool) -> Run {
         let socket = capture(&mut self.display(None, "#{socket_path}")).map_err(|_| 2)?;
         if socket.is_empty() {
             return Err(2);
@@ -258,7 +230,10 @@ impl Ctx {
         let mut cmd = self.config("diff");
         cmd.arg(os(&self.session))
             .arg(Paths::from_env().sessions_dir());
-        match status(cmd.args(args)) {
+        if json {
+            cmd.arg("--json");
+        }
+        match status(&mut cmd) {
             Err(c) if c > 1 => Err(2),
             other => other,
         }
@@ -274,27 +249,34 @@ pub(super) fn warn(parts: &[&[u8]]) {
 }
 
 fn main(args: &[OsString]) -> Run {
-    let first = args.first().map(|a| a.as_bytes());
-    if matches!(first, Some(b"-h" | b"--help")) {
-        print!("{HELP}");
-        return Ok(());
-    }
+    use super::chain_args::{self, projects};
+    let cmd = projects::main_sequence().bin_name("tmux-agents main-sequence");
+    let m = match chain_args::matches(cmd, args) {
+        Ok(m) => m,
+        Err(e) => {
+            let _ = e.print();
+            return match e.use_stderr() {
+                true => Err(projects::sequence_code(args)),
+                false => Ok(()),
+            };
+        }
+    };
     let caller_inside = !var("TMUX").is_empty();
     let mut c = Ctx::load()?;
-    match first {
-        Some(b"diff") => c.diff(&args[1..]),
-        Some(op @ (b"set" | b"unset" | b"add" | b"list")) => {
+    match m.subcommand() {
+        Some(("diff", sub)) => c.diff(sub.get_flag("json")),
+        Some((op, sub)) => {
             let mut cmd = c.script("tmux-agents-project-config");
-            let err = cmd
-                .arg(os(op))
-                .arg(&c.read)
-                .arg(&c.write)
-                .args(&args[1..])
-                .exec();
+            let fields = sub.get_many::<OsString>("FIELDS").into_iter().flatten();
+            let err = cmd.arg(op).arg(&c.read).arg(&c.write).args(fields).exec();
             warn(&[&c.prog, b": ", err.to_string().as_bytes(), b"\n"]);
             Err(spawned(err))
         }
-        _ => c.open(args, caller_inside),
+        None => c.open(
+            m.get_flag("add-missing"),
+            !m.get_flag("no-attach"),
+            caller_inside,
+        ),
     }
 }
 

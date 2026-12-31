@@ -7,6 +7,7 @@ pub mod board;
 pub mod board_serve;
 pub mod board_ui;
 pub mod chain;
+pub mod chain_args;
 pub mod chain_config;
 pub mod chain_profile;
 pub mod ci;

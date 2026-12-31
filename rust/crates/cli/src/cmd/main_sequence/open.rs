@@ -165,15 +165,7 @@ impl Ctx {
         Ok(())
     }
 
-    fn flags(&self, args: &[OsString]) -> Run<(bool, bool)> {
-        let (mut add_missing, mut attach) = (false, true);
-        for arg in args {
-            match arg.as_bytes() {
-                b"--add-missing" => add_missing = true,
-                b"--no-attach" => attach = false,
-                a => return Err(self.die(&[b"unknown main-sequence argument '", a, b"'"].concat())),
-            }
-        }
+    fn flags(&self, add_missing: bool, attach: bool) -> Run<(bool, bool)> {
         if !projects::valid_session(&self.session) {
             let msg = b"main-sequence session name must be nonempty and contain no colon or dot";
             return Err(self.die(msg));
@@ -207,8 +199,8 @@ impl Ctx {
         Ok(open)
     }
 
-    pub(super) fn open(&mut self, args: &[OsString], caller_inside: bool) -> Run {
-        let (add_missing, attach) = self.flags(args)?;
+    pub(super) fn open(&mut self, add_missing: bool, attach: bool, caller_inside: bool) -> Run {
+        let (add_missing, attach) = self.flags(add_missing, attach)?;
         let format = "#{session_id}|#{session_name}|#{session_group}";
         let listing = loose(self.tmux().args(["list-sessions", "-F", format]), false);
         let found = projects::existing_session(&listing, &self.session);

@@ -54,7 +54,7 @@ reject() {
 }
 # Invalid requests leave both untracked panes untouched.
 reject bogus
-grep -q 'unknown chain role' "$tmp/err"
+grep -q "invalid value 'bogus' for '<ROLE>'" "$tmp/err"
 reject main --from unknown
 reject main --from codex-project-peer
 reject main --from %1
@@ -164,6 +164,6 @@ done
 TMUX_AGENTS_ID="$peer_id" TMUX_PANE=%1 reject main
 [ -z "$(tmux show-option -pqv -t %1 @role)" ]
 "$here/bin/tmux-agents" --help > "$tmp/help"
-grep -q 'role ROLE' "$tmp/help"
-run --help | grep -q 'usage: tmux-agents role ROLE'
+grep -q 'role .*Claim a chain role' "$tmp/help"
+run --help | grep -Fq 'Usage: tmux-agents role [OPTIONS] <ROLE>'
 echo 'ok role claim, alias, caller guards, conflict, idempotence, tracking and status hint'

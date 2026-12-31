@@ -17,12 +17,6 @@ use ta_core::{
 };
 use ta_tmux::{cmd::Tmux, options};
 
-const HELP: &str = "usage: tmux-agents chain-profile save NAME FILE|-
-       tmux-agents chain-profile list|show NAME|delete NAME
-       tmux-agents chain-profile default [set NAME|clear]
-       tmux-agents chain-profile use NAME [--from MAIN]";
-const USE: &str = "use requires NAME [--from MAIN]";
-
 pub(super) fn known(agent: &OsStr, homes: &OsStr) -> bool {
     launch::full_agent_kind(agent, homes)
         || launch::agent_executable(
@@ -159,15 +153,7 @@ fn root(pane: &OsStr, previous: Option<&[u8]>) -> Result<Vec<u8>, String> {
     Ok(id)
 }
 
-fn switch(args: &[OsString]) -> Result<(), String> {
-    let (name, from) = match args {
-        [name] => (name, OsStr::new("")),
-        [name, flag, from] if flag == "--from" && !from.is_empty() => (name, from.as_os_str()),
-        _ => return Err(USE.into()),
-    };
-    if name.is_empty() {
-        return Err(USE.into());
-    }
+fn switch(name: &OsStr, from: &OsStr) -> Result<(), String> {
     let pane = caller(from)?;
     let id = root(&pane, None)?;
     let Some(picked) = select(name)? else {
@@ -180,52 +166,58 @@ fn switch(args: &[OsString]) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+fn validate_rows() -> Result<ExitCode, String> {
+    let mut data = vec![];
+    io::stdin()
+        .read_to_end(&mut data)
+        .map_err(|e| e.to_string())?;
+    Ok(match validate(&data) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(msg) => {
+            if !msg.is_empty() {
+                eprintln!("chain profile: {msg}")
+            }
+            ExitCode::FAILURE
+        }
+    })
+}
+
 fn dispatch(args: &[OsString]) -> Result<ExitCode, String> {
-    let (cmd, args) = args
-        .split_first()
-        .map_or((OsStr::new(""), &[][..]), |(c, a)| (c.as_os_str(), a));
-    let (command, tail) = match cmd.as_bytes() {
-        b"" | b"-h" | b"--help" => {
-            println!("{HELP}");
+    use super::chain_args::{self, profile_code};
+    let mut cmd = chain_args::chain_profile().bin_name("tmux-agents chain-profile");
+    let m = match chain_args::matches(cmd.clone(), args) {
+        Ok(m) => m,
+        Err(e) => return Ok(chain_args::report(&e, profile_code(args))),
+    };
+    if m.get_flag("validate-rows") {
+        return validate_rows();
+    }
+    let value =
+        |m: &clap::ArgMatches, key: &str| m.try_get_one::<OsString>(key).ok().flatten().cloned();
+    let (command, tail): (&str, Vec<_>) = match m.subcommand() {
+        None => {
+            println!("{}", cmd.render_help());
             return Ok(ExitCode::SUCCESS);
         }
-        b"list" | b"show" | b"save" | b"delete" => (cmd.to_owned(), args),
-        b"default" => match args {
-            [] => (cmd.to_owned(), args),
-            [a, ..] if a.is_empty() => return Err("unexpected empty argument".into()),
-            [a, tail @ ..] if a == "set" || a == "clear" => {
-                (format!("default-{}", a.to_string_lossy()).into(), tail)
-            }
-            _ => return Err("usage: chain-profile default [set NAME|clear]".into()),
+        Some(("use", sub)) => {
+            let from = value(sub, "from").unwrap_or_default();
+            return switch(&value(sub, "NAME").unwrap(), &from).map(|_| ExitCode::SUCCESS);
+        }
+        Some(("default", sub)) => match sub.subcommand() {
+            Some(("set", set)) => ("default-set", value(set, "NAME").into_iter().collect()),
+            Some(("clear", _)) => ("default-clear", vec![]),
+            _ => ("default", vec![]),
         },
-        b"use" => return switch(args).map(|_| ExitCode::SUCCESS),
-        b"--validate-rows" => {
-            if !args.is_empty() {
-                return Err("validator takes rows only on stdin".into());
-            }
-            let mut data = vec![];
-            io::stdin()
-                .read_to_end(&mut data)
-                .map_err(|e| e.to_string())?;
-            return Ok(match validate(&data) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(msg) => {
-                    if !msg.is_empty() {
-                        eprintln!("chain profile: {msg}")
-                    }
-                    ExitCode::FAILURE
-                }
-            });
-        }
-        _ => {
-            return Err(format!(
-                "unknown chain-profile command '{}'",
-                cmd.to_string_lossy()
-            ))
-        }
+        Some((name, sub)) => (
+            name,
+            ["NAME", "FILE"]
+                .iter()
+                .filter_map(|k| value(sub, k))
+                .collect(),
+        ),
     };
-    let mut argv = vec!["profile".into(), command];
-    argv.extend_from_slice(tail);
+    let mut argv = vec!["profile".into(), command.into()];
+    argv.extend(tail);
     Ok(super::config::run(&argv).unwrap_or(ExitCode::FAILURE))
 }
 

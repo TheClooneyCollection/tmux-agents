@@ -516,7 +516,7 @@ for direction in right below; do
   if TMUX_PANE=%0 "$B/tmux-agents-start" codex --split "$direction" >"$tmp/error" 2>&1; then
     echo "FAIL --split $direction accepted"; fail=1
   fi
-  check "--split $direction rejected as unknown launcher argument" grep -q "unknown launcher argument '--split'" "$tmp/error"
+  check "--split $direction rejected as unknown launcher argument" grep -q "unexpected argument '--split'" "$tmp/error"
 done
 check 'rejected split allocates no pane' test "$(tmux list-panes -a -F '#{pane_id}')" = "$before"
 check 'rejected split leaves no agent state' test -z "$(info %0 agent_id)$(info %0 agent)$(info %0 tracked)"

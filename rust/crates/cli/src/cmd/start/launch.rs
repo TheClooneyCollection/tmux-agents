@@ -29,13 +29,18 @@ use ta_tmux::{cmd::Tmux, options};
 pub fn run(args: &[OsString]) -> Outcome {
     if let Some(status) = plan::usage_status(args) {
         if status == 0 {
-            print!("{}", plan::USAGE);
+            print!("{}", help(args));
         } else {
-            eprint!("{}", plan::USAGE);
+            eprint!("{}", help(args));
         }
         return Some(ExitCode::from(status as u8));
     }
     Some(ExitCode::from(start(args).err().unwrap_or(0)))
+}
+
+fn help(args: &[OsString]) -> String {
+    let chain = args.first().is_some_and(|a| a == "chain");
+    crate::cmd::chain_args::start::help(chain)
 }
 
 fn on_path(program: &str) -> bool {

@@ -268,4 +268,10 @@ check 'missing root leaves no new record' test ! -e "$(sessions_dir)/a0000000000
 if TMUX="$tmp/missing-socket,1,0" query >"$tmp/out" 2>"$tmp/err"; then check 'inaccessible socket fails' false; fi
 check 'inaccessible socket has no stdout' test ! -s "$tmp/out"
 check 'inaccessible socket explains failure' test -s "$tmp/err"
+"$B/tmux-agents" generate completion bash >"$tmp/completion"
+check 'completion lists chain-config role flags' grep -q -- '--researcher' "$tmp/completion"
+check 'completion lists start chain' grep -q -- '--no-pick' "$tmp/completion"
+"$B/tmux-agents" generate man >"$tmp/man"
+check 'manual lists the family' grep -q 'main\\-sequence' "$tmp/man"
+check 'role typo suggests the role' sh -c '"$1" chain-config wokrer 2>&1 | grep -q "similar value exists: .worker."' _ "$B/tmux-agents"
 exit "$fail"

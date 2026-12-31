@@ -1,11 +1,14 @@
-use super::{super::arguments, chip};
+use super::{
+    super::{arguments, chain_args},
+    chip,
+};
 use crate::units::Outcome;
 use clap::{Arg, Command};
 use clap_complete::Shell;
 use std::{ffi::OsString, io, process::ExitCode};
 
 fn root() -> Command {
-    let mut cmd = Command::new("tmux-agents")
+    Command::new("tmux-agents")
         .about("List agents and persistent shells with a live preview (prefix + a)")
         .after_help(chip::KEYS)
         .disable_help_subcommand(true)
@@ -23,19 +26,9 @@ fn root() -> Command {
         .subcommand(super::super::run::command())
         .subcommand(super::super::mcp::command())
         .subcommand(super::super::ci::command())
-        .subcommand(generate());
-    for (name, about) in [
-        ("list", "List agent names"),
-        ("role", "Claim a role ROLE for this pane"),
-        ("start", "Start an agent or chain"),
-        ("chain-config", "Configure agent roles"),
-        ("chain-profile", "Manage chain profiles"),
-        ("main-sequence", "Manage the project session group"),
-        ("chain", "Pick a project"),
-    ] {
-        cmd = cmd.subcommand(Command::new(name).about(about));
-    }
-    cmd
+        .subcommand(generate())
+        .subcommands(chain_args::family())
+        .subcommand(Command::new("list").about("List agent names"))
 }
 
 fn generate() -> Command {
