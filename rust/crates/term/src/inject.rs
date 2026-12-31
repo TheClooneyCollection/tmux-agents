@@ -122,9 +122,9 @@ impl Inject {
         let path = registry.join(format!("{id}.json"));
         let mut live = reg::read_record(&path).map_err(io_error)?;
         let pid = Value::from(std::process::id());
-        let ours = get(&live, "pid").is_some_and(|p| reg::py_eq(p, &pid))
+        let ours = get(&live, "pid") == Some(&pid)
             && match (get(&live, "address"), get(&self.agent, "address")) {
-                (Some(a), Some(b)) => reg::py_eq(a, b),
+                (Some(a), Some(b)) => a == b,
                 _ => false,
             };
         if !ours {

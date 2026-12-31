@@ -2,12 +2,10 @@
 //! `reconcile`, `snapshot`, `registry_rows`, `projected_rows`,
 //! `registrations` and the registry branches of `main`).
 //!
-//! Records keep Python dict semantics: insertion-ordered keys, values compared
-//! as Python compares them. tmux is reached only through [`Panes`], so this
-//! crate never runs it. Anything Python would turn into a traceback, or bytes
-//! this port cannot reproduce exactly, is [`Error::Decline`]: the caller hands
-//! the invocation to Python before printing. Writes made before a decline are
-//! the idempotent snapshot writes Python repeats.
+//! Records are JSON objects with sorted keys, compared as JSON values. tmux is
+//! reached only through [`Panes`], so this crate never runs it. Values of the
+//! wrong type are [`Error::Decline`]: the caller prints nothing for that
+//! invocation. Writes made before a decline are idempotent snapshot writes.
 
 pub mod agent;
 mod options;
@@ -21,18 +19,18 @@ pub use rows::{projected_rows, registrations, registry_rows, Probe};
 pub use snapshot::{reconcile, snapshot};
 #[cfg(test)]
 use value::text;
-pub use value::{clean, dumps, get, map_eq, put, py_eq, py_str, read_record, string, truthy};
+pub use value::{clean, dumps, flag, get, put, read_record, scalar, string};
 
 use crate::atomic;
 use std::io;
 use ta_core::json::Value;
 
-/// A Python dict with string keys.
+/// A record: a JSON object with string keys.
 pub type Map = ta_core::json::Map<String, Value>;
 
 #[derive(Debug)]
 pub enum Error {
-    /// Let Python run this invocation.
+    /// A value of the wrong type; the caller prints nothing.
     Decline,
     /// tmux failed; its stderr is the message.
     Tmux(String),
@@ -178,7 +176,6 @@ pub type Records = Vec<(String, Map)>;
 mod tests {
     use super::rows::{pid_of, splice};
     use super::snapshot::record_files;
-    use super::value::{canonical, py_split};
     use super::*;
     use crate::lock;
     use std::cell::RefCell;
@@ -376,7 +373,7 @@ mod tests {
         let before = record(&root, CHILD);
         assert_eq!(string(&before, "state").unwrap(), "working");
         snapshot(&root, &mut tmux, &Snap::default()).unwrap();
-        assert!(map_eq(&record(&root, CHILD), &before));
+        assert_eq!(record(&root, CHILD), before);
         put(&mut tmux.panes[1].1, "state", text("done"));
         let (_, records) = snapshot(&root, &mut tmux, &Snap::default()).unwrap();
         let child = &records.iter().find(|(p, _)| p == "%1").unwrap().1;
@@ -535,21 +532,14 @@ mod tests {
     }
 
     #[test]
-    fn python_values() {
-        assert!(py_eq(&Value::Bool(true), &ta_core::json::number("1")));
-        let a: Map = [("x".into(), text("1")), ("y".into(), text("2"))]
-            .into_iter()
-            .collect();
-        let b: Map = [("y".into(), text("2")), ("x".into(), text("1"))]
-            .into_iter()
-            .collect();
-        assert!(map_eq(&a, &b));
-        assert!(!canonical(&ta_core::json::number("1.0")));
-        assert!(!canonical(&ta_core::json::number("-0")));
-        assert_eq!(py_str(&Value::Bool(false)).unwrap(), "False");
-        assert!(matches!(py_str(&Value::Array(vec![])), Err(Error::Decline)));
-        let split: Vec<_> = py_split("%1\x1f%2\u{a0}%3  ").collect();
-        assert_eq!(split, ["%1", "%2", "%3"]);
+    fn record_values() {
+        assert!(flag(&Value::Bool(true)));
+        assert!(!flag(&ta_core::json::number("1")));
+        assert!(!flag(&text("yes")));
+        assert_eq!(scalar(&Value::Bool(false)).unwrap(), "false");
+        assert_eq!(scalar(&Value::Null).unwrap(), "");
+        assert_eq!(scalar(&ta_core::json::number("12")).unwrap(), "12");
+        assert!(matches!(scalar(&Value::Array(vec![])), Err(Error::Decline)));
         assert_eq!(pid_of(Some(&text(" 12 "))).unwrap(), 12);
         assert!(matches!(pid_of(Some(&text("1.5"))), Err(Error::Decline)));
         let mut view = args(&["a", "b"]);

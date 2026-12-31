@@ -267,7 +267,7 @@ fn previous(dir: &Path, name: &str) -> Result<Option<String>> {
         let addr = field(&r, "address");
         if (addr.starts_with("unix:") || addr == format!("mailbox:{stem}"))
             && field(&r, "name") == name
-            && !get(&r, "alive").is_some_and(reg::truthy)
+            && !get(&r, "alive").is_some_and(reg::flag)
         {
             previous = Some(field(&r, "agent_id").into());
         }

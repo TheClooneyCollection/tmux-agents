@@ -159,6 +159,6 @@ mod tests {
         store
             .put("a000000000001.json", br#"{"agent_id":NaN}"#)
             .unwrap();
-        assert!(matches!(read(&store, "a000000000001"), Err(Error::Decline)));
+        assert!(read(&store, "a000000000001").unwrap().is_empty());
     }
 }

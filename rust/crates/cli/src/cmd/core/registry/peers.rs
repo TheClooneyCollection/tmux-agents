@@ -3,7 +3,7 @@ use super::{state_registry, tmux_set, Done, Live, Out};
 use std::{env, ops::ControlFlow, path::PathBuf};
 use ta_core::json::Value;
 use ta_store::registry::{
-    self as reg, clean, get, py_str, string, Error, Map, Probe, Records, Result, Snap,
+    self as reg, clean, get, scalar, string, Error, Map, Probe, Records, Result, Snap,
 };
 
 /// `message_target`.
@@ -50,7 +50,7 @@ fn linked(peers: Option<&Value>, aid: &Value) -> Result<bool> {
             {
                 return Err(Error::Decline);
             }
-            Ok(items.iter().any(|i| reg::py_eq(i, aid)))
+            Ok(items.iter().any(|i| i == aid))
         }
         (Value::String(s), Value::String(id)) => Ok(s.contains(id.as_str())),
         _ => Err(Error::Decline),
@@ -109,7 +109,7 @@ fn direct_me(
             "invalid wrapper identity".into(),
         )));
     }
-    let me_name = py_str(get(&me, "name").ok_or(Error::Decline)?)?;
+    let me_name = scalar(get(&me, "name").ok_or(Error::Decline)?)?;
     if only_me == "1" {
         out.line(&[&me_name], "");
         return Ok(ControlFlow::Break(Done::Exit(0)));
@@ -117,7 +117,7 @@ fn direct_me(
     let mut you = format!("you: {me_name} (direct)");
     if ids == "1" {
         you.push_str(" ID ");
-        you.push_str(&py_str(get(&me, "agent_id").ok_or(Error::Decline)?)?);
+        you.push_str(&scalar(get(&me, "agent_id").ok_or(Error::Decline)?)?);
     }
     out.line(&[&you], "");
     Ok(ControlFlow::Continue(me))
@@ -151,9 +151,9 @@ pub(super) fn wrapper_peers(args: &[String], live: &mut Live, out: &mut Out) -> 
         let target = address.strip_prefix("tmux:").unwrap_or("-");
         let mut fields = Vec::new();
         if ids == "1" {
-            fields.push(py_str(peer_id)?);
+            fields.push(scalar(peer_id)?);
         }
-        fields.push(py_str(get(peer, "name").ok_or(Error::Decline)?)?);
+        fields.push(scalar(get(peer, "name").ok_or(Error::Decline)?)?);
         fields.push(target.to_owned());
         fields.push(clean(string(peer, "kind")?));
         fields.push(address.split(':').next().unwrap().to_owned());

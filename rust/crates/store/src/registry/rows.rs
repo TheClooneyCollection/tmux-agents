@@ -2,7 +2,7 @@
 
 use super::snapshot::{address, record_files, snapshot};
 use super::value::{as_str, text};
-use super::{clean, get, put, read_record, string, truthy};
+use super::{clean, flag, get, put, read_record, string};
 use super::{Error, Map, Panes, Records, Result, Row, Snap, COLUMNS};
 use crate::{lock, paths};
 use std::{
@@ -78,7 +78,7 @@ pub fn registrations(root: &Path, panes: &Records, probe: &Probe) -> Result<Vec<
         if !(wrapped || address == format!("mailbox:{stem}")) {
             continue;
         }
-        if truthy(get(&record, "alive").ok_or(Error::Decline)?) {
+        if get(&record, "alive").is_some_and(flag) {
             let socket = Path::new(&address[address.len().min(5)..]);
             let running = (probe.alive)(pid_of(get(&record, "pid"))?)?;
             if !running || (wrapped && !is_socket(socket)) {
@@ -94,7 +94,7 @@ pub fn registrations(root: &Path, panes: &Records, probe: &Probe) -> Result<Vec<
                 super::write_record(&path, &record)?;
             }
         }
-        if truthy(get(&record, "alive").unwrap()) {
+        if get(&record, "alive").is_some_and(flag) {
             live.push(record);
         }
     }
@@ -193,8 +193,8 @@ pub fn projected_rows(
                     0..15 => "-",
                     _ => "",
                 };
-                let value = match get(live, key) {
-                    Some(v) if truthy(v) => as_str(Some(v)).ok_or(Error::Decline)?,
+                let value = match as_str(get(live, key)) {
+                    Some(v) if !v.is_empty() => v,
                     _ => fallback,
                 };
                 assign(&mut view, idx, value)?;

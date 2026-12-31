@@ -1,7 +1,7 @@
 //! `snapshot` and `reconcile`: live pane values merged into records.
 
-use super::value::{as_str, py_split, text};
-use super::{get, map_eq, put, py_eq, read_record, string, truthy};
+use super::value::{as_str, text};
+use super::{get, put, read_record, string};
 use super::{Error, Map, Panes, Records, Result, Row, Snap, OPTIONS, PROCESS};
 use crate::lock;
 use std::{
@@ -41,7 +41,8 @@ fn mirror(live: &Map, ids: &Index) -> Result<Map> {
         "parent",
         text(lookup(ids, parent).unwrap_or("")),
     );
-    let peers = py_split(string(live, "peers")?)
+    let peers = string(live, "peers")?
+        .split_whitespace()
         .filter_map(|p| lookup(ids, p))
         .map(text)
         .collect();
@@ -63,20 +64,17 @@ pub fn reconcile(
     let mut old = read_record(&path)?;
     let address = format!("tmux:{pane}");
     let pid = get(live, "pid").ok_or(Error::Decline)?;
-    if as_str(get(&old, "address")) != Some(&address)
-        || !get(&old, "pid").is_some_and(|p| py_eq(p, pid))
-    {
+    if as_str(get(&old, "address")) != Some(&address) || get(&old, "pid") != Some(pid) {
         old.clear();
     }
     let mirror = mirror(live, ids)?;
     let mut record = old.clone();
     let previous = match get(&old, "_mirror") {
         Some(Value::Object(fields)) => fields.clone(),
-        Some(value) if truthy(value) => return Err(Error::Decline),
         _ => Map::new(),
     };
     for (key, value) in &mirror {
-        let differs = get(&previous, key).is_some_and(|p| !py_eq(p, value));
+        let differs = get(&previous, key).is_some_and(|p| p != value);
         if changed.iter().any(|(k, _)| k == key) || get(&old, key).is_none() || differs {
             put(&mut record, key, value.clone());
         }
@@ -91,7 +89,7 @@ pub fn reconcile(
     put(&mut record, "address", text(&address));
     put(&mut record, "alive", Value::Bool(true));
     put(&mut record, "_mirror", Value::Object(mirror));
-    if persist && !map_eq(&record, &old) {
+    if persist && record != old {
         super::write_record(&path, &record)?;
     }
     Ok(record)

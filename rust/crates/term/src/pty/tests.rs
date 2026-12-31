@@ -257,7 +257,7 @@ fn record(state: &Path, sock: &Path) -> reg::Map {
 }
 
 fn alive(record: &reg::Map) -> bool {
-    get(record, "alive").is_some_and(reg::truthy)
+    get(record, "alive").is_some_and(reg::flag)
 }
 
 #[test]
@@ -276,7 +276,7 @@ fn relays_io_signals_and_resize_then_unregisters() {
     assert_eq!(mode & 0o777, 0o700);
     let live = record(&state, &sock);
     let pid = Value::from(tty.child.id());
-    assert!(alive(&live) && reg::py_eq(get(&live, "pid").unwrap(), &pid));
+    assert!(alive(&live) && get(&live, "pid") == Some(&pid));
     assert_eq!(field(&live, "address"), format!("unix:{}", sock.display()));
     let size = Winsize {
         ws_row: 24,

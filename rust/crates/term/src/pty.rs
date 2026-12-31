@@ -187,7 +187,7 @@ fn previous(registry: &Path, name: &str) -> Result<Option<String>> {
         let record = reg::read_record(&path)?;
         let address = field(&record, "address");
         if (address.starts_with("unix:") || address == format!("mailbox:{stem}"))
-            && !get(&record, "alive").is_some_and(reg::truthy)
+            && !get(&record, "alive").is_some_and(reg::flag)
             && field(&record, "name") == name
         {
             previous = Some(field(&record, "agent_id").to_owned());
@@ -237,7 +237,7 @@ pub fn unregister(registry: &Path, registration: &Registration) -> Result<()> {
     let id = field(&registration.record, "agent_id");
     let live = reg::read_record(&registry.join(format!("{id}.json")))?;
     let ours = Value::from(std::process::id());
-    if get(&live, "pid").is_some_and(|pid| reg::py_eq(pid, &ours)) {
+    if get(&live, "pid") == Some(&ours) {
         remove(&registration.socket)?;
     }
     reg::registrations(registry, &Records::new(), &Probe::system())?;

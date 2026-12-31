@@ -10,7 +10,7 @@ use std::{
 use ta_core::json::{self, Value};
 use ta_store::paths::Paths;
 use ta_store::registry::{
-    self as reg, clean, get, py_str, string, Error, Map, Panes, Probe, Records, Result, Row, Snap,
+    self as reg, clean, get, scalar, string, Error, Map, Panes, Probe, Records, Result, Row, Snap,
 };
 use ta_tmux::{cmd::Tmux, snapshot};
 
@@ -194,8 +194,8 @@ fn print_records(
 ) -> Result<Done> {
     if action == "names" {
         for (_, r) in records {
-            let name = py_str(get(r, "name").ok_or(Error::Decline)?)?;
-            let kind = py_str(get(r, "kind").ok_or(Error::Decline)?)?;
+            let name = scalar(get(r, "name").ok_or(Error::Decline)?)?;
+            let kind = scalar(get(r, "kind").ok_or(Error::Decline)?)?;
             out.line(&[&name, &kind, &clean(string(r, "cwd")?)], "\t");
         }
         return Ok(Done::Exit(0));
@@ -209,7 +209,7 @@ fn print_records(
             let mut fields = Vec::new();
             for key in &args[1..] {
                 let value = get(&row.live, reg::key_of(key));
-                fields.push(value.map_or(Ok(String::new()), py_str)?);
+                fields.push(value.map_or(Ok(String::new()), scalar)?);
             }
             out.line(&fields.iter().map(String::as_str).collect::<Vec<_>>(), "\t");
             return Ok(Done::Exit(0));
