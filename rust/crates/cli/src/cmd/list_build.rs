@@ -18,13 +18,13 @@ use std::{
     process::{ExitCode, ExitStatus},
     time::{SystemTime, UNIX_EPOCH},
 };
-use ta_core::list::{rows::rows, timefmt::number};
+use ta_core::list::{graph::Snapshot, rows::rows};
 
 /// Marks the window lines in the shared tmux reply. tmux escapes control
 /// bytes in formats, and no option line can start with `=`.
 const MARK: &str = "=tmux-agents-window=";
 
-type Options = Vec<(Vec<u8>, Vec<u8>)>;
+type Options = Vec<(OsString, OsString)>;
 
 /// The picker rows for `tmux-agents --list`: the registry snapshot under
 /// `dir`, rendered for `mode` and `scope` in `client`'s window, and the
@@ -37,36 +37,34 @@ pub fn picker_rows(
     client: &OsStr,
 ) -> Result<(Vec<u8>, ExitCode), ExitCode> {
     let (prefix, days, window) = context(client)?;
-    let now = clock();
-    let list_args = [
-        dir.to_owned(),
-        projection.into(),
-        prefix.clone(),
-        window,
-        scope.into(),
-        now.clone(),
+    let days = days.to_str().and_then(|d| d.trim().parse().ok());
+    let Some(days) = days else {
+        eprintln!("tmux-agents-rs: list: invalid input");
+        return Ok((Vec::new(), ExitCode::from(2)));
+    };
+    let req = list::Request {
+        dir,
+        projection,
+        prefix: prefix.as_bytes(),
+        target: window.as_bytes(),
+        all: scope == "all",
+        now: clock(),
         days,
-    ];
-    let (input, listed) = build(&list_args);
-    let mut prefix = prefix.into_vec();
-    prefix.push(b'-');
-    let windows = scope == "all";
-    let now = number(now.as_bytes());
-    let records = rows(&input, &prefix, now, mode == "all", windows);
+    };
     let fields = env::var_os("TMUX_AGENTS_LIST_FIELDS").is_some_and(|v| v == "1");
-    Ok((rows::render(&records, windows, fields), listed))
-}
-
-/// The list rows and the status the list step ended with, as pipefail sees it.
-fn build(args: &[OsString]) -> (Vec<u8>, ExitCode) {
-    match list::build(args, &mut git::root) {
+    let hidden = [prefix.as_bytes(), b"-"].concat();
+    let render = |snap: &Snapshot| {
+        let records = rows(snap, &hidden, req.now, mode == "all", req.all);
+        rows::render(&records, req.all, fields)
+    };
+    Ok(match list::build(&req, &mut git::root, render) {
         Ok(rows) => (rows, ExitCode::SUCCESS),
         Err(Some(code)) => (Vec::new(), code),
         Err(None) => {
             eprintln!("tmux-agents-rs: list: invalid input");
             (Vec::new(), ExitCode::from(2))
         }
-    }
+    })
 }
 
 /// The status bash reports for a finished child.
@@ -80,25 +78,24 @@ fn status(status: ExitStatus) -> ExitCode {
 }
 
 /// `date +%s`. `TMUX_AGENTS_LIST_NOW` pins it, for suites that pin `date`.
-fn clock() -> OsString {
-    if let Some(now) = env::var_os("TMUX_AGENTS_LIST_NOW") {
-        if !now.is_empty() && now.as_bytes().iter().all(u8::is_ascii_digit) {
-            return now;
-        }
-    }
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    secs.to_string().into()
+fn clock() -> i64 {
+    let pinned = env::var("TMUX_AGENTS_LIST_NOW")
+        .ok()
+        .and_then(|n| n.parse().ok());
+    pinned.unwrap_or_else(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64)
+    })
 }
 
 /// A setting as `settings_get` reads it: its variable, else its option.
-fn setting(var: &str, option: &[u8], options: &Options, default: &str) -> OsString {
+fn setting(var: &str, option: &str, options: &Options, default: &str) -> OsString {
     if let Some(value) = env::var_os(var).filter(|v| !v.is_empty()) {
         return value;
     }
     match options.iter().find(|(key, _)| key == option) {
-        Some((_, value)) if !value.is_empty() => OsString::from_vec(value.clone()),
+        Some((_, value)) if !value.is_empty() => value.clone(),
         _ => default.into(),
     }
 }
@@ -139,9 +136,9 @@ fn context(client: &OsStr) -> Result<(OsString, OsString, OsString), ExitCode> {
     } else {
         ask(&args, !lookup.is_empty())?
     };
-    let prefix_option = b"@tmux_agents_session_prefix";
+    let prefix_option = "@tmux_agents_session_prefix";
     let prefix = setting("TMUX_AGENTS_PREFIX", prefix_option, &options, "agents");
-    let days_option = b"@tmux_agents_resume_days";
+    let days_option = "@tmux_agents_resume_days";
     let days = setting("TMUX_AGENTS_RESUME_DAYS", days_option, &options, "7");
     Ok((prefix, days, window(client, lookup.is_empty(), &lines)))
 }
@@ -161,15 +158,15 @@ fn ask(args: &[OsString], lookup: bool) -> Result<(Options, Vec<Vec<u8>>), ExitC
         let _ = io::stderr().write_all(&out.stderr);
         return Err(status(out.status));
     }
-    let mut options = Vec::new();
+    let mut settings = Vec::new();
     let mut lines = Vec::new();
-    for line in out.stdout.split(|&b| b == b'\n') {
+    for line in out.stdout.split_inclusive(|&b| b == b'\n') {
         match line.strip_prefix(MARK.as_bytes()) {
-            Some(rest) => lines.push(rest.to_vec()),
-            None => options.extend(option(line)),
+            Some(rest) => lines.push(rest.strip_suffix(b"\n").unwrap_or(rest).to_vec()),
+            None => settings.extend_from_slice(line),
         }
     }
-    Ok((options, lines))
+    Ok((ta_core::settings::decode(&settings), lines))
 }
 
 /// `IFS=$tab read -r c w`: edge tabs trimmed, split at the first run of tabs.
@@ -202,92 +199,9 @@ fn window(client: &OsStr, none: bool, lines: &[Vec<u8>]) -> OsString {
     "missing-client".into()
 }
 
-/// One `show-options -g` line through the `settings_load` Perl filter.
-fn option(line: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
-    let space = |b: &u8| matches!(b, b' ' | b'\t' | b'\r' | b'\x0b' | b'\x0c');
-    let head = b"@tmux_agents_";
-    let rest = line.strip_prefix(head)?;
-    let name = rest.iter().position(space).unwrap_or(rest.len());
-    let gap = rest[name..].iter().take_while(|b| space(b)).count();
-    if name == 0 || gap == 0 {
-        return None;
-    }
-    let key = line[..head.len() + name].to_vec();
-    let mut value = &rest[name + gap..];
-    if value == b"''" {
-        value = b"";
-    } else if value.len() >= 2 && value.starts_with(b"\"") && value.ends_with(b"\"") {
-        value = &value[1..value.len() - 1];
-    }
-    Some((key, unescape(value)))
-}
-
-/// One escape at `value[0] == b'\\'`: the bytes it stands for and its length.
-fn escape(value: &[u8]) -> Option<(Vec<u8>, usize)> {
-    let octal = value
-        .get(1..4)
-        .filter(|d| d.iter().all(|b| (b'0'..=b'7').contains(b)));
-    if let Some(digits) = octal {
-        let code = digits.iter().fold(0u32, |n, d| n * 8 + u32::from(d - b'0'));
-        // Perl prints a character above 255 as its UTF-8 bytes.
-        let bytes = match u8::try_from(code) {
-            Ok(byte) => vec![byte],
-            Err(_) => char::from_u32(code).unwrap_or('?').to_string().into_bytes(),
-        };
-        return Some((bytes, 4));
-    }
-    let byte = match *value.get(1)? {
-        b'n' => b'\n',
-        b'r' => b'\r',
-        b't' => b'\t',
-        other => other,
-    };
-    Some((vec![byte], 2))
-}
-
-/// Perl's `s/\\([0-7]{3}|.)/.../ge` over bytes.
-fn unescape(value: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(value.len());
-    let mut i = 0;
-    while i < value.len() {
-        match (value[i], escape(&value[i..])) {
-            (b'\\', Some((bytes, len))) => {
-                out.extend(bytes);
-                i += len;
-            }
-            (byte, _) => {
-                out.push(byte);
-                i += 1;
-            }
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn invalid_snapshot_arguments_have_no_rows() {
-        assert_eq!(super::build(&[]), (vec![], std::process::ExitCode::from(2)));
-    }
     use super::*;
-
-    #[test]
-    fn options_parse_like_the_perl_filter() {
-        let value = |line: &[u8]| option(line).map(|(_, v)| v);
-        assert_eq!(
-            option(b"@tmux_agents_resume_days 3"),
-            Some((b"@tmux_agents_resume_days".to_vec(), b"3".to_vec()))
-        );
-        assert_eq!(value(b"@tmux_agents_x ''").unwrap(), b"");
-        assert_eq!(value(b"@tmux_agents_x  \"a b\"").unwrap(), b"a b");
-        assert_eq!(value(b"@tmux_agents_x a\\tb\\101\\\\").unwrap(), b"a\tbA\\");
-        assert_eq!(value(b"@tmux_agents_x \\"), Some(b"\\".to_vec()));
-        assert_eq!(value(b"@tmux_agents_x \\777"), Some("\u{1ff}".into()));
-        assert_eq!(option(b"@tmux_agents_x"), None);
-        assert_eq!(option(b"@tmux_agents_ x"), None);
-        assert_eq!(option(b"status on"), None);
-    }
 
     #[test]
     fn client_window_follows_read() {

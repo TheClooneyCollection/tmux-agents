@@ -1,124 +1,76 @@
-//! Number and time formatting, ported from `bin/tmux-agents-list.awk`.
-//!
-//! Values follow awk arithmetic: doubles, `int()` truncation, and fields that
-//! look numeric comparing as numbers.
+//! Numbers in tmux option text, and ages and durations in whole seconds.
 
-/// The awk `numeric`: one or more ASCII digits and nothing else.
+/// One or more ASCII digits and nothing else.
 pub fn numeric(s: &[u8]) -> bool {
     !s.is_empty() && s.iter().all(u8::is_ascii_digit)
 }
 
-/// Length of the longest decimal number prefix of `s`: an optional sign,
-/// digits with an optional fraction, and an optional exponent.
-fn number_prefix(s: &[u8]) -> usize {
-    let digits = |from: usize| s[from..].iter().take_while(|b| b.is_ascii_digit()).count();
-    let mut at = usize::from(matches!(s.first(), Some(b'+' | b'-')));
-    let int = digits(at);
-    at += int;
-    let mut frac = 0;
-    if s.get(at) == Some(&b'.') {
-        frac = digits(at + 1);
-        if int + frac > 0 {
-            at += 1 + frac;
-        }
-    }
-    if int + frac == 0 {
-        return 0;
-    }
-    if matches!(s.get(at), Some(b'e' | b'E')) {
-        let sign = usize::from(matches!(s.get(at + 1), Some(b'+' | b'-')));
-        let exp = digits(at + 1 + sign);
-        if exp > 0 {
-            at += 1 + sign + exp;
-        }
-    }
-    at
+/// A finite decimal number, surrounding blanks allowed.
+fn parse(s: &[u8]) -> Option<f64> {
+    let n: f64 = std::str::from_utf8(s).ok()?.trim().parse().ok()?;
+    n.is_finite().then_some(n)
 }
 
-fn is_blank(b: &u8) -> bool {
-    matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0b' | b'\x0c')
-}
-
-/// String to number as awk converts it: leading blanks, then the longest
-/// number prefix, 0 when there is none.
+/// A number field: its decimal value, 0 when it holds none.
 pub fn number(s: &[u8]) -> f64 {
-    let start = s.iter().take_while(|b| is_blank(b)).count();
-    let s = &s[start..];
-    let len = number_prefix(s);
-    std::str::from_utf8(&s[..len])
-        .ok()
-        .and_then(|t| t.parse().ok())
-        .unwrap_or(0.0)
+    parse(s).unwrap_or(0.0)
 }
 
-/// Whether a field is a numeric string (POSIX strnum): blanks, a number,
-/// blanks, and nothing else. Such fields compare numerically.
+/// Whether a field holds a number, compared as one rather than as text.
 pub fn looks_numeric(s: &[u8]) -> bool {
-    let start = s.iter().take_while(|b| is_blank(b)).count();
-    let rest = &s[start..];
-    let len = number_prefix(rest);
-    len > 0 && rest[len..].iter().all(is_blank)
+    parse(s).is_some()
 }
 
-/// A field compared with the constant 1, as in `$11==1`.
+/// A flag field holding the number 1.
 pub fn field_is_one(s: &[u8]) -> bool {
-    looks_numeric(s) && number(s) == 1.0
+    parse(s) == Some(1.0)
 }
 
-/// An awk number printed as a string, for the integral values used here.
-pub fn int_string(n: f64) -> String {
-    (n.trunc() as i64).to_string()
+/// The largest whole unit of `secs` seconds only.
+pub fn age(secs: i64) -> String {
+    let n = secs.max(0);
+    match n {
+        0..60 => format!("{n}s"),
+        60..3600 => format!("{}m", n / 60),
+        3600..86400 => format!("{}h", n / 3600),
+        _ => format!("{}d", n / 86400),
+    }
 }
 
-/// `elapsed`: the largest whole unit only.
-pub fn elapsed(n: f64) -> String {
-    let n = n.max(0.0);
-    if n < 60.0 {
-        format!("{}s", int_string(n))
-    } else if n < 3600.0 {
-        format!("{}m", int_string(n / 60.0))
-    } else if n < 86400.0 {
-        format!("{}h", int_string(n / 3600.0))
+/// Like [`age`], plus the next unit from an hour up.
+pub fn span(secs: i64) -> String {
+    let n = secs.max(0);
+    if n < 3600 {
+        return age(n);
+    }
+    let (big, unit, small, small_unit) = if n < 86400 {
+        (n / 3600, "h", n % 3600 / 60, "m")
     } else {
-        format!("{}d", int_string(n / 86400.0))
-    }
-}
-
-/// `duration`: like `elapsed`, plus the next unit from an hour up.
-pub fn duration(n: f64) -> String {
-    let n = n.max(0.0);
-    if n < 60.0 {
-        return format!("{}s", int_string(n));
-    }
-    if n < 3600.0 {
-        return format!("{}m", int_string(n / 60.0));
-    }
-    let (big, unit, small, small_unit) = if n < 86400.0 {
-        (n / 3600.0, "h", (n % 3600.0 / 60.0).trunc(), "m")
-    } else {
-        (n / 86400.0, "d", (n % 86400.0 / 3600.0).trunc(), "h")
+        (n / 86400, "d", n % 86400 / 3600, "h")
     };
-    let mut out = format!("{}{unit}", int_string(big));
-    if small != 0.0 {
-        out.push_str(&format!("{}{small_unit}", int_string(small)));
+    if small == 0 {
+        format!("{big}{unit}")
+    } else {
+        format!("{big}{unit}{small}{small_unit}")
     }
-    out
 }
 
-/// `timecell`: age since `since` and worked time, each only when numeric.
-pub fn timecell(now: f64, since: &[u8], work: &[u8]) -> String {
-    let mut out = String::new();
-    if numeric(since) {
-        out.push_str(&elapsed(now - number(since)));
-    }
-    if numeric(work) {
-        if numeric(since) {
-            out.push_str(" · ");
-        }
-        out.push_str("worked ");
-        out.push_str(&duration(number(work)));
-    }
-    out
+/// [`age`] of a seconds value given as a number.
+pub fn elapsed(n: f64) -> String {
+    age(n as i64)
+}
+
+/// [`span`] of a seconds value given as a number.
+pub fn duration(n: f64) -> String {
+    span(n as i64)
+}
+
+/// The list's time cell: age since `since` and the time worked, each shown
+/// only when known.
+pub fn cell(now: i64, since: Option<i64>, work: Option<i64>) -> String {
+    let age = since.map(|since| age(now - since));
+    let work = work.map(|work| format!("worked {}", span(work)));
+    age.into_iter().chain(work).collect::<Vec<_>>().join(" · ")
 }
 
 #[cfg(test)]
@@ -136,16 +88,16 @@ mod tests {
     }
 
     #[test]
-    fn numbers_convert_like_awk() {
+    fn numbers_are_whole_fields() {
         assert_eq!(number(b""), 0.0);
-        assert_eq!(number(b"12abc"), 12.0);
+        assert_eq!(number(b"12abc"), 0.0);
         assert_eq!(number(b"  7"), 7.0);
-        assert_eq!(number(b"1.5e2x"), 150.0);
-        assert_eq!(number(b"1e"), 1.0);
+        assert_eq!(number(b"1.5e2"), 150.0);
         assert_eq!(number(b"-3"), -3.0);
         assert_eq!(number(b".5"), 0.5);
         assert_eq!(number(b"."), 0.0);
-        assert_eq!(number(b"abc"), 0.0);
+        assert_eq!(number(b"inf"), 0.0);
+        assert!(looks_numeric(b" 7 ") && !looks_numeric(b"7x") && !looks_numeric(b"-"));
     }
 
     #[test]
@@ -186,11 +138,11 @@ mod tests {
     }
 
     #[test]
-    fn timecells() {
-        assert_eq!(timecell(100.0, b"40", b"-"), "1m");
-        assert_eq!(timecell(100.0, b"-", b"3660"), "worked 1h1m");
-        assert_eq!(timecell(100.0, b"40", b"5"), "1m · worked 5s");
-        assert_eq!(timecell(100.0, b"200", b""), "0s");
-        assert_eq!(timecell(100.0, b"", b""), "");
+    fn cells() {
+        assert_eq!(cell(100, Some(40), None), "1m");
+        assert_eq!(cell(100, None, Some(3660)), "worked 1h1m");
+        assert_eq!(cell(100, Some(40), Some(5)), "1m · worked 5s");
+        assert_eq!(cell(100, Some(200), None), "0s");
+        assert_eq!(cell(100, None, None), "");
     }
 }

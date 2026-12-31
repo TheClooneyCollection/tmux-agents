@@ -1,15 +1,16 @@
-//! Picker rows from the resolved P/V/R/C/D list protocol.
-use super::timefmt::{field_is_one as one, int_string, number, numeric, timecell};
+//! Picker rows from the typed list snapshot.
+use super::graph::{Closed, Command, Snapshot, View};
+use super::pane::{secs, Pane};
+use super::timefmt::cell;
 use super::width::waiting_report;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 type Bytes<'a> = &'a [u8];
-// One-based awk field numbers, including missing trailing fields.
-type Record<'a> = [Bytes<'a>; 30];
-const OFFSET: f64 = 20_000_000_000.0;
+/// Pinned rows sort before every section rank; closed ones after.
+const OFFSET: i64 = 20_000_000_000;
 
 pub struct Row<'a> {
-    pub rank: f64,
+    pub rank: i64,
     pub section: Vec<u8>,
     pub id: Vec<u8>,
     pub label: Bytes<'a>,
@@ -22,257 +23,218 @@ pub struct Row<'a> {
     pub parent_project: Bytes<'a>,
 }
 
-#[derive(Default)]
-struct Snapshot<'a> {
-    order: Vec<Bytes<'a>>,
-    panes: HashMap<Bytes<'a>, Record<'a>>,
-    visibility: HashMap<Bytes<'a>, Record<'a>>,
-    projects: HashMap<Bytes<'a>, Bytes<'a>>,
-    closed: BTreeMap<Bytes<'a>, Record<'a>>,
-    command_order: Vec<Bytes<'a>>,
-    commands: HashMap<Bytes<'a>, Record<'a>>,
-}
-
-fn command(p: &Record) -> bool {
-    !matches!(p[26], b"" | b"-")
-}
-
-fn status<'a>(p: &Record<'a>) -> (f64, Bytes<'a>) {
-    if command(p) {
-        return (3., p[28]);
+fn status<'a>(p: &Pane<'a>) -> (i64, Bytes<'a>) {
+    if p.command.is_some() {
+        return (3, p.command_status);
     }
     let (rank, text) = match () {
-        _ if one(p[4]) => (5., "✗ exited"),
-        _ if p[5] != b"-" => (0., "⚠ permission"),
-        _ if p[13] != b"-" => (1., "✉ message waiting"),
-        _ if one(p[24]) => (3., "shell"),
-        _ if !one(p[23]) => (3., "-"),
-        _ if p[6] == b"needs_you" => (1., "◆ needs you"),
-        _ if p[6] == b"idle" => (3., "○ idle"),
-        _ if p[6] == b"done" => (4., "✓ done"),
-        _ => (2., "⠿ working"),
+        _ if p.dead => (5, "✗ exited"),
+        _ if p.perm.is_some() => (0, "⚠ permission"),
+        _ if p.message.is_some() => (1, "✉ message waiting"),
+        _ if p.shell => (3, "shell"),
+        _ if !p.tracked => (3, "-"),
+        _ if p.state == b"needs_you" => (1, "◆ needs you"),
+        _ if p.state == b"idle" => (3, "○ idle"),
+        _ if p.state == b"done" => (4, "✓ done"),
+        _ => (2, "⠿ working"),
     };
     (rank, text.as_bytes())
 }
 
-fn attention<'a>(p: &Record<'a>) -> Option<Bytes<'a>> {
-    [p[5], p[13]].into_iter().find(|s| *s != b"-")
+/// When the pane started waiting on the user: permission, else a message.
+fn attention<'a>(p: &Pane<'a>) -> Option<Bytes<'a>> {
+    p.perm.or(p.message)
 }
 
-fn timing(p: &Record, now: f64) -> String {
+fn timing(p: &Pane, now: i64) -> String {
     let wait = attention(p);
-    if !one(p[23]) {
-        return timecell(now, wait.unwrap_or_default(), b"");
+    if !p.tracked {
+        return cell(now, wait.and_then(secs), None);
     }
-    let since = wait.unwrap_or(if p[6] == b"needs_you" && !numeric(p[16]) {
-        p[12]
-    } else {
-        p[16]
-    });
-    if numeric(p[17]) && numeric(p[20]) && p[6] == b"working" && wait.is_none() && !one(p[4]) {
-        let work = number(p[17]) + (now - number(p[20])).max(0.);
-        return timecell(now, since, int_string(work).as_bytes());
+    let since = wait.unwrap_or(
+        if p.state == b"needs_you" && secs(p.state_since).is_none() {
+            p.attention
+        } else {
+            p.state_since
+        },
+    );
+    let mut work = secs(p.worked);
+    if let (Some(worked), Some(start)) = (work, secs(p.turn_start)) {
+        if p.state == b"working" && wait.is_none() && !p.dead {
+            work = Some(worked + (now - start).max(0));
+        }
     }
-    timecell(now, since, p[17])
+    cell(now, secs(since), work)
 }
 
-fn visible(p: &Record, v: &Record, prefixed: bool, all: bool, windows: bool) -> Option<bool> {
-    let direct = p[2].starts_with(b"a")
-        && p[2].len() > 1
-        && p[2][1..]
-            .iter()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
-    let global = one(p[23]) && (p[6] == b"needs_you" || (one(p[29]) && p[5] != b"-"));
-    let live = !one(p[4]);
-    let named = p[3] != b"-" && (all || p[7] != b"-" || one(p[24]) || (live && global));
-    if !direct && !named && p[13] == b"-" {
+/// Agent ids of direct registrations: `a` and lowercase hex.
+fn direct(key: &[u8]) -> bool {
+    let hex = |b: &u8| b.is_ascii_digit() || (b'a'..=b'f').contains(b);
+    key.len() > 1 && key[0] == b'a' && key[1..].iter().all(hex)
+}
+
+/// Whether the pane is listed, and if so whether it is pinned to the top.
+fn visible(p: &Pane, v: &View, prefixed: bool, all: bool, windows: bool) -> Option<bool> {
+    let direct = direct(p.key);
+    let child = p.parent != b"-";
+    let global = p.tracked && (p.state == b"needs_you" || (p.startup_wait && p.perm.is_some()));
+    let live = !p.dead;
+    let named = p.name.is_some() && (all || child || p.shell || (live && global));
+    if !direct && !named && p.message.is_none() {
         return None;
     }
-    if live && (p[13] != b"-" || (p[7] != b"-" && p[5] != b"-") || global) {
+    if live && (p.message.is_some() || (child && p.perm.is_some()) || global) {
         return Some(true);
     }
-    if !all && one(p[22]) && !prefixed || !direct && !windows && matches!(v[4], b"" | b"0") {
+    if !all && p.member && !prefixed || !direct && !windows && !v.local {
         return None;
     }
     Some(false)
 }
 
-fn report(p: &Record, waiting: &[u8], status: &[u8]) -> Vec<u8> {
-    let text = if command(p) { p[27] } else { p[9] };
+fn report(p: &Pane, waiting: &[u8], status: &[u8]) -> Vec<u8> {
+    let text = if p.command.is_some() {
+        p.command_text
+    } else {
+        p.activity
+    };
     if status == "✓ done".as_bytes() && !matches!(text, b"" | b"-") {
-        return waiting_report(p[6], waiting, &["done · ".as_bytes(), text].concat());
+        return waiting_report(p.state, waiting, &["done · ".as_bytes(), text].concat());
     }
-    waiting_report(p[6], waiting, text)
+    waiting_report(p.state, waiting, text)
 }
 
-// macOS awk walks its associative array by bucket, newest key first.
-fn order_commands(keys: &mut [&[u8]]) {
-    let mut buckets = 50;
-    // Rehashing prepends existing keys, reversing each collision chain.
-    while keys.len() > 2 * buckets {
-        keys[..2 * buckets].reverse();
-        buckets *= 4;
-    }
-    keys.reverse();
-    keys.sort_by_key(|key| {
-        key.iter()
-            .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(*b))) as usize
-            % buckets
-    });
+struct Lister<'a, 'p> {
+    s: &'a Snapshot<'a>,
+    panes: HashMap<Bytes<'a>, &'a Pane<'a>>,
+    prefix: &'p [u8],
+    now: i64,
 }
 
-impl<'a> Snapshot<'a> {
-    fn read(input: Bytes<'a>) -> Self {
-        let mut s = Self::default();
-        for line in input.split(|b| *b == b'\n') {
-            let mut r: Record = [b""; 30];
-            for (slot, value) in r[1..].iter_mut().zip(line.split(|b| *b == b'\t')) {
-                *slot = value;
-            }
-            match r[1] {
-                b"P" => {
-                    s.panes.entry(r[2]).or_insert_with(|| {
-                        s.order.push(r[2]);
-                        r
-                    });
-                }
-                b"V" => {
-                    s.visibility.insert(r[2], r);
-                }
-                b"D" => {
-                    s.projects.insert(r[2], r[3]);
-                }
-                b"R" => {
-                    s.closed.insert(r[2], r);
-                }
-                b"C" => {
-                    if s.commands.insert(r[2], r).is_none() {
-                        s.command_order.push(r[2]);
-                    }
-                }
-                _ => {}
-            }
+impl<'a> Lister<'a, '_> {
+    fn project_of(&self, p: &Pane<'a>) -> Bytes<'a> {
+        match p.session.strip_prefix(self.prefix) {
+            Some(project) => project,
+            None => self.s.project(p.path),
         }
-        s
     }
 
     fn project(&self, path: &[u8]) -> Bytes<'a> {
-        self.projects.get(path).copied().unwrap_or_default()
+        self.s.project(path)
     }
-    fn live(
-        &self,
-        p: &Record<'a>,
-        prefix: &[u8],
-        now: f64,
-        all: bool,
-        windows: bool,
-    ) -> Option<Row<'a>> {
-        let v = self.visibility.get(p[2]).copied().unwrap_or_default();
-        let pinned = visible(p, &v, p[8].starts_with(prefix), all, windows)?;
-        let parent = self.panes.get(p[7]);
-        let project_of = |r: &Record<'a>| {
-            r[8].strip_prefix(prefix)
-                .unwrap_or_else(|| self.project(r[10]))
-        };
-        let project = project_of(p);
+
+    fn live(&self, p: &Pane<'a>, all: bool, windows: bool) -> Option<Row<'a>> {
+        let empty = View::default();
+        let v = self.s.views.get(p.key).unwrap_or(&empty);
+        let pinned = visible(p, v, p.session.starts_with(self.prefix), all, windows)?;
+        let parent = self.panes.get(p.parent);
+        let project = self.project_of(p);
         let (rank, status) = status(p);
         let mut row = Row {
             rank,
             section: project.to_vec(),
-            id: p[2].to_vec(),
-            label: if p[3] == b"-" { p[2] } else { p[3] },
+            id: p.key.to_vec(),
+            label: p.label(),
             status,
-            owner: parent.map_or(b"-".as_slice(), |r| r[3]),
-            report: report(p, v[5], status),
-            timing: timing(p, now),
-            member: one(p[22]),
+            owner: parent.map_or(b"-", |r| r.name.unwrap_or(b"-")),
+            report: report(p, &v.waits, status),
+            timing: timing(p, self.now),
+            member: p.member,
             project,
-            parent_project: parent.map_or_else(|| self.project(b""), project_of),
+            parent_project: parent.map_or(b"", |r| self.project_of(r)),
         };
         if pinned {
-            let since = attention(p).unwrap_or(p[12]);
-            row.rank = if numeric(since) { number(since) } else { now } - OFFSET;
+            let since = attention(p).unwrap_or(p.attention);
+            row.rank = secs(since).unwrap_or(self.now) - OFFSET;
             row.section = b"needs you".to_vec();
-            let location = self.panes.get(v[3]).map_or(b"".as_slice(), |r| r[11]);
+            let location = self
+                .panes
+                .get(v.visible)
+                .map_or(b"".as_slice(), |r| r.location);
             let sep = " · ".as_bytes();
-            let report = if row.report == b"-" {
-                b"no report yet".as_slice()
-            } else {
-                &row.report
+            let report = match row.report.as_slice() {
+                b"-" => b"no report yet".as_slice(),
+                text => text,
             };
             row.report = [location, sep, project, sep, report].concat();
         }
         Some(row)
     }
 
-    fn saved(&self, r: &Record<'a>, now: f64) -> Row<'a> {
-        let closed = r[1] == b"R";
-        let project = self.project(r[4]);
-        let (rank, section, id, status, report, work) = if closed {
-            (
-                OFFSET - number(r[3]),
-                format!("closed ({}) · enter reopens", self.closed.len()).into_bytes(),
-                [b"closed:".as_slice(), r[2]].concat(),
-                "↺ closed".as_bytes(),
-                project,
-                r[7],
-            )
-        } else {
-            (
-                6.,
-                b"commands".to_vec(),
-                [b"command:".as_slice(), r[2]].concat(),
-                r[8],
-                r[7],
-                b"".as_slice(),
-            )
-        };
+    fn closed(&self, r: &Closed<'a>) -> Row<'a> {
+        let project = self.project(r.dir);
+        let count = self.s.closed.len();
         Row {
-            rank,
-            section,
-            id,
-            label: r[5],
-            status,
-            owner: r[6],
-            report: report.to_vec(),
-            timing: timecell(now, r[3], work),
-            member: closed && one(r[8]),
+            rank: OFFSET - secs(r.closed).unwrap_or(0),
+            section: format!("closed ({count}) · enter reopens").into_bytes(),
+            id: [b"closed:".as_slice(), r.id].concat(),
+            label: r.name,
+            status: "↺ closed".as_bytes(),
+            owner: r.owner,
+            report: project.to_vec(),
+            timing: cell(self.now, secs(r.closed), secs(r.worked)),
+            member: r.member,
             project,
+            parent_project: b"",
+        }
+    }
+
+    fn command(&self, r: &Command<'a>) -> Row<'a> {
+        Row {
+            rank: 6,
+            section: b"commands".to_vec(),
+            id: [b"command:".as_slice(), r.id].concat(),
+            label: r.name,
+            status: r.status,
+            owner: r.owner,
+            report: r.command.to_vec(),
+            timing: cell(self.now, secs(r.created), None),
+            member: false,
+            project: self.project(r.dir),
             parent_project: b"",
         }
     }
 }
 
+/// The picker rows of `s`, by section (its best rank first), then rank.
+/// Closed sessions follow their ids, saved commands their creation time.
 pub fn rows<'a>(
-    input: Bytes<'a>,
+    s: &'a Snapshot<'a>,
     prefix: &[u8],
-    now: f64,
+    now: i64,
     all: bool,
     windows: bool,
 ) -> Vec<Row<'a>> {
-    let mut s = Snapshot::read(input);
-    order_commands(&mut s.command_order);
+    let mut panes = HashMap::new();
+    for p in &s.panes {
+        panes.entry(p.key).or_insert(p);
+    }
+    let list = Lister {
+        s,
+        panes,
+        prefix,
+        now,
+    };
     let mut rows: Vec<_> = s
-        .order
+        .panes
         .iter()
-        .filter_map(|key| s.live(&s.panes[key], prefix, now, all, windows))
+        .filter_map(|p| list.live(p, all, windows))
         .collect();
-    rows.extend(
-        s.closed
-            .values()
-            .chain(s.command_order.iter().map(|k| &s.commands[k]))
-            .map(|r| s.saved(r, now)),
-    );
+    let mut closed: Vec<_> = s.closed.iter().collect();
+    closed.sort_by_key(|r| r.id);
+    closed.dedup_by_key(|r| r.id);
+    rows.extend(closed.into_iter().map(|r| list.closed(r)));
+    let mut commands: Vec<_> = s.commands.iter().collect();
+    commands.sort_by_key(|r| (secs(r.created), r.id));
+    commands.dedup_by_key(|r| r.id);
+    rows.extend(commands.into_iter().map(|r| list.command(r)));
     let mut best = HashMap::new();
     for r in &rows {
         let rank = best.entry(r.section.clone()).or_insert(r.rank);
-        *rank = rank.min(r.rank);
+        *rank = (*rank).min(r.rank);
     }
     rows.sort_by(|a, b| {
-        best[&a.section]
-            .total_cmp(&best[&b.section])
-            .then_with(|| a.section.cmp(&b.section))
-            .then_with(|| a.rank.total_cmp(&b.rank))
+        (best[&a.section], &a.section, a.rank).cmp(&(best[&b.section], &b.section, b.rank))
     });
     rows
 }
@@ -281,22 +243,45 @@ pub fn rows<'a>(
 mod tests {
     use super::*;
 
-    #[test]
-    fn command_collisions_reverse_at_resize() {
-        // Aa and BB have identical awk hashes.
-        let mut input = String::from("C\tAa\nC\tBB\n");
-        for i in 0..98 {
-            input.push_str(&format!("C\tc{i}\n"));
+    fn command<'a>(id: &'a str, created: &'a str) -> Command<'a> {
+        Command {
+            id: id.as_bytes(),
+            created: created.as_bytes(),
+            dir: b"",
+            name: b"n",
+            owner: b"-",
+            command: b"make",
+            status: b"done",
         }
-        let collision_order = |input: &str| {
-            rows(input.as_bytes(), b"agents-", 0., false, false)
-                .into_iter()
-                .filter(|r| matches!(r.id.as_slice(), b"command:Aa" | b"command:BB"))
-                .map(|r| r.id)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(collision_order(&input), [b"command:BB", b"command:Aa"]);
-        input.push_str("C\tlast\n");
-        assert_eq!(collision_order(&input), [b"command:Aa", b"command:BB"]);
+    }
+
+    #[test]
+    fn commands_follow_creation_then_id() {
+        let mut s = Snapshot::default();
+        s.commands = vec![command("b", "20"), command("c", "10"), command("a", "20")];
+        let ids: Vec<_> = rows(&s, b"agents-", 100, false, false)
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(ids, [b"command:c", b"command:a", b"command:b"]);
+    }
+
+    #[test]
+    fn pinned_panes_lead_with_their_location() {
+        let row: Vec<String> = "P %1 kid 0 100 working %0 work - /p work:1 - - @1 a1 90 30"
+            .split(' ')
+            .map(String::from)
+            .chain((16..29).map(|i| if i == 22 { "1".into() } else { String::new() }))
+            .collect();
+        let rows_in = [row];
+        let mut s = Snapshot::default();
+        s.panes = rows_in.iter().filter_map(|r| Pane::parse(r)).collect();
+        let out = rows(&s, b"agents-", 160, false, false);
+        let [kid] = out.as_slice() else { panic!() };
+        assert_eq!(kid.section, b"needs you");
+        assert_eq!(kid.status, "⚠ permission".as_bytes());
+        assert_eq!(kid.rank, 100 - OFFSET);
+        assert_eq!(kid.timing, "1m");
+        assert_eq!(kid.report, " ·  · no report yet".as_bytes());
     }
 }

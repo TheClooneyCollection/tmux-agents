@@ -73,7 +73,7 @@ fn sleep_once(delay: &std::ffi::OsStr) -> Result<()> {
 fn header(line: &str) -> Result<()> {
     let columns = std::env::var_os("FZF_PREVIEW_COLUMNS").unwrap_or_default();
     let input = format!("{line}\n");
-    let out = crate::cmd::render::small::preview(input.as_bytes(), chip::now() as f64, &columns);
+    let out = crate::cmd::render::small::preview(input.as_bytes(), chip::now() as i64, &columns);
     let mut stdout = std::io::stdout().lock();
     stdout
         .write_all(&out)

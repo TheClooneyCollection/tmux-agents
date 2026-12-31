@@ -1,52 +1,28 @@
-//! Cell widths and truncation, ported from `bin/tmux-agents-list.awk`.
+//! Display cells and truncation of UTF-8 text.
 //!
-//! The awk runs under `LC_ALL=C` and decodes UTF-8 by hand: the lead byte
-//! alone decides the sequence length, continuation bytes are not checked, and
-//! bytes past the end of the string read as 0. Keep those byte boundaries
-//! when looking up display widths, including for malformed sequences.
+//! Text is decoded as UTF-8. A run of invalid bytes stays as it is and takes
+//! one cell, as a terminal draws it as one replacement character.
 use unicode_width::UnicodeWidthChar;
 
-/// Negative results from truncated sequences consume no cells. Surrogate
-/// values and code points beyond Unicode still occupy a single cell.
-pub fn charwidth(cp: i64) -> i64 {
-    match u32::try_from(cp).ok().and_then(char::from_u32) {
-        Some(c) => c.width().unwrap_or(0) as i64,
-        None => i64::from(cp >= 0),
-    }
+/// A character's cells: controls and marks take none, wide ones two.
+pub fn charwidth(c: char) -> i64 {
+    c.width().unwrap_or(0) as i64
 }
 
-/// The awk `decode`: returns `(cells, bytes)` for the sequence at `at`.
-/// `bytes` comes from the lead byte only and may run past the end of `s`.
-pub fn decode(s: &[u8], at: usize) -> (i64, usize) {
-    let byte = |i: usize| s.get(i).copied().map_or(0, i64::from);
-    let b = byte(at);
-    let (bytes, mut cp) = if b >= 240 {
-        (4, b - 240)
-    } else if b >= 224 {
-        (3, b - 224)
-    } else if b >= 192 {
-        (2, b - 192)
-    } else {
-        (1, b)
-    };
-    for j in 1..bytes {
-        cp = cp * 64 + byte(at + j) - 128;
-    }
-    (charwidth(cp), bytes)
-}
-
-/// Iterates `(start, end, cells)` per decoded sequence; `end` is clipped to
-/// the string, as `substr` clips.
+/// Iterates `(start, end, cells)` per character or invalid byte run.
 fn chars(s: &[u8]) -> impl Iterator<Item = (usize, usize, i64)> + '_ {
     let mut at = 0;
-    std::iter::from_fn(move || {
-        if at >= s.len() {
-            return None;
-        }
-        let (w, bytes) = decode(s, at);
-        let start = at;
-        at += bytes;
-        Some((start, at.min(s.len()), w))
+    s.utf8_chunks().flat_map(move |chunk| {
+        let base = at;
+        let valid = chunk.valid();
+        at += valid.len() + chunk.invalid().len();
+        let text = valid.char_indices().map(move |(i, c)| {
+            let start = base + i;
+            (start, start + c.len_utf8(), charwidth(c))
+        });
+        let bad = base + valid.len();
+        let invalid = (!chunk.invalid().is_empty()).then_some((bad, at, 1));
+        text.chain(invalid)
     })
 }
 
@@ -205,26 +181,22 @@ pub fn waiting_report(state: &[u8], livewaiting: &[u8], report: &[u8]) -> Vec<u8
 mod tests {
     use super::*;
 
-    fn utf8(cp: u32) -> Vec<u8> {
-        char::from_u32(cp).unwrap().to_string().into_bytes()
-    }
-
     #[test]
-    fn controls_marks_and_invalid_values() {
-        for cp in [
-            -200, 0, 31, 127, 159, 0x301, 0x200d, 0xfe0f, 0x1e4ec, 0xe0100,
+    fn controls_and_marks_take_no_cells() {
+        for c in [
+            '\0', '\u{1f}', '\u{7f}', '\u{9f}', '\u{301}', '\u{200d}', '\u{fe0f}',
         ] {
-            assert_eq!(charwidth(cp), 0, "{cp:x}");
+            assert_eq!(charwidth(c), 0, "{c:?}");
         }
-        for cp in [32, 126, 160, 0x1aff, 0x3040, 0xd800, 0x110000, i64::MAX] {
-            assert_eq!(charwidth(cp), 1, "{cp:x}");
+        for c in [' ', '~', '\u{a0}', '\u{1aff}', '\u{3040}'] {
+            assert_eq!(charwidth(c), 1, "{c:?}");
         }
     }
 
     #[test]
     fn display_cells_control_truncation_and_padding() {
         for c in ['中', 'あ', '한', 'Ａ', '😀', '☰', '\u{20000}'] {
-            assert_eq!(charwidth(c as i64), 2, "{c}");
+            assert_eq!(charwidth(c), 2, "{c}");
         }
         // U+1F5A5 is text by default. The old list treated the entire block as wide.
         let name = "🖥中a".as_bytes();
@@ -236,27 +208,6 @@ mod tests {
     }
 
     #[test]
-    fn decode_reads_lead_byte_lengths() {
-        assert_eq!(decode(b"a", 0), (1, 1));
-        assert_eq!(decode(&utf8(0xe9), 0), (1, 2));
-        assert_eq!(decode(&utf8(0x4e2d), 0), (2, 3));
-        assert_eq!(decode(&utf8(0x1f600), 0), (2, 4));
-        assert_eq!(decode(&utf8(0x301), 0), (0, 2));
-        // A stray continuation byte is its own value: 0x80..0x9f are
-        // controls, 0xa0..0xbf are one cell.
-        assert_eq!(decode(b"\x80", 0), (0, 1));
-        assert_eq!(decode(b"\xa0", 0), (1, 1));
-        // 0xf8..0xff still read as four-byte leads.
-        assert_eq!(decode(b"\xffabc", 0).1, 4);
-        // A sequence cut by the end reads the missing bytes as 0, which
-        // subtracts 128 per byte: e4 alone decodes to 8064, one cell.
-        assert_eq!(decode(b"\xe4", 0), (1, 3));
-        // Continuations are unchecked: e4 41 41 decodes to U+3001, wide.
-        assert_eq!(decode(b"\xe4AA", 0), (2, 3));
-        assert_eq!(decode(b"\xe4\xb8A", 0), (2, 3));
-    }
-
-    #[test]
     fn cells_on_wide_combining_and_invalid() {
         assert_eq!(cells(b""), 0);
         assert_eq!(cells("abc".as_bytes()), 3);
@@ -264,9 +215,10 @@ mod tests {
         assert_eq!(cells("e\u{301}".as_bytes()), 1);
         assert_eq!(cells("🙂x".as_bytes()), 3);
         assert_eq!(cells(b"\xe4"), 1);
-        // The lead swallows the next two bytes whatever they are.
-        assert_eq!(cells(b"\xe4ab"), 2);
-        assert_eq!(cells(b"\xe4abc"), 3);
+        // An invalid run is one cell; the text after it counts as usual.
+        assert_eq!(cells(b"\xe4ab"), 3);
+        assert_eq!(cells(b"\xe4\xb8ab"), 3);
+        assert_eq!(cells(b"\x80\xa0"), 2);
     }
 
     #[test]
@@ -283,7 +235,7 @@ mod tests {
         assert_eq!(tail(s, 10), s);
         // Zero-width marks right after the cut stay with the tail.
         assert_eq!(tail("ab\u{301}c".as_bytes(), 1), "\u{301}c".as_bytes());
-        // Invalid sequences are copied as their clipped bytes.
+        // Invalid runs are copied as their bytes.
         assert_eq!(head(b"a\xe4", 5), b"a\xe4");
         assert_eq!(tail(b"\xe4zz", 0), b"");
     }

@@ -1,8 +1,8 @@
-//! Read the picker snapshot, keeping record bytes intact through the awk pipe.
+//! Read the picker snapshot: registry panes, closed sessions and commands.
 use crate::{cmd::core::registry::Live, units::Outcome};
 use std::{
     env,
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     fs, io,
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::Path,
@@ -10,7 +10,7 @@ use std::{
 };
 use ta_core::{
     kv,
-    list::graph::{line, Graph, Output, Record},
+    list::graph::{Graph, Record, Snapshot},
 };
 use ta_store::registry::{projected_rows, Error, Probe};
 use ta_tmux::cmd::Tmux;
@@ -159,23 +159,30 @@ fn snapshot(root: &Path, projection: &str) -> Result<Vec<Vec<String>>, Error> {
     )
 }
 
-/// The list rows `run` prints. `Err(None)` declines; `Err(Some(_))` has
-/// already reported its error. `root` finds a path's git root.
-pub(crate) fn build(
-    args: &[OsString],
+/// What the picker lists: the registry snapshot under `dir`, closed
+/// sessions younger than `days`, and the window it targets.
+pub(crate) struct Request<'r> {
+    pub dir: &'r OsStr,
+    pub projection: &'r str,
+    pub prefix: &'r [u8],
+    pub target: &'r [u8],
+    pub all: bool,
+    pub now: i64,
+    pub days: i64,
+}
+
+/// The typed snapshot of `req`, handed to `rows`. `Err(None)` declines;
+/// `Err(Some(_))` has already reported its error. `root` finds a path's
+/// git root.
+pub(crate) fn build<T>(
+    req: &Request,
     root: &mut dyn FnMut(&[u8]) -> Option<Vec<u8>>,
-) -> Result<Vec<u8>, Outcome> {
-    let [dir, projection, prefix, target, scope, now, days] = args else {
-        return Err(None);
-    };
-    let root_dir = Path::new(dir).parent().ok_or(None)?;
-    let number = |s: &OsStr| s.to_str()?.trim().parse::<i128>().ok();
-    let now = number(now).ok_or(None)?;
-    let days = number(days).ok_or(None)?;
-    let cutoff = now.saturating_sub(days.saturating_mul(86400));
-    let projection = projection.to_str().ok_or(None)?;
-    let snap = crate::cmd::core::private_umask(|| snapshot(root_dir, projection));
-    let rows = match snap {
+    rows: impl FnOnce(&Snapshot) -> T,
+) -> Result<T, Outcome> {
+    let root_dir = Path::new(req.dir).parent().ok_or(None)?;
+    let cutoff = i128::from(req.now) - i128::from(req.days) * 86400;
+    let snap = crate::cmd::core::private_umask(|| snapshot(root_dir, req.projection));
+    let registry = match snap {
         Ok(rows) => rows,
         Err(Error::Decline) => return Err(None),
         Err(Error::Tmux(msg)) => {
@@ -187,9 +194,9 @@ pub(crate) fn build(
             return Err(Some(ExitCode::FAILURE));
         }
     };
-    let prefix = [prefix.as_bytes(), b"-"].concat();
-    let mut out = Output::default();
-    let graph = Graph::project(&rows, &prefix, &mut out).ok_or(None)?;
+    let prefix = [req.prefix, b"-"].concat();
+    let mut out = Snapshot::default();
+    let graph = Graph::project(&registry, &prefix, &mut out);
     let records = sessions(root_dir, &graph, cutoff);
     let commands = commands(root_dir);
     let current = env::var_os("TMUX_PANE").unwrap_or_default();
@@ -197,15 +204,13 @@ pub(crate) fn build(
         &records,
         &commands,
         current.as_bytes(),
-        target.as_bytes(),
-        scope == "all",
+        req.target,
+        req.all,
         &mut out,
     );
-    for path in out.paths {
-        line(
-            &mut out.rows,
-            &[b"D", path, &project(path, root(path).as_deref())],
-        );
+    for path in out.paths.clone() {
+        out.projects
+            .insert(path, project(path, root(path).as_deref()));
     }
-    Ok(out.rows)
+    Ok(rows(&out))
 }

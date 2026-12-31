@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
-use ta_core::list::timefmt::{duration, elapsed, field_is_one, number, numeric};
+use ta_core::list::pane::secs;
+use ta_core::list::timefmt::{age, field_is_one, numeric, span};
 use ta_core::list::width::preview_lines;
 
 /// awk records: split on newlines, with no empty record after a final one.
@@ -19,28 +20,21 @@ fn fields(record: &[u8]) -> Vec<&[u8]> {
     record.split(|&b| b == b'\t').collect()
 }
 
-/// The worked time, and whether awk would print it as a number.
-fn work(first: &[&[u8]], now: f64) -> (bool, f64) {
+/// The worked seconds, with the running turn added while it works.
+fn work(first: &[&[u8]], now: i64) -> Option<i64> {
     let field = |i: usize| first.get(i - 1).copied().unwrap_or_default();
-    // `work` stays the field text unless the running turn is added, which
-    // makes it an awk number.
-    let mut work_numeric = numeric(field(4));
-    let mut work_value = number(field(4));
-    if numeric(field(4))
-        && numeric(field(7))
-        && field(8) == b"working"
+    if !field_is_one(field(12)) {
+        return None;
+    }
+    let worked = secs(field(4))?;
+    let running = field(8) == b"working"
         && field(9).is_empty()
         && field(10).is_empty()
-        && !field_is_one(field(11))
-    {
-        let since = number(field(7));
-        work_value += if now > since { now - since } else { 0.0 };
-        work_numeric = work_value >= 0.0 && work_value.fract() == 0.0;
+        && !field_is_one(field(11));
+    match secs(field(7)) {
+        Some(since) if running => Some(worked + (now - since).max(0)),
+        _ => Some(worked),
     }
-    if !field_is_one(field(12)) {
-        work_numeric = false;
-    }
-    (work_numeric, work_value)
 }
 
 /// The activity text: field 13 onwards, then every later record.
@@ -59,37 +53,31 @@ fn activity(first: &[&[u8]], records: &[&[u8]]) -> Vec<u8> {
 
 /// The preview header for one `V` projection line (`LIST_PREVIEW=1`), at
 /// `columns` wide (`FZF_PREVIEW_COLUMNS`, 40 when unset or too small).
-pub fn preview(input: &[u8], now: f64, columns: &OsStr) -> Vec<u8> {
+pub fn preview(input: &[u8], now: i64, columns: &OsStr) -> Vec<u8> {
     let records = records(input);
     let first = records.first().map(|r| fields(r)).unwrap_or_default();
     let field = |i: usize| first.get(i - 1).copied().unwrap_or_default();
     let (name, start, last, turns) = (field(2), field(3), field(5), field(6));
     let tracked = field_is_one(field(12));
-    let (work_numeric, work_value) = work(&first, now);
+    let worked = work(&first, now);
     let activity = activity(&first, &records);
 
-    let columns = columns.as_bytes();
-    let width = if numeric(columns) && number(columns) >= 2.0 {
-        number(columns) as i64
-    } else {
-        40
-    };
+    let width = secs(columns.as_bytes()).filter(|w| *w >= 2).unwrap_or(40);
     let mut out = name.to_vec();
     out.push(b'\n');
     out.extend(preview_lines(&activity, width));
     out.extend_from_slice(b"\nstarted ");
-    if numeric(start) {
+    if let Some(since) = secs(start) {
         out.extend_from_slice(start);
         out.extend_from_slice(" · age ".as_bytes());
-        out.extend_from_slice(elapsed(now - number(start)).as_bytes());
+        out.extend_from_slice(age(now - since).as_bytes());
     } else {
         out.extend_from_slice("? · age ?".as_bytes());
     }
     out.push(b'\n');
     if tracked {
-        let or_unknown = |ok: bool, text: String| if ok { text } else { "?".into() };
-        let worked = or_unknown(work_numeric, duration(work_value));
-        let last = or_unknown(numeric(last), duration(number(last)));
+        let or_unknown = |n: Option<i64>| n.map_or("?".into(), span);
+        let (worked, last) = (or_unknown(worked), or_unknown(secs(last)));
         let turns = if numeric(turns) { turns } else { b"?" };
         out.extend_from_slice(format!("worked {worked} · last turn {last} · turns ").as_bytes());
         out.extend_from_slice(turns);
@@ -211,7 +199,7 @@ mod tests {
     #[test]
     fn preview_with_running_turn() {
         let line = "P\tclaude-a\t100\t50\t30\t3\t900\tworking\t\t\t0\t1\tbusy\tdoing";
-        let out = text(preview(line.as_bytes(), 1000.0, OsStr::new("12")));
+        let out = text(preview(line.as_bytes(), 1000, OsStr::new("12")));
         let want = "claude-a\nbusy doing\n\n\nstarted 100 · age 15m\n\
                     worked 2m · last turn 30s · turns 3\n";
         assert_eq!(out, format!("{want}{}", rule(12)));
@@ -220,7 +208,7 @@ mod tests {
     #[test]
     fn preview_without_tracking_or_input() {
         let line = "P\tn\t-\t5\t-\t-\t-\t-\t\t\t0\t0\tline one\nline two";
-        let out = text(preview(line.as_bytes(), 0.0, OsStr::new("x")));
+        let out = text(preview(line.as_bytes(), 0, OsStr::new("x")));
         assert_eq!(
             out,
             format!(
@@ -228,7 +216,7 @@ mod tests {
                 rule(40)
             )
         );
-        let out = text(preview(b"", 0.0, OsStr::new("1")));
+        let out = text(preview(b"", 0, OsStr::new("1")));
         assert_eq!(
             out,
             format!("\n\n\n\nstarted ? · age ?\ntracking -\n{}", rule(40))
@@ -238,10 +226,10 @@ mod tests {
     #[test]
     fn preview_skips_turn_when_attention_or_permission() {
         let line = "P\tn\t1\t50\t-\t-\t900\tworking\tx\t\t0\t1\t-";
-        let out = text(preview(line.as_bytes(), 1000.0, OsStr::new("2")));
+        let out = text(preview(line.as_bytes(), 1000, OsStr::new("2")));
         assert!(out.contains("worked 50s · last turn ? · turns ?"), "{out}");
         let line = "P\tn\t1\t50\t-\t-\t900\tworking\t\t\t1\t1\t-";
-        let out = text(preview(line.as_bytes(), 1000.0, OsStr::new("2")));
+        let out = text(preview(line.as_bytes(), 1000, OsStr::new("2")));
         assert!(out.contains("worked 50s"), "{out}");
     }
 
