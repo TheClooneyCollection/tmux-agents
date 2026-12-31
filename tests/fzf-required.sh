@@ -10,7 +10,7 @@ cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }
 trap cleanup EXIT
 mkdir -p "$tmp/path" "$tmp/home/.codex" "$tmp/stubs"
 # An allowlist, not /usr/bin or a prepended stub: system fzf is truly invisible.
-for cmd in bash dirname basename mkdir ln cp rm date awk git stat sort tr sed cat tmux id od cut wc head tail mktemp column find grep; do
+for cmd in bash dirname basename mkdir ln cp chmod mv rm date awk git stat sort tr sed cat tmux id od cut wc head tail mktemp column find grep; do
   ln -s "$(command -v "$cmd")" "$tmp/path/$cmd"
 done
 for agent in claude codex; do
@@ -30,7 +30,7 @@ if [ "$status" != 1 ] || ! grep -Fq 'no tmux server running' "$tmp/error" || gre
   exit 1
 fi
 env PATH="$tmp/stubs:$tmp/path" HOME="$tmp/home" CODEX_HOME="$tmp/home/.codex" BIN_DIR="$tmp/home/bin" \
-  /bin/bash "$here/install.sh" --home "$tmp/home" >"$tmp/install-output" 2>&1
+  /bin/bash "$here/install.sh" --home "$tmp/home" >"$tmp/install-output" 2>&1 || { cat "$tmp/install-output" >&2; exit 1; }
 for text in 'fzf is required' 'brew install fzf' 'apt install fzf' 'Installation continues'; do
   grep -Fq "$text" "$tmp/install-output"
 done
