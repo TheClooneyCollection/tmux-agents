@@ -6,6 +6,8 @@ pub use notes::NotesWorld;
 mod claim;
 pub use claim::ClaimWorld;
 mod open;
+mod projects;
+pub use projects::ProjectsWorld;
 mod session;
 pub use open::OpenWorld;
 mod spawn;

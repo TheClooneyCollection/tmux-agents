@@ -205,6 +205,18 @@ pub trait Claimer {
     /// `ensure_agent_id PANE ID` found the pane.
     fn claim_id(&mut self, pane: &str, id: &OsStr) -> bool;
 }
+/// What `tmux-agents chain` needs to open a project's chain window: the
+/// project server and the `start chain` it hands over to.
+pub trait Projects {
+    /// `tmux [-L SOCKET] ARGS`, stdin and stderr shared: its stdout without
+    /// trailing newlines, or its exit status.
+    fn tmux(&mut self, args: &[&OsStr]) -> Code<Vec<u8>>;
+    /// `tmux [-L SOCKET] has-session`.
+    fn has_session(&mut self) -> bool;
+    /// `tmux-agents start chain ARGS` with ENV, captured the same way.
+    fn start(&mut self, args: &[OsString], env: &[(&str, Vec<u8>)]) -> Code<Vec<u8>>;
+    fn warn(&mut self, text: &str);
+}
 pub trait Files {
     fn entries(&self, path: &Path) -> Vec<PathBuf>;
     fn is_file(&self, path: &Path) -> bool;

@@ -1,6 +1,7 @@
 //! `projects_settings` and `projects_start_chain`.
 use super::*;
 use ta_core::settings::Settings;
+use ta_tmux::ports::Projects;
 
 type Loader = Box<dyn FnMut() -> Bytes>;
 
@@ -151,76 +152,23 @@ impl Launcher {
     }
 }
 
-/// `projects_start_chain`, run as `PANE=$(...)`: errexit is off inside.
-pub(super) fn launch(l: &Launcher, dir: &[u8], o: &Opts) -> Res<Bytes> {
-    if !l.agent.is_empty() {
-        return custom(l, dir, o);
+impl Projects for Launcher {
+    fn tmux(&mut self, args: &[&OsStr]) -> Res<Bytes> {
+        self.output(Launcher::tmux(self).args(args))
     }
-    let mut cmd = l.own("tmux-agents");
-    cmd.args(["start", "chain"])
-        .arg(os(dir))
-        .arg("--new-window");
-    let flags = [("--target", &o.target), ("--name", &o.name)];
-    for (flag, value) in flags.into_iter().chain([("--main-resume", &o.resume)]) {
-        if !value.is_empty() {
-            cmd.arg(flag).arg(value);
+    fn has_session(&mut self) -> bool {
+        let live = Launcher::tmux(self).arg("has-session").status();
+        live.is_ok_and(|s| s.success())
+    }
+    fn start(&mut self, args: &[OsString], env: &[(&str, Bytes)]) -> Res<Bytes> {
+        let mut cmd = self.own("tmux-agents");
+        cmd.args(args);
+        for (key, value) in env {
+            cmd.env(key, os(value));
         }
+        self.output(&mut cmd)
     }
-    if !l.socket.is_empty() {
-        let live = l.tmux().arg("has-session").status();
-        if !live.is_ok_and(|s| s.success()) {
-            return Err(1);
-        }
-        let display = |format: &str| {
-            let out = l.output(l.tmux().args(["display", "-p", format]));
-            out.map_err(|_| 1u8)
-        };
-        let socket = l.safe(display("#{socket_path}")?)?;
-        let pane = display("#{pane_id}")?;
-        cmd.env("TMUX", os(&socket))
-            .env("TMUX_PANE", os(&pane))
-            .env("FROM_PANE", os(&pane));
+    fn warn(&mut self, text: &str) {
+        eprintln!("{text}");
     }
-    l.output(&mut cmd)
-}
-
-/// The custom `TMUX_MAIN_SEQUENCE_AGENT` window.
-fn custom(l: &Launcher, dir: &[u8], o: &Opts) -> Res<Bytes> {
-    if !o.resume.is_empty() {
-        eprintln!("warning: resume is unsupported for a custom main-sequence agent command; starting fresh");
-    }
-    let mut target = o.target.clone().into_vec();
-    let mut window = l.tmux();
-    window.args(["new-window", "-P", "-F", "#{pane_id}"]);
-    if target.is_empty() {
-        let session = l.output(l.tmux().args(["display", "-p", "#{session_id}"]));
-        target = [&session.unwrap_or_default()[..], b":"].concat();
-    } else {
-        window.arg("-d");
-    }
-    if !target.contains(&b':') {
-        target.push(b':');
-    }
-    let name = match o.name.as_bytes() {
-        b"" => dir.rsplit(|&b| b == b'/').next().unwrap_or(dir),
-        name => name,
-    };
-    let name = if name.is_empty() { b"root" } else { name };
-    window.arg("-t").arg(os(&target)).arg("-n").arg(os(name));
-    window.arg("-c").arg(os(dir)).arg(os(&l.agent));
-    let pane = l.output(&mut window)?;
-    let mut out = Bytes::new();
-    for option in ["automatic-rename", "allow-rename"] {
-        let mut set = l.tmux();
-        set.args(["set-option", "-w", "-t"])
-            .arg(os(&pane))
-            .args([option, "off"]);
-        let set = set
-            .stdin(Stdio::inherit())
-            .stderr(Stdio::inherit())
-            .output();
-        out.extend(set.map(|s| s.stdout).unwrap_or_default());
-    }
-    out.extend([&pane[..], b"\n"].concat());
-    Ok(trimmed(out))
 }

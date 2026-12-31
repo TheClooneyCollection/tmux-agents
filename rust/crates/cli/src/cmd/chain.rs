@@ -2,7 +2,7 @@
 //! new window through `tmux-agents start chain` (or the custom
 //! main-sequence command), then save the directory.
 use crate::units::Outcome;
-use launcher::{launch, Launcher};
+use launcher::Launcher;
 use paths::{canonical, pwd};
 use picker::pick;
 use std::{
@@ -18,6 +18,9 @@ use std::{
 mod launcher;
 mod paths;
 mod picker;
+mod start;
+#[cfg(test)]
+mod start_tests;
 
 type Bytes = Vec<u8>;
 /// A failure exit status, its message already printed.
@@ -109,7 +112,14 @@ fn chain(o: Opts) -> Res<()> {
     if o.target.is_empty() && in_tmux.is_empty() {
         return fail("run inside tmux or specify --target session[:index]");
     }
-    let pane = launch(&l, &dir, &o)?;
+    let (program, socket, agent) = (l.program.clone(), l.socket.clone(), l.agent.clone());
+    let mut l = l;
+    let server = start::Server {
+        program: &program,
+        socket: &socket,
+        agent: &agent,
+    };
+    let pane = start::launch(&mut l, &server, &dir, &o)?;
     if o.save {
         let status = l.config("save").arg(os(&dir)).status().map_or(127, code);
         if status != 0 {
