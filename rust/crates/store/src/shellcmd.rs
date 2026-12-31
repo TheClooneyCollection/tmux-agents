@@ -162,6 +162,20 @@ fn record_name(name: &[u8]) -> bool {
         .is_some_and(valid_command_id)
 }
 
+/// A command record's bytes on disk: the `key=value` lines as built, or one
+/// JSON object in the format 2 layout (`json`). Every reader takes both.
+pub fn layout(data: &[u8], json: bool) -> Vec<u8> {
+    match json {
+        true => crate::convert::kv_record_bytes(data).value,
+        false => data.to_vec(),
+    }
+}
+
+/// [`layout`] for this process's state format.
+pub fn on_disk(data: &[u8]) -> Vec<u8> {
+    layout(data, crate::state_version::writes_new())
+}
+
 /// A file opened under Perl's `umask 0077`.
 fn private(path: &Path, truncate: bool) -> io::Result<fs::File> {
     let mut options = OpenOptions::new();
@@ -188,7 +202,7 @@ fn disown_one(dir: &Path, name: &[u8], owner: &[u8]) -> io::Result<()> {
     let pid = format!(".{}", std::process::id());
     let tmp = file(dir, &[name, pid.as_bytes()].concat());
     let mut out = private(&tmp, true)?;
-    out.write_all(&text)?;
+    out.write_all(&on_disk(&text))?;
     drop(out);
     fs::rename(&tmp, file(dir, name))
 }
@@ -364,6 +378,20 @@ mod tests {
         disown(&dir, "a000000000001")?;
         let text = fs::read(dir.join("c00000000000b.record"))?;
         assert_eq!(text, b"pane=%7\nparent=\nparent_name=\nstatus=done\n");
+        fs::remove_dir_all(dir)
+    }
+
+    #[test]
+    fn format_two_command_records_are_json_and_disown_back() -> io::Result<()> {
+        let dir = scratch("v2");
+        let old = b"command_id=c0123456789ab\nparent=%1\nparent_name=me\nstatus=ok\n";
+        let json = layout(old, true);
+        assert!(json.starts_with(b"{"));
+        assert_eq!(layout(old, false), old);
+        fs::write(dir.join("c0123456789ab.record"), &json)?;
+        disown(&dir, "%1")?;
+        let text = old_lines(fs::read(dir.join("c0123456789ab.record"))?);
+        assert!(lines(&text).any(|l| l == b"parent="));
         fs::remove_dir_all(dir)
     }
 

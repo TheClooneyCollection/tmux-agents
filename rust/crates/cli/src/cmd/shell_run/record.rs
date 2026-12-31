@@ -81,7 +81,7 @@ impl Record {
             .unwrap_or_default()
             .as_secs();
         writeln!(raw, "\nstatus=running\nexit_code=\ncreated={created}")?;
-        private(&self.path("record.tmp"), &raw)
+        private(&self.path("record.tmp"), &shellcmd::on_disk(&raw))
     }
     pub fn publish(&self) -> io::Result<File> {
         let guard = lock(&self.dir)?;
@@ -112,7 +112,7 @@ pub(super) fn finish(dir: &Path, id: &str, status: &str, code: i32) -> io::Resul
         }
     }
     let tmp = path.with_extension(format!("record.{}", process::id()));
-    private(&tmp, &lines.join(&b'\n'))?;
+    private(&tmp, &shellcmd::on_disk(&lines.join(&b'\n')))?;
     fs::rename(tmp, path)
 }
 
