@@ -103,7 +103,7 @@ fn mission_list(name: &str, full: bool) -> Result<String> {
     if full {
         args.push("--all")
     }
-    let output = super::unit("mission")
+    let output = crate::adapters::module::agents_module("mission")
         .args(args)
         .stderr(std::process::Stdio::inherit())
         .output()

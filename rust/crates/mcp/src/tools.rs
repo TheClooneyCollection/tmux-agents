@@ -83,7 +83,8 @@ impl<P: Panes> Server<P> {
         }
     }
 
-    pub fn screen(&mut self, mode: &str, peer: &str, count: &str) -> Result<()> {
+    /// The lines `--screen MODE SENDER PEER COUNT` prints.
+    pub fn screen(&mut self, mode: &str, peer: &str, count: &str) -> Result<Vec<String>> {
         let V::Object(who) = self.base_call("whoami", &Map::new())? else {
             unreachable!()
         };
@@ -107,23 +108,22 @@ impl<P: Panes> Server<P> {
         if !connected(me, target) {
             return Err(E::refused("not connected. Set TMUX_AGENTS_MCP_PEERS to the live peer name before starting the wrapper."));
         }
+        let mut out = Vec::new();
         if mode == "status" {
             let label = if peer.is_empty() { "you" } else { "peer" };
-            println!(
+            out.push(format!(
                 "{label}: {name} kind={} state={}",
                 field(target, "kind"),
                 field(target, "state")
-            );
+            ));
         }
         let lines = count.trim().parse().map_err(|_| {
             E::refused(&format!(
                 "invalid literal for int() with base 10: '{count}'"
             ))
         })?;
-        for row in preview(target, mode, lines)? {
-            println!("{row}");
-        }
-        Ok(())
+        out.extend(preview(target, mode, lines)?);
+        Ok(out)
     }
 }
 

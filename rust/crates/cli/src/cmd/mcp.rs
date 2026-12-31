@@ -119,7 +119,7 @@ fn project(server: &Server<Live>, method: &str, args: &Map, me: Option<&Map>) ->
     Ok(summary(action, args, output(&mut cmd)?))
 }
 
-fn ask(server: &mut Server<Live>, target: &str, kind: &str) -> Result<()> {
+fn ask(server: &mut Server<Live>, target: &str, kind: &str, text: &[u8]) -> Result<()> {
     let V::Object(me) = server.base_call("whoami", &Map::new())? else {
         unreachable!()
     };
@@ -128,7 +128,8 @@ fn ask(server: &mut Server<Live>, target: &str, kind: &str) -> Result<()> {
     } else {
         &server.cli_sender
     };
-    let text = io::read_to_string(io::stdin())?
+    let text = std::str::from_utf8(text)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
         .replace("\r\n", "\n")
         .replace('\r', "\n");
     let args = Map::from_iter([
@@ -148,6 +149,40 @@ fn ask(server: &mut Server<Live>, target: &str, kind: &str) -> Result<()> {
     };
     println!("sent {}", field(&result, "id"));
     Ok(())
+}
+
+fn server(sender: &str) -> Server<Live> {
+    Server::new(Live(Some(Tmux::from_env_or_plain())), sender.into())
+}
+
+/// `mcp --screen MODE SENDER PEER COUNT` in process, as `pane` when given:
+/// what it prints and its status. Failures go to stderr.
+pub(crate) fn screen(args: [&str; 4], pane: Option<&str>) -> (Vec<u8>, u8) {
+    let [mode, sender, peer, count] = args;
+    let mut server = server(sender);
+    if let Some(pane) = pane {
+        server.pane = Some(pane.into());
+    }
+    match server.screen(mode, peer, count) {
+        Ok(lines) => (
+            lines
+                .iter()
+                .flat_map(|l| [l.as_bytes(), b"\n"])
+                .flatten()
+                .copied()
+                .collect(),
+            0,
+        ),
+        Err(e) => {
+            let _ = finish("screen", Err(e));
+            (Vec::new(), 1)
+        }
+    }
+}
+
+/// `mcp --ask FROM TARGET KIND` in process, `text` standing for its stdin.
+pub(crate) fn send(from: &str, target: &str, kind: &str, text: &[u8]) -> ExitCode {
+    finish("tmux-ask", ask(&mut server(from), target, kind, text))
 }
 
 fn finish(prefix: &str, result: Result<()>) -> ExitCode {
@@ -183,14 +218,20 @@ pub fn run(args: &[OsString]) -> Outcome {
         Ok(m) => m,
         Err(code) => return Some(super::arguments::usage_status(code)),
     };
-    let server = |sender: &str| Server::new(Live(Some(Tmux::from_env_or_plain())), sender.into());
     let values = |key: &str| -> Option<Vec<String>> {
         let v = m.get_many::<OsString>(key)?;
         Some(v.map(|a| a.to_string_lossy().into_owned()).collect())
     };
     Some(match (values("screen"), values("ask")) {
-        (Some(v), _) => finish("screen", server(&v[1]).screen(&v[0], &v[2], &v[3])),
-        (_, Some(v)) => finish("tmux-ask", ask(&mut server(&v[0]), &v[1], &v[2])),
+        (Some(v), _) => {
+            let (out, code) = screen([&v[0], &v[1], &v[2], &v[3]], None);
+            let _ = io::Write::write_all(&mut io::stdout(), &out);
+            ExitCode::from(code)
+        }
+        (_, Some(v)) => match io::read_to_string(io::stdin()) {
+            Ok(text) => send(&v[0], &v[1], &v[2], text.as_bytes()),
+            Err(e) => finish("tmux-ask", Err(e.into())),
+        },
         _ => match server("").serve(&catalog(), |srv, name, args| srv.call(name, args, project)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

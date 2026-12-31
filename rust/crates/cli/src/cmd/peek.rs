@@ -51,7 +51,7 @@ fn peek(ports: &mut Ports, from: &str, target: &str, lines: &str) -> Result<Outp
     if !lines.bytes().all(|b| b.is_ascii_digit()) {
         return Err(Error::Die("lines must be a number".into()));
     }
-    let args = ["--screen", "peek", from, target, lines];
+    let args = ["peek", from, target, lines];
     if ports.wrapper() {
         return ports.proc.screen(&args, None);
     }
@@ -139,7 +139,7 @@ mod tests {
         peek(&mut fake.ports(), "me", "other", "40").unwrap();
         assert_eq!(
             fake.system.calls.into_inner(),
-            [["mcp", "--screen", "peek", "me", "other", "40"]]
+            [["mcp", "peek", "me", "other", "40"]]
         );
         assert!(fake.tmux.calls.borrow().is_empty());
     }

@@ -139,11 +139,14 @@ fn send(mut req: Req, tmux: &Tmux) -> R<ExitCode> {
     }
 }
 
-/// Hand the body to the MCP unit, as `agents_module mcp --ask`.
+/// Hand the body to the MCP tools in process, as `mcp --ask` did.
 fn send_direct(req: &Req, from: &str) -> R<ExitCode> {
-    let mut cmd = host::unit("mcp");
-    cmd.args(["--ask", from, &req.target, &req.kind]);
-    Ok(status(feed(&mut cmd, &req.msg, false).map(|_| ())))
+    Ok(crate::cmd::mcp::send(
+        from,
+        &req.target,
+        &req.kind,
+        &req.msg,
+    ))
 }
 
 /// `agents_core direct-target REGISTRY NAME`.

@@ -41,28 +41,17 @@ pub fn run(args: &[OsString]) -> Outcome {
         res => HOST.finish(res.map(|_| ())),
     }
 }
-/// `agents_module UNIT`: the Rust unit.
-pub(super) fn unit(name: &str) -> std::process::Command {
-    crate::adapters::module::agents_module(name)
-}
 pub(super) fn wrapped(name: &str) -> bool {
     matches!(
         super::peers::native::core(&["wrapped", "", name]),
         Some(Ok(_))
     )
 }
+/// `mcp --screen status FROM PEER 5`, in process.
 fn screen(o: &Options, p: Option<String>) -> Outcome {
-    let mut cmd = unit("mcp");
-    if let Some(p) = p {
-        cmd.env("TMUX_PANE", p);
-    }
-    Some(ExitCode::from(
-        cmd.args(["--screen", "status", o.from, o.peer, "5"])
-            .status()
-            .ok()
-            .and_then(|s| s.code())
-            .unwrap_or(1) as u8,
-    ))
+    let (out, code) = crate::cmd::mcp::screen(["status", o.from, o.peer, "5"], p.as_deref());
+    let _ = std::io::Write::write_all(&mut std::io::stdout(), &out);
+    Some(ExitCode::from(code))
 }
 type Row<'a> = [&'a str; 18];
 fn local(t: &Tmux, o: &Options) -> Result<Option<String>> {

@@ -193,16 +193,12 @@ impl Process for System {
             Ok(convert(out))
         })
     }
+    /// `mcp --screen MODE SENDER PEER COUNT`, in process.
     fn screen(&self, args: &[&str], pane: Option<&str>) -> Result<Output> {
-        let mut cmd = super::module::agents_module("mcp");
-        if let Some(p) = pane {
-            cmd.env("TMUX_PANE", p);
-        }
-        cmd.args(args)
-            .stdin(Stdio::inherit())
-            .stderr(Stdio::inherit())
-            .output()
-            .map(convert)
-            .map_err(|_| Error::Fail)
+        let [mode, sender, peer, count] = args else {
+            return Err(Error::Fail);
+        };
+        let (stdout, code) = crate::cmd::mcp::screen([mode, sender, peer, count], pane);
+        Ok(Output { code, stdout })
     }
 }

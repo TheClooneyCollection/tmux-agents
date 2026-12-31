@@ -42,11 +42,6 @@ pub(crate) fn capture(cmd: &mut Command) -> R<String> {
     }
 }
 
-/// `agents_module UNIT`: the Rust unit.
-pub(crate) fn unit(name: &str) -> Command {
-    crate::adapters::module::agents_module(name)
-}
-
 /// `agents_core ACTION ARGS...`, in process.
 pub(crate) fn core(args: &[&OsStr]) -> Reply {
     crate::cmd::core::call(args, b"")
