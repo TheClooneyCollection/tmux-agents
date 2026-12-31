@@ -4,6 +4,7 @@ mod retired;
 mod self_exe;
 mod turn_state;
 mod units;
+mod usage;
 
 use std::{env, ffi::OsString, process::ExitCode};
 use units::UNITS;
@@ -57,6 +58,7 @@ fn main() -> ExitCode {
 }
 
 fn dispatch(unit: &units::Unit, args: &[OsString]) -> ExitCode {
+    usage::record(unit.name);
     (unit.run)(args).unwrap_or_else(|| {
         let reason = if args.iter().any(|arg| arg.to_str().is_none()) {
             "argument is not valid UTF-8"

@@ -51,6 +51,20 @@ These measure dispatch, not the time a popup finishes drawing. User interactive 
 
 Command records share the existing batched record read. The list budget suite passed all 52 checks: 14 tools per rebuild, 22.5ms to fzf and 195.0ms to first rows; opening with a selected row took 27.0ms and 213.1ms respectively. These local timings are observations, not portable guarantees.
 
+## Count which commands run
+
+The binary can log each command it runs, for finding what is worth speeding up. The log is off until its file exists:
+
+```sh
+mkdir -p ~/.local/state/tmux-agents && touch ~/.local/state/tmux-agents/usage.tsv
+```
+
+Each line is `epoch<TAB>unit<TAB>mode`. The mode is `agent` (from an agent pane), `terminal` (typed at a terminal or in a popup) or `tmux` (hooks, key bindings, the status line). Arguments are never logged and nothing leaves the machine. Calls the binary makes of itself are counted too. Delete the file to stop. `XDG_STATE_HOME` moves it like the rest of the state.
+
+```sh
+cut -f2,3 ~/.local/state/tmux-agents/usage.tsv | sort | uniq -c | sort -rn
+```
+
 ## Where to look next time
 
 The `tmux-agents-perf` skill walks an agent through measuring each part of the path: the shell's startup, the list build against the budget, fzf and the popup, and process counts per command.
