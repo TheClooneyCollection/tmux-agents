@@ -15,25 +15,7 @@ pub fn by_name(path: &Path, raw: Vec<u8>) -> Vec<u8> {
     }
 }
 
-pub fn record(raw: Vec<u8>) -> Vec<u8> {
-    if raw.trim_ascii_start().first() != Some(&b'{') {
-        return raw;
-    }
-    let Ok(Value::Object(map)) = serde_json::from_slice(&raw) else {
-        return raw;
-    };
-    let mut out = Vec::new();
-    for (key, value) in map {
-        let values = match value {
-            Value::Array(items) => items,
-            other => vec![other],
-        };
-        for value in values {
-            out.extend(format!("{key}={}\n", text(value)).as_bytes());
-        }
-    }
-    out
-}
+pub use crate::kv::old_lines as record;
 
 pub fn rows(raw: Vec<u8>) -> Vec<u8> {
     if !raw
@@ -64,14 +46,6 @@ fn row(line: &[u8]) -> Option<Vec<String>> {
         .into_iter()
         .map(|v| v.as_str().map(str::to_owned))
         .collect()
-}
-
-fn text(value: Value) -> String {
-    match value {
-        Value::String(s) => s,
-        Value::Null => String::new(),
-        other => other.to_string(),
-    }
 }
 
 #[cfg(test)]

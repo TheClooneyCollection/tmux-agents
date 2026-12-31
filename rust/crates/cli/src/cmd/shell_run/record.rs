@@ -99,7 +99,7 @@ impl Record {
 pub(super) fn finish(dir: &Path, id: &str, status: &str, code: i32) -> io::Result<()> {
     let _guard = lock(dir)?;
     let path = dir.join(format!("{id}.record"));
-    let Ok(raw) = fs::read(&path) else {
+    let Ok(raw) = fs::read(&path).map(ta_core::kv::old_lines) else {
         return Ok(());
     };
     let mut lines: Vec<_> = raw.split(|&b| b == b'\n').collect();

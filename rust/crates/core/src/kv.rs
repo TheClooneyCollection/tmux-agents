@@ -45,6 +45,37 @@ pub fn json_fields(raw: &[u8]) -> Option<Owned> {
     )
 }
 
+/// A record that is one JSON object as `key=value` lines, an array value
+/// one line per item, so byte parsers and editors keep working. Other
+/// bytes come back as they are.
+pub fn old_lines(raw: Vec<u8>) -> Vec<u8> {
+    if raw.trim_ascii_start().first() != Some(&b'{') {
+        return raw;
+    }
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_slice(&raw) else {
+        return raw;
+    };
+    let mut out = Vec::new();
+    for (key, value) in map {
+        let values = match value {
+            serde_json::Value::Array(items) => items,
+            other => vec![other],
+        };
+        for value in values {
+            out.extend(format!("{key}={}\n", text(value)).as_bytes());
+        }
+    }
+    out
+}
+
+fn text(value: serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(s) => s,
+        serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
 /// A record in either format, so readers load what S8b's migrate writes.
 pub fn any_fields(raw: &[u8]) -> Owned {
     json_fields(raw).unwrap_or_else(|| {

@@ -13,7 +13,7 @@ use std::{
     os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::{Path, PathBuf},
 };
-use ta_core::ids::valid_command_id;
+use ta_core::{ids::valid_command_id, kv::old_lines};
 
 #[derive(Debug)]
 pub enum Error {
@@ -72,7 +72,7 @@ pub fn clear(dir: &Path, id: &str, panes: &mut dyn Panes) -> Result<(), Error> {
     }
     let _lock = lock::locked(&dir.join(".lock"), true)?;
     let record = file(dir, format!("{id}.record").as_bytes());
-    let raw = fs::read(&record).unwrap_or_default();
+    let raw = old_lines(fs::read(&record).unwrap_or_default());
     if let Some(pane) = record_pane(&raw) {
         let pane = String::from_utf8_lossy(pane).into_owned();
         if panes.command_id(&pane) == id {
@@ -127,7 +127,9 @@ pub fn clear_owned(dir: &Path, owner: &str, panes: &mut dyn Panes) -> Result<(),
     }
     for name in records(dir) {
         let path = file(dir, &name);
-        if !path.is_file() || parents(&fs::read(&path).unwrap_or_default()) != owner.as_bytes() {
+        if !path.is_file()
+            || parents(&old_lines(fs::read(&path).unwrap_or_default())) != owner.as_bytes()
+        {
             continue;
         }
         let id = String::from_utf8_lossy(&name[..name.len() - 7]).into_owned();
@@ -174,7 +176,7 @@ fn private(path: &Path, truncate: bool) -> io::Result<fs::File> {
 
 /// Rewrite one owned record without its owner, through `NAME.PID`.
 fn disown_one(dir: &Path, name: &[u8], owner: &[u8]) -> io::Result<()> {
-    let Ok(mut text) = fs::read(file(dir, name)) else {
+    let Ok(mut text) = fs::read(file(dir, name)).map(old_lines) else {
         return Ok(());
     };
     let wanted = [&b"parent="[..], owner].concat();
@@ -346,6 +348,23 @@ mod tests {
         assert_eq!(other, "parent=a0000000000b2\n");
         assert!(disown(&dir.join("absent"), OWNER).is_ok());
         Ok(())
+    }
+
+    #[test]
+    fn command_records_in_the_new_format_read_and_disown_as_the_old() -> io::Result<()> {
+        let dir = scratch("json");
+        let old = b"pane=%7\nparent=a000000000001\nparent_name=boss\nstatus=done\n";
+        let new = crate::convert::kv_record_bytes(old).value;
+        put(
+            &dir,
+            "c00000000000b.record",
+            std::str::from_utf8(&new).unwrap(),
+        );
+        assert_eq!(parents(&old_lines(new)), b"a000000000001");
+        disown(&dir, "a000000000001")?;
+        let text = fs::read(dir.join("c00000000000b.record"))?;
+        assert_eq!(text, b"pane=%7\nparent=\nparent_name=\nstatus=done\n");
+        fs::remove_dir_all(dir)
     }
 
     #[test]

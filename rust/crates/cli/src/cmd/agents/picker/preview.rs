@@ -148,6 +148,7 @@ pub(super) fn command(target: &str) -> Result<()> {
         return Ok(());
     }
     let data = fs::read(record).map_err(|_| Error::Fail)?;
+    let data = ta_core::kv::old_lines(data);
     let get = |key: &str| {
         data.split(|&b| b == 10)
             .rev()
