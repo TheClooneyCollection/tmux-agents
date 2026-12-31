@@ -77,17 +77,27 @@ fn store(dir: &Path, stem: &str, state: &str, body: &[u8], meta: &[u8]) -> io::R
     Ok(dest)
 }
 
+/// A message's `.meta` bytes: `key=value` lines, or one JSON object in the
+/// format 2 layout (`json`).
+fn meta_bytes(fields: &[&str; 9], json: bool) -> Vec<u8> {
+    let old: String = META
+        .iter()
+        .zip(fields)
+        .map(|(k, v)| format!("{k}={v}\n"))
+        .collect();
+    match json {
+        true => crate::convert::meta_record(old.as_bytes()).value,
+        false => old.into_bytes(),
+    }
+}
+
 pub fn publish(root: &Path, fields: &[&str; 9], body: &[u8]) -> io::Result<PathBuf> {
     let dir = mailbox(root, fields[1])?;
     let pane = fields[4].strip_prefix('%').unwrap_or(fields[4]);
     if !pane.is_empty() && !digits(pane) {
         return Err(invalid("invalid pane"));
     }
-    let meta: String = META
-        .iter()
-        .zip(fields)
-        .map(|(k, v)| format!("{k}={v}\n"))
-        .collect();
+    let meta = meta_bytes(fields, crate::state_version::writes_new());
     let _lock = locked(&dir.join(".publish.lock"), true)?;
     if pane.is_empty() {
         let stem = fields[8];
@@ -100,7 +110,7 @@ pub fn publish(root: &Path, fields: &[&str; 9], body: &[u8]) -> io::Result<PathB
         {
             return Err(invalid("duplicate mailbox message id"));
         }
-        return store(&dir, stem, "msg", body, meta.as_bytes());
+        return store(&dir, stem, "msg", body, &meta);
     }
     loop {
         let epoch = SystemTime::now()
@@ -111,7 +121,7 @@ pub fn publish(root: &Path, fields: &[&str; 9], body: &[u8]) -> io::Result<PathB
         if !dir.join(format!("new/{stem}.meta")).exists()
             && !dir.join(format!("cur/{stem}.msg")).exists()
         {
-            return store(&dir, &stem, "msg", body, meta.as_bytes());
+            return store(&dir, &stem, "msg", body, &meta);
         }
         std::thread::sleep(Duration::from_secs(1));
     }
@@ -263,6 +273,16 @@ mod tests {
             "42",
             TOKEN,
         ]
+    }
+    #[test]
+    fn format_two_meta_is_json_with_the_same_fields() {
+        let fields = fields();
+        let old = String::from_utf8(meta_bytes(&fields, false)).unwrap();
+        let new = String::from_utf8(meta_bytes(&fields, true)).unwrap();
+        assert!(new.starts_with('{') && new.ends_with("}\n"));
+        let mut want = meta_fields(&old);
+        want.sort();
+        assert_eq!(meta_fields(&new), want);
     }
     #[test]
     fn publish_and_ack() {
