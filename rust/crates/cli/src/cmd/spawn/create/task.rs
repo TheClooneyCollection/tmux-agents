@@ -43,17 +43,14 @@ pub fn temp_file() -> Result<PathBuf, Fail> {
     } else {
         dir
     };
-    let mut template = format!("{dir}/tmux-spawn.XXXXXX\0").into_bytes();
-    // SAFETY: the template is a writable NUL-terminated buffer.
-    let fd = unsafe { libc::mkstemp(template.as_mut_ptr().cast()) };
-    if fd < 0 {
+    let made = tempfile::Builder::new()
+        .prefix("tmux-spawn.")
+        .tempfile_in(&dir)
+        .and_then(|file| file.keep().map_err(|e| e.error));
+    made.map(|(_, path)| path).map_err(|_| {
         eprintln!("mktemp: failed to create file via template '{dir}/tmux-spawn.XXXXXX'");
-        return Err(1);
-    }
-    // SAFETY: mkstemp returned an open descriptor this function owns.
-    unsafe { libc::close(fd) };
-    template.pop();
-    Ok(PathBuf::from(OsStr::from_bytes(&template)))
+        1
+    })
 }
 
 /// The request the child reads as its first prompt, with the progress ask.

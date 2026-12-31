@@ -152,9 +152,12 @@ fn config() -> io::Result<Config> {
         .unwrap_or_else(|| "agents".into());
     let color =
         io::stdout().is_terminal() && env::var_os("NO_COLOR").unwrap_or_default().is_empty();
-    let cache = output(
-        Command::new("mktemp").arg(env::temp_dir().join("tmux-agents-board-projects.XXXXXX")),
-    )?;
+    let (_, cache) = tempfile::Builder::new()
+        .prefix("tmux-agents-board-projects.")
+        .tempfile_in(env::temp_dir())?
+        .keep()
+        .map_err(|e| e.error)?;
+    let cache = cache.to_string_lossy().into_owned();
     Ok(Config {
         dir,
         cache,

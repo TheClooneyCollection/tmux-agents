@@ -7,8 +7,9 @@ pub use paths::{document, expand, realpath};
 pub use process::bounded;
 pub use record::{Commit, Doc, History};
 
-use crate::{atomic, sha256::sha256};
+use crate::atomic;
 use record::cached;
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     fs,
@@ -301,7 +302,7 @@ fn replace(path: &Path, data: &[u8]) -> Result<(), atomic::ReplaceError> {
 }
 
 pub fn digest(parts: &[&str]) -> String {
-    let hash = sha256(parts.join("\0").as_bytes());
+    let hash = Sha256::digest(parts.join("\0").as_bytes());
     hash.iter().map(|b| format!("{b:02x}")).collect()
 }
 

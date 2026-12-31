@@ -20,27 +20,17 @@ fn os(s: &str) -> &OsStr {
 
 /// `mktemp "${TMPDIR:-/tmp}/PREFIX.XXXXXX"`.
 fn mktemp(prefix: &str) -> Res<PathBuf> {
-    let mut dir = std::env::var_os("TMPDIR")
+    let dir = std::env::var_os("TMPDIR")
         .filter(|d| !d.is_empty())
         .unwrap_or_else(|| "/tmp".into());
-    dir.push(format!("/{prefix}."));
-    for _ in 0..100 {
-        let mut path = dir.clone();
-        path.push(&ta_core::ids::random_hex12().unwrap_or_default()[..6]);
-        let created = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path);
-        match created {
-            Ok(_) => return Ok(path.into()),
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(err) => {
-                eprintln!("mktemp: {}: {err}", path.to_string_lossy());
-                return Err(1);
-            }
-        }
-    }
-    Err(1)
+    let made = tempfile::Builder::new()
+        .prefix(&format!("{prefix}."))
+        .tempfile_in(&dir)
+        .and_then(|file| file.keep().map_err(|e| e.error));
+    made.map(|(_, path)| path).map_err(|err| {
+        eprintln!("mktemp: {}/{prefix}.XXXXXX: {err}", dir.to_string_lossy());
+        1
+    })
 }
 
 /// Removes the file when the launcher exits, as `trap 'rm -f ...' EXIT`.

@@ -6,7 +6,7 @@ use rows::{read_rows, valid};
 use std::sync::atomic::Ordering;
 use std::{
     env,
-    ffi::{OsStr, OsString},
+    ffi::OsString,
     fs::{self, OpenOptions},
     io::{self, IsTerminal, Write},
     os::unix::{
@@ -20,18 +20,11 @@ use std::{
 pub(super) struct Temp(pub PathBuf);
 impl Temp {
     pub fn new(kind: &str) -> Result<Self, String> {
-        let path = env::temp_dir().join(format!("tmux-shell-{kind}.XXXXXX"));
-        let out = Command::new("mktemp")
-            .arg("-d")
-            .arg(path)
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Err("cannot create temporary directory".into());
-        }
-        Ok(Self(PathBuf::from(OsStr::from_bytes(
-            out.stdout.strip_suffix(b"\n").unwrap_or(&out.stdout),
-        ))))
+        tempfile::Builder::new()
+            .prefix(&format!("tmux-shell-{kind}."))
+            .tempdir_in(env::temp_dir())
+            .map(|dir| Self(dir.keep()))
+            .map_err(|_| "cannot create temporary directory".into())
     }
 }
 impl Drop for Temp {

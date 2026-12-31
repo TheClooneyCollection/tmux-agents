@@ -9,5 +9,4 @@ pub mod notes;
 pub mod paths;
 pub mod registry;
 pub mod sessions;
-pub mod sha256;
 pub mod shellcmd;

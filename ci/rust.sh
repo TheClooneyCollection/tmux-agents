@@ -8,8 +8,13 @@ unset TMUX TMUX_PANE
 TMUX_TMPDIR=$(mktemp -d /tmp/ta.XXXXXX)
 export TMUX_TMPDIR
 trap 'rm -rf "$TMUX_TMPDIR"' EXIT
-# Registry packages (those with a source) stay within the approved set.
-extra=$(awk '/^name = /{n=$3} /^source = /{gsub(/"/,"",n); print n}' Cargo.lock | grep -vxE 'libc|clap|clap_builder|clap_lex|clap_complete|clap_mangen|anstyle|roff|strsim' || :)
+# Registry packages (those with a source) stay within the approved set:
+# docs/decisions/2026-12-29-rust-port.md, plus what those crates pull in.
+approved='libc|clap|clap_builder|clap_lex|clap_complete|clap_mangen|anstyle|roff|strsim'
+approved+='|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cpufeatures|cfg-if'
+approved+='|tempfile|fastrand|getrandom|once_cell|rustix|bitflags|errno|linux-raw-sys'
+approved+='|r-efi|windows-sys|windows-link'
+extra=$(awk '/^name = /{n=$3} /^source = /{gsub(/"/,"",n); print n}' Cargo.lock | grep -vxE "$approved" || :)
 if [ -n "$extra" ]; then
   echo "ci/rust.sh: unapproved dependencies in Cargo.lock: $extra" >&2
   exit 1

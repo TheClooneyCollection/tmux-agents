@@ -2,9 +2,9 @@
 use std::os::fd::IntoRawFd;
 use std::{
     ffi::OsString,
-    fs::{self, File, OpenOptions, Permissions},
-    io::{self, Read, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    fs::{File, Permissions},
+    io::{self, Write},
+    os::unix::fs::PermissionsExt,
     path::Path,
 };
 
@@ -47,22 +47,20 @@ fn stage(
     tmp: Option<&Path>,
     write: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> Result<(), ReplaceError> {
-    let mut random = [0; 8];
-    File::open("/dev/urandom")?.read_exact(&mut random)?;
-    let mut name = OsString::from(".");
-    name.push(
+    let mut prefix = OsString::from(".");
+    prefix.push(
         path.file_name()
-            .ok_or(io::ErrorKind::InvalidInput)
-            .map_err(io::Error::from)?,
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?,
     );
-    name.push(format!(".{:016x}", u64::from_be_bytes(random)));
-    let stage = tmp.unwrap_or_else(|| path.parent().unwrap()).join(name);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&stage)
-        .map_err(ReplaceError::TemporaryRecordError)?;
+    prefix.push(".");
+    // tempfile creates the staging file 0600 and removes it when dropped
+    // unpublished.
+    let (mut file, stage) = tempfile::Builder::new()
+        .prefix(&prefix)
+        .rand_bytes(16)
+        .tempfile_in(tmp.unwrap_or_else(|| path.parent().unwrap()))
+        .map_err(ReplaceError::TemporaryRecordError)?
+        .into_parts();
     let result = write(&mut file);
     // File::drop ignores delayed write errors. Check close before publishing.
     let fd = file.into_raw_fd();
@@ -72,20 +70,15 @@ fn stage(
     } else {
         Err(io::Error::last_os_error())
     };
-    if let Err(error) = result.and(closed).and_then(|()| fs::rename(&stage, path)) {
-        if let Err(cleanup) = fs::remove_file(stage) {
-            if cleanup.kind() != io::ErrorKind::NotFound {
-                return Err(cleanup.into());
-            }
-        }
-        return Err(error.into());
-    }
+    result.and(closed)?;
+    stage.persist(path).map_err(|e| e.error)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     #[test]
     fn publish_or_keep_old() {
         let dir = std::env::temp_dir().join(format!("ta-replace-{}", std::process::id()));
