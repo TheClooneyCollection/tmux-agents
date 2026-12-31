@@ -48,12 +48,22 @@ jobs:
       - name: Build
         working-directory: rust
         run: cargo build --release --locked --target "$TARGET" --bin tmux-agents-rs
+      - name: Generate completions and manual with the host binary
+        run: |
+          if [ "$(cd rust && rustc -vV | awk '/^host:/ {print $2}')" = "$TARGET" ]; then
+            mkdir -p rust/target/release
+            cp "rust/target/$TARGET/release/tmux-agents-rs" rust/target/release/
+          else
+            (cd rust && cargo build --release --locked --bin tmux-agents-rs)
+          fi
+          ./install.sh --home "$RUNNER_TEMP/preview"
       - name: Package
         run: |
           mkdir -p "$RUNNER_TEMP/dist"
           bin="rust/target/$TARGET/release/tmux-agents-rs"
           file "$bin"
-          tar -czf "$RUNNER_TEMP/dist/tmux-agents-rs-$LABEL-$TARGET.tar.gz" -C "${bin%/*}" tmux-agents-rs -C "$PWD" LICENSE
+          tar -czf "$RUNNER_TEMP/dist/tmux-agents-rs-$LABEL-$TARGET.tar.gz" -C "${bin%/*}" tmux-agents-rs -C "$PWD" LICENSE \
+            -C "$RUNNER_TEMP/preview/.local/share/tmux-agents-rs" completions tmux-agents.1
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: tmux-agents-rs-${{ matrix.target }}

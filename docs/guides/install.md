@@ -67,15 +67,24 @@ Details: [installer guards and account discovery](../reference/commands/installa
 
 ### Shell completions and manual page
 
-Generate files for the installed version in a writable directory. Replace
-`bash` with `zsh`, `fish`, `powershell` or `elvish` for another shell.
+The installer generates scripts for Bash, Zsh, Fish, PowerShell and Elvish
+under `$XDG_DATA_HOME/tmux-agents-rs/completions/` and links the manual at
+`$XDG_DATA_HOME/man/man1/tmux-agents.1`. The data directory defaults to
+`~/.local/share`. Release archives include the same scripts in `completions/`
+and the page as `tmux-agents.1`.
+
+For Bash, add the following line to your shell profile. For Zsh, use
+`.zsh` in place of `.bash` and source it after `compinit`.
 
 ```sh
-tmux-agents generate completion bash > tmux-agents.bash
-source ./tmux-agents.bash
-tmux-agents generate man > tmux-agents.1
-man ./tmux-agents.1
+source "${XDG_DATA_HOME:-$HOME/.local/share}/tmux-agents-rs/completions/tmux-agents.bash"
 ```
+
+Run `man tmux-agents` or, if the directory is outside your manual search path,
+`man "${XDG_DATA_HOME:-$HOME/.local/share}/man/man1/tmux-agents.1"`.
+To generate your own copies, run `tmux-agents generate completion SHELL`
+(`bash`, `zsh`, `fish`, `powershell` or `elvish`) or `tmux-agents generate man`.
+Both write to stdout.
 
 The completion script covers the top-level commands and options registered
 with clap. Use `tmux-agents COMMAND --help` for each command's full syntax.

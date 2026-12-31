@@ -49,7 +49,7 @@ cd tmux-agents
 
 所有命令都由同一个二进制 `tmux-agents-rs` 运行。在 release tag 上，安装器会下载适合你平台的预编译二进制，并校验它的 SHA-256；否则用 `cargo` 从源码构建，两者都不行时安装会停止。
 
-按照安装器输出的步骤配置 tmux、PATH 和 Claude 权限。详细步骤和 skills CLI 安装方式见[安装与升级](docs/guides/install.md)。
+按照安装器输出的步骤配置 tmux、PATH 和 Claude 权限。安装器也会安装 [shell 补全脚本和手册页](docs/guides/install.md#shell-completions-and-manual-page)。详细步骤和 skills CLI 安装方式见[安装与升级](docs/guides/install.md)。
 
 ## 快速上手
 

@@ -49,7 +49,7 @@ cd tmux-agents
 
 Every command runs in one binary, `tmux-agents-rs`. On a release tag, the installer fetches the prebuilt binary for your platform and checks its SHA-256. Otherwise it builds it with `cargo`, and stops if it can do neither.
 
-Follow the installer's printed steps to configure tmux, PATH and Claude permissions. See [installation and upgrades](docs/guides/install.md) for details and skills CLI installation.
+Follow the installer's printed steps to configure tmux, PATH and Claude permissions. The installer also adds [shell completions and a manual page](docs/guides/install.md#shell-completions-and-manual-page). See [installation and upgrades](docs/guides/install.md) for details and skills CLI installation.
 
 ## Quick start
 

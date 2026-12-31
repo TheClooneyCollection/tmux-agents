@@ -96,7 +96,10 @@ if [ -n "$sandbox_home" ]; then
   if [ -n "${XDG_DATA_HOME:-}" ] && ! inside_home "$XDG_DATA_HOME"; then unset XDG_DATA_HOME; fi
 fi
 bin_dir="${BIN_DIR:-$HOME/.local/bin}"
-rust_data="${XDG_DATA_HOME:-$HOME/.local/share}/tmux-agents-rs"
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+rust_data="$data_dir/tmux-agents-rs"
+completions="$rust_data/completions"
+man_dir="$data_dir/man/man1"
 die() { printf '%s: %s\n' "${0##*/}" "$*" >&2; exit 1; }
 
 if [ "$force" -eq 0 ] && [ -z "$sandbox_home" ]; then
@@ -213,7 +216,7 @@ set +f
 if [ "$force" -eq 0 ] || [ -n "$sandbox_home" ]; then
   targets=("$bin_dir" "$HOME/.claude/skills")
   for h in "${codex_homes[@]}"; do targets+=("$h" "$h/skills" "$h/rules"); done
-  [ -z "$rust_tag" ] || targets+=("$rust_data")
+  targets+=("$rust_data" "$completions" "$man_dir")
   for target in "${targets[@]}"; do
     inside_home "$target" || refuse "write target outside HOME: $target"
   done
@@ -332,6 +335,27 @@ fi
 while IFS= read -r name; do
   [ -z "$name" ] || link "$rust_link" "$bin_dir/$name"
 done <<<"$names"
+
+# Stage beside the destination so a failed generator leaves the old file intact.
+generate_reference() {
+  local dest="$1" tmp
+  shift
+  if [ "$dry" -eq 1 ]; then echo "would: generate $dest"; return; fi
+  tmp="$(mktemp "$dest.XXXXXX")"
+  if ! "$rust_link" agents generate "$@" >"$tmp" || [ ! -s "$tmp" ]; then
+    rm -f "$tmp"
+    die "failed to generate $dest"
+  fi
+  chmod 644 "$tmp"
+  if [ -L "$dest" ]; then rm "$dest"; fi
+  mv -f "$tmp" "$dest"
+}
+run mkdir -p "$completions"
+for shell in bash zsh fish powershell elvish; do
+  generate_reference "$completions/tmux-agents.$shell" completion "$shell"
+done
+generate_reference "$rust_data/tmux-agents.1" man
+link "$rust_data/tmux-agents.1" "$man_dir/tmux-agents.1"
 
 for skill in "$here"/skills/*; do
   [ -f "$skill/SKILL.md" ] || continue

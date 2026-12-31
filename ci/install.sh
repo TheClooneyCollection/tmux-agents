@@ -7,6 +7,7 @@ tmp="$(mktemp -d /tmp/tmux-ci-install.XXXXXX)"
 trap 'rm -rf "$tmp"' EXIT
 unset TMUX TMUX_PANE TMUX_AGENTS_CODEX_HOMES
 export HOME="$tmp/tree/home" CODEX_HOME="$tmp/tree/home/selected home"
+export XDG_DATA_HOME="$HOME/data"
 export BIN_DIR="$tmp/tree/home/bin" XDG_STATE_HOME="$tmp/tree/state"
 export TMUX_AGENTS_CODEX_HOMES="extra=$tmp/tree/home/extra"
 mkdir -p "$HOME/.codex" "$CODEX_HOME" "$tmp/tree/home/extra" "$tmp/stubs"
@@ -34,6 +35,15 @@ verify() {
     cmp -s "$here/integrations/codex/tmux-agents.rules" "$home/rules/tmux-agents.rules" || fail "rules differ: $home"
     grep -Fxq "Codex home: $home" "$tmp/install.log" || fail "home not reported: $home"
   done
+  local shell file
+  for shell in bash zsh fish powershell elvish; do
+    file="$XDG_DATA_HOME/tmux-agents-rs/completions/tmux-agents.$shell"
+    grep -q 'tmux-ask' "$file" || fail "missing standalone completion: $file"
+    "$binary" agents generate completion "$shell" | cmp - "$file" || fail "wrong completion: $file"
+  done
+  file="$XDG_DATA_HOME/man/man1/tmux-agents.1"
+  grep -Fxq '.SH tmux-ask' "$file" || fail "missing standalone manual section"
+  "$binary" agents generate man | cmp - "$file" || fail "wrong manual: $file"
   # Every command name, and the binary's own, links the checkout build.
   assert_link "$BIN_DIR/tmux-agents-rs" "$binary"
   while IFS= read -r command; do
