@@ -166,7 +166,7 @@ assert s.startswith('/rc\nstart the chain.'),repr(s)
 assert 'worker\textra\t-\texplicit' in s,s
 assert s.count('/rc')==1,s
 PY
-[[ $(tmux display -p -t "$launched_pane" '#{@agent}') = claude-* ]]
+[[ $(tmux display -p -t "$launched_pane" '#{@agent}') = claude-* ]] || exit 1
 echo 'PASS Claude resumes without prompt argv, waits for readiness, submits /rc before chain prompt'
 # An already-active Remote Control session opens its own Continue dialog.
 : > "$tmp/rc-dialog"
@@ -240,8 +240,9 @@ PY
   [ ! -e "$tmp/$launched_pane.input" ]
   echo "PASS $invalid ID falls back with warning and pane-only stdout"
 done
-out=$("$B/tmux-agents" start --help)
-[[ $out == *'--main-resume ID'* ]]
+# `|| exit 1`: bash 3.2 (macOS) does not stop on a failed bare [[ under set -e.
+out=$("$B/tmux-agents" start chain --help)
+[[ $out == *'--main-resume [<ID>]'*'Resume the main, by session ID when given'* ]] || exit 1
 echo 'PASS help describes --main-resume'
 
 # Named main arguments are separate from fresh and resumed chain briefs.
