@@ -4,21 +4,23 @@ use std::{
     process::{Command, ExitCode, Stdio},
 };
 
+pub fn command() -> clap::Command {
+    clap::Command::new("ci")
+        .about("Check the CI runs for a commit")
+        .args_override_self(true)
+        .arg(super::arguments::flag(
+            "watch",
+            "Wait for running checks to finish",
+        ))
+        .arg(clap::Arg::new("REF").help("Commit or branch [default: HEAD]"))
+}
+
 pub fn run(args: &[OsString]) -> Outcome {
-    let mut watch = false;
-    let mut reference = "";
-    for arg in args {
-        match arg.to_str()? {
-            "--watch" => watch = true,
-            "-h" | "--help" => {
-                println!("usage: tmux-agents ci [--watch] [REF]");
-                return Some(ExitCode::SUCCESS);
-            }
-            s if s.starts_with('-') => return error(&format!("unknown option: {s}")),
-            _ if !reference.is_empty() => return error("expected one REF"),
-            s => reference = s,
-        }
-    }
+    let m = match super::arguments::strict(command().bin_name("tmux-agents ci"), args) {
+        Ok(m) => m,
+        Err(code) => return Some(code),
+    };
+    let (watch, reference) = (m.get_flag("watch"), super::arguments::value(&m, "REF"));
     match check(
         if reference.is_empty() {
             "HEAD"

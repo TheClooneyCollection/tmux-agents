@@ -10,8 +10,26 @@ use ta_term::{
 };
 use ta_tmux::cmd::Tmux;
 
-const USAGE: &str = "usage: tmux-agents run AGENT [ARGS...]\n\
-Experimental: tested with stub agents; behaviour may change.";
+pub(super) const EXPERIMENTAL: &str =
+    "Experimental: tested with stub agents; behaviour may change.";
+
+pub fn command() -> clap::Command {
+    let opaque = |name: &'static str| {
+        clap::Arg::new(name)
+            .allow_hyphen_values(true)
+            .value_parser(clap::value_parser!(OsString))
+    };
+    clap::Command::new("run")
+        .about("Run an agent (experimental)")
+        .after_help(EXPERIMENTAL)
+        .arg(opaque("AGENT").required(true).help("Agent command to run"))
+        .arg(
+            opaque("ARGS")
+                .num_args(0..)
+                .trailing_var_arg(true)
+                .help("Passed to the agent unchanged"),
+        )
+}
 
 fn seconds(name: &str, default: f64) -> Result<f64, String> {
     let Some(raw) = env::var_os(name).filter(|v| !v.is_empty()) else {
@@ -44,10 +62,11 @@ fn delays_fit_a_deadline() {
 }
 
 pub fn run(args: &[OsString]) -> Outcome {
-    let first = args.first().map(|a| a.to_str());
-    if matches!(first, None | Some(Some("-h" | "--help"))) {
-        println!("{USAGE}");
-        return Some(ExitCode::from(if first.is_none() { 2 } else { 0 }));
+    // Only the first word is ours: the agent owns the rest, --help included.
+    let head = &args[..args.len().min(1)];
+    let bin = command().bin_name("tmux-agents run");
+    if let Err(code) = super::arguments::parse(bin, head) {
+        return Some(super::arguments::usage_status(code));
     }
     let timing = match timing() {
         Ok(t) => t,

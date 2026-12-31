@@ -19,14 +19,14 @@ fn root() -> Command {
         .subcommand(crate::cmd::mission::command())
         .subcommand(crate::cmd::board_ui::command())
         .subcommand(arguments::status().visible_alias("resume"))
+        .subcommand(super::super::attach::command())
+        .subcommand(super::super::run::command())
+        .subcommand(super::super::mcp::command())
+        .subcommand(super::super::ci::command())
         .subcommand(generate());
     for (name, about) in [
-        ("attach", "Attach to an agent (experimental)"),
-        ("run", "Run an agent (experimental)"),
         ("list", "List agent names"),
-        ("mcp", "Serve MCP over stdio (experimental)"),
         ("role", "Claim a role ROLE for this pane"),
-        ("ci", "Inspect CI runs"),
         ("start", "Start an agent or chain"),
         ("chain-config", "Configure agent roles"),
         ("chain-profile", "Manage chain profiles"),

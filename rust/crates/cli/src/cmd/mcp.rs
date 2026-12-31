@@ -164,32 +164,43 @@ fn finish(prefix: &str, result: Result<()>) -> ExitCode {
     }
 }
 
+pub fn command() -> clap::Command {
+    let mode = |name: &'static str, values: &'static [&'static str]| {
+        clap::Arg::new(name)
+            .long(name)
+            .num_args(values.len())
+            .value_names(values)
+            .allow_hyphen_values(true)
+            .value_parser(clap::value_parser!(OsString))
+            .hide(true)
+    };
+    clap::Command::new("mcp")
+        .about("Serve MCP (JSON-RPC) over stdio (experimental)")
+        .after_help(super::run::EXPERIMENTAL)
+        .arg(mode("screen", &["OP", "SENDER", "PEER", "LINES"]))
+        .arg(mode("ask", &["SENDER", "TARGET", "KIND"]).conflicts_with("screen"))
+}
+
 pub fn run(args: &[OsString]) -> Outcome {
+    let m = match super::arguments::parse(command().bin_name("tmux-agents mcp"), args) {
+        Ok(m) => m,
+        Err(code) => return Some(super::arguments::usage_status(code)),
+    };
     let server = |sender: &str| Server::new(Live(Some(Tmux::from_env_or_plain())), sender.into());
-    let args: Vec<_> = args.iter().map(|a| a.to_string_lossy()).collect();
-    Some(match args.as_slice() {
-        [] => match server("").serve(&catalog(), |srv, name, args| srv.call(name, args, project)) {
+    let values = |key: &str| -> Option<Vec<String>> {
+        let v = m.get_many::<OsString>(key)?;
+        Some(v.map(|a| a.to_string_lossy().into_owned()).collect())
+    };
+    Some(match (values("screen"), values("ask")) {
+        (Some(v), _) => finish("screen", server(&v[1]).screen(&v[0], &v[2], &v[3])),
+        (_, Some(v)) => finish("tmux-ask", ask(&mut server(&v[0]), &v[1], &v[2])),
+        _ => match server("").serve(&catalog(), |srv, name, args| srv.call(name, args, project)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{e}");
                 ExitCode::FAILURE
             }
         },
-        [mode, op, sender, peer, lines] if mode == "--screen" => {
-            finish("screen", server(sender).screen(op, peer, lines))
-        }
-        [mode, sender, target, kind] if mode == "--ask" => {
-            finish("tmux-ask", ask(&mut server(sender), target, kind))
-        }
-        _ => {
-            eprintln!("usage: tmux-agents mcp (JSON-RPC over stdio)");
-            eprintln!("Experimental: tested with stub agents; behaviour may change.");
-            if args == ["--help"] {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(2)
-            }
-        }
     })
 }
 #[cfg(test)]

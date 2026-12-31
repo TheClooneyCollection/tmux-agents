@@ -1,3 +1,5 @@
+mod args;
+
 use super::{
     peers::Adapter,
     shell_history::Temp,
@@ -8,8 +10,7 @@ use std::{
     env,
     ffi::OsString,
     fs,
-    os::unix::ffi::OsStrExt,
-    process::{self, Command, ExitCode, Stdio},
+    process::{self, ExitCode, Stdio},
     sync::atomic::Ordering,
 };
 use ta_core::{launch::shell_quote, names::name_for};
@@ -55,42 +56,10 @@ struct Options {
     raw: Option<Vec<u8>>,
 }
 pub fn run(args: &[OsString]) -> Outcome {
-    let mut o = Options::default();
-    let mut args = args.iter();
-    let error = |msg: &str| HOST.finish(Err(die(msg)));
-    while let Some(arg) = args.next() {
-        let key = arg.to_str()?;
-        match key {
-            "--command" if args.len() == 0 => return error("--command needs a command"),
-            "--command" | "--pick" if o.pick || o.raw.is_some() => {
-                return error("choose --command or --pick")
-            }
-            "--command" => o.raw = Some(args.next()?.as_bytes().to_vec()),
-            "--pick" => o.pick = true,
-            "--from" | "--client" | "--pane" | "--clear-command" => {
-                let Some(v) = args.next().filter(|v| !v.is_empty()) else {
-                    let message = format!("{key} needs a value");
-                    return error(if key == "--clear-command" {
-                        "--clear-command needs an ID"
-                    } else {
-                        &message
-                    });
-                };
-                let v = v.to_str()?.to_owned();
-                match key {
-                    "--from" => o.from = v,
-                    "--client" => o.client = v,
-                    "--pane" => o.opener = v,
-                    _ => o.clear = v,
-                }
-            }
-            "-h" | "--help" => {
-                println!("usage: tmux-shell [--from AGENT] [--client CLIENT] [--pane OPENER] [--command CMD | --pick] | --clear-command ID");
-                return Some(ExitCode::SUCCESS);
-            }
-            _ => return error(&format!("unknown option '{key}'")),
-        }
-    }
+    let o = match args::options(args) {
+        Ok(o) => o,
+        Err(code) => return Some(code),
+    };
     let t = Tmux::from_env_or_plain();
     let mut p = Panes::new(&t, HOST, Env::from_env(HOST.0, &o.from));
     let result = open(&mut p, o);
@@ -148,7 +117,7 @@ fn launch(p: &mut Panes<Adapter>, mut o: Options, owner: String) -> Result<()> {
     let origin = fields.next().ok_or(Error::Fail)?;
     let shell = fields.next().ok_or(Error::Fail)?;
     let session = super::spawn::create::native::agents_session_for(p.tmux, dir.as_ref());
-    let check = Command::new("test")
+    let check = process::Command::new("test")
         .args(["-x", shell])
         .status()
         .map_err(fail)?;

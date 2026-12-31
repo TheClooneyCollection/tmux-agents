@@ -61,38 +61,50 @@ pub fn run(args: &[OsString]) -> Outcome {
     if let Err(msg) = result {
         if !msg.is_empty() {
             eprintln!("tmux-shell-history: {msg}");
-            if o.pick && io::stdin().is_terminal() && io::stderr().is_terminal() {
-                eprint!("Press Enter to close. ");
-                let _ = io::stdin().read_line(&mut String::new());
-            }
+            pause(o.pick);
         }
         return Some(ExitCode::FAILURE);
     }
     Some(ExitCode::SUCCESS)
 }
-fn history(o: &mut Options, args: &[OsString]) -> Result<(), String> {
-    let mut args = args.iter();
-    while let Some(arg) = args.next() {
-        let mut parts = arg.as_bytes().splitn(2, |&b| b == b'=');
-        let key = OsStr::from_bytes(parts.next().unwrap()).to_string_lossy();
-        let mut value = || {
-            parts
-                .next()
-                .map(OsStr::from_bytes)
-                .or_else(|| args.next().map(OsString::as_os_str))
-        };
-        match key.as_ref() {
-            "--shell" => o.shell = value().ok_or("--shell needs a shell")?.into(),
-            "--history-file" => o.file = Some(value().ok_or("--history-file needs a file")?.into()),
-            "--output" => o.output = Some(value().ok_or("--output needs a file")?.into()),
-            "--pick" if arg == "--pick" => o.pick = true,
-            "-h" | "--help" if arg == key.as_ref() => {
-                println!("usage: tmux-shell-history --shell SHELL [--history-file FILE] [--pick --output FILE]\nEnter: history / new query. Alt-Enter: query. Esc: cancel.");
-                return Ok(());
-            }
-            _ => return Err(format!("unknown option: {}", arg.to_string_lossy())),
-        }
+/// A picker popup closes on exit: hold an error until the user reads it.
+fn pause(pick: bool) {
+    if pick && io::stdin().is_terminal() && io::stderr().is_terminal() {
+        eprint!("Press Enter to close. ");
+        let _ = io::stdin().read_line(&mut String::new());
     }
+}
+pub fn command() -> clap::Command {
+    let value = |name: &'static str, meta: &'static str| {
+        clap::Arg::new(name)
+            .long(name)
+            .value_name(meta)
+            .allow_hyphen_values(true)
+            .value_parser(clap::value_parser!(OsString))
+    };
+    clap::Command::new("tmux-shell-history")
+        .about("Pick a command from shell history")
+        .after_help("Enter: history / new query. Alt-Enter: query. Esc: cancel.")
+        .args_override_self(true)
+        .arg(value("shell", "SHELL").help("Read this shell's history (required)"))
+        .arg(value("history-file", "FILE").help("Read this history file"))
+        .arg(value("output", "FILE").help("Write the pick here (with --pick)"))
+        .arg(super::arguments::flag("pick", "Pick interactively"))
+}
+fn history(o: &mut Options, args: &[OsString]) -> Result<(), String> {
+    let m = match super::arguments::parse(command(), args) {
+        Ok(m) => m,
+        Err(code) if code == ExitCode::SUCCESS => return Ok(()),
+        Err(_) => {
+            pause(args.iter().any(|a| a == "--pick"));
+            return Err(String::new());
+        }
+    };
+    let path = |key: &str| m.get_one::<OsString>(key).map(PathBuf::from);
+    o.shell = m.get_one::<OsString>("shell").cloned().unwrap_or_default();
+    o.file = path("history-file");
+    o.output = path("output");
+    o.pick = m.get_flag("pick");
     if o.shell.is_empty() {
         return Err("--shell is required".into());
     }
