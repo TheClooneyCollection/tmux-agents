@@ -126,6 +126,7 @@ check 'Codex stub ready' ready "$(pane_of no-conversation)" codex
 spawn --list-closed >"$tmp/closed-list"
 check 'list excludes live resumed identity' test "$(grep -c "$first_id" "$tmp/closed-list" || true)" = 0
 check 'list excludes missing conversations' test "$(grep -c "$no_conversation_id" "$tmp/closed-list" || true)" = 0
+# shellcheck disable=SC2329 # invoked indirectly by check
 json_only() { ! find "$XDG_STATE_HOME/tmux-agents" -path '*/sessions/a*' -type f -exec grep -L '^{' {} + | grep -q .; }
 check 'every session record is JSON' json_only
 [ "$fail" -ne 0 ] || echo "all $count checks passed"

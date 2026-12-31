@@ -231,6 +231,7 @@ new="$(pane_of receiver-2)"
 check 'completed resumed stub is ready' wait_for ready "$new"
 check 'resume after answering starts done' test "$(info "$new" @state)" = "done"
 check 'completed resume never replays delivered messages' received
+# shellcheck disable=SC2329 # invoked indirectly by check
 json_only() { ! find "$XDG_STATE_HOME/tmux-agents" \( -path '*/sessions/a*' -o -name '*.meta' \) -type f -exec grep -L '^{' {} + | grep -q .; }
 [ -n "${RESUME_MESSAGES_BIN:-}" ] || check 'records and message metadata are JSON' json_only
 printf '%s checks; failures=%s\n' "$count" "$fail"

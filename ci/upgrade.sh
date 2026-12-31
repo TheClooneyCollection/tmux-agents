@@ -123,7 +123,8 @@ TMUX_AGENTS_MIGRATE=1 /bin/bash "$checkout/install.sh" --home "$HOME" >"$tmp/mig
 [ "$(cat "$sessions/a000000000001")" = '{"agent_id":"a000000000001","name":"old"}' ] || fail 'record not converted'
 [ "$(cat "$XDG_STATE_HOME/tmux-agents/state-version")" = '{"version":2}' ] || fail 'state marker'
 backup="$(sed -n 's/^backup: //p' "$tmp/migrate.log")"
-[ -f "$backup/complete" ] && grep -Fqx 'name=old' "$backup/state/${S##*/}/sessions/a000000000001" || fail 'verified backup'
+[ -f "$backup/complete" ] || fail 'verified backup'
+grep -Fqx 'name=old' "$backup/state/${S##*/}/sessions/a000000000001" || fail 'backup record'
 [ "$("$BIN_DIR/tmux-notes" --count </dev/null)" = 0 ] || fail 'tmux-notes after migrate'
 [ "$("$BIN_DIR/tmux-agents" migrate)" = 'state is format 2; nothing to migrate' ] || fail 'migrate rerun'
 printf '{"version":3}\n' >"$XDG_STATE_HOME/tmux-agents/state-version"
