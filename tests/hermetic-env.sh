@@ -39,6 +39,15 @@ reject_socket() {
 reject_socket env TMUX="$HERMETIC_FOREIGN/missing,1,0" tmux has-session
 reject_socket tmux -S "$HERMETIC_FOREIGN/missing" has-session
 reject_socket env TMUX_TMPDIR="$HERMETIC_FOREIGN" tmux -L missing has-session
+# Exercise alternate physical spellings and a symlinked allowlist command.
+# -V checks the wrapper without contacting a server even on regression.
+alias_root="$TMUX_TMPDIR/alias"
+ln -s "$TMUX_TMPDIR" "$alias_root"
+ln -s "$TMUX_TMPDIR/tmux" "$TMUX_TMPDIR/allowed"
+env TMUX_TMPDIR="$alias_root" TMUX="$alias_root/tmux-123/test,1,0" "$TMUX_TMPDIR/allowed" -V
+tmux -S "$alias_root/tmux-123/test" -V
+reject_socket env TMUX="$HERMETIC_FOREIGN/tmux-123/default,1,0" tmux -V
+reject_socket tmux -S "$TMUX_TMPDIR/tmux-123/../default" -V
 [ "$SHARD" = 0/4 ]
 [ "$TMUX_CI_LOGS_DIR" = "$HERMETIC_LOGS" ]
 [ "$TMUX_LIST_BUDGET_MS" = 1234 ]

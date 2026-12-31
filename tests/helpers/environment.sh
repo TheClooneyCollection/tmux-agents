@@ -29,19 +29,22 @@ export TMUX_TMPDIR="$_test_dir"
 ln -s "$_test_tmux" "$_test_dir/real-tmux"
 # Guard subprocesses too. Check global options only: capture-pane and
 # wait-for both take a command-local -S with an unrelated meaning.
-cat >"$_test_dir/tmux" <<'GUARD'
-#!/bin/sh
-dir=${0%/*}
+# Keep the physical root even when an allowlist symlinks this wrapper.
+printf '#!/bin/sh\ndir="%s"\n' "$_test_dir" >"$_test_dir/tmux"
+cat >>"$_test_dir/tmux" <<'GUARD'
 abort() { echo "ABORT: non-private tmux socket ($dir)" >&2; exit 125; }
 # Some fixtures intentionally clear the entire TMUX environment.
-[ "${TMUX_TMPDIR-$dir}" = "$dir" ] || abort
+[ "${TMUX_TMPDIR-$dir}" = "$dir" ] || [ "$TMUX_TMPDIR" -ef "$dir" ] || abort
 export TMUX_TMPDIR="$dir"
 private_socket() {
   case "$1" in
-    "$dir"/tmux-*/*) ;;
+    /*/tmux-*/*) ;;
     *) abort ;;
   esac
-  case "${1#"$dir"/}" in */*/*|*/..|*/.|*/) abort ;; esac
+  parent=${1%/*}
+  case "${parent##*/}" in tmux-*) ;; *) abort ;; esac
+  [ "${parent%/*}" = "$dir" ] || [ "${parent%/*}" -ef "$dir" ] || abort
+  case "$1" in */..|*/.|*/) abort ;; esac
   [ ! -L "$1" ] && [ ! -L "${1%/*}" ] || abort
 }
 check_socket() {

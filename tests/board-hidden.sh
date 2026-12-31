@@ -4,9 +4,9 @@ set -euo pipefail
 here="$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-board-hidden.XXXXXX")"
 sock="tmux-board-hidden-$$"
-BOARD_REAL_TMUX="$(command -v tmux)"
 export BOARD_REAL_TMUX BOARD_TEST_SOCKET="$sock"
 . "$here/tests/helpers/environment.sh"
+BOARD_REAL_TMUX="$(command -v tmux)"
 export XDG_STATE_HOME="$tmp/state"
 . "$here/tests/helpers/cleanup.sh"
 cleanup() { cleanup_test_server || return; rm -rf "$tmp"; }

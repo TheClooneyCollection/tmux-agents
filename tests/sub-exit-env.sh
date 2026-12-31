@@ -47,8 +47,8 @@ set_name %0 main
 tmux set -g @tmux_agents_codex_homes "profile=$tmp/profile"
 # Preserve a deliberately unusual PATH exactly, including repeated entries.
 base_path="$PATH:/bin:/bin"
-# An agent gets the binary's directory first.
-launch_dir="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)"
+# Direct spawn starts the release binary. Chain dispatch finds the worktree links.
+release_dir="$(cd "${TMUX_AGENTS_RS%/*}" && pwd -P)"
 export PATH="$base_path"
 tmux set-environment -g PATH "$base_path"
 tmux set-environment -t work PATH "$base_path"
@@ -79,9 +79,11 @@ for state in unset set empty; do
     if [ "$mode" = split ]; then
       TMUX_PANE=%0 "$B/tmux-spawn" profile --from main --exact --name "env-$state" --split main </dev/null > "$tmp/spawn"
       pane="$(tmux list-panes -a -F '#{pane_id} #{@agent}' | awk -v n="env-$state" '$2 == n {print $1}')"
+      launch_dir="$release_dir"
       depth=1
     else
       pane="$(TMUX_PANE=%0 "$B/tmux-agents" start chain --new-window "$tmp" --main profile --secondary claude --worker codex)"
+      launch_dir="$B"
       depth=0
     fi
     check "$mode $state starts Codex stub" wait_for started "$pane" codex

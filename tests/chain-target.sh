@@ -4,9 +4,9 @@ set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
 sock="tmux-agents-chain-target-$$"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/tmux-agents-chain-target.XXXXXX")"
-real_tmux="$(command -v tmux)"
 mkdir -p "$tmp/bin" "$tmp/project's space"
 . "$here/tests/helpers/chain-environment.sh"
+real_tmux="$(command -v tmux)"
 export TMUX_SPAWN_BIN="$tmp/bin" TEST_LOG="$tmp"
 export TEST_TMUX="$real_tmux" TEST_SOCKET="$sock" TEST_LAUNCHER="$here/bin/tmux-agents-start"
 # All commands, including children with TMUX unset, are confined to this socket.
