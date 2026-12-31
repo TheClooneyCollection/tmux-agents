@@ -8,7 +8,7 @@ type Loader = Box<dyn FnMut() -> Bytes>;
 fn settings(socket: &[u8]) -> Settings<Loader> {
     let socket = socket.to_vec();
     Settings::new(Box::new(move || {
-        let mut cmd = Command::new("tmux");
+        let mut cmd = ta_tmux::cmd::command();
         if !socket.is_empty() {
             cmd.arg("-L").arg(os(&socket));
         }

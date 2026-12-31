@@ -14,7 +14,7 @@ use std::{
     fs,
     os::unix::ffi::OsStrExt,
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{SystemTime, UNIX_EPOCH},
 };
 use ta_core::turn::{self, BeginEnd, EndGuard};
@@ -150,7 +150,7 @@ fn executable_file(path: &Path) -> bool {
 
 /// `tmux display-message -p -t PANE FORMAT 2>/dev/null`, trailing newlines off.
 fn display(pane: &str, format: &str) -> String {
-    let out = Command::new("tmux")
+    let out = ta_tmux::cmd::command()
         .args(["display-message", "-p", "-t", pane, format])
         .stderr(Stdio::null())
         .output();
@@ -173,7 +173,7 @@ impl Turn<'_> {
 
     /// `_turn_get KEY` and its status.
     fn query(&self, key: &str) -> (Status, String) {
-        let out = Command::new("tmux")
+        let out = ta_tmux::cmd::command()
             .args(["show-options", "-pqv", "-t", self.0, &format!("@{key}")])
             .output();
         match out {
@@ -200,7 +200,7 @@ impl Turn<'_> {
     fn unset(&self, keys: &[&str]) -> Status {
         let mut last = Ok(());
         for key in keys {
-            let mut tmux = Command::new("tmux");
+            let mut tmux = ta_tmux::cmd::command();
             tmux.args(["set-option", "-pu", "-t", self.0, &format!("@{key}")]);
             last = status(tmux.status());
             self.step(last)?;
@@ -209,7 +209,7 @@ impl Turn<'_> {
     }
 
     fn set(&self, key: &str, value: &str) -> Status {
-        let mut tmux = Command::new("tmux");
+        let mut tmux = ta_tmux::cmd::command();
         tmux.args(["set-option", "-p", "-t", self.0, &format!("@{key}"), value]);
         status(tmux.status())
     }
@@ -230,7 +230,7 @@ impl Turn<'_> {
             Event::Start { kind, source } => self.begin(kind, source),
             Event::Progress => self.begin("message", "progress"),
             Event::Attention(text) => {
-                let mut tmux = Command::new("tmux");
+                let mut tmux = ta_tmux::cmd::command();
                 tmux.args(["set-option", "-p", "-t", self.0, "@explicit_needs_you", "1"])
                     .args([";", "set-option", "-p", "-t", self.0, "@activity", text]);
                 self.step(status(tmux.status()))?;

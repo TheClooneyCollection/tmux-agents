@@ -4,6 +4,7 @@ pub mod labels;
 pub mod lifecycle;
 pub mod options;
 pub mod panes;
+pub mod ports;
 pub mod prompt;
 pub mod snapshot;
 pub mod spawn;

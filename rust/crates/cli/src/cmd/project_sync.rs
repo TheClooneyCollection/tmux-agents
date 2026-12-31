@@ -11,7 +11,7 @@ use ta_core::projects;
 use ta_store::paths::Paths;
 
 fn tmux() -> Command {
-    Command::new("tmux")
+    ta_tmux::cmd::command()
 }
 
 fn show(flags: &str, target: &[u8], key: &str) -> Command {

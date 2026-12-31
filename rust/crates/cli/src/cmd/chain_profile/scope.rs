@@ -12,7 +12,7 @@ use std::{
     fs,
     io::{self, Write},
     os::unix::ffi::OsStrExt,
-    process::{Command, Stdio},
+    process::Stdio,
 };
 use ta_core::{
     config::active::{self, Active},
@@ -129,7 +129,7 @@ pub fn parse_records(text: &[u8]) -> Records {
 
 /// `chain_profile_snapshot`: the pane list and its live records.
 pub fn snapshot() -> Result<(Bytes, Records), ()> {
-    let out = Command::new("tmux")
+    let out = ta_tmux::cmd::command()
         .args(["list-panes", "-a", "-F", PANES])
         .stderr(Stdio::inherit())
         .output()

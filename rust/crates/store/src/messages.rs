@@ -27,13 +27,13 @@ pub fn messages_dir(paths: &Paths) -> PathBuf {
 /// A missing directory is fine. Like `find`, it walks subdirectories without
 /// following links, keeps going after an error and reports the first one.
 pub fn prune(dir: &Path) -> io::Result<()> {
-    if !dir.is_dir() {
-        return Ok(());
-    }
     prune_at(dir, SystemTime::now())
 }
 
-fn prune_at(dir: &Path, now: SystemTime) -> io::Result<()> {
+pub fn prune_at(dir: &Path, now: SystemTime) -> io::Result<()> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
     let mut first: Option<io::Error> = None;
     let mut note = |e: io::Error| {
         first.get_or_insert(e);

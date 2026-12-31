@@ -135,7 +135,7 @@ pub(crate) fn require_tmux() -> R<()> {
 
 /// `tmux display-message -p -t PANE FORMAT 2>/dev/null` as `$(...)`.
 pub(crate) fn display(pane: &str, format: &str) -> R<String> {
-    let mut cmd = Command::new("tmux");
+    let mut cmd = ta_tmux::cmd::command();
     cmd.args(["display-message", "-p", "-t", pane, format]);
     capture(cmd.stderr(Stdio::null()))
 }
@@ -158,7 +158,7 @@ pub(crate) fn agent_get(pane: &str, key: &str) -> R<String> {
 
 /// The pane whose `@agent` or `@agent_id` is `value`, first in list order.
 fn pane_where(format: &str, value: &str) -> R<String> {
-    let mut cmd = Command::new("tmux");
+    let mut cmd = ta_tmux::cmd::command();
     cmd.args(["list-panes", "-a", "-F", format]);
     let rows = capture(&mut cmd)?;
     let found = rows.lines().find_map(|line| {

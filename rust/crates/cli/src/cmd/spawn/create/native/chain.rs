@@ -8,7 +8,7 @@ use super::super::{die, known, Fail};
 use crate::cmd::chain_profile::{lookup as decode, read_records, Scope};
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use ta_core::config::active::Active;
 use ta_core::roles::{self, Resolved};
 use ta_tmux::options;
@@ -23,7 +23,7 @@ pub type Root = (Vec<u8>, Vec<u8>);
 /// `chain_profile_snapshot`, then `f` over its scope; `Err` when the
 /// snapshot or `f` failed, its message already printed.
 fn scoped<T>(f: impl FnOnce(&Scope) -> Result<T, ()>) -> Result<T, ()> {
-    let mut tmux = Command::new("tmux");
+    let mut tmux = ta_tmux::cmd::command();
     tmux.args(["list-panes", "-a", "-F", PANES]);
     let out = tmux.stderr(Stdio::inherit()).output().map_err(drop)?;
     if !out.status.success() {

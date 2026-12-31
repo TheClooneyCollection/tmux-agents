@@ -10,6 +10,7 @@
 mod host;
 pub(crate) mod module;
 pub(crate) mod native;
+pub(crate) mod ports;
 pub(crate) mod project;
 
 pub use host::Native;
@@ -21,7 +22,7 @@ use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::io::{AsRawFd, IntoRawFd};
 use std::path::PathBuf;
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use ta_core::ids::valid_agent_id;
 use ta_store::{identity, paths::Paths, sessions};
 use ta_tmux::cmd::Tmux;
@@ -234,7 +235,7 @@ impl identity::Tmux for Plain {
             true => Stdio::null(),
             false => Stdio::inherit(),
         };
-        let mut cmd = Command::new("tmux");
+        let mut cmd = ta_tmux::cmd::command();
         cmd.args(args.iter().map(|a| OsStr::from_bytes(a)));
         let out = cmd.stdin(Stdio::null()).stderr(err).output()?;
         Ok((out.status.success(), out.stdout))

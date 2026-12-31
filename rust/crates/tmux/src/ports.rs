@@ -1,0 +1,82 @@
+//! Command dependencies. The pane session owns the caller identity and socket.
+use crate::panes::Result;
+use std::{
+    ffi::OsString,
+    io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+pub struct Ports<'a> {
+    pub tmux: &'a mut dyn Tmux,
+    pub fs: &'a dyn Files,
+    pub proc: &'a dyn Process,
+    pub git: &'a dyn Git,
+    pub clock: &'a dyn Clock,
+    pub env: &'a dyn Environment,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Clone)]
+pub struct Output {
+    pub code: u8,
+    pub stdout: Vec<u8>,
+}
+
+pub trait Tmux {
+    fn require(&self) -> Result<()>;
+    fn refresh(&mut self) -> Result<()>;
+    fn identify(&mut self, mode: &str) -> Result<String>;
+    fn trusted(&self) -> bool;
+    fn require_trusted(&self) -> Result<()>;
+    fn name(&self, pane: &str) -> String;
+    fn auto_name(&mut self, pane: &str) -> Result<String>;
+    fn id(&self, pane: &str) -> String;
+    fn command(&self, pane: &str) -> String;
+    fn location(&self, pane: &str) -> String;
+    fn peers(&mut self, pane: &str) -> Vec<String>;
+    fn closed(&self, pane: &str) -> String;
+    fn name_by_id(&mut self, id: &str) -> String;
+    fn wrapper_peers(&self, args: &[&str]) -> Result<String>;
+    fn wrapped(&self, target: &str) -> bool;
+    fn find(&self, target: &str) -> Result<String>;
+    fn shell(&self, pane: &str) -> bool;
+    fn require_agent(&self, pane: &str) -> Result<()>;
+    fn descendant(&self, child: &str, parent: &str) -> bool;
+    fn resolve_peer(&mut self, pane: &str, target: &str) -> Result<String>;
+    fn capture(&self, args: &[&str]) -> Result<Output>;
+}
+pub trait Files {
+    fn entries(&self, path: &Path) -> Vec<PathBuf>;
+    fn is_file(&self, path: &Path) -> bool;
+    fn is_link(&self, path: &Path) -> bool;
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
+    fn prune_messages(&self, dir: &Path, now: SystemTime) -> io::Result<()>;
+}
+pub trait Process {
+    fn filter(&self, program: &str, args: &[&str], input: &[u8]) -> io::Result<Output>;
+    fn screen(&self, args: &[&str], pane: Option<&str>) -> Result<Output>;
+}
+pub trait Git {
+    fn git(&self, dir: &Path, args: &[&str]) -> io::Result<Output>;
+}
+pub trait Clock {
+    fn now(&self) -> SystemTime;
+}
+pub trait Environment {
+    fn var(&self, name: &str) -> Option<OsString>;
+}
+impl Ports<'_> {
+    pub fn wrapper(&self) -> bool {
+        self.env
+            .var("TMUX_AGENTS_SOCK")
+            .is_some_and(|s| !s.is_empty())
+    }
+    pub fn state_root(&self) -> PathBuf {
+        ta_store::paths::Paths::new(
+            self.env.var("HOME").unwrap_or_default().into(),
+            self.env.var("XDG_STATE_HOME"),
+            self.env.var("TMUX").unwrap_or_default(),
+        )
+        .state_root()
+    }
+}

@@ -1,14 +1,13 @@
 use super::arguments::messaging as cli;
-use super::peers::{shell, wrapper, Adapter};
-use crate::units::Outcome;
-use std::{
-    ffi::OsString,
-    io::Write,
-    process::{Command, ExitCode, Stdio},
+use super::peers::Adapter;
+use crate::{
+    adapters::ports::{finish, with_ports},
+    units::Outcome,
 };
+use std::ffi::OsString;
 use ta_tmux::{
-    cmd::Tmux,
-    panes::{Env, Error, Panes, Result},
+    panes::{Error, Result},
+    ports::{Output, Ports, Tmux},
 };
 const HOST: Adapter = Adapter("tmux-peek");
 
@@ -42,35 +41,51 @@ pub fn run(args: &[OsString]) -> Outcome {
         "" => "40",
         s => s,
     };
-    if !lines.bytes().all(|b| b.is_ascii_digit()) {
-        return HOST.finish(Err(Error::Die("lines must be a number".into())));
-    }
-    if wrapper() {
-        return screen(from, target, lines, None);
-    }
-    let tmux = Tmux::from_env_or_plain();
-    let mut p = Panes::new(&tmux, HOST, Env::from_env(HOST.0, from));
-    match resolve(&mut p, target) {
-        Ok((pane, None)) => screen(from, target, lines, Some(&pane)),
-        Ok((_, Some(peer))) => capture(&tmux, &peer, lines),
-        Err(e) => HOST.finish(Err(e)),
-    }
+    finish(
+        HOST,
+        with_ports(HOST, from, |ports| peek(ports, from, target, lines)),
+    )
 }
 
-fn resolve(p: &mut Panes<Adapter>, target: &str) -> Result<(String, Option<String>)> {
-    p.tmux.require_tmux().map_err(Error::Die)?;
-    super::peers::native::ensure_ids(p.tmux).map_err(|_| Error::Fail)?;
-    let pane = p.self_pane("")?;
-    let mut peer = p.find_pane(target);
-    if target.starts_with('%') {
-        peer = p.resolve_pane(target)?
+fn peek(ports: &mut Ports, from: &str, target: &str, lines: &str) -> Result<Output> {
+    if !lines.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Error::Die("lines must be a number".into()));
     }
-    if peer.is_empty() && !ta_core::names::is_target(target) && super::status::wrapped(target) {
+    let args = ["--screen", "peek", from, target, lines];
+    if ports.wrapper() {
+        return ports.proc.screen(&args, None);
+    }
+    let (pane, peer) = resolve(ports.tmux, target)?;
+    let Some(peer) = peer else {
+        return ports.proc.screen(&args, Some(&pane));
+    };
+    let mut out = ports
+        .tmux
+        .capture(&["capture-pane", "-p", "-J", "-t", &peer, "-S", "-500"])?;
+    trim(&mut out.stdout);
+    let Ok(tail) = ports.proc.filter("tail", &["-n", lines], &out.stdout) else {
+        return Ok(Output {
+            code: 127,
+            stdout: Vec::new(),
+        });
+    };
+    out.stdout = tail.stdout;
+    if tail.code != 0 {
+        out.code = tail.code;
+    }
+    Ok(out)
+}
+
+fn resolve(p: &mut dyn Tmux, target: &str) -> Result<(String, Option<String>)> {
+    p.require()?;
+    let pane = p.identify("")?;
+    let mut peer = p.find(target)?;
+    if peer.is_empty() && !ta_core::names::is_target(target) && p.wrapped(target) {
         return Ok((pane, None));
     }
-    if !peer.is_empty() && shell(p.tmux, &peer) {
-        p.require_agent_pane(&pane)?;
-        if !p.pane_is_descendant(&peer, &pane, "") {
+    if !peer.is_empty() && p.shell(&peer) {
+        p.require_agent(&pane)?;
+        if !p.descendant(&peer, &pane) {
             return Err(Error::Die(format!(
                 "'{target}' is not your descendant shell"
             )));
@@ -81,30 +96,7 @@ fn resolve(p: &mut Panes<Adapter>, target: &str) -> Result<(String, Option<Strin
     Ok((pane, Some(peer)))
 }
 
-fn screen(from: &str, target: &str, lines: &str, pane: Option<&str>) -> Outcome {
-    let mut cmd = super::status::unit("mcp");
-    if let Some(p) = pane {
-        cmd.env("TMUX_PANE", p);
-    }
-    Some(ExitCode::from(
-        cmd.args(["--screen", "peek", from, target, lines])
-            .status()
-            .ok()
-            .and_then(|s| s.code())
-            .unwrap_or(1) as u8,
-    ))
-}
-
-fn capture(tmux: &Tmux, peer: &str, lines: &str) -> Outcome {
-    let Ok(out) = tmux
-        .command()
-        .args(["capture-pane", "-p", "-J", "-t", peer, "-S", "-500"])
-        .stderr(Stdio::inherit())
-        .output()
-    else {
-        return Some(ExitCode::FAILURE);
-    };
-    let mut data = out.stdout;
+fn trim(data: &mut Vec<u8>) {
     if let Some(last) = data
         .iter()
         .rposition(|c| !matches!(c, b' ' | b'\t' | b'\n'))
@@ -117,18 +109,62 @@ fn capture(tmux: &Tmux, peer: &str, lines: &str) -> Outcome {
     } else {
         data.clear()
     }
-    let Ok(mut tail) = Command::new("tail")
-        .args(["-n", lines])
-        .stdin(Stdio::piped())
-        .spawn()
-    else {
-        return Some(ExitCode::from(127));
-    };
-    let _ = tail.stdin.take().unwrap().write_all(&data);
-    let status = tail
-        .wait()
-        .ok()
-        .filter(|s| !s.success())
-        .unwrap_or(out.status);
-    Some(ExitCode::from(status.code().unwrap_or(1) as u8))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ta_testkit::Fake;
+    #[test]
+    fn stale_peer_link_does_not_grant_shell_access() {
+        let mut fake = Fake::default();
+        fake.tmux.caller = "%0".into();
+        fake.tmux.add("%0", "main");
+        fake.tmux.add("%1", "shell").shell = true;
+        fake.tmux.peers.push("%1".into());
+        let e = peek(&mut fake.ports(), "main", "shell", "2").unwrap_err();
+        assert_eq!(e, Error::Die("'shell' is not your descendant shell".into()));
+        assert!(fake.system.calls.borrow().is_empty());
+        fake.tmux.panes.get_mut("%1").unwrap().parent = "%0".into();
+        fake.tmux.capture.stdout = b"top\nline \n \t\n\n".to_vec();
+        for target in ["shell", "%1"] {
+            let out = peek(&mut fake.ports(), "main", target, "2").unwrap();
+            assert_eq!(out.stdout, b"top\nline \n");
+            assert_eq!(
+                fake.tmux.calls.borrow().last().unwrap(),
+                &["capture-pane", "-p", "-J", "-t", "%1", "-S", "-500"]
+            );
+            assert_eq!(
+                fake.system.calls.borrow().last().unwrap(),
+                &["tail", "-n", "2"]
+            );
+        }
+    }
+    #[test]
+    fn wrapper_and_invalid_counts_never_contact_tmux() {
+        let mut fake = Fake::default();
+        fake.system
+            .vars
+            .insert("TMUX_AGENTS_SOCK".into(), "wrapper".into());
+        assert!(peek(&mut fake.ports(), "me", "other", "-7").is_err());
+        peek(&mut fake.ports(), "me", "other", "40").unwrap();
+        assert_eq!(
+            fake.system.calls.into_inner(),
+            [["mcp", "--screen", "peek", "me", "other", "40"]]
+        );
+        assert!(fake.tmux.calls.borrow().is_empty());
+    }
+    #[test]
+    fn failed_capture_keeps_status_and_trims_empty_screen() {
+        let mut fake = Fake::default();
+        fake.tmux.add("%2", "peer");
+        fake.tmux.peers.push("%2".into());
+        fake.tmux.capture = Output {
+            code: 3,
+            stdout: b"\n \n".to_vec(),
+        };
+        let out = peek(&mut fake.ports(), "me", "peer", "40").unwrap();
+        assert_eq!(out.code, 3);
+        assert!(out.stdout.is_empty());
+    }
 }

@@ -22,3 +22,6 @@ ta-mcp = { path = "../mcp" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+ta-testkit = { path = "../testkit" }

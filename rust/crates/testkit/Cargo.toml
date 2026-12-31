@@ -1,0 +1,12 @@
+[package]
+name = "ta-testkit"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ta-tmux = { path = "../tmux" }
+ta-store = { path = "../store" }
+
+[lints]
+workspace = true

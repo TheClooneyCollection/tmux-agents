@@ -1,24 +1,16 @@
 pub(super) use crate::adapters::{native, Native as Adapter};
 
-use crate::units::Outcome;
-use std::{
-    env,
-    ffi::OsString,
-    io::Write,
-    process::{Command, Stdio},
+use crate::{
+    adapters::ports::{finish, with_ports},
+    units::Outcome,
 };
+use std::{ffi::OsString, fmt::Write};
 use ta_tmux::{
-    cmd::Tmux,
-    panes::{Env, Error, Host, Panes, Result},
+    panes::{Error, Result},
+    ports::{Output, Ports, Tmux as Session},
 };
 
-pub(super) fn wrapper() -> bool {
-    env::var_os("TMUX_AGENTS_SOCK").is_some_and(|s| !s.is_empty())
-}
-pub(super) fn shell(tmux: &Tmux, p: &str) -> bool {
-    tmux.run(&["show-option", "-pqv", "-t", p, "@shell"])
-        .is_ok_and(|o| o.stdout == b"1\n")
-}
+pub(super) use crate::adapters::ports::{shell, wrapper};
 const HOST: Adapter = Adapter("tmux-peers");
 pub fn run(args: &[OsString]) -> Outcome {
     use super::arguments::{self, value};
@@ -30,68 +22,88 @@ pub fn run(args: &[OsString]) -> Outcome {
     let ids = m.get_flag("ids");
     let me = m.get_flag("me");
     let refresh = m.get_flag("refresh");
-    if !refresh && wrapper() {
-        return HOST.finish(wrapped(from, ids, me));
-    }
-    let tmux = Tmux::from_env_or_plain();
-    let mut panes = Panes::new(&tmux, HOST, Env::from_env(HOST.0, from));
-    HOST.finish(local(&mut panes, ids, me, refresh))
+    finish(
+        HOST,
+        with_ports(HOST, from, |ports| peers(ports, from, ids, me, refresh)),
+    )
 }
-
-fn local(p: &mut Panes<Adapter>, ids: bool, me: bool, refresh: bool) -> Result<()> {
-    let implicit = p.env.from_pane.is_empty();
+fn peers(ports: &mut Ports, from: &str, ids: bool, me: bool, refresh: bool) -> Result<Output> {
+    if !refresh && ports.wrapper() {
+        return wrapped(ports, from, ids, me);
+    }
+    let p = &mut *ports.tmux;
+    let implicit = from.is_empty();
     if !refresh && me && implicit {
-        p.require_trusted_pane("")?
+        p.require_trusted()?
     }
-    p.tmux.require_tmux().map_err(Error::Die)?;
+    p.require()?;
     if refresh {
-        return p.refresh_labels(true);
+        p.refresh()?;
+        return Ok(Output::default());
     }
-    native::ensure_ids(p.tmux).map_err(|()| Error::Fail)?;
-    let pane = p.self_pane("locator")?;
-    let mut name = p.pane_name(&pane);
-    if shell(p.tmux, &pane) {
-        println!("{}", if name.is_empty() { &pane } else { &name });
-        return Ok(());
+    let pane = p.identify("locator")?;
+    let mut name = p.name(&pane);
+    if p.shell(&pane) {
+        return Ok(text(format!(
+            "{}\n",
+            if name.is_empty() { &pane } else { &name }
+        )));
     }
     if name.is_empty() {
-        if !p.trusted_pane() {
-            println!("This pane ({pane}) has no name and no connections.");
-            println!("Ask the user to run tmux-connect (or prefix + A) to connect it.");
-            return Ok(());
+        if !p.trusted() {
+            return Ok(text(format!("This pane ({pane}) has no name and no connections.\nAsk the user to run tmux-connect (or prefix + A) to connect it.\n")));
         }
         name = p
-            .auto_name(&pane, false)
+            .auto_name(&pane)
             .map_err(|_| Error::Die(format!("couldn't give pane {pane} a name")))?;
     }
     if me {
-        println!("{name}");
-        return Ok(());
+        return Ok(text(format!("{name}\n")));
     }
     let suffix = if ids {
-        format!(" ID {}", p.pane_agent_id(&pane))
+        format!(" ID {}", p.id(&pane))
     } else {
         String::new()
     };
-    println!("you: {name} ({pane}){suffix}");
-    if implicit && !p.trusted_pane() {
-        println!("warning: this comes from $TMUX_PANE, which isn't pinned. Verify the name and pass --from ME.");
+    let mut header = format!("you: {name} ({pane}){suffix}\n");
+    if implicit && !p.trusted() {
+        header.push_str("warning: this comes from $TMUX_PANE, which isn't pinned. Verify the name and pass --from ME.\n");
     }
-    let peers = p.get_peers(&pane);
-    closed(p, &pane, &peers, ids);
-    let extra = extra(&pane, ids)?;
-    table(Some(p), &peers, &extra, ids)
+    let peers = p.peers(&pane);
+    closed(p, &pane, &peers, ids, &mut header);
+    let Ok(extra) = extra(ports, &pane, ids) else {
+        return Ok(Output {
+            code: 1,
+            stdout: header.into_bytes(),
+        });
+    };
+    table(ports, header, &peers, &extra, ids)
+}
+fn wrapped(ports: &Ports, from: &str, ids: bool, me: bool) -> Result<Output> {
+    let output = ports.tmux.wrapper_peers(&["", from, flag(ids), flag(me)])?;
+    let (first, extra) = output.split_once('\n').unwrap_or((&output, ""));
+    let header = format!("{first}\n");
+    if me {
+        return Ok(text(header));
+    }
+    table(ports, header, &[], extra, ids)
+}
+fn text(s: String) -> Output {
+    Output {
+        code: 0,
+        stdout: s.into_bytes(),
+    }
 }
 
-fn closed(p: &mut Panes<Adapter>, pane: &str, peers: &[String], ids: bool) {
-    let closed = p.closed_names(pane);
+fn closed(p: &mut dyn Session, pane: &str, peers: &[String], ids: bool, header: &mut String) {
+    let closed = p.closed(pane);
     if closed.is_empty() {
         return;
     }
-    let live: Vec<_> = peers.iter().map(|peer| p.pane_name(peer)).collect();
+    let live: Vec<_> = peers.iter().map(|peer| p.name(peer)).collect();
     let mut labels = Vec::new();
     for id in closed.split_ascii_whitespace() {
-        let mut label = p.host.name_by_id(id);
+        let mut label = p.name_by_id(id);
         if label.is_empty() {
             label = "unknown agent".into()
         }
@@ -104,30 +116,14 @@ fn closed(p: &mut Panes<Adapter>, pane: &str, peers: &[String], ids: bool) {
         labels.push(label);
     }
     if !labels.is_empty() {
-        println!(
+        let _ = writeln!(
+            header,
             "closed by user: {} (reopen only if the user asks: tmux-spawn --resume NAME)",
             labels.join(", ")
         );
     }
 }
 
-fn wrapped(from: &str, ids: bool, me: bool) -> Result<()> {
-    let output = wrapper_peers(&["", from, flag(ids), flag(me)])?;
-    let (first, extra) = output.split_once('\n').unwrap_or((&output, ""));
-    println!("{first}");
-    if me {
-        return Ok(());
-    }
-    table(None, &[], extra, ids)
-}
-/// `agents_core wrapper-peers PANE SENDER IDS ONLY_ME`.
-fn wrapper_peers(args: &[&str]) -> Result<String> {
-    let mut argv = vec!["wrapper-peers"];
-    argv.extend_from_slice(args);
-    native::core(&argv)
-        .unwrap_or(Err(()))
-        .map_err(|()| Error::Fail)
-}
 fn flag(b: bool) -> &'static str {
     if b {
         "1"
@@ -136,25 +132,28 @@ fn flag(b: bool) -> &'static str {
     }
 }
 
-fn extra(pane: &str, ids: bool) -> Result<String> {
-    let dir = ta_store::paths::Paths::from_env()
-        .state_root()
-        .join("registry");
-    for entry in dir.read_dir().into_iter().flatten().flatten() {
-        let name = entry.file_name();
+fn extra(ports: &Ports, pane: &str, ids: bool) -> Result<String> {
+    let dir = ports.state_root().join("registry");
+    for path in ports.fs.entries(&dir) {
+        let Some(name) = path.file_name() else {
+            continue;
+        };
         let name = name.to_string_lossy();
         if !name.starts_with('a')
             || !name.ends_with(".json")
             || name.chars().count() != 18
-            || !entry.path().is_file()
+            || !ports.fs.is_file(&path)
         {
             continue;
         }
-        let Ok(s) = std::fs::read_to_string(entry.path()) else {
+        let Ok(bytes) = ports.fs.read(&path) else {
+            continue;
+        };
+        let Ok(s) = String::from_utf8(bytes) else {
             continue;
         };
         if marked(&s, "\"address\"", "\"unix:") && marked(&s, "\"alive\"", "true") {
-            return wrapper_peers(&[pane, "", flag(ids), "0"]);
+            return ports.tmux.wrapper_peers(&[pane, "", flag(ids), "0"]);
         }
     }
     Ok(String::new())
@@ -168,41 +167,47 @@ fn marked(s: &str, key: &str, value: &str) -> bool {
     })
 }
 
-fn table(p: Option<&Panes<Adapter>>, peers: &[String], extra: &str, ids: bool) -> Result<()> {
+fn table(
+    ports: &Ports,
+    mut header: String,
+    peers: &[String],
+    extra: &str,
+    ids: bool,
+) -> Result<Output> {
     if peers.is_empty() && extra.is_empty() {
-        println!("peers: none");
-        return Ok(());
+        header.push_str("peers: none\n");
+        return Ok(text(header));
     }
+    let p = &*ports.tmux;
     let mut rows = String::from(if ids { "ID\t" } else { "" });
     rows.push_str("NAME\tPANE\tCOMMAND\tWHERE\n");
-    if let Some(p) = p {
-        for peer in peers {
-            if ids {
-                rows.push_str(&format!("{}\t", p.pane_agent_id(peer)))
-            }
-            let command = native::agent_command(p.tmux, peer);
-            rows.push_str(&format!(
-                "{}\t{peer}\t{command}\t{}\n",
-                p.pane_name(peer),
-                p.pane_location(peer)
-            ));
+    for peer in peers {
+        if ids {
+            rows.push_str(&format!("{}\t", p.id(peer)))
         }
+        let command = p.command(peer);
+        rows.push_str(&format!(
+            "{}\t{peer}\t{command}\t{}\n",
+            p.name(peer),
+            p.location(peer)
+        ));
     }
     if !extra.is_empty() {
         rows.push_str(extra);
         rows.push('\n')
     }
-    let mut child = Command::new("column")
-        .args(["-t", "-s", "\t"])
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|_| Error::Fail)?;
-    let written = child.stdin.take().unwrap().write_all(rows.as_bytes());
-    if child.wait().is_ok_and(|s| s.success()) && written.is_ok() {
-        Ok(())
-    } else {
-        Err(Error::Fail)
+    let mut out = text(header);
+    match ports
+        .proc
+        .filter("column", &["-t", "-s", "\t"], rows.as_bytes())
+    {
+        Ok(table) => {
+            out.stdout.extend(table.stdout);
+            out.code = u8::from(table.code != 0);
+        }
+        Err(_) => out.code = 1,
     }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -210,6 +215,79 @@ mod tests {
     use super::*;
     #[test]
     fn invalid_wrapper_query_fails() {
-        assert!(matches!(wrapper_peers(&[]), Err(Error::Fail)));
+        with_ports(HOST, "", |ports| {
+            assert!(matches!(ports.tmux.wrapper_peers(&[]), Err(Error::Fail)))
+        });
+    }
+    use ta_testkit::Fake;
+    #[test]
+    fn failed_live_wrapper_lookup_preserves_the_local_header() {
+        let mut fake = Fake::default();
+        fake.tmux.caller = "%1".into();
+        fake.tmux.add("%1", "main");
+        let path = fake
+            .ports()
+            .state_root()
+            .join("registry/a123456789abc.json");
+        fake.system
+            .files
+            .get_mut()
+            .insert(path, br#"{"address":"unix:test","alive":true}"#.to_vec());
+        let out = peers(&mut fake.ports(), "main", false, false, false).unwrap();
+        assert_eq!(out.code, 1);
+        assert_eq!(out.stdout, b"you: main (%1)\n");
+    }
+    #[test]
+    fn unpinned_me_fails_but_explicit_shell_prints_just_its_name() {
+        let mut fake = Fake::default();
+        fake.tmux.caller = "%1".into();
+        fake.tmux.add("%1", "sh").shell = true;
+        assert!(peers(&mut fake.ports(), "", false, true, false).is_err());
+        assert!(fake.tmux.calls.borrow().is_empty());
+        assert_eq!(
+            peers(&mut fake.ports(), "sh", true, false, false)
+                .unwrap()
+                .stdout,
+            b"sh\n"
+        );
+    }
+    #[test]
+    fn ids_and_closed_labels_skip_names_that_are_live_again() {
+        let mut fake = Fake::default();
+        fake.tmux.caller = "%1".into();
+        fake.tmux.add("%1", "main").id = "a1".into();
+        let peer = fake.tmux.add("%2", "worker");
+        peer.id = "a2".into();
+        peer.command = "codex".into();
+        peer.location = "work".into();
+        fake.tmux.peers.push("%2".into());
+        fake.tmux.closed.insert("a3".into(), "worker".into());
+        fake.tmux.closed.insert("a4".into(), "old".into());
+        let out = peers(&mut fake.ports(), "main", true, false, false).unwrap();
+        let s = String::from_utf8(out.stdout).unwrap();
+        assert!(s.starts_with("you: main (%1) ID a1\nclosed by user: old [a4]"));
+        assert!(!s.contains("a3"));
+        assert!(s.ends_with("ID\tNAME\tPANE\tCOMMAND\tWHERE\na2\tworker\t%2\tcodex\twork\n"));
+        assert_eq!(
+            fake.system.calls.into_inner(),
+            [["column", "-t", "-s", "\t"]]
+        );
+    }
+    #[test]
+    fn wrapper_me_and_refresh_take_different_routes() {
+        let mut fake = Fake::default();
+        fake.system
+            .vars
+            .insert("TMUX_AGENTS_SOCK".into(), "sock".into());
+        fake.tmux.wrapper = Some("me\nother".into());
+        assert_eq!(
+            peers(&mut fake.ports(), "me", false, true, false)
+                .unwrap()
+                .stdout,
+            b"me\n"
+        );
+        peers(&mut fake.ports(), "", false, false, true).unwrap();
+        assert_eq!(fake.tmux.calls.borrow()[0], ["", "me", "0", "1"]);
+        assert_eq!(fake.tmux.calls.borrow()[2], ["refresh"]);
     }
 }

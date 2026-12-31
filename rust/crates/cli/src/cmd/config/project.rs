@@ -7,7 +7,7 @@ use std::{
     io::{self, Write},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
 };
 use ta_core::config::{
     projects::{self, Bytes, Error, Paths, Project},
@@ -18,7 +18,7 @@ struct Live<'a>(&'a Path);
 
 impl sequence::Backend for Live<'_> {
     fn tmux(&mut self, args: &[&[u8]]) -> Result<Bytes, u8> {
-        let out = Command::new("tmux")
+        let out = ta_tmux::cmd::command()
             .args(args.iter().map(|a| OsStr::from_bytes(a)))
             .stderr(Stdio::inherit())
             .output()

@@ -54,7 +54,7 @@ pub(super) fn source(state: &Path, view: &str) -> Result<Source, String> {
         return Err("cannot read pane snapshot".into());
     }
     let hidden = model::hidden_locations(&rows, &|args| {
-        let out = Command::new("tmux")
+        let out = ta_tmux::cmd::command()
             .args(args)
             .stderr(Stdio::inherit())
             .output()

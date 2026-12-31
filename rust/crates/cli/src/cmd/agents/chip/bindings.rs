@@ -185,7 +185,7 @@ fn animate(
             last = t;
         }
         let line = template.replace("@@SPIN@@", frames.next().unwrap());
-        if !Command::new("tmux")
+        if !ta_tmux::cmd::command()
             .args(["set-option", "-g", "@chip", &line])
             .output()
             .is_ok_and(|o| o.status.success())

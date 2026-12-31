@@ -139,7 +139,7 @@ fn render(rows: &[Row], spin: &str, t: u64, blink: i64) -> String {
     )
 }
 fn pane_rows() -> Result<String> {
-    let mut panes = Command::new("tmux")
+    let mut panes = ta_tmux::cmd::command()
         .args(["list-panes", "-a", "-F", PANES])
         .stdout(Stdio::piped())
         .spawn()

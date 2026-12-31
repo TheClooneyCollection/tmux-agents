@@ -103,7 +103,7 @@ fn awk_eq(field: &str, value: &str) -> bool {
 }
 /// `tmux ARGS... 2>/dev/null`: stdout without trailing newlines, if it ran.
 fn tmux_quiet(args: &[&str]) -> Option<String> {
-    let out = Command::new("tmux")
+    let out = ta_tmux::cmd::command()
         .args(args)
         .stderr(Stdio::null())
         .output()

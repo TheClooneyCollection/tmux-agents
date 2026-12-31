@@ -8,7 +8,7 @@ use std::{
     ffi::{OsStr, OsString},
     io::{self, Read, Write},
     os::unix::{ffi::OsStrExt, fs::PermissionsExt},
-    process::{Command, ExitCode, Stdio},
+    process::{ExitCode, Stdio},
 };
 use ta_core::{
     config::active::{self, Active},
@@ -115,7 +115,7 @@ pub(super) fn select(name: &OsStr) -> Result<Option<Active>, String> {
 
 /// `pane_agent_id PANE`, one trailing newline dropped.
 fn pane_agent_id(pane: &OsStr) -> Vec<u8> {
-    let out = Command::new("tmux")
+    let out = ta_tmux::cmd::command()
         .args([
             OsStr::new("display-message"),
             "-p".as_ref(),

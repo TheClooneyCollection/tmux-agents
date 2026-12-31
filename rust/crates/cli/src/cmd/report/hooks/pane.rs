@@ -1,7 +1,7 @@
 //! The lib.sh lookups the hooks ran under `set -euo pipefail`: a failed
 //! tmux call is the hook's exit status.
 use super::{sessions_dir, Result};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 fn code(out: &Output) -> u8 {
     out.status.code().map_or(1, |c| c as u8)
@@ -14,7 +14,7 @@ fn text(out: &Output) -> String {
 
 /// `$(tmux ARGS...)` with stderr as given.
 fn query(args: &[&str], err: Stdio) -> Result<String> {
-    let out = Command::new("tmux").args(args).stderr(err).output();
+    let out = ta_tmux::cmd::command().args(args).stderr(err).output();
     let out = out.map_err(|_| 127u8)?;
     match out.status.success() {
         true => Ok(text(&out)),
@@ -24,7 +24,7 @@ fn query(args: &[&str], err: Stdio) -> Result<String> {
 
 /// One tmux call made of the given argument groups.
 pub(super) fn tmux(groups: &[&[&str]]) -> Result<()> {
-    let mut cmd = Command::new("tmux");
+    let mut cmd = ta_tmux::cmd::command();
     for group in groups {
         cmd.args(*group);
     }

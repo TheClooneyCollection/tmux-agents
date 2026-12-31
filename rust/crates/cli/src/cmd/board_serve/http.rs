@@ -259,7 +259,7 @@ fn listen(args: &[OsString], page: &'static str, doc: Document) -> io::Result<()
         .and_then(|mut sessions| sessions.next());
     loop {
         if let Some(name) = session {
-            let mut check = Command::new("tmux");
+            let mut check = ta_tmux::cmd::command();
             check.args(["has-session", "-t"]).arg(name);
             if !check.output()?.status.success() {
                 return Ok(());

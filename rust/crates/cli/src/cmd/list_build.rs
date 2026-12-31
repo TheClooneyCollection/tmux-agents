@@ -18,7 +18,7 @@ use std::{
         ffi::{OsStrExt, OsStringExt},
         process::ExitStatusExt,
     },
-    process::{Command, ExitCode, ExitStatus},
+    process::{ExitCode, ExitStatus},
     time::{SystemTime, UNIX_EPOCH},
 };
 use ta_core::list::{rows::rows, timefmt::number};
@@ -158,7 +158,7 @@ fn context(client: &OsStr) -> Result<(OsString, OsString, OsString), ExitCode> {
 /// One tmux call. Settings alone fail quietly, as `settings_load` does; a
 /// failed window lookup ends the build as it ends the bash pipeline.
 fn ask(args: &[OsString], lookup: bool) -> Result<(Options, Vec<Vec<u8>>), ExitCode> {
-    let out = match Command::new("tmux").args(args).output() {
+    let out = match ta_tmux::cmd::command().args(args).output() {
         Ok(out) => out,
         Err(_) if !lookup => return Ok((Vec::new(), Vec::new())),
         Err(err) => {

@@ -17,7 +17,7 @@ use crate::{self_exe::self_exe, units::Outcome};
 use std::{
     ffi::OsString,
     io::{self, BufRead, IsTerminal},
-    process::{Command, ExitCode, Stdio},
+    process::{ExitCode, Stdio},
 };
 use ta_core::turn::{self, Tool, ToolStep};
 type Result<T> = std::result::Result<T, u8>;

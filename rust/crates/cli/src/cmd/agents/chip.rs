@@ -29,7 +29,7 @@ fn line(name: &str) -> String {
     crate::self_exe::self_line(name)
 }
 fn tm(args: &[&str]) -> Result<String> {
-    let o = Command::new("tmux")
+    let o = ta_tmux::cmd::command()
         .args(args)
         .stderr(Stdio::inherit())
         .output()
@@ -48,7 +48,7 @@ fn get(k: &str) -> Result<String> {
     tm(&["show-options", "-gqv", k])
 }
 fn quiet(args: &[&str]) -> String {
-    Command::new("tmux")
+    ta_tmux::cmd::command()
         .args(args)
         .output()
         .map(|o| {

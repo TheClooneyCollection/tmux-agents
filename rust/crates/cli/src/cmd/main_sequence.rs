@@ -92,7 +92,7 @@ pub(super) fn or(name: &str, default: impl Into<OsString>) -> OsString {
 }
 
 fn tmux_on(sock: Option<&OsStr>) -> Command {
-    let mut cmd = Command::new("tmux");
+    let mut cmd = ta_tmux::cmd::command();
     if let Some(sock) = sock {
         cmd.arg("-L").arg(sock);
     }

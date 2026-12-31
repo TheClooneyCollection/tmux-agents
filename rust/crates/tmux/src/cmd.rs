@@ -7,6 +7,11 @@ const PERMISSION_DENIED: &str = "permission denied connecting to the tmux server
 
 const INACTIVE: &str = "the tmux server socket is missing or inactive; check TMUX and start or reconnect to the intended server";
 
+/// Bare client for callers that set their own socket, environment or stdio.
+pub fn command() -> Command {
+    Command::new("tmux")
+}
+
 #[derive(Debug)]
 pub struct Tmux {
     socket: OsString,
@@ -62,7 +67,7 @@ impl Tmux {
     /// A client from `TMUX` runs plain `tmux`, as bash does, so tmux finds
     /// the socket in the inherited `TMUX` and PATH stubs see the same argv.
     pub fn command(&self) -> Command {
-        let mut cmd = Command::new("tmux");
+        let mut cmd = command();
         if self.named {
             cmd.arg("-L").arg(&self.socket).env_remove("TMUX");
         }

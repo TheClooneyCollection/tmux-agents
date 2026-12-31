@@ -20,7 +20,7 @@ pub(super) fn tool_hook(p: &str, tool: Tool) -> Result<()> {
         return Err(usage());
     }
     let asking = tool == Tool::Start && ta_core::turn::asks_question(&input());
-    let Ok(out) = Command::new("tmux")
+    let Ok(out) = ta_tmux::cmd::command()
         .args([
             "display-message",
             "-p",
@@ -78,7 +78,7 @@ fn run_step(p: &str, step: ToolStep) -> Result<()> {
 }
 
 pub(super) fn live() -> bool {
-    Command::new("tmux")
+    ta_tmux::cmd::command()
         .arg("list-sessions")
         .output()
         .is_ok_and(|out| out.status.success())
@@ -266,7 +266,7 @@ fn notes_summary(p: &str) -> Result<String> {
     if kind != b"claude" {
         return Ok(String::new());
     }
-    let name = Command::new("tmux")
+    let name = ta_tmux::cmd::command()
         .args(["display-message", "-p", "-t", p, "#{@agent}"])
         .stderr(Stdio::null())
         .output()

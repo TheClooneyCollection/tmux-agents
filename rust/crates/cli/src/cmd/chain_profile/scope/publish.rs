@@ -10,7 +10,7 @@ use std::{
     io::{self, Write},
     os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
 };
 use ta_core::{config::active, state::Record};
 use ta_store::sessions;
@@ -68,7 +68,7 @@ fn root_record(dir: &Path, id: &[u8]) -> Result<Record, ()> {
 
 /// Recheck, after the lock wait, that exactly one live root main holds `id`.
 fn live_root(id: &[u8], expected: &[u8], recorded: &[u8]) -> Result<(), ()> {
-    let out = Command::new("tmux")
+    let out = ta_tmux::cmd::command()
         .args(["list-panes", "-a", "-F", LIVE])
         .stderr(Stdio::inherit())
         .output();

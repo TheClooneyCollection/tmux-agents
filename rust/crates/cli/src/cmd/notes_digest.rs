@@ -6,7 +6,7 @@ use std::{
     ffi::OsString,
     io,
     os::unix::process::CommandExt,
-    process::{Command, ExitCode, Stdio},
+    process::{ExitCode, Stdio},
     thread,
     time::Duration,
 };
@@ -81,7 +81,7 @@ pub(crate) fn find_pane(id: &str) -> String {
     if !valid_agent_id(id) {
         return String::new();
     }
-    let panes = Command::new("tmux")
+    let panes = ta_tmux::cmd::command()
         .args(["list-panes", "-a", "-F", "#{pane_id} #{@agent_id}"])
         .output();
     let panes = panes.map(|o| o.stdout).unwrap_or_default();
@@ -196,7 +196,7 @@ struct Marks {
 
 /// `None` for a dead, shell or untracked pane, or a failed query.
 fn marks(pane: &str) -> Option<Marks> {
-    let out = Command::new("tmux")
+    let out = ta_tmux::cmd::command()
         .args(["display-message", "-p", "-t", pane, FORMAT])
         .output()
         .ok()
@@ -287,7 +287,7 @@ fn idle_since(pane: &str, m: &Marks, now: u128) -> u128 {
         idle = pane::option(pane, "@state_since");
     }
     let idle = number(&idle).unwrap_or_else(|| {
-        let _ = Command::new("tmux")
+        let _ = ta_tmux::cmd::command()
             .args(["set-option", "-p", "-t", pane, "@notes_idle_since"])
             .arg(now.to_string())
             .status();
@@ -301,7 +301,7 @@ fn idle_since(pane: &str, m: &Marks, now: u128) -> u128 {
 
 /// `pane_name`: the pane's `@agent`, empty when tmux fails.
 fn pane_name(pane: &str) -> String {
-    let out = Command::new("tmux")
+    let out = ta_tmux::cmd::command()
         .args(["display-message", "-p", "-t", pane, "#{@agent}"])
         .stderr(Stdio::null())
         .output();

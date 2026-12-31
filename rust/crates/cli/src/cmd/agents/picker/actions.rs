@@ -54,7 +54,7 @@ pub(super) fn attach(args: &[&str]) -> Result<()> {
     let selected = name(p)?;
     let session = tm(&["display-message", "-p", "-t", p, "#{session_name}"])?;
     let socket = var("TMUX");
-    check(Command::new("tmux").env_remove("TMUX").args([
+    check(ta_tmux::cmd::command().env_remove("TMUX").args([
         "-S",
         socket.split(',').next().unwrap_or(""),
         "attach-session",

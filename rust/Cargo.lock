@@ -210,6 +210,7 @@ dependencies = [
  "ta-mcp",
  "ta-store",
  "ta-term",
+ "ta-testkit",
  "ta-tmux",
  "tempfile",
 ]
@@ -244,6 +245,14 @@ dependencies = [
  "libc",
  "ta-core",
  "ta-store",
+]
+
+[[package]]
+name = "ta-testkit"
+version = "0.1.0"
+dependencies = [
+ "ta-store",
+ "ta-tmux",
 ]
 
 [[package]]

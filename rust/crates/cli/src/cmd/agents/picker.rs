@@ -29,7 +29,7 @@ fn here() -> String {
 }
 
 fn tm(a: &[&str]) -> Result<String> {
-    let o = Command::new("tmux")
+    let o = ta_tmux::cmd::command()
         .args(a)
         .stderr(Stdio::inherit())
         .output()

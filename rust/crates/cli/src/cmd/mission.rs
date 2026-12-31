@@ -53,7 +53,7 @@ fn now() -> Result<String> {
     output(Command::new("date").arg("+%s"))
 }
 fn limit() -> String {
-    if let Ok(out) = Command::new("tmux")
+    if let Ok(out) = ta_tmux::cmd::command()
         .args(["show-option", "-gqv", "@tmux_agents_interface_limit"])
         .output()
     {
@@ -67,7 +67,7 @@ fn limit() -> String {
     "5".into()
 }
 fn registration() -> tasks::Live {
-    let out = Command::new("tmux")
+    let out = ta_tmux::cmd::command()
         .args([
             "list-panes",
             "-a",

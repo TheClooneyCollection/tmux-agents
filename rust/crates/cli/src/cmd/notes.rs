@@ -7,7 +7,7 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     io::{self, Write},
-    process::{Command, ExitCode, Stdio},
+    process::{ExitCode, Stdio},
 };
 use ta_store::{notes, paths::Paths};
 use ta_tmux::{
@@ -47,7 +47,7 @@ fn fast_count() -> usize {
     if pane.is_empty() || tmux.is_empty() {
         return 0;
     }
-    let output = Command::new("tmux")
+    let output = ta_tmux::cmd::command()
         .args([OsStr::new("display-message"), "-p".as_ref(), "-t".as_ref()])
         .arg(&pane)
         .arg("#{@agent_id}")
