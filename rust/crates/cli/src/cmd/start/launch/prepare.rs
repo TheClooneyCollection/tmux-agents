@@ -139,9 +139,12 @@ fn preferences(tmux: Option<&Tmux>) -> Res<Vec<roles::EnvChange>> {
         return Ok(vec![]);
     };
     let data = std::fs::read(crate::adapters::sessions_dir().join(id)).unwrap_or_default();
-    let fields = kv::fields(&data);
+    let fields = kv::any_fields(&data);
     let get = |key: &[u8]| {
-        let value = fields.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
+        let value = fields
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_slice());
         std::str::from_utf8(value.unwrap_or_default()).unwrap_or("")
     };
     let changes = roles::codex_preferences(get(b"codex_preferences"), get(b"kind"));

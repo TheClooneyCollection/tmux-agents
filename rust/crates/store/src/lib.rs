@@ -1,5 +1,6 @@
 pub mod atomic;
 pub mod board_git;
+pub mod convert;
 pub mod identity;
 pub mod lock;
 pub mod mailbox;

@@ -58,11 +58,11 @@ fn set(fields: &[Vec<u8>]) -> Result<Vec<u8>, String> {
 
 fn preferences(id: &str) -> Result<Vec<roles::EnvChange>, String> {
     let data = fs::read(Paths::from_env().sessions_dir().join(id)).unwrap_or_default();
-    let fields = kv::fields(&data);
+    let fields = kv::any_fields(&data);
     let get = |key: &[u8]| {
         fields
             .iter()
-            .find(|(k, _)| *k == key)
+            .find(|(k, _)| k == key)
             .and_then(|(_, v)| std::str::from_utf8(v).ok())
             .unwrap_or("")
     };
@@ -94,7 +94,7 @@ const PANES:&str="#{pane_id}\t#{@agent}\t#{@role}\t#{@parent}\t#{pane_current_co
 
 pub(super) struct Snapshot {
     panes: Vec<Vec<Vec<u8>>>,
-    records: std::collections::HashMap<Vec<u8>, Vec<u8>>,
+    records: std::collections::HashMap<Vec<u8>, kv::Owned>,
 }
 
 impl Snapshot {
@@ -121,7 +121,7 @@ impl Snapshot {
                             }
                             Err(_) => vec![],
                         };
-                        records.insert(id.clone(), data);
+                        records.insert(id.clone(), kv::any_fields(&data));
                     }
                 }
             }
@@ -135,8 +135,8 @@ impl Snapshot {
     fn field(&self, id: &[u8], key: &[u8]) -> &[u8] {
         self.records
             .get(id)
-            .and_then(|data| kv::fields(data).into_iter().find(|(k, _)| *k == key))
-            .map_or(b"", |(_, v)| v)
+            .and_then(|fields| fields.iter().find(|(k, _)| k == key))
+            .map_or(b"", |(_, v)| v.as_slice())
     }
 
     fn pane(&self, pane: &[u8]) -> Option<&[Vec<u8>]> {

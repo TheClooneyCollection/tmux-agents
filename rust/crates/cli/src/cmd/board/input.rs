@@ -102,10 +102,10 @@ pub(super) fn sessions(state: &Path) -> Sessions {
         }) {
             continue;
         }
-        let raw = decode(&fs::read(&path).unwrap_or_default());
+        let raw = fs::read(&path).unwrap_or_default();
         let mut fields = reg::Map::new();
-        for (k, v) in raw.split('\n').filter_map(|l| l.split_once('=')) {
-            reg::put(&mut fields, k, string(v));
+        for (k, v) in ta_core::kv::any_fields(&raw) {
+            reg::put(&mut fields, &decode(&k), string(&decode(&v)));
         }
         sessions.insert(id, Value::Object(fields));
     }

@@ -25,15 +25,11 @@ pub fn record_lock(dir: &Path, id: &[u8]) -> io::Result<File> {
 }
 
 /// Parse a record like Perl `chomp; split /=/, $_, 2`: last value wins,
-/// lines without `=` are skipped. `None` when the file cannot be opened.
+/// lines without `=` are skipped; a JSON object record loads too.
+/// `None` when the file cannot be opened.
 pub fn read(dir: &Path, id: &[u8]) -> Option<Record> {
     let raw = fs::read(file(dir, b"", id, b"")).ok()?;
-    Some(
-        kv::fields(&raw)
-            .into_iter()
-            .map(|(k, v)| (k.to_vec(), v.to_vec()))
-            .collect(),
-    )
+    Some(kv::any_fields(&raw).into_iter().collect())
 }
 
 pub fn render(record: &Record) -> Vec<u8> {
@@ -78,6 +74,22 @@ pub fn write(dir: &Path, id: &[u8], record: &Record) -> Result<(), WriteError> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn records_in_the_new_format_load_and_write_back_old() {
+        let dir = std::env::temp_dir().join(format!("ta-sessions-json-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let id = "a0123456789ac";
+        let old = b"name=y\nkind=claude\n";
+        fs::write(dir.join(id), crate::convert::kv_record_bytes(old).value).unwrap();
+        let r = read(&dir, id.as_bytes()).unwrap();
+        assert_eq!(r.get(b"name".as_slice()).unwrap(), b"y");
+        let name = crate::identity::record_get(&dir, id, b"name");
+        assert_eq!(name.as_deref(), Some(b"y".as_slice()));
+        write(&dir, id.as_bytes(), &r).unwrap();
+        assert_eq!(fs::read(dir.join(id)).unwrap(), b"kind=claude\nname=y\n");
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn records_round_trip_sorted() {

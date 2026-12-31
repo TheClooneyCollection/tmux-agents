@@ -169,13 +169,8 @@ fn pane_kind(root: &Path, r: &Map) -> Result<String> {
     if ids::valid_agent_id(id) {
         match fs::read(root.join("sessions").join(id)) {
             Ok(data) => {
-                if let Some(kind) = String::from_utf8_lossy(&data)
-                    .lines()
-                    .rev()
-                    .filter_map(|l| l.strip_prefix("kind="))
-                    .find(|v| !v.is_empty())
-                {
-                    return Ok(kind.into());
+                if let Some(kind) = record_kind(&data) {
+                    return Ok(kind);
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
@@ -294,6 +289,20 @@ fn preview(target: &Map, mode: &str, lines: i64) -> Result<Vec<String>> {
         rows.len().saturating_sub(lines as usize)
     };
     Ok(rows.into_iter().skip(start).map(str::to_owned).collect())
+}
+
+/// The last non-empty `kind=` of a session record, or its JSON `kind`.
+fn record_kind(data: &[u8]) -> Option<String> {
+    if let Some(fields) = ta_core::kv::json_fields(data) {
+        let kind = fields.into_iter().find(|(k, _)| k == b"kind")?.1;
+        return Some(String::from_utf8_lossy(&kind).into_owned()).filter(|v| !v.is_empty());
+    }
+    String::from_utf8_lossy(data)
+        .lines()
+        .rev()
+        .filter_map(|l| l.strip_prefix("kind="))
+        .find(|v| !v.is_empty())
+        .map(str::to_owned)
 }
 
 #[cfg(test)]

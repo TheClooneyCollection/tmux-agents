@@ -28,10 +28,7 @@ fn read(path: &Path) -> io::Result<(bool, Record)> {
             raw.push(b);
         }
     }
-    let fields = kv::fields(&raw)
-        .into_iter()
-        .map(|(k, v)| (k.to_vec(), v.to_vec()))
-        .collect();
+    let fields = kv::any_fields(&raw).into_iter().collect();
     Ok((!data.is_empty(), Record(fields)))
 }
 

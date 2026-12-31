@@ -68,6 +68,10 @@ pub fn record_get(dir: &Path, id: &str, key: &[u8]) -> Option<Bytes> {
         return None;
     }
     let raw = fs::read(dir.join(id)).unwrap_or_default();
+    if let Some(fields) = ta_core::kv::json_fields(&raw) {
+        let found = fields.into_iter().find(|(k, _)| k == key);
+        return Some(found.map(|(_, v)| v).unwrap_or_default());
+    }
     let mut value = Bytes::new();
     for line in ta_core::kv::lines_of(&raw) {
         let i = line.iter().position(|&b| b == b'=');

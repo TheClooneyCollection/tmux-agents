@@ -22,6 +22,39 @@ pub fn fields(raw: &[u8]) -> Vec<Field<'_>> {
     result
 }
 
+pub type Owned = Vec<(Vec<u8>, Vec<u8>)>;
+
+/// A record in the 4.0 format, one JSON object: strings as they are, null
+/// as empty, other values as their JSON text. None for any other bytes.
+pub fn json_fields(raw: &[u8]) -> Option<Owned> {
+    if raw.trim_ascii_start().first() != Some(&b'{') {
+        return None;
+    }
+    let serde_json::Value::Object(map) = serde_json::from_slice(raw).ok()? else {
+        return None;
+    };
+    let text = |v: serde_json::Value| match v {
+        serde_json::Value::String(s) => s.into_bytes(),
+        serde_json::Value::Null => Vec::new(),
+        other => other.to_string().into_bytes(),
+    };
+    Some(
+        map.into_iter()
+            .map(|(k, v)| (k.into_bytes(), text(v)))
+            .collect(),
+    )
+}
+
+/// A record in either format, so readers load what S8b's migrate writes.
+pub fn any_fields(raw: &[u8]) -> Owned {
+    json_fields(raw).unwrap_or_else(|| {
+        fields(raw)
+            .into_iter()
+            .map(|(k, v)| (k.to_vec(), v.to_vec()))
+            .collect()
+    })
+}
+
 /// Preserve untouched lines verbatim, append edits at their last position.
 pub fn write(raw: &[u8], edits: &[Field]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -44,6 +77,27 @@ pub fn write(raw: &[u8], edits: &[Field]) -> Vec<u8> {
         out.push(b'\n');
     }
     out
+}
+
+#[test]
+fn records_in_either_format() {
+    let owned = |pairs: &[(&str, &str)]| -> Owned {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
+            .collect()
+    };
+    let json = br#" {"name":"a=b","n":3,"pid":null,"kind":"claude"}"#;
+    assert_eq!(
+        any_fields(json),
+        owned(&[("kind", "claude"), ("n", "3"), ("name", "a=b"), ("pid", "")])
+    );
+    assert_eq!(
+        any_fields(b"name=x\nkind=y\n"),
+        owned(&[("name", "x"), ("kind", "y")])
+    );
+    assert_eq!(any_fields(b"{oops=1\n"), owned(&[("{oops", "1")]));
+    assert_eq!(json_fields(b"[1]"), None);
 }
 
 #[test]
