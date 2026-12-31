@@ -125,7 +125,7 @@ pub fn paste(p: &str, path: &Path, delay: &str) -> bool {
     if !ok(Command::new("tmux").args(["paste-buffer", "-p", "-d", "-b", &buf, "-t", p])) {
         return false;
     }
-    ok(Command::new("sleep").arg(delay));
+    ta_core::delay::sleep(delay);
     !interrupted() && agent(p) && ok(Command::new("tmux").args(["send-keys", "-t", p, "Enter"]))
 }
 

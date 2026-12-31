@@ -4,7 +4,7 @@ use std::{
     ffi::OsString,
     io::{self, Write},
     path::{Path, PathBuf},
-    process::{Command, ExitCode, Stdio},
+    process::ExitCode,
     sync::atomic::{AtomicI32, Ordering},
 };
 use ta_core::launch::shell_quote;
@@ -22,15 +22,6 @@ mod dispatch;
 mod options;
 pub use options::command;
 
-fn output(cmd: &mut Command) -> Result<String> {
-    let out = cmd.stderr(Stdio::inherit()).output()?;
-    if !out.status.success() {
-        return Err(Error::Exit(out.status.code().unwrap_or(1) as u8));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .trim_end_matches('\n')
-        .into())
-}
 /// `$PWD` as bash keeps it: the inherited value when it names the cwd.
 pub(crate) fn pwd() -> PathBuf {
     let cwd = env::current_dir().unwrap_or_default();
@@ -49,8 +40,13 @@ pub(crate) fn mission_directory(path: Option<&Path>) -> io::Result<PathBuf> {
 fn directory() -> Result<PathBuf> {
     mission_directory(None).map_err(|_| Error::Exit(1))
 }
+/// `date +%s`; `TMUX_AGENTS_MISSION_NOW` pins it for tests.
 fn now() -> Result<String> {
-    output(Command::new("date").arg("+%s"))
+    if let Some(now) = std::env::var_os("TMUX_AGENTS_MISSION_NOW") {
+        return Ok(now.to_string_lossy().into_owned());
+    }
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    Ok(since.map_or(0, |d| d.as_secs()).to_string())
 }
 fn limit() -> String {
     if let Ok(out) = ta_tmux::cmd::command()

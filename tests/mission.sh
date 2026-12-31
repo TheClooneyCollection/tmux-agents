@@ -32,12 +32,7 @@ esac
 STUB
 chmod +x "$tmp/stubs/tmux"
 export PATH="$tmp/stubs:$PATH" MISSION_CALLS="$tmp/calls"
-cat > "$tmp/stubs/date" <<'STUB'
-#!/bin/sh
-printf '%s\n' "$MISSION_NOW"
-STUB
-chmod +x "$tmp/stubs/date"
-export MISSION_NOW=100
+export TMUX_AGENTS_MISSION_NOW=100
 git init -q "$tmp/project"
 git -C "$tmp/project" -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -q --allow-empty -m initial
 git -C "$tmp/project" worktree add -q -b linked "$tmp/linked"
@@ -69,7 +64,7 @@ check 'next ID with options' test "$(mission add Other --goal 'Ship usable board
 check 'add stores goal' grep -Fqx 'goal=Ship usable board' "$dir/M2.mission"
 check 'one owner field' test "$(grep -c '^owner=' "$dir/M2.mission")" = 1
 printf 'future=keep=literal\\value\n' >> "$dir/M1.mission"
-export MISSION_NOW=200
+export TMUX_AGENTS_MISSION_NOW=200
 mission set M1 --title 'New=title\literal' --owner bob --status plan-ready --branch feat/mission --worktree '../space dir'
 check 'set bumps updated' grep -qx updated=200 "$dir/M1.mission"
 check 'set preserves created' grep -qx created=100 "$dir/M1.mission"
@@ -78,7 +73,7 @@ check 'literal title survives' grep -Fqx 'title=New=title\literal' "$dir/M1.miss
 check 'status transition recorded with author' grep -q $'\ttester\tstatus\tstatus: design -> plan-ready$' "$dir/M1.log"
 mission set M1 --status plan-ready
 check 'same status produces no log' test "$(wc -l < "$dir/M1.log" | tr -d ' ')" = 1
-export MISSION_NOW=300
+export TMUX_AGENTS_MISSION_NOW=300
 mission log M1 'Decision\literal' --kind decision
 mission log M1 'handoff text' --kind handoff
 mission log M1 'done text' --kind 'done'
@@ -100,7 +95,7 @@ check 'tsv field order' grep -Fq $'M1\tplan-ready\tbob\tNew=title\\literal\tfeat
 for status in design plan-ready active needs-decision ready-to-push 'done'; do mission set M1 --status "$status"; done
 # Logging the user's decision resumes only missions waiting for that decision.
 mission set M1 --status needs-decision
-export MISSION_NOW=400
+export TMUX_AGENTS_MISSION_NOW=400
 check 'decision reports resumed status' test "$(mission log M1 'Use the approved layout' --kind decision)" = 'M1 status: needs-decision -> active'
 check 'decision resumes waiting mission' grep -qx status=active "$dir/M1.mission"
 check 'decision records text and author' grep -qx $'400\ttester\tdecision\tUse the approved layout' "$dir/M1.log"

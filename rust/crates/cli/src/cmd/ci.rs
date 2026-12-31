@@ -156,15 +156,13 @@ fn check(reference: &str, watch: bool) -> Result<u8> {
 }
 
 fn failure_log(id: &str) {
-    if let Ok(mut child) = Command::new("gh")
+    let log = Command::new("gh")
         .args(["run", "view", id, "--log-failed"])
-        .stdout(Stdio::piped())
-        .spawn()
-    {
-        let _ = Command::new("tail")
-            .args(["-n", "14"])
-            .stdin(child.stdout.take().unwrap())
-            .status();
-        let _ = child.wait();
+        .stdin(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .output();
+    if let Ok(log) = log {
+        let tail = ta_core::text::last_lines(&log.stdout, 14);
+        let _ = std::io::Write::write_all(&mut std::io::stdout(), tail);
     }
 }

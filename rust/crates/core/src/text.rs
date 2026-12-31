@@ -35,3 +35,33 @@ fn board_and_config() {
     assert_eq!(quote(""), "''");
     assert_eq!(quote("a_b~./=:-"), "a_b~./=:-");
 }
+
+/// `tail -n N`: the last `n` lines, an unterminated last line included.
+pub fn last_lines(data: &[u8], n: usize) -> &[u8] {
+    if n == 0 {
+        return &[];
+    }
+    let body = data.strip_suffix(b"\n").unwrap_or(data);
+    let mut breaks = body.iter().enumerate().filter(|(_, &b)| b == b'\n');
+    match breaks.nth_back(n - 1) {
+        Some((i, _)) => &data[i + 1..],
+        None => data,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn last_lines_match_tail_n() {
+        let data = b"a\nb\nc\n";
+        assert_eq!(last_lines(data, 0), b"");
+        assert_eq!(last_lines(data, 1), b"c\n");
+        assert_eq!(last_lines(data, 2), b"b\nc\n");
+        assert_eq!(last_lines(data, 9), data);
+        assert_eq!(last_lines(b"a\nb", 1), b"b");
+        assert_eq!(last_lines(b"\n\n", 1), b"\n");
+        assert_eq!(last_lines(b"", 3), b"");
+    }
+}

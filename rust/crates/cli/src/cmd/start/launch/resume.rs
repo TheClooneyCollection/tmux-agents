@@ -14,7 +14,7 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
-use ta_core::{codex_homes, launch};
+use ta_core::{codex_homes, delay, launch};
 use ta_tmux::{cmd::Tmux, options, prompt};
 
 /// `sleep .1` between polls.
@@ -61,18 +61,6 @@ fn trimmed(mut out: Vec<u8>) -> Vec<u8> {
 fn contains(haystack: &[u8], needle: &str) -> bool {
     let needle = needle.as_bytes();
     haystack.windows(needle.len()).any(|w| w == needle)
-}
-
-/// A delay `sleep` reads as plain decimal seconds.
-fn seconds(delay: &OsStr) -> Option<Duration> {
-    let text = delay.to_str()?;
-    let plain = text.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-        && text.bytes().filter(|&b| b == b'.').count() <= 1
-        && text.bytes().any(|b| b.is_ascii_digit());
-    plain
-        .then(|| text.parse::<f64>().ok())
-        .flatten()
-        .and_then(|s| Duration::try_from_secs_f64(s).ok())
 }
 
 fn os(s: &str) -> &OsStr {
@@ -123,15 +111,9 @@ impl Target {
     /// `sleep "$delay"`: an unusual value goes to `sleep` itself, as bash's
     /// does, so its error and status stay the same.
     fn settle(&self, delay: &OsStr) -> bool {
-        match seconds(delay) {
+        match delay::seconds(delay) {
             Some(pause) => self.stop.pause(pause),
-            None => {
-                let status = Command::new("sleep")
-                    .arg(delay)
-                    .stdin(Stdio::null())
-                    .status();
-                status.is_ok_and(|s| s.success()) && self.stop.live()
-            }
+            None => delay::sleep(delay) && self.stop.live(),
         }
     }
 
@@ -366,16 +348,6 @@ pub fn validate(cx: &Ctx, kind: &OsStr, id: &OsStr, dir: &OsStr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn seconds_reads_plain_decimals_only() {
-        assert_eq!(seconds(os("0.5")), Some(Duration::from_millis(500)));
-        assert_eq!(seconds(os(".1")), Some(Duration::from_millis(100)));
-        assert_eq!(seconds(os("2")), Some(Duration::from_secs(2)));
-        for odd in ["", ".", "1.2.3", "1s", "-1", "inf", "1e2"] {
-            assert_eq!(seconds(os(odd)), None, "{odd}");
-        }
-    }
 
     #[test]
     fn stop_cuts_a_pause_short() {

@@ -32,15 +32,7 @@ fn session_id(agent: &Agent) -> OsString {
     if agent.kind != "claude" || explicit {
         return OsString::new();
     }
-    let generated = Command::new("uuidgen")
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| o.stdout)
-        .or_else(|| std::fs::read("/proc/sys/kernel/random/uuid").ok())
-        .unwrap_or_default();
-    super::shell::trimmed(generated.to_ascii_lowercase())
+    ta_core::ids::random_uuid().unwrap_or_default().into()
 }
 
 fn set_option(cx: &Ctx, pane: &OsStr, key: &str, value: &str) -> Res<()> {

@@ -1,6 +1,7 @@
 pub mod board;
 pub mod codex_homes;
 pub mod config;
+pub mod delay;
 pub mod exe;
 pub mod ids;
 pub mod json;

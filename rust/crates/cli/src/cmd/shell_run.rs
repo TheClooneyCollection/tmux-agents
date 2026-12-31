@@ -4,6 +4,10 @@ use super::shell::{fail, tmux, LOCK};
 use crate::units::Outcome;
 use record::finish;
 pub(super) use record::Record;
+use rustix::{
+    event::{poll, PollFd, PollFlags, Timespec},
+    termios::{self, InputModes, LocalModes, OptionalActions, SpecialCodeIndex, Termios},
+};
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -14,7 +18,7 @@ use std::{
         process::{CommandExt, ExitStatusExt},
     },
     path::Path,
-    process::{self, Command, ExitCode},
+    process::{Command, ExitCode},
     sync::atomic::{AtomicI32, Ordering},
 };
 use ta_core::ids::valid_command_id;
@@ -103,18 +107,21 @@ pub fn run(args: &[OsString]) -> Outcome {
     eprintln!("{e}");
     Some(ExitCode::from(126))
 }
+/// The countdown's terminal mode: `stty -icanon -echo -isig -ixon min 1
+/// time 0`. Returns the saved mode, `None` when stdin is not a terminal.
+fn raw_keys() -> Option<Termios> {
+    let stdin = rustix::stdio::stdin();
+    let saved = termios::tcgetattr(stdin).ok()?;
+    let mut mode = saved.clone();
+    mode.local_modes -= LocalModes::ICANON | LocalModes::ECHO | LocalModes::ISIG;
+    mode.input_modes -= InputModes::IXON;
+    mode.special_codes[SpecialCodeIndex::VMIN] = 1;
+    mode.special_codes[SpecialCodeIndex::VTIME] = 0;
+    let _ = termios::tcsetattr(stdin, OptionalActions::Now, &mode);
+    Some(saved)
+}
 fn keep(initial: &str) -> bool {
-    let old = Command::new("stty")
-        .arg("-g")
-        .stdin(process::Stdio::inherit())
-        .output()
-        .map(|o| o.stdout)
-        .unwrap_or_default();
-    let _ = Command::new("stty")
-        .args([
-            "-icanon", "-echo", "-isig", "-ixon", "min", "1", "time", "0",
-        ])
-        .status();
+    let old = raw_keys();
     traps(true);
     let mut seconds = initial.parse::<i64>().unwrap_or(0);
     let mut remaining = initial.to_owned();
@@ -122,22 +129,26 @@ fn keep(initial: &str) -> bool {
     while seconds > 0 && SIGNAL.load(Ordering::Relaxed) == 0 {
         print!("\rClosing in {remaining} seconds. Press any key to keep this shell. ");
         let _ = io::stdout().flush();
-        let mut fd = libc::pollfd {
-            fd: 0,
-            events: libc::POLLIN,
-            revents: 0,
+        let mut fds = [PollFd::from_borrowed_fd(
+            rustix::stdio::stdin(),
+            PollFlags::IN,
+        )];
+        let second = Timespec {
+            tv_sec: 1,
+            tv_nsec: 0,
         };
-        // poll borrows a single initialized descriptor for at most one second.
-        if unsafe { libc::poll(&mut fd, 1, 1000) } > 0 && io::stdin().read_exact(&mut [0]).is_ok() {
+        if poll(&mut fds, Some(&second)).is_ok_and(|n| n > 0)
+            && io::stdin().read_exact(&mut [0]).is_ok()
+        {
             key = true;
             break;
         }
         seconds -= 1;
         remaining = seconds.to_string();
     }
-    let _ = Command::new("stty")
-        .arg(String::from_utf8_lossy(&old).trim())
-        .status();
+    if let Some(old) = &old {
+        let _ = termios::tcsetattr(rustix::stdio::stdin(), OptionalActions::Now, old);
+    }
     traps(false);
     if key {
         println!()

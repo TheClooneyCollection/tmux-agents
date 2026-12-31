@@ -63,16 +63,8 @@ fn peek(ports: &mut Ports, from: &str, target: &str, lines: &str) -> Result<Outp
         .tmux
         .capture(&["capture-pane", "-p", "-J", "-t", &peer, "-S", "-500"])?;
     trim(&mut out.stdout);
-    let Ok(tail) = ports.proc.filter("tail", &["-n", lines], &out.stdout) else {
-        return Ok(Output {
-            code: 127,
-            stdout: Vec::new(),
-        });
-    };
-    out.stdout = tail.stdout;
-    if tail.code != 0 {
-        out.code = tail.code;
-    }
+    let keep = ta_core::text::last_lines(&out.stdout, lines.parse().unwrap_or(usize::MAX)).len();
+    out.stdout.drain(..out.stdout.len() - keep);
     Ok(out)
 }
 
@@ -134,10 +126,7 @@ mod tests {
                 fake.tmux.calls.borrow().last().unwrap(),
                 &["capture-pane", "-p", "-J", "-t", "%1", "-S", "-500"]
             );
-            assert_eq!(
-                fake.system.calls.borrow().last().unwrap(),
-                &["tail", "-n", "2"]
-            );
+            assert!(fake.system.calls.borrow().is_empty());
         }
     }
     #[test]

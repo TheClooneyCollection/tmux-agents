@@ -9,11 +9,7 @@ use super::{call, die, feed, Req, R};
 use crate::cmd::ask::deliver::host;
 use crate::turn_state::{self, Event};
 use log_text::{first_line, pointer_record};
-use std::{
-    env,
-    path::Path,
-    process::{Command, ExitCode},
-};
+use std::{env, path::Path, process::ExitCode};
 use ta_core::ids::valid_agent_id;
 use ta_store::{identity, notes, paths::Paths};
 use ta_tmux::cmd::Tmux;
@@ -279,7 +275,9 @@ fn paste_digest(
             .args(["paste-buffer", "-p", "-d", "-b", &buf, "-t", peer]),
     )
     .map_err(|_| ExitCode::FAILURE)?;
-    call(Command::new("sleep").arg(&cfg.delay))?;
+    if !ta_core::delay::sleep(&cfg.delay) {
+        return Err(ExitCode::FAILURE);
+    }
     if !check() {
         return Err(ExitCode::FAILURE);
     }
