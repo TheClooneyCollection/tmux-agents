@@ -133,6 +133,30 @@ pub trait Notes {
     /// Seconds since the epoch.
     fn now(&self) -> f64;
 }
+/// What `tmux-spawn` reads about its caller, the split target and the
+/// `--for` owner, and the one name it may give the caller.
+pub trait Spawner {
+    /// `self_pane ""`.
+    fn identify(&mut self) -> Result<String>;
+    fn require_agent(&self, pane: &str) -> Result<()>;
+    /// `find_pane NAME`; empty when nothing matches.
+    fn find(&self, name: &str) -> String;
+    fn resolve(&self, target: &str) -> Result<String>;
+    fn resolve_peer(&mut self, pane: &str, target: &str) -> Result<String>;
+    fn name(&self, pane: &str) -> String;
+    fn agent_id(&self, pane: &str) -> String;
+    /// A pane option such as `@parent`; empty when unset.
+    fn option(&self, pane: &str, key: &str) -> String;
+    /// `record_get ID KEY`; `Fail` for an unreadable record.
+    fn record(&self, id: &str, key: &str) -> Result<String>;
+    fn name_kind(&mut self, pane: &str) -> String;
+    fn path(&self, pane: &str) -> Option<String>;
+    /// Every pane's `@agent`, for numbering a new name.
+    fn names(&self) -> Vec<String>;
+    fn set_name(&mut self, pane: &str, name: &str) -> Result<()>;
+    /// `tmux-agents mission show --from ME ID`: its exit status.
+    fn mission(&self, me: &str, id: &std::ffi::OsStr) -> u8;
+}
 pub trait Files {
     fn entries(&self, path: &Path) -> Vec<PathBuf>;
     fn is_file(&self, path: &Path) -> bool;

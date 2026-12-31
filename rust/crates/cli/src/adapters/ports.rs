@@ -159,6 +159,13 @@ impl Files for System {
         ta_store::messages::prune_at(dir, now)
     }
 }
+/// The process environment, for commands that need only it.
+pub(crate) struct ProcessEnv;
+impl Environment for ProcessEnv {
+    fn var(&self, name: &str) -> Option<OsString> {
+        std::env::var_os(name)
+    }
+}
 impl Environment for System {
     fn var(&self, name: &str) -> Option<OsString> {
         std::env::var_os(name)

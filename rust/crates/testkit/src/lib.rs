@@ -4,9 +4,11 @@ mod notes;
 mod report;
 pub use notes::NotesWorld;
 mod session;
+mod spawn;
 pub use ask::{AskPane, AskWorld};
 pub use report::ReportWorld;
 pub use session::{Pane, Session};
+pub use spawn::{SpawnPane, SpawnWorld};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
