@@ -1,8 +1,6 @@
-mod args;
-
 use super::claim::claim;
 use super::cli::{valid, Args, Result};
-pub use args::{diagnostic, parse};
+
 use std::collections::HashMap;
 pub type Live = HashMap<String, String>;
 pub fn registration(raw: &str) -> Live {

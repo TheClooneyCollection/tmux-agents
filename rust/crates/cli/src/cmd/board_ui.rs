@@ -11,7 +11,8 @@ use std::{
 };
 use ta_tmux::cmd::Tmux;
 
-const USAGE: &str = "usage: tmux-agents board [--all] [--current-all|--running|--projects] [--json] [--log N] [--watch [SECS]] [--serve [PORT]]";
+mod options;
+pub use options::command;
 const HELP: &str = "Default: active work in this project. --json keeps the full project.
 --current-all: Show the three most recently completed missions; --all expands earlier done missions.
 Watch keys: p active here, c full project, r active across projects, A projects (current view key returns to previous view; no previous view leaves it unchanged); j/k or arrows select; Enter/Space history; a toggles all missions; d toggles done agents; q or Ctrl-C quits.";
@@ -32,44 +33,6 @@ struct Board {
 
 fn digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit())
-}
-
-fn parse(args: &[OsString]) -> Result<Board, &'static str> {
-    let mut board = Board {
-        view: "current-running",
-        ..Board::default()
-    };
-    let mut args = args.iter().map(|s| s.to_str().unwrap_or("")).peekable();
-    let mut interval = None;
-    while let Some(arg) = args.next() {
-        match arg {
-            "-h" | "--help" => return Err(""),
-            "--current-all" => board.view = "current",
-            "--projects" => board.view = "projects",
-            "--running" => board.view = "running",
-            "--all" => board.all = true,
-            "--json" => board.json = true,
-            "--log" => board.log = Some(args.next().filter(|s| digits(s)).ok_or(USAGE)?.into()),
-            "--serve" | "--watch" => {
-                let value = args.next_if(|s| !s.starts_with("--"));
-                if arg == "--serve" {
-                    board.port = Some(value.or(board.port.as_deref()).unwrap_or("8765").into())
-                } else {
-                    interval = value.or(interval).or(Some("2"))
-                }
-            }
-            _ => return Err(USAGE),
-        }
-    }
-    if let Some(s) = interval {
-        board.interval = s.parse().unwrap_or(u64::MAX);
-        if !digits(s) || board.interval == 0 {
-            eprintln!("{USAGE}");
-            return Err("interval must be positive whole seconds");
-        }
-    }
-    board.validate()?;
-    Ok(board)
 }
 
 impl Board {
@@ -232,21 +195,14 @@ fn execute(board: Board) -> io::Result<u8> {
 }
 
 pub fn run(args: &[OsString]) -> Outcome {
-    Some(ExitCode::from(match parse(args) {
+    Some(ExitCode::from(match options::parse(args) {
         Ok(board) => execute(board).unwrap_or_else(|e| {
             if e.to_string() != "command failed" {
                 eprintln!("tmux-agents board: {e}")
             }
             1
         }),
-        Err("") => {
-            let _ = writeln!(io::stdout(), "{USAGE}\n{HELP}");
-            0
-        }
-        Err(msg) => {
-            eprintln!("{msg}");
-            2
-        }
+        Err(code) => code,
     }))
 }
 fn fps() -> u64 {

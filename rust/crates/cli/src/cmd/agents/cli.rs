@@ -16,6 +16,8 @@ fn root() -> Command {
                 .help("Select the tmux client"),
         )
         .subcommand(arguments::open())
+        .subcommand(crate::cmd::mission::command())
+        .subcommand(crate::cmd::board_ui::command())
         .subcommand(arguments::status().visible_alias("resume"))
         .subcommand(generate());
     for (name, about) in [
@@ -25,13 +27,11 @@ fn root() -> Command {
         ("mcp", "Serve MCP over stdio (experimental)"),
         ("role", "Claim a role ROLE for this pane"),
         ("ci", "Inspect CI runs"),
-        ("board", "Show the mission board"),
         ("start", "Start an agent or chain"),
         ("chain-config", "Configure agent roles"),
         ("chain-profile", "Manage chain profiles"),
         ("main-sequence", "Manage the project session group"),
         ("chain", "Pick a project"),
-        ("mission", "Manage project records"),
     ] {
         cmd = cmd.subcommand(Command::new(name).about(about));
     }

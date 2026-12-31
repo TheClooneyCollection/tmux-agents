@@ -48,8 +48,11 @@ check() { local label="$1"; shift; if "$@"; then echo "ok    $label"; else echo 
 # Called through check.
 # shellcheck disable=SC2329
 reject() {
-  if mission "$@" > "$tmp/out" 2> "$tmp/err"; then return 1; fi
-  [ ! -s "$tmp/out" ] && [ "$(wc -l < "$tmp/err" | tr -d ' ')" = 1 ]
+  local code=0
+  mission "$@" > "$tmp/out" 2> "$tmp/err" || code=$?
+  [ "$code" = 1 ] && [ ! -s "$tmp/out" ] && {
+    [ "$(wc -l < "$tmp/err" | tr -d ' ')" = 1 ] || grep -q '^error:' "$tmp/err"
+  }
 }
 check 'first ID' test "$(mission add 'Build mission')" = M1
 dir="$XDG_STATE_HOME/tmux-agents/missions/project"
@@ -436,7 +439,7 @@ done
 check 'base requires a value' reject send "$root" body --base
 for other_command in add set 'done' log show list; do
   check "base rejected by $other_command" reject "$other_command" --base dev
-  check 'non-send error names base' grep -Fq -- '--base requires send' "$tmp/err"
+  check 'non-send error names base' grep -Fq -- "unexpected argument '--base'" "$tmp/err"
 done
 check 'invalid bases leave record unchanged' cmp -s "$dir/$root.mission" "$tmp/base-record"
 check 'invalid bases never spawn' cmp -s "$MISSION_SPAWN_ARGS" "$tmp/base-spawn"

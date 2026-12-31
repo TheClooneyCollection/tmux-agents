@@ -283,7 +283,7 @@ pub fn send_guard(dir: &Path, mid: &str) -> Result<lock::DirectoryLock> {
 mod tests {
     use super::task_file::transaction;
     use super::*;
-    use ta_core::mission::tasks::{self, Live};
+    use ta_core::mission::tasks::Live;
     const INITIAL: &[u8] = b"id=M1\nstatus=needs-decision\nfuture=a=\\b\xff\nupdated=1\n";
     struct Fixture(PathBuf);
     impl Fixture {
@@ -343,8 +343,12 @@ mod tests {
         let f = Fixture::new("tasks");
         let tasks = f.path().with_extension("tasks");
         let log = f.path().with_extension("log");
-        let words = ["add", "M1", "First"].map(String::from);
-        let args = tasks::parse(&words).unwrap();
+        let args = Args {
+            command: "add",
+            args: vec!["M1", "First"],
+            ..Default::default()
+        };
+
         let guard = writer(&f.0).unwrap();
         assert!(
             matches!(change_tasks(&f.0,&args,tick,Live::new),Err(Error::Message(m)) if m.contains("busy or stale"))
@@ -354,17 +358,15 @@ mod tests {
         change_tasks(&f.0, &args, tick, Live::new).unwrap();
         let before = || (fs::read(&tasks).unwrap(), fs::read(&log).unwrap());
         let saved = before();
-        let words = ["add", "M1", "Second"].map(String::from);
-        let result = transaction(
-            &f.0,
-            &tasks::parse(&words).unwrap(),
-            tick,
-            Live::new,
-            |path, _| {
-                assert_eq!(path, tasks);
-                Err("cannot publish mission tasks".into())
-            },
-        );
+        let args = Args {
+            command: "add",
+            args: vec!["M1", "Second"],
+            ..Default::default()
+        };
+        let result = transaction(&f.0, &args, tick, Live::new, |path, _| {
+            assert_eq!(path, tasks);
+            Err("cannot publish mission tasks".into())
+        });
         assert!(
             matches!(result,Err(Error::Message(m)) if m.contains("cannot publish mission tasks"))
         );
@@ -380,9 +382,13 @@ mod tests {
         )
         .unwrap();
         fs::write(f.0.join("b.md"), "# B: Missing size\n- Depends on: A\n").unwrap();
-        let words = ["import", "M1", f.0.to_str().unwrap()].map(String::from);
+        let args = Args {
+            command: "import",
+            args: vec!["M1", f.0.to_str().unwrap()],
+            ..Default::default()
+        };
         assert!(
-            matches!(change_tasks(&f.0,&tasks::parse(&words).unwrap(),tick,Live::new),Err(Error::Message(m)) if m.contains("invalid or duplicate"))
+            matches!(change_tasks(&f.0,&args,tick,Live::new),Err(Error::Message(m)) if m.contains("invalid or duplicate"))
         );
         assert!(!f.path().with_extension("tasks").exists());
         assert!(!f.path().with_extension("log").exists());

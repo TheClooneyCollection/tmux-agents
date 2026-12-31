@@ -19,6 +19,8 @@ use ta_tmux::{
     panes::{self, Env, Panes},
 };
 mod dispatch;
+mod options;
+pub use options::command;
 
 fn output(cmd: &mut Command) -> Result<String> {
     let out = cmd.stderr(Stdio::inherit()).output()?;
@@ -122,8 +124,7 @@ fn calling_pane() -> panes::Result<String> {
     }
     Ok(from)
 }
-fn task(words: &[String]) -> Result<()> {
-    let a = tasks::parse(words)?;
+fn task(a: cli::Args) -> Result<()> {
     let directory = directory()?;
     let dir = directory.as_path();
     if a.command == "list" {
@@ -195,10 +196,11 @@ fn notify(a: &cli::Args, author: &str, text: &str) -> Result<()> {
     Ok(())
 }
 fn execute(words: &[String]) -> Result<()> {
-    if words.first().is_some_and(|w| w == "task") {
-        return task(&words[1..]);
+    let matches = options::parse(words)?;
+    if let Some(m) = matches.subcommand_matches("task") {
+        return task(options::task(m)?);
     }
-    let mut a = cli::parse(words, store::worktree, dispatch::branch)?;
+    let mut a = options::mission(&matches)?;
     let text = dispatch::text(&a)?;
     let author = author(&a)?;
     let directory = directory()?;
@@ -282,8 +284,7 @@ pub fn run(args: &[OsString]) -> Outcome {
             1
         }
         Err(Error::Usage(s)) => {
-            let command = args.get(2).and_then(|s| s.to_str()).unwrap_or_default();
-            eprintln!("{}", tasks::diagnostic(command, &s));
+            eprint!("{s}");
             2
         }
         Err(Error::Invalid(k, v)) => {

@@ -236,9 +236,10 @@ fn existing(port: u16, page: &str) -> io::Result<bool> {
 
 fn listen(args: &[OsString], page: &'static str, doc: Document) -> io::Result<()> {
     let invalid = || io::Error::other("port must be between 0 and 65535");
-    let raw = args.first().ok_or_else(invalid)?.to_string_lossy();
+    let options = super::parse(args).ok_or_else(invalid)?;
+    let raw = options.get_one::<String>("PORT").ok_or_else(invalid)?;
     let port = raw.trim().parse().map_err(|_| invalid())?;
-    if args.iter().any(|a| a == "--ensure") && existing(port, page).unwrap_or(false) {
+    if options.get_flag("ensure") && existing(port, page).unwrap_or(false) {
         return Ok(());
     }
     let socket = TcpListener::bind(("127.0.0.1", port))?;
@@ -253,11 +254,13 @@ fn listen(args: &[OsString], page: &'static str, doc: Document) -> io::Result<()
     let server = Arc::new(Server { page, doc, cache });
     println!("Mission board: http://{}", socket.local_addr()?);
     io::stdout().flush()?;
-    let session = args.windows(2).find(|p| p[0] == "--session");
+    let session = options
+        .get_many::<OsString>("session")
+        .and_then(|mut sessions| sessions.next());
     loop {
-        if let Some(pair) = session {
+        if let Some(name) = session {
             let mut check = Command::new("tmux");
-            check.args(["has-session", "-t"]).arg(&pair[1]);
+            check.args(["has-session", "-t"]).arg(name);
             if !check.output()?.status.success() {
                 return Ok(());
             }

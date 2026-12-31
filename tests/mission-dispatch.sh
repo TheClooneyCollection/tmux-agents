@@ -77,6 +77,14 @@ with tempfile.TemporaryDirectory(prefix="tmux-mission-dispatch.") as temporary:
     assert "Usage: tmux-agents open" in run(dispatcher + ["open", "--help"])[0]
     assert "Usage: tmux-agents" in run(dispatcher + ["--help"])[0]
     assert "Usage: tmux-peers" in run([str(root / "bin/tmux-peers"), "--help"])[0]
+    for args, code, suggestion in [
+        (["mission", "shew"], 1, "show"),
+        (["mission", "task", "list", "M1", "--opne"], 2, "--open"),
+        (["board", "--watc"], 2, "--watch"),
+    ]:
+        err = run(dispatcher + args, expected=code)[1]
+        assert "similar" in err and suggestion in err, err
+    assert "Usage: tmux-agents mission task claim" in run(direct + ["task", "claim", "--help"])[0]
     assert not calls.exists(), calls.read_text() if calls.exists() else ""
     print("PASS: mission dispatch ignores stdin; malformed commands fail before picker/tmux")
 PYTEST
