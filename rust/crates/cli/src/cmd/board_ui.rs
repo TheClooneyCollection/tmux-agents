@@ -250,11 +250,10 @@ fn footer(hint: &str, columns: &str, color: bool) -> io::Result<String> {
     } else {
         columns
     };
-    output(
-        module("render")
-            .env("BOARD_HINT", hint)
-            .env("BOARD_COLUMNS", width)
-            .env("BOARD_COLOR", bit(color))
-            .env("LC_ALL", "C"),
-    )
+    let mut opts = crate::cmd::render::board::options();
+    opts.color = color;
+    let out = ta_core::board::render::hint(hint.as_bytes(), width.as_bytes(), &opts);
+    Ok(String::from_utf8_lossy(&out)
+        .trim_end_matches('\n')
+        .to_owned())
 }

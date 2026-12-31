@@ -139,22 +139,16 @@ fn render(rows: &[Row], spin: &str, t: u64, blink: i64) -> String {
     )
 }
 fn pane_rows() -> Result<String> {
-    let mut panes = ta_tmux::cmd::command()
+    let panes = ta_tmux::cmd::command()
         .args(["list-panes", "-a", "-F", PANES])
-        .stdout(Stdio::piped())
-        .spawn()
+        .stderr(Stdio::inherit())
+        .output()
         .map_err(|_| Error::Fail)?;
-    let input = panes.stdout.take().ok_or(Error::Fail)?;
-    let data = module::capture(
-        module::command("render")
-            .env("LIST_CHIP", "1")
-            .env("LC_ALL", "C")
-            .stdin(input),
-    );
-    if !panes.wait().is_ok_and(|s| s.success()) {
+    if !panes.status.success() {
         return Err(Error::Fail);
     }
-    data
+    let rows = crate::cmd::render::small::chip(&panes.stdout);
+    Ok(String::from_utf8_lossy(&rows).trim_end_matches('\n').into())
 }
 
 pub(super) fn chip(

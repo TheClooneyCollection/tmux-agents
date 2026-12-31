@@ -87,24 +87,15 @@ fn frames(ctx: &Context, view: &str, boards: &[Value], selected: &str) -> Result
     Ok(())
 }
 
+/// One board through the renderer, in process, onto stdout.
 fn render(data: &[u8], selected: &str, time: &str) -> Result<(), String> {
-    let mut child = renderer()?
-        .env("BOARD_SELECTED", selected)
-        .env("LIST_NOW", time)
-        .env("LIST_BOARD", "1")
-        .env("LC_ALL", "C")
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(err)?;
-    let result = child.stdin.take().unwrap().write_all(data);
-    let status = child.wait().map_err(err)?;
-    if !status.success() {
-        return Err(format!("renderer exited with {status}"));
-    }
-    result.map_err(err)
-}
-
-/// `agents_module render`: the Rust renderer.
-fn renderer() -> Result<Command, String> {
-    Ok(crate::adapters::module::agents_module("render"))
+    let mut opts = crate::cmd::render::board::options();
+    opts.selected = selected.as_bytes().to_vec();
+    opts.now = ta_core::list::timefmt::number(time.as_bytes());
+    let out = ta_core::board::render::render(data, &opts);
+    let mut stdout = io::stdout().lock();
+    stdout
+        .write_all(&out)
+        .and_then(|()| stdout.flush())
+        .map_err(err)
 }

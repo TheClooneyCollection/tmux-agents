@@ -1,47 +1,10 @@
-//! The renderer's preview (`LIST_PREVIEW=1`) and chip (`LIST_CHIP=1`) modes,
-//! ported from `bin/tmux-agents-list.awk`.
+//! The preview header and chip rows, ported from `bin/tmux-agents-list.awk`.
 
-use crate::units::Outcome;
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
-use std::io::{Read, Write};
+use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
-use std::process::ExitCode;
 use ta_core::list::timefmt::{duration, elapsed, field_is_one, number, numeric};
 use ta_core::list::width::preview_lines;
-
-pub fn run(args: &[OsString]) -> Outcome {
-    let env = |key: &str| std::env::var_os(key).unwrap_or_default();
-    // awk reads extra arguments as input files, and a board hint wins over
-    // every mode; leave both to the awk.
-    if !args.is_empty() || !env("BOARD_HINT").is_empty() {
-        return None;
-    }
-    let preview = env("LIST_PREVIEW").as_bytes() == b"1";
-    // Die on a closed pipe as awk does.
-    // SAFETY: the process is single-threaded here and SIG_DFL is a valid
-    // disposition, so replacing the SIGPIPE handler has no preconditions.
-    unsafe {
-        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
-    }
-    let mut input = Vec::new();
-    if let Err(err) = std::io::stdin().lock().read_to_end(&mut input) {
-        eprintln!("tmux-agents-rs: render: {err}");
-        return Some(ExitCode::from(2));
-    }
-    let now = number(env("LIST_NOW").as_bytes());
-    let out = if preview {
-        preview_header(&input, now, &env("FZF_PREVIEW_COLUMNS"))
-    } else {
-        chip(&input)
-    };
-    let mut stdout = std::io::stdout().lock();
-    if let Err(err) = stdout.write_all(&out).and_then(|()| stdout.flush()) {
-        eprintln!("tmux-agents-rs: render: {err}");
-        return Some(ExitCode::from(2));
-    }
-    Some(ExitCode::SUCCESS)
-}
 
 /// awk records: split on newlines, with no empty record after a final one.
 fn records(input: &[u8]) -> Vec<&[u8]> {
@@ -94,7 +57,9 @@ fn activity(first: &[&[u8]], records: &[&[u8]]) -> Vec<u8> {
     activity
 }
 
-fn preview_header(input: &[u8], now: f64, columns: &OsStr) -> Vec<u8> {
+/// The preview header for one `V` projection line (`LIST_PREVIEW=1`), at
+/// `columns` wide (`FZF_PREVIEW_COLUMNS`, 40 when unset or too small).
+pub fn preview(input: &[u8], now: f64, columns: &OsStr) -> Vec<u8> {
     let records = records(input);
     let first = records.first().map(|r| fields(r)).unwrap_or_default();
     let field = |i: usize| first.get(i - 1).copied().unwrap_or_default();
@@ -153,7 +118,9 @@ struct ChipRow<'a> {
     startup: bool,
 }
 
-fn chip(input: &[u8]) -> Vec<u8> {
+/// The pane rows the chip counts (`LIST_CHIP=1`): each shown row with its
+/// live wait appended.
+pub fn chip(input: &[u8]) -> Vec<u8> {
     let mut rows: Vec<ChipRow> = Vec::new();
     let mut by_pane: HashMap<&[u8], usize> = HashMap::new();
     for raw in records(input) {
@@ -244,7 +211,7 @@ mod tests {
     #[test]
     fn preview_with_running_turn() {
         let line = "P\tclaude-a\t100\t50\t30\t3\t900\tworking\t\t\t0\t1\tbusy\tdoing";
-        let out = text(preview_header(line.as_bytes(), 1000.0, OsStr::new("12")));
+        let out = text(preview(line.as_bytes(), 1000.0, OsStr::new("12")));
         let want = "claude-a\nbusy doing\n\n\nstarted 100 · age 15m\n\
                     worked 2m · last turn 30s · turns 3\n";
         assert_eq!(out, format!("{want}{}", rule(12)));
@@ -253,7 +220,7 @@ mod tests {
     #[test]
     fn preview_without_tracking_or_input() {
         let line = "P\tn\t-\t5\t-\t-\t-\t-\t\t\t0\t0\tline one\nline two";
-        let out = text(preview_header(line.as_bytes(), 0.0, OsStr::new("x")));
+        let out = text(preview(line.as_bytes(), 0.0, OsStr::new("x")));
         assert_eq!(
             out,
             format!(
@@ -261,7 +228,7 @@ mod tests {
                 rule(40)
             )
         );
-        let out = text(preview_header(b"", 0.0, OsStr::new("1")));
+        let out = text(preview(b"", 0.0, OsStr::new("1")));
         assert_eq!(
             out,
             format!("\n\n\n\nstarted ? · age ?\ntracking -\n{}", rule(40))
@@ -271,10 +238,10 @@ mod tests {
     #[test]
     fn preview_skips_turn_when_attention_or_permission() {
         let line = "P\tn\t1\t50\t-\t-\t900\tworking\tx\t\t0\t1\t-";
-        let out = text(preview_header(line.as_bytes(), 1000.0, OsStr::new("2")));
+        let out = text(preview(line.as_bytes(), 1000.0, OsStr::new("2")));
         assert!(out.contains("worked 50s · last turn ? · turns ?"), "{out}");
         let line = "P\tn\t1\t50\t-\t-\t900\tworking\t\t\t1\t1\t-";
-        let out = text(preview_header(line.as_bytes(), 1000.0, OsStr::new("2")));
+        let out = text(preview(line.as_bytes(), 1000.0, OsStr::new("2")));
         assert!(out.contains("worked 50s"), "{out}");
     }
 

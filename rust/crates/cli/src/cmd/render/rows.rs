@@ -1,50 +1,7 @@
 //! Picker output, including the hidden fields consumed by fzf.
-use crate::units::Outcome;
-use std::ffi::OsString;
-use std::io::{Read, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::process::ExitCode;
-use ta_core::list::rows::{rows, Row};
-use ta_core::list::timefmt::number;
+use std::io::Write;
+use ta_core::list::rows::Row;
 use ta_core::list::width::{cells, compact, fit, localname, padded};
-
-pub fn run(args: &[OsString]) -> Outcome {
-    let env = |key: &str| std::env::var_os(key).unwrap_or_default();
-    if !args.is_empty() || !env("BOARD_HINT").is_empty() {
-        return None;
-    }
-    // Match awk on an early picker exit.
-    // SAFETY: the process is single-threaded here and SIG_DFL is a valid
-    // disposition, so replacing the SIGPIPE handler has no preconditions.
-    unsafe {
-        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
-    }
-    let mut input = Vec::new();
-    let result = std::io::stdin()
-        .lock()
-        .read_to_end(&mut input)
-        .and_then(|_| {
-            let mut prefix = env("LIST_PREFIX");
-            prefix.push("-");
-            let windows = env("LIST_SCOPE") == "all";
-            let records = rows(
-                &input,
-                prefix.as_bytes(),
-                number(env("LIST_NOW").as_bytes()),
-                env("LIST_MODE") == "all",
-                windows,
-            );
-            let output = render(&records, windows, env("TMUX_AGENTS_LIST_FIELDS") == "1");
-            let mut stdout = std::io::stdout().lock();
-            stdout.write_all(&output)?;
-            stdout.flush()
-        });
-    if let Err(err) = result {
-        eprintln!("tmux-agents-rs: render: {err}");
-        return Some(ExitCode::from(2));
-    }
-    Some(ExitCode::SUCCESS)
-}
 
 fn color(status: &[u8]) -> &'static str {
     match std::str::from_utf8(status).unwrap_or_default() {

@@ -71,21 +71,14 @@ fn sleep_once(delay: &std::ffi::OsStr) -> Result<()> {
 }
 
 fn header(line: &str) -> Result<()> {
-    let mut child = module::command("render")
-        .env("LIST_NOW", chip::now().to_string())
-        .env("LIST_PREVIEW", "1")
-        .env("LC_ALL", "C")
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|_| Error::Fail)?;
-    if let Some(mut input) = child.stdin.take() {
-        let _ = writeln!(input, "{line}");
-    }
-    if child.wait().is_ok_and(|s| s.success()) {
-        Ok(())
-    } else {
-        Err(Error::Fail)
-    }
+    let columns = std::env::var_os("FZF_PREVIEW_COLUMNS").unwrap_or_default();
+    let input = format!("{line}\n");
+    let out = crate::cmd::render::small::preview(input.as_bytes(), chip::now() as f64, &columns);
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(&out)
+        .and_then(|()| stdout.flush())
+        .map_err(|_| Error::Fail)
 }
 
 pub(super) fn live(p: &str) -> Result<()> {

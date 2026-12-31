@@ -24,7 +24,6 @@ units! {
     "config" => config, true;
     "board" => board, true;
     "list" => list, true;
-    "render" => render, true;
     "ask-parse" => ask_parse, true;
     "work" => work, true;
     "mcp" => mcp, true;
