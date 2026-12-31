@@ -2,6 +2,8 @@
 
 Base for design: `origin/dev` at `86656a7`. The [decision](../decisions/2026-12-04-named-chain-profiles.md) records the user-approved behavior. The contracts below are implementation choices. The acceptance case is a main and a busy interface on profile A. After one switch to B, that same interface launches a B worker while its first worker and main continue on A.
 
+The `bin/` files named below are the bash implementation at that base. The Rust binary replaced them at the [cutover](../decisions/2026-12-30-remove-old-implementations.md).
+
 ## Command contract
 
 | Command | Result |

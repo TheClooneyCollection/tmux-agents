@@ -27,7 +27,7 @@ What `--run` sets up (hooks, pins and profile setup are shared with `tmux-agents
 
 - **Auto mode.** With `@tmux_agents_sub_auto` / `TMUX_AGENTS_SUB_AUTO` on (the default), new and resumed sub agents, including members, start with `--permission-mode auto` (Claude) or `-c approvals_reviewer="auto_review"` (Codex). With it off, these flags are omitted and agent defaults apply. `tmux-agents start` always keeps agent defaults. Before this, a spawned Codex on a second account fell back to its config default (`user`) and asked about every command, while its parent had been switched to auto review by hand.
 - **Agent identity.** Codex command policy supplies the socket, pane, agent ID and account map. Claude exports the child’s own ID. Both require a match with `@agent_id` at the selected socket and pane for implicit identity. The pane selects the agent record for depth, kind and chain preferences, even on the first turn. See [environment](environment.md#codex-runs-commands-in-a-shared-daemon).
-- **PATH.** `--run` puts the scripts' own directory first on `PATH`, because the tmux server's environment may predate the user's PATH setup.
+- **PATH.** `--run` puts the command links directory first on `PATH`, because the tmux server's environment may predate the user's PATH setup.
 - **Profiles.** For a profile it exports that profile's `CODEX_HOME`, and the resolved profile map crosses the new-window boundary as `TMUX_SPAWN_CODEX_HOMES`, consumed by `--run`.
 
 - **`--for OWNER`.** The sub agent belongs to `OWNER`, which must be a peer of the caller (`resolve_peer`): `adopt` connects it to `OWNER` and sets `@parent` to it, and the record's `parent` is `OWNER`. Sub-agent and member depth is always the caller's plus one; the normal maximum depth applies to both. No task goes to the new agent; the task text becomes a brief in a request from the caller to `OWNER`, asking it to introduce itself and send the first task. The new agent's `@activity` says it is waiting for that. Decided by the user: see [docs/decisions](../decisions/README.md).
@@ -98,10 +98,10 @@ tmux can't float a widget over the panes without stealing focus (popups are moda
 
 tmux re-runs `#()` at most once a second (`status-interval` is whole seconds), so a smooth spinner needs a push model.
 
-- With `@tmux_agents_chip_fps` above 1 (default 10), `status-format[0]` is `#{@chip}`, and `chip_layout` starts `tmux-agents --chip-daemon` with `run-shell -b`, one per server (`@tmux_agents_chip_pid`).
+- With `@tmux_agents_chip_fps` above 1 (default 10), `status-format[0]` is `#{@chip}`, and the chip layout starts `tmux-agents --chip-daemon` with `run-shell -b`, one per server (`@tmux_agents_chip_pid`).
 - The daemon rebuilds the chip once a second with `CHIP_SPIN=@@SPIN@@`. Every frame swaps in the next spinner character, sets `@chip` and runs `refresh-client -S` for each client. Measured around 8 to 9 frames a second at 10, because each frame's tmux calls add to the sleep.
 - It exits when `status-format[0]` no longer shows `@chip`, which happens when no sub agents or panes needing attention remain.
-- It runs with `errexit` off and logs to `/tmp/tmux-agents-<uid>/chip-daemon.log`. Under the script's `set -e`, one failed `refresh-client` (a client detaching mid-loop) killed it, and the chip froze on a stale frame.
+- It logs to `/tmp/tmux-agents-<uid>/chip-daemon.log` and keeps going when one `refresh-client` fails. In the old bash daemon under `set -e`, one failed `refresh-client` (a client detaching mid-loop) killed it, and the chip froze on a stale frame.
 - `status-format[0]` also carries `#(tmux-agents --chip-ensure)`, which prints nothing and restarts the daemon within a second if it died. Daemons that start in the same second register their pid, wait 0.3s, and all but the last one registered exit.
 - With fps 1, `status-format[0]` is `#(tmux-agents --chip)`, re-run by tmux each second.
 

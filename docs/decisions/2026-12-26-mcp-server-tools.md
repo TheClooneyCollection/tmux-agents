@@ -2,7 +2,7 @@
 
 ## Context
 
-`tmux-agents mcp` ([server](../../bin/tmux-agents-mcp), [guide](../guides/mcp.md)) has been experimental since v3.0.0 with four tools: `whoami`, `register`, `send` and `inbox`. MCP clients could message agents but not see or change the mission board. M146 extends this same server. There is no second server.
+`tmux-agents mcp` ([server](../../rust/crates/mcp), [guide](../guides/mcp.md)) has been experimental since v3.0.0 with four tools: `whoami`, `register`, `send` and `inbox`. MCP clients could message agents but not see or change the mission board. M146 extends this same server. There is no second server.
 
 ## Decision
 

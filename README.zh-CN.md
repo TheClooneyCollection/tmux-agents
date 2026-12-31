@@ -25,7 +25,7 @@
 - **随时掌握进展。** 在看板上跟进工作，需要介入时就打开对应 agent 的 pane。
 - **合适的任务交给合适的 agent。** 按角色配置 agent 和模型：让 Opus 做规划、Codex 写代码、Haiku 跟进 CI。
 - **把成本花在刀刃上。** 简单任务交给低成本模型，各任务的 agent 在自己的 pane 中承担主要工作，让 main 的上下文保持精简。
-- **保留在本地。** 工具是运行在 tmux 之上的脚本，持久化状态保存在普通文件中，也可以按需开启网页看板。
+- **保留在本地。** 工具是运行在 tmux 之上的单个二进制程序，持久化状态保存在普通文件中，也可以按需开启网页看板。
 
 Claude 和 Codex 支持完整功能；你的编程 agent 可以通过 tmux-agents-roles 技能，轻松[配置对其他 agent 的支持](docs/guides/agents.md)。
 
@@ -103,9 +103,11 @@ sh 和 fish 包装器只固定 pane 的 ID，不给 agent 命名。在未命名�
 
 - 较大的改动请先开 issue 讨论，再提交 PR。
 - 阅读 [AGENTS.md](AGENTS.md) 中的测试规则：测试使用独立的 tmux socket 和 stub agent，不能使用你的 tmux server，也不能启动真实的 Claude 或 Codex 会话。
-- 提交 PR 前运行测试：
+- 提交 PR 前先构建二进制，再运行 Rust 检查和测试：
 
 ```sh
+(cd rust && cargo build --release)
+/bin/bash ci/rust.sh
 for t in tests/*.sh; do /bin/bash "$t" </dev/null || echo "FAILED $t"; done
 python3 ci/docs.py
 ```

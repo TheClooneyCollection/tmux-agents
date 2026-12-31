@@ -4,12 +4,12 @@ Part of the [design notes](../../DESIGN.md).
 
 ## macOS bash 3.2
 
-`#!/usr/bin/env bash` resolves to `/bin/bash` 3.2 on macOS. Avoid:
+Bash remains in `install.sh`, the shell wrappers in `integrations/`, `tests/` and `ci/`; the `bin/` stubs are POSIX `sh`. `#!/usr/bin/env bash` resolves to `/bin/bash` 3.2 on macOS. Avoid:
 
 - associative arrays, `mapfile`, `${var,,}`
 - fractional `read -t` (integer timeouts only)
 
-`name_form` reads keys with `read -rsn1` and parses escape sequences with `read -rsn2 -t 1`. More bash traps are in [pitfalls](pitfalls-and-testing.md#pitfalls-found-while-building).
+More bash traps are in [pitfalls](pitfalls-and-testing.md#pitfalls-found-while-building).
 
 ## Codex sandbox
 
@@ -75,7 +75,7 @@ Codex main retains identity pins and a stable agent ID for notify even when the 
 
 | Piece | In this repo | Installed to |
 | --- | --- | --- |
-| Commands | `bin/` | `~/.local/bin` (`BIN_DIR`), linked by `install.sh` |
+| Commands | `rust/` (the `tmux-agents-rs` binary) | `~/.local/bin` (`BIN_DIR`): `install.sh` links `tmux-agents-rs` and each `tmux-*` name to the local build or the downloaded release binary |
 | Key bindings, hooks, chip settings | `tmux/tmux-agents.conf` | `source-file` it from `~/.tmux.conf` after setting `%hidden TMUX_AGENTS_BIN` |
 | Skills | `skills/<name>/` (`tmux-agents`, `tmux-agents-setup`, `tmux-agents-perf`, `agent-chain`) | linked into `~/.claude/skills/` and each Codex home's `skills/` |
 | Codex rules | `integrations/codex/tmux-agents.rules` | copied into each Codex home's `rules/` (Codex skips symlinked rules) |

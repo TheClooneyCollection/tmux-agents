@@ -25,7 +25,7 @@ English | [简体中文](README.zh-CN.md)
 - **See what is happening.** Follow progress on the board and open any agent's pane when you want to step in.
 - **The right agent for each job.** Set the agent and model per role: Opus to plan, Codex to build, Haiku to watch CI.
 - **Optimized for cost.** Easy tasks run on cheap models, and the main stays lean while each mission's agents do the heavy lifting in their own panes.
-- **Keep it local.** Scripts on top of tmux, with persistent state in plain files and an optional web board.
+- **Keep it local.** One binary on top of tmux, with persistent state in plain files and an optional web board.
 
 Claude and Codex have full support; your coding agent can easily [configure support for other agents](docs/guides/agents.md) with the tmux-agents-roles skill.
 
@@ -103,9 +103,11 @@ Contributions are more than welcome: bug reports, docs fixes, new features, or [
 
 - Open an issue to discuss larger changes before a PR.
 - Read [AGENTS.md](AGENTS.md) for the testing rules: tests run on their own tmux socket with stub agents, never your tmux server or a real Claude or Codex session.
-- Run the suites before opening a PR:
+- Build the binary, then run the Rust checks and the suites before opening a PR:
 
 ```sh
+(cd rust && cargo build --release)
+/bin/bash ci/rust.sh
 for t in tests/*.sh; do /bin/bash "$t" </dev/null || echo "FAILED $t"; done
 python3 ci/docs.py
 ```

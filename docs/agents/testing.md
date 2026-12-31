@@ -8,6 +8,7 @@
 - Test servers use `set -g default-shell /bin/sh`, so the user's shell config doesn't run in test panes.
 - Stub both agents: point `TMUX_SPAWN_BIN` at a directory with `claude` and `codex` scripts that print a marker and `exec cat`, and check the marker before going on. In `tmux-spawn`, the agent type comes before the options.
 - **Tests and probes use the stub agents.** A real `claude` or `codex` session uses the user's account and quota, so ask the user first: say what it verifies and roughly how many turns it takes. Afterwards delete the session records (for Claude, under `~/.claude/projects/`) and temp files it left. The one exception is the pre-release `ci/codex-probe.sh` in the release steps, which the release approval covers.
+- Suites run the release build: run `cargo build --release` in `rust/` (or `/bin/bash ci/rust.sh`) after changing Rust code, before any suite.
 - Run every suite before a release; each file's header says what it covers:
 
   ```sh
@@ -32,12 +33,12 @@
   | skills or installer | `skills.sh`, `install.sh`, `install-guard.sh`, `skill-links.sh` |
   | `tmux-dismiss` | `dismiss.sh` |
   | agent IDs, record migration or identity lookup | `agent-ids.sh`, `lifecycle-ids.sh`, `list-ids.sh`, `live-names.sh` plus the message suites |
-  | naming, rename or target lookup (`lib.sh`, `tmux-rename`, `tmux-connect`) | `rename.sh`, `names.sh`, `live-names.sh`, `spawn-names.sh`, `spawn-name-settings.sh`, `ask-queue.sh`, `resume-messages.sh` |
+  | naming, rename or target lookup (`ta-core` `names`, `tmux-rename`, `tmux-connect`) | `rename.sh`, `names.sh`, `live-names.sh`, `spawn-names.sh`, `spawn-name-settings.sh`, `ask-queue.sh`, `resume-messages.sh` |
 
-- CI entry points and dependencies are documented in [ci/README.md](../../ci/README.md). Run `ci/static.sh` and `ci/docs.py` when changing shell scripts or documentation; `ci/suites.sh` runs all offline suites and keeps their logs. Installation, upgrade and pinned skills CLI checks have separate local entry points.
+- CI entry points and dependencies are documented in [ci/README.md](../../ci/README.md). Run `ci/rust.sh` when changing `rust/`, and `ci/static.sh` and `ci/docs.py` when changing shell scripts or documentation; `ci/suites.sh` runs all offline suites and keeps their logs. Installation, upgrade and pinned skills CLI checks have separate local entry points.
 - Every fix gets a test that fails without it; every new workflow gets a case in its suite.
 - **A flaky test blocks the release** until its cause is known. Find the cause from the failure output and the code, adding the actual values to the failing assertion's message if needed, and fix it, never with a sleep. Don't rerun suites in loops or under artificial CPU load. Async tests wait for explicit conditions and assert on a message's identity (its body and `.meta`), not on how many files a directory holds.
-- Target bash 3.2 (macOS): see [environment](../design/environment.md#macos-bash-32) and [pitfalls](../design/pitfalls-and-testing.md).
+- Bash that remains (`install.sh`, `integrations/`, `tests/`, `ci/`) targets bash 3.2 (macOS): see [environment](../design/environment.md#macos-bash-32) and [pitfalls](../design/pitfalls-and-testing.md).
 
 ## Rules that keep it fast and correct
 

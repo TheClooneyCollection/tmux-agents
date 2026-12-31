@@ -4,7 +4,8 @@
 
 | Path | What goes there |
 | --- | --- |
-| `bin/` | Commands. |
+| `rust/` | The `tmux-agents-rs` workspace; every command runs in it. See [DESIGN.md](../../DESIGN.md#code). |
+| `bin/` | `sh` stubs that `exec` the binary, kept one release for links from older installs, and the `tmux-agents-rs` link to the checkout build. |
 | `tmux/tmux-agents.conf` | Bindings and hooks. |
 | `skills/` | Skills shared by Claude and Codex; see below. |
 | `integrations/` | Per-tool glue. |

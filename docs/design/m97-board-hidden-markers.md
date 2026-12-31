@@ -2,6 +2,8 @@
 
 Base: `origin/dev` at `86656a7`. The [final user decision](../decisions/2026-12-04-board-hidden-markers.md) is ready for implementation, testing and landing on `dev`.
 
+The `bin/` files named below are the bash implementation at that base. The Rust binary replaced them at the [cutover](../decisions/2026-12-30-remove-old-implementations.md).
+
 ## Visibility at a location
 
 Evaluate `window has local @hidden in {1,true} OR pane has local @hidden in {1,true}` for each pane on the selected tmux server. Values are exact strings. A narrower false leaves a window's true marker effective. A session-only or global-only marker has no effect. Shared links to one window use its window ID and the same pane IDs. An unmarked `agents-*` session follows ordinary board rules.

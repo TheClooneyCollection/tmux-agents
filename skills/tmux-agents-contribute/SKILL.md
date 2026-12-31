@@ -19,6 +19,6 @@ description: Prepare a tmux-agents contribution from a clone or download and ope
 
 ## Validate and submit
 
-1. Run the repository suites with stub agents on their own tmux sockets, following AGENTS.md, plus `python3 ci/docs.py` and `ci/static.sh`. Use `</dev/null` for shell suites. Never test on the user's tmux server or run the installer against the real home; use `./install.sh --home DIR` for installer trials. Report failures and fix those caused by the change before submission.
+1. Build the binary with `cargo build --release` in `rust/` and run `/bin/bash ci/rust.sh` (Rust changes follow the Rust section of AGENTS.md). Then run the repository suites with stub agents on their own tmux sockets, following AGENTS.md, plus `python3 ci/docs.py` and `ci/static.sh`. Use `</dev/null` for shell suites. Never test on the user's tmux server or run the installer against the real home; use `./install.sh --home DIR` for installer trials. Report failures and fix those caused by the change before submission.
 2. Review the diff and make a conventional commit containing only the contribution's paths. Present the branch, checks and concrete diff to the user, then ask before pushing to the verified writable remote.
 3. After the approved push, prepare the PR title and body with the behavior change, validation and limitations. Show them and ask before `gh pr create --base dev`. Target `TheClooneyCollection/tmux-agents` explicitly and select the fork branch as head when needed. Return the PR URL and any remaining checks.

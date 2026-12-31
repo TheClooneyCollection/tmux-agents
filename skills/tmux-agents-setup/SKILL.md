@@ -15,7 +15,7 @@ Already installed (`command -v tmux-spawn` and `tmux list-keys | grep tmux-agent
 
 ## 1. Check
 
-Confirm `tmux -V` is 3.2 or newer and `git` and `bash` exist; identify the shell with `basename "$SHELL"`, available agents with `command -v claude codex`, and whether `$TMUX` is set. The tour needs tmux. Check `command -v fzf`: if missing, give `brew install fzf` (macOS) or `apt install fzf` (Debian/Ubuntu), then continue; only the agent list requires it.
+Confirm `tmux -V` is 3.2 or newer and `git`, `bash` and `curl` exist (the installer downloads the release's `tmux-agents-rs` binary; off a release tag, or for a platform without a prebuilt binary, it needs `cargo` to build it instead); identify the shell with `basename "$SHELL"`, available agents with `command -v claude codex`, and whether `$TMUX` is set. The tour needs tmux. Check `command -v fzf`: if missing, give `brew install fzf` (macOS) or `apt install fzf` (Debian/Ubuntu), then continue; only the agent list requires it.
 
 ## 2. Get the code or update
 
@@ -25,6 +25,7 @@ Clone with `git clone https://github.com/TheClooneyCollection/tmux-agents.git ~/
 
 Run `./install.sh --dry-run` there; show its planned links and copies for approval, then run `./install.sh` and check the reported destinations.
 
+- Rerun it after every update: the binary belongs to the checked-out release. If it stops because it can neither download nor build `tmux-agents-rs`, give the user the Rust install command from [rustup.rs](https://rustup.rs) and rerun.
 - Linked worktrees and destinations or Codex homes outside `$HOME` are refused, even in dry-run mode. Use `--home DIR` for a trial; explain a refusal before proposing `--force`.
 - A real file at a link destination needs an approved `--force`, which backs it up as `DEST.bak.YYYYmmddHHMMSS`.
 - For several Codex accounts, collect their homes and install for each via `TMUX_AGENTS_CODEX_HOMES`; follow [More than one Codex account](../../docs/guides/agents.md#more-than-one-codex-account) and [Installation](../../docs/guides/install.md). Verify each home's skills and rules.

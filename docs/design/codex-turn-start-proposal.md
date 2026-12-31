@@ -23,7 +23,7 @@ Source anchors at proposal base `912c53b`:
 
 - Launcher integration, `build_agent_command`, installs
   Codex completion `notify` with a stable agent ID, without a turn-start hook.
-- [Report handling](../../bin/tmux-agent-report), the `--codex-notify` branch
+- Report handling (`bin/tmux-agent-report` at that base, now [`report.rs`](../../rust/crates/cli/src/cmd/report.rs)), the `--codex-notify` branch
   and final progress path, handles completion and preserves done summaries.
 - `bin/tmux-request-state` (removed), `notify` and `finish`, keeps
   obligations separate and refuses to invent an unreported start interval.

@@ -17,11 +17,13 @@ Part of the [design notes](../../DESIGN.md).
 
 ### Shell
 
+Found while the commands were bash scripts; they still apply to the bash in `install.sh`, `tests/` and `ci/`.
+
 - **`set -o pipefail` plus `grep -q`.** `grep` exits early, the writer gets SIGPIPE, and the pipeline "fails". Capture output into a variable before grepping (`is_peer`, `pane_alive`).
 - **`grep -v` that filters out every line exits 1.** Under `pipefail` and `set -e`, removing the only name from `@closed` silently killed `tmux-spawn` halfway through linking. Use `awk` for filters that can come out empty.
 - **`read` with `IFS=<tab>` collapses empty fields**, because tab is IFS whitespace. An empty `@parent` shifted every later column. Formats emit `-` for empty values.
 - **`basename ... | tr -c` also translates the trailing newline** into the replacement character. Sanitize `"$(basename ...)"` through `printf '%s'` instead.
-- **`$(...)` turns off `set -e`** inside it, so helpers called that way must return failure explicitly (see `auto_name` in [naming](state-and-protocol.md#naming)).
+- **`$(...)` turns off `set -e`** inside it, so helpers called that way must return failure explicitly.
 
 ### Codex
 
@@ -36,10 +38,10 @@ Part of the [design notes](../../DESIGN.md).
 
 The installer warns about missing fzf but still succeeds. Without it, the agent list shows installation instructions until a key is pressed, then exits with status 1. Redirected or piped input exits immediately with the same status. `tests/fzf-required.sh` checks these paths; connect's fallback picker, list output and status chips remain usable.
 
-- `tests/needs-you.sh` runs real scripts on an isolated server with stub agents and checks explicit needs-you and hook sources, notice preservation and normal turn endings. Turn-state tests cover message-token matching and live waiting.
+- `tests/needs-you.sh` runs the real commands on an isolated server with stub agents and checks explicit needs-you and hook sources, notice preservation and normal turn endings. Turn-state tests cover message-token matching and live waiting.
 Tests never touch the user's server:
 
-- Run scripts against a separate server (`tmux -L <name> -f /dev/null`) by exporting `TMUX=<socket>,1,0` and `TMUX_PANE=%N`.
+- Run commands against a separate server (`tmux -L <name> -f /dev/null`) by exporting `TMUX=<socket>,1,0` and `TMUX_PANE=%N`.
 - To test key bindings and popups, run an inner server with `-f ~/.tmux.conf` attached inside a pane of an outer server. Drive it with `tmux -L outer send-keys` and read the screen with `capture-pane`.
 - `cat` panes stand in for agents. The TTY echo makes them show pasted text twice, which is expected.
 - For `tmux-spawn`, always set `TMUX_SPAWN_BIN` to a directory of fake `claude`/`codex` scripts that print their arguments and `exec cat`. Check the new pane shows the fake's marker before doing anything else, and kill the server if it doesn't.

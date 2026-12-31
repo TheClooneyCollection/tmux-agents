@@ -2,6 +2,8 @@
 
 Base the implementation on the design commit above `origin/dev` at `13faf77`. The [user decision](../decisions/2026-12-05-chain-current-pane.md) changes the interactive default. The following compatibility rules preserve existing window-oriented callers.
 
+The `bin/` files named below are the bash implementation at that base. The Rust binary replaced them at the [cutover](../decisions/2026-12-30-remove-old-implementations.md).
+
 ## Placement and command results
 
 Apply these rules after parsing flags in any order with the optional DIR. Check help before looking for a server. Validate the directory, seven role rows and selected profile before changing pane or window state.

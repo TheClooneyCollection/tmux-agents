@@ -25,7 +25,7 @@ If the first is much slower than the second, the config is the cost. Find which 
     time env TMUX_AGENTS_LIST_CLIENT="$C" FZF_PROMPT="agents · this window> " tmux-agents --list >/dev/null
     time env TMUX_AGENTS_LIST_CLIENT="$C" FZF_PROMPT="agents · all windows> " tmux-agents --list >/dev/null
 
-About 0.1s is expected. Note the size of the data (`tmux list-panes -a | wc -l`, and the number of files in `~/.local/state/tmux-agents/<socket>/sessions/`). If it's slow, count what it launches: run it under `bash -x` and count commands (`grep -oE '^\++ ?[a-z]+' | sort | uniq -c | sort -rn`), or wrap commands with a PATH shim that logs each call. More than about 20 external processes is a regression: `tests/list-budget.sh` (run in the tmux-agents checkout) should fail on it; say which function is doing per-agent lookups.
+About 0.1s is expected. Note the size of the data (`tmux list-panes -a | wc -l`, and the number of files in `~/.local/state/tmux-agents/<socket>/sessions/`). If it's slow, count what it launches: every command is one binary, so put a PATH shim directory first that logs each `tmux`, `git` and other external call before running the real one, then count the log. More than about 20 external processes is a regression: `tests/list-budget.sh` (run in the tmux-agents checkout, after `cargo build --release` in `rust/`) should fail on it; say which call repeats per agent.
 
 ## 3. The picker and popup
 

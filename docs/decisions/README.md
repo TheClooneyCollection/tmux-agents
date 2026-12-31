@@ -6,6 +6,7 @@ Each file: the context, the decision, why, and what was rejected. Name new ones 
 
 | Date | Decision |
 | --- | --- |
+| 2026-12-30 | [Remove the Bash, Python, Perl and awk implementations](2026-12-30-remove-old-implementations.md) |
 | 2026-12-30 | [Use Rust by default](2026-12-30-rust-default.md) |
 | 2026-12-29 | [Claim gates by task ID](2026-12-29-gate-claims.md) |
 | 2026-12-29 | [Port tmux-agents to Rust](2026-12-29-rust-port.md) |

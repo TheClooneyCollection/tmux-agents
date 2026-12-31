@@ -1,6 +1,6 @@
 # tmux-agents: design notes
 
-How the `tmux-*` scripts work, why they work that way, and the traps found while building them. For usage, see [README.md](README.md) and [docs/guide.md](docs/guide.md).
+How the `tmux-*` commands work, why they work that way, and the traps found while building them. For usage, see [README.md](README.md) and [docs/guide.md](docs/guide.md).
 
 ## Goals
 
@@ -22,11 +22,25 @@ Sub agents are ordinary agents started by `tmux-spawn`, in hidden windows of an 
 
 State follows running turns: turn end means idle at the top level and done for sub agents. The list computes waiting on nearest working descendants from its pane snapshot. One volatile slot per sub agent warns its latest requester when it stops without an answer; there is no durable request ledger. See [turn state](docs/design/state-and-protocol.md#turn-state).
 
-## Scripts
+## Code
 
-| File | Role |
+Every command runs in one Rust binary, `tmux-agents-rs`, built from the workspace in `rust/`. `install.sh` links each `tmux-*` name to it, and the binary picks the command from `argv[0]` (or from its first argument, as in `tmux-agents-rs ask`).
+
+| Crate | Role |
 | --- | --- |
-| `lib.sh` | Shared helpers, sourced by the others: pane lookup, naming, peers, labels. Not executable, so it never shows up as a command even though `bin/` is on `PATH`. |
+| `cli` (`ta-cli`) | The binary: the unit table, argument parsing and one module per command under `src/cmd/`. |
+| `core` (`ta-core`) | Pure rules: names, settings, roles, list rows, turn and work accounting, missions, launch plans. |
+| `store` (`ta-store`) | Files and locks: registry, session records, identities, mailboxes, notes, mission records, atomic writes. |
+| `tmux` (`ta-tmux`) | tmux calls: pane snapshots, options, delivery, spawning, lifecycle and labels. |
+| `term` (`ta-term`) | The terminal wrapper behind `tmux-agents run` and `attach`: pty, emulator, input injection. |
+| `mcp` (`ta-mcp`) | The MCP server and its tools. |
+
+Bash remains only in `install.sh`, the shell wrappers in `integrations/`, `tests/` and `ci/`. The `bin/tmux-*` stubs are POSIX `sh` that `exec` the binary, so links an older install made into the checkout keep working after a pull. They go in the release after the first Rust release ([decision](docs/decisions/2026-12-30-remove-old-implementations.md)).
+
+## Commands
+
+| Command | Role |
+| --- | --- |
 | `tmux-connect` | Picker, naming form, linking, popup mode, and agent mode (`--from`). |
 | `tmux-rename` | Changes an agent's label while preserving its ID, then notifies it and its peers. |
 | `tmux-disconnect` | Removes links. |
@@ -41,10 +55,10 @@ State follows running turns: turn end means idle at the top level and done for s
 ## Topics
 
 - [State and protocol](docs/design/state-and-protocol.md): pane options, links, naming, connecting, message format and delivery, long messages.
-- [Rust port](docs/design/rust-port.md): plan for moving `bin/` to one Rust binary, with its [task list](docs/design/rust-port/tasks/README.md).
+- [Rust port](docs/design/rust-port.md): how `bin/` moved to one Rust binary, with its [task list](docs/design/rust-port/tasks/README.md).
 - [Sub agents](docs/design/sub-agents.md): spawning, the switcher, done state and cleanup, closing, the status chip, alerts.
 - [Codex turn-start observability](docs/design/codex-turn-start-proposal.md): superseded proposal and evidence about the missing direct-input start signal.
-- [Environment](docs/design/environment.md): macOS bash 3.2, Codex's sandbox and shared daemon, permissions, install layout.
+- [Environment](docs/design/environment.md): macOS bash 3.2 for the bash that remains, Codex's sandbox and shared daemon, permissions, install layout.
 - [Pitfalls and testing](docs/design/pitfalls-and-testing.md): traps found while building, how to test without touching the user's server, known limitations.
 - [Performance](docs/guides/performance.md): what made it slow, the measurements, and how shell startup affects popups and spawns.
 - [Product decisions](docs/decisions/README.md): what the user decided about behaviour, and why, one per file.
