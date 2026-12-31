@@ -4,9 +4,11 @@
 
 Registered docs open as readable HTML at `/doc`, using the same theme and a back
 link to the dossier. Supported Markdown includes headings, paragraphs, nested
-lists, fenced/inline code, links, emphasis, blockquotes and tables. Raw HTML is
-escaped. Links allow HTTP(S), anchors and relative `.md` paths registered for the
-same mission. File access is restricted to registered `.md` files resolved inside
+lists, fenced/inline code, emphasis, blockquotes and tables. The reader escapes
+raw HTML and displays image descriptions without fetching images. Inline and
+reference links allow HTTP(S), anchors and relative `.md` paths registered for the
+same mission. Other links display their labels as text.
+File access is restricted to registered `.md` files resolved inside
 the project repository or mission worktree, capped at 512 KiB. Registered,
 unexpired retained reports use the same unique nonsymlink message lookup as
 `tmux-read`; missing, ambiguous, expired, oversize or unsafe requests return 404.

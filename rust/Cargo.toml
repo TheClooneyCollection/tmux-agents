@@ -12,6 +12,7 @@ libc = "0.2"
 clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 clap_complete = "4"
 clap_mangen = "0.2"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 sha2 = { version = "0.11", default-features = false }
 tempfile = "3"
 

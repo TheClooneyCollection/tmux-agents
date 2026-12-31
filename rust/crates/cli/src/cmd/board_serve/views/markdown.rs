@@ -1,228 +1,78 @@
-use super::inline::{self, escape, Link};
+use pulldown_cmark::{html, Event, Options, Parser, Tag, TagEnd};
 
-pub(super) fn render(s: &str, link: &Link) -> String {
-    let mut expanded = String::new();
-    let mut column = 0;
-    for c in s.chars() {
-        if c == '\t' {
-            let spaces = 4 - column % 4;
-            expanded.push_str(&" ".repeat(spaces));
-            column += spaces
-        } else {
-            expanded.push(c);
-            column = if matches!(c, '\r' | '\n') {
-                0
-            } else {
-                column + 1
+fn slug(source: &str) -> String {
+    source
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim_start()
+        .trim_start_matches('#')
+        .trim_start()
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " _-".contains(*c))
+        .collect::<String>()
+        .replace(' ', "-")
+}
+
+pub(super) fn render(source: &str, link: &dyn Fn(&str) -> Option<String>) -> String {
+    let parser = Parser::new_ext(source, Options::ENABLE_TABLES);
+    let mut links = Vec::new();
+    let events = parser.into_offset_iter().filter_map(|(mut event, range)| {
+        match &mut event {
+            // The board serves untrusted documents. Never emit their raw HTML or
+            // fetch image URLs. Keep image descriptions and rejected link labels.
+            Event::Html(text) | Event::InlineHtml(text) => return Some(Event::Text(text.clone())),
+            Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image) => return None,
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                let url = link(dest_url);
+                links.push(url.is_some());
+                *dest_url = url?.into();
             }
+            Event::End(TagEnd::Link) if !links.pop().unwrap_or(false) => return None,
+            Event::Start(Tag::Heading { id, .. }) => *id = Some(slug(&source[range]).into()),
+            _ => {}
         }
-    }
-    let text = expanded.replace("\r\n", "\n");
-    let lines: Vec<_> = text
-        .split_terminator([
-            '\n', '\r', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\u{85}', '\u{2028}', '\u{2029}',
-        ])
-        .collect();
-    blocks(&lines, link, 0)
-}
-
-fn fence(line: &str) -> Option<&str> {
-    let s = line.trim_start();
-    let c = s.chars().next()?;
-    if !matches!(c, '`' | '~') {
-        return None;
-    }
-    let n = s.len() - s.trim_start_matches(c).len();
-    (n >= 3).then_some(&s[..n])
-}
-
-fn heading(line: &str) -> Option<(usize, &str)> {
-    let body = line.trim_start_matches('#');
-    let n = line.len() - body.len();
-    ((1..=6).contains(&n) && body.starts_with(char::is_whitespace))
-        .then_some((n, body.trim_start()))
-}
-
-fn indent(s: &str) -> usize {
-    s.chars().take_while(|c| c.is_whitespace()).count()
-}
-
-fn item(line: &str) -> Option<(usize, bool, &str)> {
-    let s = line.trim_start();
-    let digits = s.trim_start_matches(|c: char| c.is_ascii_digit());
-    let ordered = digits.len() != s.len();
-    let tail = if ordered {
-        digits.strip_prefix(['.', ')'])?
-    } else {
-        s.strip_prefix(['-', '+', '*'])?
-    };
-    tail.starts_with(char::is_whitespace)
-        .then_some((indent(line), ordered, tail.trim_start()))
-}
-
-fn list(
-    lines: &[&str],
-    i: &mut usize,
-    link: &Link,
-    depth: u8,
-    indent: usize,
-    ordered: bool,
-) -> String {
-    let tag = if ordered { "ol" } else { "ul" };
-    let mut out = format!("<{tag}>");
-    while let Some(line) = lines.get(*i) {
-        let Some((n, order, first)) = item(line) else {
-            break;
-        };
-        if order != ordered || n != indent || first.is_empty() {
-            break;
-        }
-        let width = line[..line.len() - first.len()].chars().count();
-        let mut body = vec![first];
-        *i += 1;
-        while let Some(next) = lines.get(*i) {
-            let trimmed = next.trim_start();
-            let spaces = self::indent(next);
-            if !trimmed.is_empty() && spaces <= indent {
-                break;
-            }
-            body.push(if spaces <= width || trimmed.is_empty() {
-                trimmed
-            } else {
-                next.char_indices()
-                    .nth(width)
-                    .map_or("", |(offset, _)| &next[offset..])
-            });
-            *i += 1;
-        }
-        out.push_str(&format!("<li>{}</li>", blocks(&body, link, depth + 1)));
-    }
-    format!("{out}</{tag}>")
-}
-
-fn separator(line: &str) -> bool {
-    let s = line.trim();
-    let s = s.strip_prefix('|').unwrap_or(s);
-    let s = s.strip_suffix('|').unwrap_or(s);
-    s.contains('|')
-        && s.split('|').all(|cell| {
-            let t = cell.trim();
-            let t = t.strip_prefix(':').unwrap_or(t);
-            let t = t.strip_suffix(':').unwrap_or(t);
-            !t.is_empty() && t.trim_matches('-').is_empty()
+        Some(event)
+    });
+    // Only these constant wrappers are trusted HTML.
+    let events = events
+        .flat_map(|event| match event {
+            Event::Start(Tag::Table(_)) => [
+                Some(Event::Html(r#"<div class="table-scroll">"#.into())),
+                Some(event),
+            ],
+            Event::End(TagEnd::Table) => [Some(event), Some(Event::Html("</div>\n".into()))],
+            _ => [Some(event), None],
         })
-}
-
-fn table(lines: &[&str], i: &mut usize, link: &Link) -> String {
-    let row = |line: &str, tag: &str| {
-        let cells: String = line
-            .trim()
-            .trim_matches('|')
-            .split('|')
-            .map(|s| format!("<{tag}>{}</{tag}>", inline::render(s.trim(), link, 0)))
-            .collect();
-        format!("<tr>{cells}</tr>")
-    };
-    let head = row(lines[*i], "th");
-    *i += 2;
-    let mut body = String::new();
-    while let Some(line) = lines.get(*i).filter(|s| s.contains('|')) {
-        body.push_str(&row(line, "td"));
-        *i += 1;
-    }
-    format!(
-        r#"<div class="table-scroll"><table><thead>{head}</thead><tbody>{body}</tbody></table></div>"#
-    )
-}
-
-fn paragraph(lines: &[&str], i: &mut usize, link: &Link) -> String {
-    let start = *i;
-    *i += 1;
-    while let Some(line) = lines.get(*i) {
-        let s = line.trim_start();
-        if s.is_empty()
-            || heading(s).is_some()
-            || s.starts_with('>')
-            || item(s).is_some()
-            || fence(s).is_some()
-        {
-            break;
-        }
-        if s.contains('|')
-            && lines.get(*i + 1).is_some_and(|next| {
-                let t = next.trim_start();
-                let t = t.strip_prefix('|').unwrap_or(t).trim_start();
-                t.starts_with('-') || t.starts_with(":-")
-            })
-        {
-            break;
-        }
-        *i += 1;
-    }
-    format!(
-        "<p>{}</p>",
-        inline::render(&lines[start..*i].join("\n"), link, 0)
-    )
-}
-
-fn blocks(lines: &[&str], link: &Link, depth: u8) -> String {
-    if depth > 32 {
-        return format!("<p>{}</p>", escape(&lines.join("\n")));
-    }
+        .flatten();
     let mut out = String::new();
-    let mut i = 0;
-    while let Some(&line) = lines.get(i) {
-        if line.trim().is_empty() {
-            i += 1;
-            continue;
-        }
-        if let Some(mark) = fence(line) {
-            out.push_str(&code(lines, &mut i, mark));
-        } else if let Some((level, title)) = heading(line).filter(|(_, t)| !t.is_empty()) {
-            let slug: String = title
-                .to_lowercase()
-                .chars()
-                .filter(|c| c.is_alphanumeric() || " _-".contains(*c))
-                .collect();
-            out.push_str(&format!(
-                r#"<h{level} id="{}">{}</h{level}>"#,
-                slug.replace(' ', "-"),
-                inline::render(title, link, 0)
-            ));
-            i += 1;
-        } else if line.trim_start().starts_with('>') {
-            let mut quote = Vec::new();
-            while let Some(t) = lines.get(i).and_then(|s| s.trim_start().strip_prefix('>')) {
-                quote.push(t.strip_prefix(' ').unwrap_or(t));
-                i += 1;
-            }
-            out.push_str(&format!(
-                "<blockquote>{}</blockquote>",
-                blocks(&quote, link, depth + 1)
-            ));
-        } else if let Some((indent, ordered, _)) = item(line).filter(|(_, _, t)| !t.is_empty()) {
-            out.push_str(&list(lines, &mut i, link, depth, indent, ordered));
-        } else if line.contains('|') && lines.get(i + 1).is_some_and(|s| separator(s)) {
-            out.push_str(&table(lines, &mut i, link));
-        } else {
-            out.push_str(&paragraph(lines, &mut i, link))
-        }
-    }
+    html::push_html(&mut out, events);
     out
 }
 
-fn code(lines: &[&str], i: &mut usize, mark: &str) -> String {
-    *i += 1;
-    let start = *i;
-    while *i < lines.len()
-        && !lines[*i]
-            .trim()
-            .strip_prefix(mark)
-            .is_some_and(|tail| tail.bytes().all(|b| b == mark.as_bytes()[0]))
-    {
-        *i += 1
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn html_and_images_are_inert_and_link_labels_survive() {
+        let source = "<script>bad()</script>\n\ninline <b>text</b> ![alt](https://example.org/private) [**blocked**](javascript:bad)";
+        let out = render(source, &|_| None);
+        assert!(out.contains("&lt;script&gt;bad()&lt;/script&gt;"));
+        assert!(out.contains("&lt;b&gt;text&lt;/b&gt; alt <strong>blocked</strong>"));
+        assert!(!out.contains("<img") && !out.contains("<a ") && !out.contains("</a>"));
     }
-    let body = escape(&lines[start..*i].join("\n"));
-    *i += 1;
-    format!("<pre><code>{body}</code></pre>")
+    #[test]
+    fn references_go_through_the_same_filter_as_inline_links() {
+        let out = render(
+            "# **Plan** 中文\n\n[ok][a] [no][b] [end](#plan)\n\n[a]: next.md\n[b]: hidden.md",
+            &|s| match s {
+                "next.md" => Some("/doc?x=1&y=2".into()),
+                "#plan" => Some(s.into()),
+                _ => None,
+            },
+        );
+        assert!(out.contains(r#"<h1 id="plan-中文"><strong>Plan</strong> 中文</h1>"#));
+        assert!(out.contains(r##"<a href="/doc?x=1&amp;y=2">ok</a> no <a href="#plan">end</a>"##));
+    }
 }

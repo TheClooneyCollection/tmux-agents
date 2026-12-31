@@ -1,5 +1,4 @@
 mod documents;
-mod inline;
 mod markdown;
 use crate::units::Outcome;
 use std::ffi::OsString;
@@ -124,10 +123,7 @@ fn response(
                 id,
                 view,
                 "Document unavailable",
-                &format!(
-                    "<h1>Document unavailable</h1><p>{}</p>",
-                    inline::escape(&reason)
-                ),
+                &format!("<h1>Document unavailable</h1><p>{}</p>", escape(&reason)),
             ),
         ),
     }
@@ -200,6 +196,14 @@ fn link(target: &str, doc: &Value, m: &Value, project: &str, view: &str) -> Opti
     Some(url)
 }
 
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#x27;")
+}
+
 fn page(project: &str, id: &str, view: &str, title: &str, body: &str) -> String {
     let style = PAGE
         .split_once("<style>")
@@ -208,13 +212,13 @@ fn page(project: &str, id: &str, view: &str, title: &str, body: &str) -> String 
         .split_once("</style>")
         .unwrap()
         .0;
-    let back = inline::escape(&format!(
+    let back = escape(&format!(
         "/?scope=project&project={}&mode={view}&mission={}",
         encode(project),
         encode(&format!("{project}/{id}"))
     ));
-    let meta = inline::escape(&format!("{project} / {id} / {title}"));
-    let title = inline::escape(title);
+    let meta = escape(&format!("{project} / {id} / {title}"));
+    let title = escape(title);
     format!(
         r##"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title><style>{style}
 .doc{{max-width:820px;margin:auto;padding:24px 20px 60px;overflow-wrap:anywhere}}.doc h1,.doc h2,.doc h3,.doc h4{{margin:24px 0 12px}}.doc p,.doc ul,.doc ol,.doc pre,.doc blockquote{{margin:12px 0}}.doc li p{{margin:4px 0}}.doc a{{color:var(--accent)}}.doc pre{{padding:14px;background:var(--track);white-space:pre-wrap;overflow-wrap:anywhere}}.doc code{{font-size:.9em}}.doc blockquote{{border-left:3px solid var(--line);padding-left:16px}}.table-scroll{{overflow-x:auto}}table{{border-collapse:collapse;width:100%}}th,td{{border:1px solid var(--line);padding:8px;text-align:left}}
@@ -247,7 +251,8 @@ mod tests {
         let request = |q: &str| document(&format!("mission=M1&view=timeline&{q}"), Some(&data));
         let (status, body) = request("path=a.md");
         assert_eq!(status, 200);
-        assert!(body.contains(r#"<h1 id="plan">Plan</h1><p><a href="/doc?project=P+Q&amp;mission=M1&amp;view=timeline&amp;path=b.md&amp;root=repo#x">go</a> private bad</p>"#));
+        assert!(body.contains(r#"<h1 id="plan">Plan</h1>
+<p><a href="/doc?project=P+Q&amp;mission=M1&amp;view=timeline&amp;path=b.md&amp;root=repo#x">go</a> private bad</p>"#));
         for (query, reason) in [
             ("path=b.md", "File not found at b.md"),
             ("path=c.md", "not registered for M1"),
@@ -267,10 +272,11 @@ mod tests {
         assert_eq!(
             markdown::render(text, &|_| None),
             concat!(
-                "<blockquote><p><strong>bold</strong> and <em>em</em></p></blockquote>",
-                "<ul><li><p>a</p><ol><li><p>b</p></li></ol></li></ul>",
-                "<pre><code>&lt;x&gt;</code></pre>",
-                r#"<div class="table-scroll"><table><thead><tr><th>x</th><th>y</th></tr></thead><tbody><tr><td><code>a</code></td><td>&amp;</td></tr></tbody></table></div>"#
+                "<blockquote>\n<p><strong>bold</strong> and <em>em</em></p>\n</blockquote>\n",
+                "<ul>\n<li>a\n<ol>\n<li>b</li>\n</ol>\n</li>\n</ul>\n",
+                "<pre><code>&lt;x&gt;\n</code></pre>\n",
+                "<div class=\"table-scroll\"><table><thead><tr><th>x</th><th>y</th></tr></thead><tbody>\n",
+                "<tr><td><code>a</code></td><td>&amp;</td></tr>\n</tbody></table>\n</div>\n"
             )
         );
     }
