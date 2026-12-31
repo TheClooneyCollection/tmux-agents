@@ -79,15 +79,28 @@ if case in ('all','documents'):
  (tmp/'alpha/review.md').write_text('# Registered historical document\n')
  record=mission('alpha',extra='doc=review.md\ndoc-root=repo:review.md\n')
  before=record.read_bytes()
- # board-serve.sh serves the document; here the board keeps its repository.
- def document():
-  p=project('alpha','--projects',cwd=tmp/'beta'); m=p['missions'][0]
-  assert p['repo']==str((tmp/'alpha').resolve()),p
-  assert 'review.md' in json.dumps(m),m
-  return (Path(p['repo'])/'review.md').read_text()
- assert 'historical document' in document()
- option('%0','true')
- assert 'historical document' in document()
+ # The board keeps its repository and the real server still serves the
+ # document from it, before and after its last pane is hidden.
+ import select
+ from urllib.request import urlopen
+ server=subprocess.Popen([os.environ['TMUX_AGENTS_RS'],'board-serve','0'],cwd=tmp/'beta',
+                         stdout=subprocess.PIPE,text=True,env={k:v for k,v in os.environ.items() if k!='TMUX_AGENTS_STUB_DIR'})
+ try:
+  assert select.select([server.stdout],[],[],10)[0],'board-serve did not announce readiness'
+  base=server.stdout.readline().strip().split(' ',2)[2]
+  assert base.startswith('http://127.0.0.1:'),base
+  def document():
+   p=project('alpha','--projects',cwd=tmp/'beta'); m=p['missions'][0]
+   assert p['repo']==str((tmp/'alpha').resolve()),p
+   assert [(d.get('path'),d.get('root')) for d in m['docs']]==[('review.md','repo')],m
+   with urlopen(base+'/doc?project=alpha&mission=M1&path=review.md&root=repo',timeout=10) as r:
+    assert r.status==200,r.status
+    return r.read().decode()
+  assert 'historical document' in document()
+  option('%0','true')
+  assert 'historical document' in document()
+ finally:
+  server.terminate(); server.communicate(timeout=5)
  p=project('alpha','--projects',cwd=tmp/'beta'); assert p['agents']==[],p
  assert record.read_bytes()==before
  option('%0'); record.unlink()

@@ -368,6 +368,18 @@ for role in main secondary worker; do
   fi
   check "invalid $role creates no window or identity" test "$(tmux list-panes -a -F '#{pane_id} #{@agent_id} #{@tracked}')" = "$chain_before"
 done
+# Argument errors name the offending word, also after --, and keep the window list.
+# Called through check.
+# shellcheck disable=SC2329
+chain_usage() {
+  local want="$1"; shift
+  ! TMUX_PANE=%0 "$B/tmux-agents" start chain "$@" >"$tmp/error" 2>&1 &&
+    grep -Fqx "tmux-agents-start: $want" "$tmp/error" &&
+    test "$(tmux list-panes -a -F '#{pane_id} #{@agent_id} #{@tracked}')" = "$chain_before"
+}
+check 'start chain a b names the extra word' chain_usage "unexpected argument 'b' found" a b
+check 'start chain a -- b names the extra word' chain_usage "unexpected argument 'b' found" a -- b
+check 'start chain empty --name is refused' chain_usage "invalid value '' for '--name <NAME>': the value must not be empty" --name ''
 # Each chain carries its own caller environment, not the tmux server's stale map.
 # The second chain snapshots the resolved worker option, even while the
 # server advertises a stale role environment.

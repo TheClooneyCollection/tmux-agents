@@ -50,8 +50,13 @@ check() { local label="$1"; shift; if "$@"; then echo "ok    $label"; else echo 
 reject() {
   local code=0
   mission "$@" > "$tmp/out" 2> "$tmp/err" || code=$?
-  [ "$code" = 1 ] && [ ! -s "$tmp/out" ] && {
-    [ "$(wc -l < "$tmp/err" | tr -d ' ')" = 1 ] || grep -q '^error:' "$tmp/err"
+  [ "$code" = 1 ] && [ ! -s "$tmp/out" ] || return 1
+  local lines
+  lines="$(wc -l < "$tmp/err" | tr -d ' ')"
+  # One line, or clap's shape: an error: line, optional tips, usage and the
+  # help hint (six lines with clap's trailing blank, eight with two tips).
+  [ "$lines" = 1 ] || {
+    head -n 1 "$tmp/err" | grep -q '^error:' && grep -q '^Usage: tmux-agents mission ' "$tmp/err" && [ "$lines" -le 8 ]
   }
 }
 check 'first ID' test "$(mission add 'Build mission')" = M1

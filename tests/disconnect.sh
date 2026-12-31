@@ -63,6 +63,7 @@ check same "$tmp/short-help.out" "$usage"
 check run_dc bad-flag 1 --bogus
 check empty "$tmp/bad-flag.out"
 check grep -Fq "unexpected argument '--bogus'" "$tmp/bad-flag.err"
+check grep -Fq 'Usage: tmux-disconnect' "$tmp/bad-flag.err"
 check run_dc missing-from 1 left --from
 check empty "$tmp/missing-from.out"
 check test "$(peers_of %0)" = '%1 %2'

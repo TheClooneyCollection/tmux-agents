@@ -371,6 +371,37 @@ mod tests {
     }
 
     #[test]
+    fn project_names_never_reach_the_loader_or_the_filesystem() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        // Opening a FIFO with no writer blocks: a read of the name times out.
+        let fifo = dir.path().join("trap");
+        let c = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        // SAFETY: c is a valid NUL-terminated path for this call.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let flags = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&flags);
+        let app = server(Arc::new(move |flag| {
+            seen.lock().unwrap().push(flag.to_owned());
+            data()
+        }));
+        let trap = fifo.to_str().unwrap().replace('/', "%2F");
+        for name in [trap.as_str(), "..%2F..%2Fetc%2Fpasswd", "%2Fetc%2Fpasswd"] {
+            let target = format!("GET /board.json?view=project&project={name}");
+            let reply = fetch(&app, &target, LOCAL);
+            assert!(reply.starts_with("HTTP/1.0 200 "), "{reply}");
+        }
+        let flags = flags.lock().unwrap();
+        assert!(!flags.is_empty());
+        assert!(
+            flags
+                .iter()
+                .all(|f| ["--projects", ""].contains(&f.as_str())),
+            "{flags:?}"
+        );
+    }
+
+    #[test]
     fn slow_refresh_shares_flight_and_serves_stale() {
         let calls = Arc::new(AtomicUsize::new(0));
         let count = calls.clone();

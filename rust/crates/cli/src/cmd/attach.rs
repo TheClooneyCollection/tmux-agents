@@ -53,6 +53,9 @@ mod tests {
         assert_eq!(run(&[]), Some(ExitCode::from(2)));
         assert_eq!(run(&["--help".into()]), Some(ExitCode::SUCCESS));
         assert_eq!(run(&["-x".into()]), Some(ExitCode::from(2)));
+        // A trailing -h after too many names is a usage error, not help.
+        let extra = ["a", "b", "-h"].map(OsString::from);
+        assert_eq!(run(&extra), Some(ExitCode::from(2)));
     }
     #[test]
     fn parses_flags_and_names() {
@@ -68,7 +71,13 @@ mod tests {
         assert_eq!(parsed(&["-"]), attach(false, "-"));
         assert_eq!(parsed(&["--help"]), Err(true));
         assert_eq!(parsed(&["--he"]), Err(true));
-        for args in [&[][..], &["a", "b"], &["--input=1", "a"], &["-x"]] {
+        for args in [
+            &[][..],
+            &["a", "b"],
+            &["a", "b", "-h"],
+            &["--input=1", "a"],
+            &["-x"],
+        ] {
             assert_eq!(parsed(args), Err(false), "{args:?}");
         }
     }
