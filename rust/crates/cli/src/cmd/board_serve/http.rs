@@ -1,9 +1,8 @@
 use crate::units::Outcome;
 use std::{
     ffi::OsString,
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, Read, Write},
     net::{TcpListener, TcpStream},
-    os::fd::AsRawFd,
     process::{Command, ExitCode, Stdio},
     sync::{mpsc, Arc, Condvar, Mutex},
     thread,
@@ -16,6 +15,7 @@ pub use super::views::run;
 
 mod request;
 use request::{allowed, decode};
+use tiny_http::{Header, Method, Request};
 
 fn snapshot(flag: &str) -> Option<Value> {
     let mut cmd = crate::self_exe::self_exe("tmux-agents-board");
@@ -126,9 +126,8 @@ impl Cache {
 
 const TEXT: &str = "text/plain; charset=utf-8";
 const HTML: &str = "text/html; charset=utf-8";
-const BAD: &str = "400 Bad Request";
 const JSON: &str = "application/json";
-type Response = (&'static str, &'static str, String);
+type Response = (u16, &'static str, String);
 pub type Document = fn(&str, Option<&Value>) -> (u16, String);
 struct Server {
     page: &'static str,
@@ -140,19 +139,14 @@ impl Server {
         let url = target.split('#').next().unwrap();
         let (path, q) = url.split_once('?').unwrap_or((url, ""));
         match path {
-            "/" => ("200 OK", HTML, self.page.into()),
+            "/" => (200, HTML, self.page.into()),
             "/doc" => {
                 let data = self.cache.get(1);
                 let (status, page) = (self.doc)(q, data.as_ref().map(|d| &d.0[0]));
-                let code = if status == 200 {
-                    "200 OK"
-                } else {
-                    "404 Not Found"
-                };
-                (code, HTML, page)
+                (if status == 200 { 200 } else { 404 }, HTML, page)
             }
             "/board.json" => self.board(q),
-            _ => ("404 Not Found", TEXT, "Not found\n".into()),
+            _ => (404, TEXT, "Not found\n".into()),
         }
     }
 
@@ -166,60 +160,46 @@ impl Server {
         let view = field("view", "current");
         let name = field("project", "");
         if !["current", "running", "projects", "project"].contains(&view.as_str()) {
-            return (BAD, JSON, r#"{"error":"invalid view"}"#.into());
+            return (400, JSON, r#"{"error":"invalid view"}"#.into());
         }
         if view == "project"
             && (name.is_empty() || name.chars().count() > 200 || name.chars().any(char::is_control))
         {
-            return (BAD, JSON, r#"{"error":"invalid project"}"#.into());
+            return (400, JSON, r#"{"error":"invalid project"}"#.into());
         }
         let count = if view == "running" { 3 } else { 2 };
         let Some((values, taken, stale)) = self.cache.get(count) else {
             let error = r#"{"error":"board snapshot unavailable"}"#;
-            return ("503 Service Unavailable", JSON, error.into());
+            return (503, JSON, error.into());
         };
         let data = web_view(&view, &name, &values, taken, stale);
         let body = json::dumps(&data);
-        ("200 OK", "application/json; charset=utf-8", body)
+        (200, "application/json; charset=utf-8", body)
     }
 
-    fn request(&self, s: &TcpStream) -> io::Result<Response> {
-        let mut lines = BufReader::new(s.take(65537 * 101)).lines();
-        let first = lines.next().unwrap_or(Ok(String::new()))?;
-        let mut words = first.split_ascii_whitespace();
-        let (method, target) = (words.next(), words.next().unwrap_or(""));
-        let mut hosts = vec![];
-        for line in lines {
-            let line = line?;
-            if line.is_empty() {
-                break;
-            }
-            let (k, v) = line.split_once(':').unwrap_or(("", ""));
-            if k.eq_ignore_ascii_case("host") {
-                hosts.push(v.trim_start_matches([' ', '\t']).to_owned());
-            }
+    fn request(&self, req: &Request, port: u16) -> Response {
+        let mut hosts = req.headers().iter().filter(|h| h.field.equiv("Host"));
+        let host = hosts.next().filter(|h| allowed(h.value.as_str(), port));
+        if host.is_none() || hosts.next().is_some() {
+            return (403, HTML, "Host is not allowed".into());
         }
-        if hosts.len() != 1 || !allowed(&hosts[0], s.local_addr()?.port()) {
-            let denied = "Host is not allowed";
-            return Ok(("403 Host is not allowed", HTML, denied.into()));
+        if req.method() != &Method::Get {
+            return (501, HTML, "Unsupported method".into());
         }
-        if method != Some("GET") {
-            let reason = "Unsupported method";
-            return Ok(("501 Not Implemented", HTML, reason.into()));
-        }
-        Ok(self.route(target))
+        self.route(req.url())
     }
 
-    fn handle(&self, mut s: TcpStream) -> io::Result<()> {
-        s.set_read_timeout(Some(Duration::from_secs(10)))?;
-        s.set_write_timeout(Some(Duration::from_secs(10)))?;
-        let (code, kind, body) = self.request(&s)?;
-        write!(
-            s,
-            "HTTP/1.0 {code}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
-             Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n{body}",
-            body.len()
-        )
+    fn handle(&self, req: Request, port: u16) -> io::Result<()> {
+        let (code, kind, body) = self.request(&req, port);
+        let mut response = tiny_http::Response::from_data(body).with_status_code(code);
+        for (name, value) in [
+            ("Content-Type", kind),
+            ("Cache-Control", "no-store"),
+            ("X-Content-Type-Options", "nosniff"),
+        ] {
+            response.add_header(Header::from_bytes(name, value).expect("static header"));
+        }
+        req.respond(response)
     }
 }
 
@@ -252,7 +232,9 @@ fn listen(args: &[OsString], page: &'static str, doc: Document) -> io::Result<()
         hard: Duration::from_secs(30),
     };
     let server = Arc::new(Server { page, doc, cache });
-    println!("Mission board: http://{}", socket.local_addr()?);
+    let address = socket.local_addr()?;
+    let http = tiny_http::Server::from_listener(socket, None).map_err(io::Error::other)?;
+    println!("Mission board: http://{address}");
     io::stdout().flush()?;
     let session = options
         .get_many::<OsString>("session")
@@ -264,18 +246,11 @@ fn listen(args: &[OsString], page: &'static str, doc: Document) -> io::Result<()
             if !check.output()?.status.success() {
                 return Ok(());
             }
-            let mut fd = libc::pollfd {
-                fd: socket.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: one initialized descriptor, borrowed for this call.
-            if unsafe { libc::poll(&mut fd, 1, 1000) } == 0 {
-                continue;
-            }
         }
-        let (s, server) = (socket.accept()?.0, server.clone());
-        thread::Builder::new().spawn(move || server.handle(s))?;
+        if let Some(req) = http.recv_timeout(Duration::from_secs(1))? {
+            let server = server.clone();
+            thread::Builder::new().spawn(move || server.handle(req, address.port()))?;
+        }
     }
 }
 
@@ -320,9 +295,14 @@ mod tests {
         let mut s = TcpStream::connect(addr).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
         let host = host.replace("PORT", &addr.port().to_string());
-        write!(s, "{target} HTTP/1.1\r\n{host}\r\n\r\n").unwrap();
+        write!(
+            s,
+            "{target} HTTP/1.1\r\nConnection: close\r\n{host}\r\n\r\n"
+        )
+        .unwrap();
         thread::scope(|scope| {
-            scope.spawn(|| server.handle(listener.accept().unwrap().0).unwrap());
+            let http = tiny_http::Server::from_listener(listener, None).unwrap();
+            scope.spawn(move || server.handle(http.recv().unwrap(), addr.port()).unwrap());
             io::read_to_string(s).unwrap()
         })
     }
@@ -336,7 +316,7 @@ mod tests {
         let app = server(Arc::new(|_| data()));
         let root = fetch(&app, "GET /", LOCAL);
         for header in [
-            "HTTP/1.0 200 OK",
+            "HTTP/1.1 200 OK",
             "Content-Length: 5",
             "Content-Type: text/html; charset=utf-8",
             "Cache-Control: no-store",
@@ -355,7 +335,7 @@ mod tests {
             ("POST /", 501),
         ] {
             let reply = fetch(&app, target, "Host: Board.tail.ts.net:443");
-            assert!(reply.starts_with(&format!("HTTP/1.0 {status} ")), "{reply}");
+            assert!(reply.starts_with(&format!("HTTP/1.1 {status} ")), "{reply}");
         }
         for host in [
             "",
@@ -364,10 +344,10 @@ mod tests {
             "Host: localhost:PORT\r\nHost: localhost:PORT",
             "Host: -a.ts.net",
         ] {
-            assert!(fetch(&app, "GET /", host).starts_with("HTTP/1.0 403"));
+            assert!(fetch(&app, "GET /", host).starts_with("HTTP/1.1 403"));
         }
         let failed = server(Arc::new(|_| None));
-        assert!(fetch(&failed, "GET /board.json", LOCAL).starts_with("HTTP/1.0 503"));
+        assert!(fetch(&failed, "GET /board.json", LOCAL).starts_with("HTTP/1.1 503"));
     }
 
     #[test]
@@ -389,7 +369,7 @@ mod tests {
         for name in [trap.as_str(), "..%2F..%2Fetc%2Fpasswd", "%2Fetc%2Fpasswd"] {
             let target = format!("GET /board.json?view=project&project={name}");
             let reply = fetch(&app, &target, LOCAL);
-            assert!(reply.starts_with("HTTP/1.0 200 "), "{reply}");
+            assert!(reply.starts_with("HTTP/1.1 200 "), "{reply}");
         }
         let flags = flags.lock().unwrap();
         assert!(!flags.is_empty());
@@ -421,7 +401,7 @@ mod tests {
         assert!(get().contains(r#""stale":false"#));
         let slow = get();
         assert!(
-            slow.starts_with("HTTP/1.0 200") && slow.contains(r#""stale":true"#),
+            slow.starts_with("HTTP/1.1 200") && slow.contains(r#""stale":true"#),
             "{slow}"
         );
         assert!(get().contains(r#""stale":true"#));
@@ -523,8 +503,9 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         thread::scope(|scope| {
             scope.spawn(|| {
-                app.handle(listener.accept().unwrap().0).unwrap();
-                app.handle(listener.accept().unwrap().0).unwrap();
+                let http = tiny_http::Server::from_listener(listener, None).unwrap();
+                app.handle(http.recv().unwrap(), port).unwrap();
+                app.handle(http.recv().unwrap(), port).unwrap();
             });
             assert!(existing(port, "board").unwrap());
             assert!(!existing(port, "unrelated").unwrap());

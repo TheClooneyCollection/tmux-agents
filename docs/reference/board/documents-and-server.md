@@ -19,7 +19,9 @@ This does not expose a general file browser. Stop the foreground server with Ctr
 The server accepts
 Host headers for `127.0.0.1:PORT`, `localhost:PORT` and `*.ts.net` only, rejecting
 other hosts with HTTP 403. Tailscale Serve preserves the incoming Host for HTTP
-backends. Idle connections time out after ten seconds and do not block other clients.
+backends. Each connection gets its own thread, so a slow or idle client does not
+block other clients. HTTP/1.1 connections stay open until the client closes them,
+and every request on them is checked for its Host again.
 Combine `--watch --serve [PORT]` in either order to run both boards. Watch starts
 only after the server is listening; startup errors exit before opening watch.
 The wrapping footer shows the listening address, including the chosen port

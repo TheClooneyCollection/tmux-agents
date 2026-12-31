@@ -75,10 +75,9 @@ try:
  assert process.poll() is None,'ensuring a board terminated the existing server'
 
  # A connected client that sends no HTTP bytes cannot block the next client.
+ # 4.0: idle connections stay open until the client closes them (no 10s timeout).
  with socket.create_connection(('127.0.0.1',port),timeout=2) as silent:
   with urlopen(base+'/',timeout=2) as response: assert response.status==200
-  assert select.select([silent],[],[],12)[0], 'idle connection did not time out'
-  assert silent.recv(1)==b'', 'idle connection was not closed'
  # UDP connect only selects a route; it sends no packet to this reserved address.
  try:
   with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as route:
@@ -106,6 +105,14 @@ try:
    connection.endheaders()
    assert connection.getresponse().status==403,hosts
   finally: connection.close()
+ # A kept-alive HTTP/1.1 connection checks Host again on each request.
+ connection=http.client.HTTPConnection('127.0.0.1',port,timeout=5)
+ try:
+  connection.request('GET','/');first=connection.getresponse();first.read()
+  assert first.status==200 and not first.will_close;client=connection.sock
+  connection.request('GET','/board.json',headers={'Host':'evil.example'})
+  assert connection.sock is client and connection.getresponse().status==403
+ finally: connection.close()
  page,headers=fetch('/')
  assert headers['Content-Type']=='text/html; charset=utf-8'
  # Report dots differ from diamonds and accept hover for their entry title.

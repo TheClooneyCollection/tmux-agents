@@ -16,6 +16,7 @@ approved+='|tempfile|fastrand|getrandom|once_cell|rustix|bitflags|errno|linux-ra
 approved+='|r-efi|windows-sys|windows-link'
 approved+='|pulldown-cmark|pulldown-cmark-escape|memchr|unicase|unicode-width'
 approved+='|serde|serde_core|serde_derive|serde_json|itoa|memchr|zmij|proc-macro2|quote|syn|unicode-ident'
+approved+='|tiny_http|ascii|chunked_transfer|httpdate'
 extra=$(awk '/^name = /{n=$3} /^source = /{gsub(/"/,"",n); print n}' Cargo.lock | grep -vxE "$approved" || :)
 if [ -n "$extra" ]; then
   echo "ci/rust.sh: unapproved dependencies in Cargo.lock: $extra" >&2
