@@ -7,6 +7,8 @@ mod claim;
 pub use claim::ClaimWorld;
 mod closed;
 pub use closed::ClosedWorld;
+mod mission;
+pub use mission::MissionWorld;
 mod open;
 mod projects;
 pub use projects::ProjectsWorld;
