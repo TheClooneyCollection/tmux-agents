@@ -48,7 +48,7 @@ pub(super) fn open(args: &[&str]) -> Result<()> {
     let key = lines.next().unwrap_or("");
     let view = View::parse(lines.next().unwrap_or(""));
     if let Some(pane) = lines.next().and_then(|s| s.split_ascii_whitespace().next()) {
-        actions::accept(opt.client, key, pane, view)?;
+        actions::accept(&mut actions::Live, opt.client, key, pane, view)?;
     }
     Ok(())
 }

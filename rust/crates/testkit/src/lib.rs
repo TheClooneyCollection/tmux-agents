@@ -10,6 +10,8 @@ pub use closed::ClosedWorld;
 mod mission;
 pub use mission::MissionWorld;
 mod open;
+mod picker;
+pub use picker::PickerWorld;
 mod projects;
 pub use projects::ProjectsWorld;
 mod session;

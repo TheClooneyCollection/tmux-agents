@@ -115,8 +115,8 @@ pub fn run(args: &[OsString]) -> Outcome {
         "--preview-info" => preview::live(a.get(1)?),
         "--command-info" => preview::command(a.get(1)?),
         "--closed-info" => preview::closed(a.get(1)?),
-        "--dismiss" => actions::dismiss(a.get(1)?),
-        "--view" => actions::attach(&a[1..]),
+        "--dismiss" => actions::dismiss(&mut actions::Live, a.get(1)?),
+        "--view" => actions::attach(&mut actions::Live, &a[1..]),
         _ => ui::open(&a),
     })
 }

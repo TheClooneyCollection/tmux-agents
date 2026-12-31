@@ -1,7 +1,15 @@
-use super::*;
-use crate::{adapters::Plain, self_exe::self_exe};
-use std::os::unix::process::CommandExt;
-use ta_store::identity;
+//! The picker's actions over [`Picker`]: dismiss, the full-screen view and
+//! accepting a row (resume, popup or jump).
+mod live;
+#[cfg(test)]
+mod tests;
+
+use super::View;
+pub(super) use live::Live;
+use ta_tmux::{
+    panes::{Error, Result},
+    ports::Picker,
+};
 
 pub(super) fn valid(id: &str) -> Result<()> {
     if ta_core::ids::valid_agent_id(id) {
@@ -11,157 +19,106 @@ pub(super) fn valid(id: &str) -> Result<()> {
     }
 }
 
-pub(super) fn dismiss(target: &str) -> Result<()> {
-    crate::cmd::agents::chip::require_tmux()?;
+fn name(p: &mut dyn Picker, pane: &str) -> Result<String> {
+    p.tmux(&["display-message", "-p", "-t", pane, "#{@agent}"])
+}
+
+fn display(p: &mut dyn Picker, pane: &str, format: &str) -> Result<String> {
+    p.tmux(&["display-message", "-p", "-t", pane, format])
+}
+
+/// ctrl-x: forget a closed record, clear a shell command, or dismiss the
+/// agent's subtree.
+pub(super) fn dismiss(p: &mut dyn Picker, target: &str) -> Result<()> {
+    p.require()?;
     if let Some(id) = target.strip_prefix("closed:") {
         valid(id)?;
-        let dir = crate::adapters::sessions_dir();
-        for file in [dir.join(id), dir.join(format!(".record-{id}.lock"))] {
-            if let Err(e) = fs::remove_file(&file) {
-                if e.kind() != io::ErrorKind::NotFound {
-                    eprintln!("rm: {}: {e}", file.display());
-                    return Err(Error::Fail);
-                }
+        return p.remove_record(id);
+    }
+    let id = match target.strip_prefix("command:") {
+        Some(id) => id.to_owned(),
+        None => {
+            let id = p.tmux(&["show-options", "-pqv", "-t", target, "@shell_command_id"])?;
+            if id.is_empty() {
+                let name = name(p, target)?;
+                return p.run("dismiss", &[&name]);
             }
+            id
         }
-        return Ok(());
-    }
-    let id = if let Some(id) = target.strip_prefix("command:") {
-        id.into()
-    } else {
-        let id = tm(&["show-options", "-pqv", "-t", target, "@shell_command_id"])?;
-        if id.is_empty() {
-            return check(self_exe("tmux-dismiss").arg(name(target)?));
-        }
-        id
     };
-    check(self_exe("tmux-shell").args(["--clear-command", &id]))
+    p.run("shell", &["--clear-command", &id])
 }
 
-fn name(pane: &str) -> Result<String> {
-    tm(&["display-message", "-p", "-t", pane, "#{@agent}"])
-}
-
-fn reopen(args: &[&str]) -> Result<()> {
-    let _ = self_exe("tmux-agents").args(args).exec();
-    Err(Error::Fail)
-}
-
-pub(super) fn attach(args: &[&str]) -> Result<()> {
+/// `--view PANE CLIENT SCOPE MODE`: attach to the pane's session full
+/// screen, then reopen the picker on it.
+pub(super) fn attach(p: &mut dyn Picker, args: &[&str]) -> Result<()> {
     let arg = |i: usize, d| args.get(i).copied().filter(|v| !v.is_empty()).unwrap_or(d);
-    let p = arg(0, "");
-    let win = tm(&["display-message", "-p", "-t", p, "#{window_id}"])?;
-    let selected = name(p)?;
-    let session = tm(&["display-message", "-p", "-t", p, "#{session_name}"])?;
-    let socket = var("TMUX");
-    check(ta_tmux::cmd::command().env_remove("TMUX").args([
-        "-S",
-        socket.split(',').next().unwrap_or(""),
-        "attach-session",
-        "-t",
-        &format!("={session}"),
-        ";",
-        "select-window",
-        "-t",
-        &win,
-    ]))?;
-    reopen(&[
-        "--client",
-        arg(1, ""),
-        "--select",
-        &selected,
-        "--scope",
-        arg(2, "window"),
-        "--mode",
-        arg(3, "sub"),
-    ])
-}
-
-fn resume(id: &str, client: &str) -> Result<String> {
-    use std::io::Read;
-    let (mut reader, writer) = io::pipe().map_err(|_| Error::Fail)?;
-    let mut child = self_exe("tmux-spawn")
-        .args(["--resume-id", id])
-        .stdout(writer.try_clone().map_err(|_| Error::Fail)?)
-        .stderr(writer)
-        .spawn()
-        .map_err(|_| Error::Fail)?;
-    let mut output = Vec::new();
-    let read = reader.read_to_end(&mut output);
-    let status = child.wait().map_err(|_| Error::Fail)?;
-    read.map_err(|_| Error::Fail)?;
-    if !status.success() {
-        tm(&[
-            "display-message",
-            "-c",
-            client,
-            "-d",
-            "6000",
-            String::from_utf8_lossy(&output).trim_end_matches('\n'),
-        ])?;
-        return Err(Error::Fail);
-    }
-    // An invalid ID or a failed listing leaves no pane, which accept refuses.
-    let pane = identity::find_pane_by_id(&mut Plain, id);
-    Ok(String::from_utf8_lossy(&pane).into_owned())
+    let pane = arg(0, "");
+    let window = display(p, pane, "#{window_id}")?;
+    let selected = name(p, pane)?;
+    let session = display(p, pane, "#{session_name}")?;
+    p.attach(&session, &window)?;
+    let (client, scope, mode) = (arg(1, ""), arg(2, "window"), arg(3, "sub"));
+    let words = [
+        "--client", client, "--select", &selected, "--scope", scope, "--mode", mode,
+    ];
+    p.reopen(&words)
 }
 
 /// `is_agents_session SESSION`.
-fn is_agents_session(session: &str) -> bool {
-    let prefix = options::get(
-        &mut options::settings(None),
-        "TMUX_AGENTS_PREFIX",
-        "@tmux_agents_session_prefix",
-        "agents",
-    );
-    let prefix = prefix.to_string_lossy();
-    session
-        .strip_prefix(&*prefix)
-        .is_some_and(|rest| rest.starts_with('-'))
+fn is_agents_session(p: &dyn Picker, session: &str) -> bool {
+    let prefix = p.prefix();
+    let rest = session.strip_prefix(&*prefix);
+    rest.is_some_and(|rest| rest.starts_with('-'))
 }
 
-pub(super) fn accept(client: &str, key: &str, target: &str, view: View) -> Result<()> {
-    if target.starts_with("command:") {
-        preview::command(target)?;
-        use std::io::IsTerminal;
-        if io::stdin().is_terminal() {
-            eprint!("Press Enter to return")
+/// Reopen a closed row, showing why on the client when it fails.
+fn resume(p: &mut dyn Picker, id: &str, client: &str) -> Result<String> {
+    match p.resume(id) {
+        Ok(pane) => Ok(pane),
+        Err(output) => {
+            let text = output.trim_end_matches('\n');
+            p.tmux(&["display-message", "-c", client, "-d", "6000", text])?;
+            Err(Error::Fail)
         }
-        let _ = io::stdin().read_line(&mut String::new());
-        return reopen(&["--client", client]);
+    }
+}
+
+/// enter or ctrl-o on a row: hidden agents open in a popup over the
+/// viewer, others are jumped to.
+pub(super) fn accept(
+    p: &mut dyn Picker,
+    client: &str,
+    key: &str,
+    target: &str,
+    view: View,
+) -> Result<()> {
+    if target.starts_with("command:") {
+        p.show_command(target)?;
+        return p.reopen(&["--client", client]);
     }
     let pane = match target.strip_prefix("closed:") {
-        Some(id) => resume(id, client)?,
+        Some(id) => resume(p, id, client)?,
         None => target.into(),
     };
     if pane.is_empty() {
         return Err(Error::Fail);
     }
-    let label = name(&pane)?;
-    let session = tm(&["display-message", "-p", "-t", &pane, "#{session_name}"])?;
-    if key != "ctrl-o" && is_agents_session(&session) {
-        let view = format!(
-            "{} --view {pane} {client} {} {}",
-            here(),
-            view.scope(),
-            view.mode()
-        );
+    let label = name(p, &pane)?;
+    let session = display(p, &pane, "#{session_name}")?;
+    if key != "ctrl-o" && is_agents_session(p, &session) {
+        let (scope, mode) = (view.scope(), view.mode());
+        let viewer = format!("{} --view {pane} {client} {scope} {mode}", p.viewer());
         let popup = format!(
             "sleep 0.2; tmux display-popup -c '{client}' -E -w 90% -h 90% \
              -T ' {label}  (prefix + d: back to the list) ' '{}'",
-            view.replace('\'', "'\\''")
+            viewer.replace('\'', "'\\''")
         );
-        tm(&["run-shell", "-b", &popup])?;
-    } else {
-        tm(&["switch-client", "-c", client, "-t", &pane])?;
-        tm(&[
-            "display-message",
-            "-c",
-            client,
-            "-d",
-            "4000",
-            &format!("jumped to {label} · prefix + L to go back"),
-        ])?;
+        p.tmux(&["run-shell", "-b", &popup])?;
+        return Ok(());
     }
+    p.tmux(&["switch-client", "-c", client, "-t", &pane])?;
+    let flash = format!("jumped to {label} · prefix + L to go back");
+    p.tmux(&["display-message", "-c", client, "-d", "4000", &flash])?;
     Ok(())
 }

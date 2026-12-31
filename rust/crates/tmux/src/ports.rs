@@ -261,6 +261,30 @@ pub trait Mission {
     /// The signal received while a lock or notification was in progress.
     fn pending(&self) -> &AtomicI32;
 }
+/// What the agent picker's actions do: tmux, closed records, the helper
+/// commands it runs and the picker it reopens.
+pub trait Picker {
+    fn require(&self) -> Result<()>;
+    /// `tmux ARGS`, stderr shared: stdout without trailing newlines.
+    fn tmux(&mut self, args: &[&str]) -> Result<String>;
+    /// The hidden-session prefix setting.
+    fn prefix(&self) -> String;
+    /// Remove a closed record and its lock.
+    fn remove_record(&mut self, id: &str) -> Result<()>;
+    /// `tmux-NAME ARGS` in the foreground, succeeding.
+    fn run(&mut self, name: &str, args: &[&str]) -> Result<()>;
+    /// `tmux-spawn --resume-id ID`: the reopened pane (empty when none
+    /// holds the ID), or the command's output when it failed.
+    fn resume(&mut self, id: &str) -> std::result::Result<String, String>;
+    /// `tmux-agents` as a quoted shell line.
+    fn viewer(&self) -> String;
+    /// Show a shell command's output, then wait for Enter.
+    fn show_command(&mut self, target: &str) -> Result<()>;
+    /// Attach this terminal to SESSION and select WINDOW.
+    fn attach(&mut self, session: &str, window: &str) -> Result<()>;
+    /// Replace this process with the picker again.
+    fn reopen(&mut self, args: &[&str]) -> Result<()>;
+}
 pub trait Files {
     fn entries(&self, path: &Path) -> Vec<PathBuf>;
     fn is_file(&self, path: &Path) -> bool;
