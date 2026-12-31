@@ -7,6 +7,26 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/tests/helpers/spawn-names.sh"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config"
 mkdir -p "$HOME"
+# Absolute shells cannot be shimmed. Production Rust may name one only at the
+# window launchers below; a new site is a hop the guards above cannot see.
+python3 - "$here/rust/crates" <<'PY'
+import collections, pathlib, re, sys
+allowed = collections.Counter({
+    'cli/src/cmd/start/launch/window.rs': 1,
+    'cli/src/cmd/main_sequence/open.rs': 2,
+    'cli/src/cmd/main_sequence/launch.rs': 1,
+})
+found = collections.Counter()
+root = pathlib.Path(sys.argv[1])
+for path in root.glob('*/src/**/*.rs'):
+    if path.name == 'tests.rs' or 'tests' in path.relative_to(root).parts[2:-1]:
+        continue
+    code = path.read_text().split('#[cfg(test)]', 1)[0]
+    hits = re.findall(r'"(?:/usr)?/bin/(?:sh|bash|dash|zsh|env)"|Command::new\("(?:sh|bash|env)"\)', code)
+    if hits: found[str(path.relative_to(root))] += len(hits)
+assert found == allowed, ('absolute shell spawn sites changed', dict(found))
+PY
+
 cat >"$tmp/bin/check" <<'SHIM'
 #!/bin/sh
 pid=$PPID
@@ -24,11 +44,33 @@ echo "$0 (no surviving command ancestor)" >>"$TRIP_LOG"
 exit 92
 SHIM
 chmod +x "$tmp/bin/check"
-for tool in python3 perl awk; do ln -s check "$tmp/bin/$tool"; done
+# sh and bash by name: Bash in sh or POSIX mode skips BASH_ENV below.
+for tool in python3 perl awk sh bash; do ln -s check "$tmp/bin/$tool"; done
+# env -i (or unsetting a guard) drops every guard, so the hop itself trips.
+real_env="$(command -v env)"
+cat >"$tmp/bin/env" <<SHIM
+#!/bin/sh
+unset_next=
+for arg do
+  if [ -n "\$unset_next" ]; then
+    case \$arg in PATH|BASH_ENV|TRIP_LOG) echo "env -u \$arg hop: \$*" >>"\$TRIP_LOG"; exit 94 ;; esac
+    unset_next=; continue
+  fi
+  case \$arg in
+    -|-i*|-[!-]*i*|--ignore-environment) echo "env -i hop: \$*" >>"\$TRIP_LOG"; exit 94 ;;
+    -u) unset_next=1 ;;
+    -*|*=*) ;;
+    *) break ;;
+  esac
+done
+exec "$real_env" "\$@"
+SHIM
+chmod +x "$tmp/bin/env"
 
 # PATH cannot catch /bin/bash. BASH_ENV catches noninteractive Bash with
-# inherited environment, including absolute paths, but not env -i or sh mode.
-# Both agent stubs and tmux's run-shell use /bin/sh, so need no Bash exemption.
+# inherited environment, including absolute paths; the env, sh and bash shims
+# and the source scan above cover env -i and sh mode. Agent stubs and tmux's
+# run-shell use /bin/sh, so need no Bash exemption.
 cat >"$tmp/bash-env" <<'HOOK'
 echo "bash: $0 ($BASH_COMMAND)" >>"$TRIP_LOG"
 exit 93
@@ -37,10 +79,17 @@ HOOK
   trap - EXIT
   export TRIP_LOG="$tmp/trips" BASH_ENV="$tmp/bash-env" PATH="$tmp/bin:$PATH"
   for key in TRIP_LOG BASH_ENV PATH HOME XDG_CONFIG_HOME; do tmux setenv -g "$key" "${!key}"; done
-  for tool in python3 perl awk /bin/bash; do
+  for tool in python3 perl awk sh bash /bin/bash; do
     if "$tool" -c : || [ ! -s "$TRIP_LOG" ]; then echo "inactive guard: $tool"; exit 1; fi
     : >"$TRIP_LOG"
   done
+  for hop in '-i' '-' '--ignore-environment' '-iv' '-u BASH_ENV' '-u PATH'; do
+    # shellcheck disable=SC2086
+    if env $hop /bin/bash -c : || [ ! -s "$TRIP_LOG" ]; then echo "inactive guard: env $hop"; exit 1; fi
+    : >"$TRIP_LOG"
+  done
+  env FOO=1 true
+  [ ! -s "$TRIP_LOG" ]
   trap 'cat "$TRIP_LOG" >&2' EXIT
   spawn codex --name child --exact
   child="$(tmux list-panes -a -f '#{==:#{@agent},child}' -F '#{pane_id}')"

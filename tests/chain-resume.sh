@@ -142,8 +142,8 @@ PYCOMMAND
   fi
 )
 echo 'PASS prompt input guards dim spans, extended colors, identity, cursor and exact commands'
-# The three-poll budget case patched the Bash helper, gone with Bash (M151
-# T97w2); the launch below still holds /rc and the brief behind a gated trust.
+# The prompt budget, and trust waits outside it, are tested in Rust
+# (start/launch/resume.rs); the launch below holds /rc and the brief behind a gated trust.
 launch --main-resume "$claude_id" --main claude --worker extra
 if [ -s "$tmp/err" ]; then cat "$tmp/err" >&2; exit 1; fi
 python3 - "$tmp/$launched_pane.args" "$claude_id" <<'PY'

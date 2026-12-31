@@ -155,38 +155,28 @@ impl Target {
     /// `chain_wait_claude_prompt`. A trust decision has no deadline; the
     /// pane's ownership is still checked on every poll.
     fn wait_prompt(&self, mut allow_rc_dialog: bool) -> bool {
-        let mut attempt = 0;
-        while attempt < BUDGET {
+        let poll = || {
             if !self.owned() {
-                return false;
+                return Poll::Lost;
             }
             let Some(screen) = self.capture() else {
-                return false;
+                return Poll::Lost;
             };
             if launch::claude_trust_dialog(&String::from_utf8_lossy(&screen)) {
-                if !self.stop.pause(POLL) {
-                    return false;
-                }
-                continue;
+                return Poll::Trust;
             }
-            attempt += 1;
             if prompt::chain_claude_prompt(&self.tmux, &self.pane, &self.identity) {
-                return true;
+                return Poll::Ready;
             }
             if allow_rc_dialog && self.rc_dialog() {
                 if !self.keys(&["Escape"]) {
-                    return false;
+                    return Poll::Lost;
                 }
                 allow_rc_dialog = false;
             }
-            if !self.stop.pause(POLL) {
-                return false;
-            }
-        }
-        eprintln!(
-            "warning: resumed Claude did not reach an empty prompt; chain prompt was not sent"
-        );
-        false
+            Poll::Waiting
+        };
+        budgeted(BUDGET, poll, || self.stop.pause(POLL))
     }
 
     /// `printf '%s' "$prompt" | tmux load-buffer -b BUFFER -`.
@@ -232,6 +222,34 @@ impl Target {
             && self.owned()
             && self.keys(&["Enter"])
     }
+}
+
+/// One poll of `chain_wait_claude_prompt`.
+enum Poll {
+    /// The pane changed owner, or tmux failed: stop.
+    Lost,
+    /// The folder trust dialog is up: wait, outside the budget.
+    Trust,
+    Ready,
+    Waiting,
+}
+
+/// Poll until ready. Only `Waiting` polls count against `budget`.
+fn budgeted(budget: u32, mut poll: impl FnMut() -> Poll, mut pause: impl FnMut() -> bool) -> bool {
+    let mut attempt = 0;
+    while attempt < budget {
+        match poll() {
+            Poll::Lost => return false,
+            Poll::Ready => return true,
+            Poll::Trust => {}
+            Poll::Waiting => attempt += 1,
+        }
+        if !pause() {
+            return false;
+        }
+    }
+    eprintln!("warning: resumed Claude did not reach an empty prompt; chain prompt was not sent");
+    false
 }
 
 /// The background delivery the launcher runs beside the agent.
@@ -381,6 +399,44 @@ mod tests {
         ] {
             assert!(!uuid(odd.as_bytes()), "{odd}");
         }
+    }
+
+    #[test]
+    fn trust_polls_do_not_spend_the_prompt_budget() {
+        // (polls, pauses) after a run over `script`; `None` past its end is Waiting.
+        let run = |script: &[Poll], pause_ok: bool| {
+            let (mut polls, mut pauses) = (0, 0);
+            let mut next = script.iter();
+            let done = budgeted(
+                3,
+                || {
+                    polls += 1;
+                    match next.next() {
+                        Some(Poll::Lost) => Poll::Lost,
+                        Some(Poll::Trust) => Poll::Trust,
+                        Some(Poll::Ready) => Poll::Ready,
+                        Some(Poll::Waiting) | None => Poll::Waiting,
+                    }
+                },
+                || {
+                    pauses += 1;
+                    pause_ok
+                },
+            );
+            (done, polls, pauses)
+        };
+        use Poll::*;
+        // A trust wait far longer than the budget still ends in delivery.
+        let mut long = vec![Waiting, Waiting];
+        long.extend((0..20).map(|_| Trust));
+        long.push(Ready);
+        assert_eq!(run(&long, true), (true, 23, 22));
+        // Without trust, the third waiting poll ends the wait.
+        assert_eq!(run(&[], true), (false, 3, 3));
+        assert_eq!(run(&[Waiting, Waiting, Ready], true), (true, 3, 2));
+        assert_eq!(run(&[Trust, Lost], true), (false, 2, 1));
+        // A stop during any pause, trust included, ends it at once.
+        assert_eq!(run(&[Trust], false), (false, 1, 1));
     }
 
     #[test]
