@@ -285,6 +285,22 @@ pub trait Picker {
     /// Replace this process with the picker again.
     fn reopen(&mut self, args: &[&str]) -> Result<()>;
 }
+/// What the picker's row listing reads and writes.
+pub trait PickerList {
+    /// An environment variable, empty when unset.
+    fn var(&self, key: &str) -> String;
+    fn require(&self) -> Result<()>;
+    /// Give every agent pane and closed record an agent ID.
+    fn ensure_ids(&mut self) -> Result<()>;
+    /// The built rows for MODE and SCOPE, and the builder's exit code.
+    fn rows(&mut self, mode: &str, scope: &str, client: &str) -> (Vec<u8>, std::process::ExitCode);
+    fn write(&mut self, path: &str, text: &str) -> io::Result<()>;
+    fn out(&mut self, bytes: &[u8]);
+    /// `tmux ARGS`, stderr shared: stdout without trailing newlines.
+    fn tmux(&mut self, args: &[&str]) -> Result<String>;
+    /// `tmux-agents` as a quoted shell line.
+    fn viewer(&self) -> String;
+}
 /// What the status chip reads and does.
 pub trait Chip {
     /// A setting: env override, else the global tmux option, else DEFAULT.

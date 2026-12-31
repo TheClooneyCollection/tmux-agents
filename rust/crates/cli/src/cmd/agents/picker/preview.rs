@@ -92,7 +92,7 @@ pub(super) fn live(p: &str) -> Result<()> {
 pub(super) fn closed(target: &str) -> Result<()> {
     let id = target.strip_prefix("closed:").unwrap_or(target);
     use ta_store::identity::{agent_name_by_id, record_get};
-    ensure_ids()?;
+    super::list::ensure_ids()?;
     actions::valid(id)?;
     let root = crate::adapters::sessions_dir();
     let get = |key: &str| {
