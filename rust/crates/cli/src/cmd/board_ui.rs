@@ -1,3 +1,4 @@
+mod keys;
 mod watch;
 use crate::units::Outcome;
 use std::{
@@ -251,30 +252,6 @@ fn fps() -> u64 {
     s.parse::<u64>().unwrap_or(30).clamp(1, 30)
 }
 
-impl Board {
-    fn select(&mut self, c: &Config, key: [u8; 3]) -> bool {
-        let selection = fs::read_to_string(format!("{}.selection", c.cache)).unwrap_or_default();
-        let mut fields = selection.split_whitespace();
-        let id = format!("|{}|", fields.next().unwrap_or_default());
-        let n = fields
-            .next()
-            .and_then(|s| s.parse::<usize>().ok())
-            .unwrap_or(0);
-        if n == 0 {
-            return false;
-        }
-        if self.cursor >= n {
-            self.cursor = 0
-        }
-        match key {
-            [b'j', ..] | [27, b'[', b'B'] => self.cursor = (self.cursor + 1) % n,
-            [b'k', ..] | [27, b'[', b'A'] => self.cursor = (self.cursor + n - 1) % n,
-            _ if self.expanded.contains(&id) => self.expanded = self.expanded.replace(&id, ""),
-            _ => self.expanded.push_str(&id),
-        }
-        true
-    }
-}
 fn footer(hint: &str, columns: &str, color: bool) -> io::Result<String> {
     let width = if columns.is_empty() {
         "1000000"

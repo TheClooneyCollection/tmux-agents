@@ -5,6 +5,7 @@ use std::{
     process::Child,
     sync::atomic::{AtomicI32, Ordering},
 };
+use ta_tmux::ports::WatchInput;
 
 const HINT: &str = "a all missions · d done agents · p active here · c full here · r active everywhere · A projects · ↑↓/jk select · Enter/Space history · q quit";
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
@@ -49,6 +50,41 @@ impl Drop for Job {
         }
     }
 }
+/// The production [`WatchInput`]: the terminal on stdin and the
+/// snapshot's selection file.
+struct Keys {
+    input: Option<fs::File>,
+    selection: String,
+}
+impl Keys {
+    fn new(c: &Config) -> Self {
+        let selection = format!("{}.selection", c.cache);
+        Self {
+            input: None,
+            selection,
+        }
+    }
+}
+impl WatchInput for Keys {
+    fn ready(&mut self, timeout: i32) -> io::Result<bool> {
+        ready(0, timeout)
+    }
+    fn byte(&mut self) -> io::Result<u8> {
+        // Avoid stdin read-ahead: poll must see each byte of an escape sequence.
+        let input = match &mut self.input {
+            Some(input) => input,
+            None => self
+                .input
+                .insert(fs::File::from(io::stdin().as_fd().try_clone_to_owned()?)),
+        };
+        let mut byte = 0;
+        input.read_exact(std::slice::from_mut(&mut byte))?;
+        Ok(byte)
+    }
+    fn selection(&self) -> String {
+        fs::read_to_string(&self.selection).unwrap_or_default()
+    }
+}
 struct Screen {
     state: String,
     server: Option<Job>,
@@ -56,6 +92,7 @@ struct Screen {
     frame: String,
     animate: bool,
     spin: usize,
+    keys: Keys,
 }
 impl Drop for Screen {
     fn drop(&mut self) {
@@ -157,7 +194,7 @@ impl Screen {
             if let Some(status) = job.0.try_wait()? {
                 break status;
             }
-            changed |= b.key(c, delay)?;
+            changed |= b.key(&mut self.keys, delay)?;
             if self.animate {
                 self.paint(false)?
             }
@@ -211,12 +248,12 @@ impl Screen {
             self.animate = can_animate(&self.frame, c.color, height);
             if !self.animate {
                 b.key(
-                    c,
+                    &mut self.keys,
                     b.interval.saturating_mul(1000).min(i32::MAX as u64) as i32,
                 )?;
             } else {
                 for tick in (0..b.interval.saturating_mul(fps)).rev() {
-                    if b.key(c, delay)? {
+                    if b.key(&mut self.keys, delay)? {
                         break;
                     }
                     if tick != 0 {
@@ -225,54 +262,6 @@ impl Screen {
                 }
             }
         }
-    }
-}
-impl Board {
-    fn key(&mut self, c: &Config, delay: i32) -> io::Result<bool> {
-        if !ready(0, delay)? {
-            return Ok(false);
-        }
-        let mut key = [0; 3];
-        // Avoid stdin read-ahead: poll must see each byte of an escape sequence.
-        let mut input = fs::File::from(io::stdin().as_fd().try_clone_to_owned()?);
-        input.read_exact(&mut key[..1])?;
-        if key[0] == 27 {
-            for part in &mut key[1..] {
-                if !ready(0, 50)? {
-                    break;
-                }
-                input.read_exact(std::slice::from_mut(part))?;
-            }
-        }
-        match &key {
-            [b'q', ..] => return Err(io::ErrorKind::ConnectionAborted.into()),
-            [b'd', ..] => self.done = !self.done,
-            [b'a', ..] => self.all = !self.all,
-            [k @ (b'p' | b'c' | b'r' | b'A'), ..] => {
-                let view = match k {
-                    b'p' => "current-running",
-                    b'c' => "current",
-                    b'r' => "running",
-                    _ => "projects",
-                };
-                let next = if self.view == view {
-                    self.previous
-                } else {
-                    view
-                };
-                if next.is_empty() {
-                    return Ok(false);
-                }
-                self.previous = self.view;
-                self.view = next;
-                self.cursor = 0;
-            }
-            [b'j' | b'k' | b' ' | b'\n' | b'\r', ..] | [27, b'[', b'A' | b'B'] => {
-                return Ok(self.select(c, key))
-            }
-            _ => return Ok(false),
-        }
-        Ok(true)
     }
 }
 pub(super) fn run(board: Board, c: &Config) -> io::Result<u8> {
@@ -289,6 +278,7 @@ pub(super) fn run(board: Board, c: &Config) -> io::Result<u8> {
         frame: String::new(),
         animate: false,
         spin: 0,
+        keys: Keys::new(c),
     };
     let result = screen.watch(board, c);
     let sig = SIGNAL.load(Ordering::Relaxed);

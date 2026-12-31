@@ -304,6 +304,15 @@ pub trait Board {
     fn now(&self) -> u64;
     fn git(&self) -> &dyn ta_core::board::model::Git;
 }
+/// The board watch's keyboard and its selection file.
+pub trait WatchInput {
+    /// Whether a byte arrives within TIMEOUT milliseconds; a pending quit
+    /// signal is an error.
+    fn ready(&mut self, timeout: i32) -> io::Result<bool>;
+    fn byte(&mut self) -> io::Result<u8>;
+    /// The last snapshot's `SELECTED-ID COUNT` line, empty when none.
+    fn selection(&self) -> String;
+}
 /// What the picker's row listing reads and writes.
 pub trait PickerList {
     /// An environment variable, empty when unset.
