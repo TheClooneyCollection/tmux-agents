@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use ta_core::board::model::web_view;
-use ta_core::json::{self, Style, Value};
+use ta_core::json::{self, Value};
 
 pub use super::views::run;
 
@@ -179,7 +179,7 @@ impl Server {
             return ("503 Service Unavailable", JSON, error.into());
         };
         let data = web_view(&view, &name, &values, taken, stale);
-        let body = json::dumps(&data, Style::Default);
+        let body = json::dumps(&data);
         ("200 OK", "application/json; charset=utf-8", body)
     }
 
@@ -418,13 +418,13 @@ mod tests {
             data()
         }));
         let get = || fetch(&app, "GET /board.json", LOCAL);
-        assert!(get().contains(r#""stale": false"#));
+        assert!(get().contains(r#""stale":false"#));
         let slow = get();
         assert!(
-            slow.starts_with("HTTP/1.0 200") && slow.contains(r#""stale": true"#),
+            slow.starts_with("HTTP/1.0 200") && slow.contains(r#""stale":true"#),
             "{slow}"
         );
-        assert!(get().contains(r#""stale": true"#));
+        assert!(get().contains(r#""stale":true"#));
         let (lock, ready) = &*app.cache.slots[0];
         let entry = lock.lock().unwrap();
         assert!(entry.busy);

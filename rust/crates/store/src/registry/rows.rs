@@ -42,8 +42,12 @@ impl Probe<'static> {
 
 /// `int(record['pid'])` for the forms this port accepts.
 pub(super) fn pid_of(value: Option<&Value>) -> Result<i32> {
+    let number;
     let token = match value {
-        Some(Value::Number(n)) => n.as_str(),
+        Some(Value::Number(n)) => {
+            number = n.to_string();
+            number.as_str()
+        }
         Some(Value::Bool(b)) => return Ok(i32::from(*b)),
         Some(Value::String(s)) => s.trim_matches(|c: char| c.is_ascii_whitespace()),
         _ => return Err(Error::Decline),

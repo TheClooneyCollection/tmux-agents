@@ -1,7 +1,7 @@
 use super::*;
 use crate::adapters::{record_set, sessions_dir};
 use crate::turn_state::{self as turn, Event};
-use ta_core::json::{self, Style, Value};
+use ta_core::json::{self, Value};
 use ta_store::{identity, notes};
 
 mod pane;
@@ -227,7 +227,7 @@ pub(super) fn start(p: &str) -> Result<()> {
     turn::event(p, &begin)?;
     let summary = notes_summary(p)?;
     if !summary.is_empty() {
-        let context = json::dumps(&Value::String(summary), Style::Compact);
+        let context = json::dumps(&Value::String(summary));
         println!(
             r#"{{"hookSpecificOutput":{{"hookEventName":"UserPromptSubmit","additionalContext":{context}}}}}"#
         );

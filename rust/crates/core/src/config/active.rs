@@ -145,14 +145,14 @@ impl Active {
                 text(&r.source),
             ])
         });
-        let value = Value::Object(vec![
-            ("version".into(), Value::Number("1".into())),
-            ("name".into(), text(&self.name)),
-            ("revision".into(), text(&self.revision)),
-            ("codex_homes".into(), text(&self.codex_homes)),
-            ("rows".into(), Value::Array(rows.collect())),
-        ]);
-        base64_encode(json::dumps(&value, json::Style::Compact).as_bytes())
+        let value = serde_json::json!({
+            "version": 1,
+            "name": text(&self.name),
+            "revision": text(&self.revision),
+            "codex_homes": text(&self.codex_homes),
+            "rows": rows.collect::<Vec<_>>(),
+        });
+        base64_encode(json::dumps(&value).as_bytes())
     }
 
     /// `chain_profile_select` after the catalog lookup and validation:
@@ -216,34 +216,15 @@ fn base64_decode(body: &[u8]) -> Option<Bytes> {
     Some(out)
 }
 
-/// `scalar_text`: a defined non-reference with no control character.
-/// Numbers keep their JSON text.
-fn scalar_text(value: &Value) -> Option<&str> {
-    let text = match value {
-        Value::String(s) | Value::Number(s) => s.as_str(),
-        _ => return None,
-    };
-    (!text.chars().any(|c| c < ' ' || c == '\x7f')).then_some(text)
+/// A string, or a number's text, with no control character.
+fn scalar_text(value: &Value) -> Option<String> {
+    let text = json::text(value)?;
+    (!text.chars().any(|c| c < ' ' || c == '\x7f')).then(|| text.into_owned())
 }
 
-/// Perl's numeric value of `$p->{version} // 0`, compared with 1.
+/// The snapshot format version, which encode writes as the number 1.
 fn version_one(value: Option<&Value>) -> bool {
-    let text = match value {
-        Some(Value::Bool(b)) => return *b,
-        Some(Value::Number(s) | Value::String(s)) => {
-            s.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c'])
-        }
-        _ => return false,
-    };
-    let numeric = |t: &str| {
-        t.parse::<f64>().is_ok()
-            && !t.ends_with(|c: char| c.is_ascii_alphabetic() && c != 'e' && c != 'E')
-    };
-    let end = (1..=text.len())
-        .rev()
-        .find(|&n| text.is_char_boundary(n) && numeric(&text[..n]))
-        .unwrap_or(0);
-    text[..end].parse::<f64>() == Ok(1.0)
+    value.and_then(Value::as_f64) == Some(1.0)
 }
 
 /// Perl `print` of decoded strings: Latin-1 bytes, or UTF-8 for the whole
@@ -259,8 +240,8 @@ fn printed<const N: usize>(texts: [&str; N]) -> [Bytes; N] {
     })
 }
 
-fn field<'a>(fields: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
-    fields.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+fn field<'a>(fields: &'a json::Map<String, Value>, key: &str) -> Option<&'a Value> {
+    fields.get(key)
 }
 
 /// `chain_profile_decode`.
@@ -301,7 +282,7 @@ pub fn decode(blob: &[u8]) -> Result<Active, Bytes> {
     if !version_one(field(p, "version")) || !name_ok || revision.is_empty() || rows.len() != 7 {
         return Err(invalid());
     }
-    let [name_b, revision_b, homes_b] = printed([name, revision, homes]);
+    let [name_b, revision_b, homes_b] = printed([&name, &revision, &homes]);
     let mut active = Active {
         blob: blob.to_vec(),
         name: name_b,
@@ -310,7 +291,7 @@ pub fn decode(blob: &[u8]) -> Result<Active, Bytes> {
         ..Active::default()
     };
     for (i, row) in rows.iter().enumerate() {
-        active.rows[i] = decode_row(i, row, name)?;
+        active.rows[i] = decode_row(i, row, &name)?;
     }
     Ok(active)
 }
@@ -320,14 +301,14 @@ fn decode_row(i: usize, row: &Value, name: &str) -> Result<Row, Bytes> {
         Value::Array(r) if r.len() == 4 => r.iter().map(scalar_text).collect::<Option<Vec<_>>>(),
         _ => None,
     };
-    let Some(&[r0, agent, args, source]) = fields.as_deref() else {
+    let Some([r0, agent, args, source]) = fields.as_deref() else {
         return Err([b"invalid ", role(i), b" snapshot row"].concat());
     };
     let profile = format!("profile:{name}");
     if r0.as_bytes() != role(i)
         || agent.is_empty()
         || agent.chars().any(char::is_whitespace)
-        || (source != "explicit" && source != profile)
+        || (source != "explicit" && *source != profile)
     {
         return Err([b"invalid ", role(i), b" snapshot values"].concat());
     }
@@ -430,14 +411,15 @@ mod tests {
     }
 
     #[test]
-    fn decode_rejects_like_perl() {
+    fn decode_rejects_malformed_snapshots() {
         assert_eq!(decode(b"").unwrap_err(), b"invalid active encoding");
         assert_eq!(decode(b"QQ=x").unwrap_err(), b"invalid active encoding");
         assert_eq!(decode(b"Q").unwrap_err(), b"invalid active snapshot");
         let main = r#"["main","c","","explicit"]"#;
         assert_eq!(decode(&doc("1", main)).unwrap().revision, b"7");
-        assert!(decode(&doc(r#"" 1.0x""#, main)).is_ok());
-        assert!(decode(&doc("true", main)).is_ok());
+        assert!(decode(&doc("1.0", main)).is_ok());
+        assert!(decode(&doc(r#""1""#, main)).is_err());
+        assert!(decode(&doc("true", main)).is_err());
         assert!(decode(&doc("2", main)).is_err());
         let space = r#"["main","a\u00a0","","explicit"]"#;
         assert_eq!(

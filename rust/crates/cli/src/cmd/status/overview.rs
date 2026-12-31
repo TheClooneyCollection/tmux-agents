@@ -196,16 +196,7 @@ fn unread(dir: &Path) {
         else {
             continue;
         };
-        let field = |k: &str| {
-            fields
-                .iter()
-                .rev()
-                .find(|(key, _)| key == k)
-                .and_then(|(_, v)| match v {
-                    Value::String(s) | Value::Number(s) => Some(s.as_str()),
-                    _ => None,
-                })
-        };
+        let field = |k: &str| fields.get(k).and_then(json::text);
         let number = |k| {
             field(k)
                 .and_then(|s| s.parse::<f64>().ok())
@@ -213,7 +204,7 @@ fn unread(dir: &Path) {
         };
         if number("id") > cursor && number("at") > notes::now().floor() - 604800. {
             *senders
-                .entry(field("from_name").unwrap_or("unknown").to_owned())
+                .entry(field("from_name").unwrap_or("unknown".into()).into_owned())
                 .or_insert(0) += 1;
             count += 1;
         }

@@ -12,10 +12,7 @@ pub fn run(args: &[OsString]) -> Outcome {
 }
 
 fn field<'a>(v: &'a Value, key: &str) -> &'a str {
-    match get(v, key) {
-        Some(Value::String(s) | Value::Number(s)) => s,
-        _ => "",
-    }
+    get(v, key).and_then(Value::as_str).unwrap_or_default()
 }
 
 fn rows<'a>(v: &'a Value, key: &str) -> &'a [Value] {

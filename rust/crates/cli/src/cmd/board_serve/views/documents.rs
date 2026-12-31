@@ -39,7 +39,8 @@ fn report<'a>(docs: &'a [Value], id: &str) -> Document<'a> {
         return Err(invalid.into());
     }
     let doc = unique(docs.iter().filter(|d| {
-        field(d, "report") == id && field(d, "expires").parse::<f64>().unwrap_or_default() > now
+        field(d, "report") == id
+            && d.get("expires").and_then(Value::as_f64).unwrap_or_default() > now
     }))
     .ok_or(invalid)?;
     let state = env::var_os("XDG_STATE_HOME")

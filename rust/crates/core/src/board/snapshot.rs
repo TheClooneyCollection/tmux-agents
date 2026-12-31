@@ -4,7 +4,7 @@ mod forest;
 mod terminal;
 
 use super::model::{self, get, walk};
-use crate::json::Value;
+use crate::json::{self, Value};
 use std::collections::{BTreeMap as Map, BTreeSet as Set, HashSet};
 pub use terminal::{selection, Options};
 
@@ -16,18 +16,22 @@ pub fn string(t: &str) -> Value {
     Value::String(t.into())
 }
 fn num(n: usize) -> Value {
-    Value::Number(n.to_string())
+    Value::from(n)
 }
 // Board timestamps may be wider than a machine integer.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Stamp<'a>(usize, &'a str);
-fn stamp(raw: &str) -> Stamp<'_> {
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Stamp(usize, String);
+fn stamp(raw: &str) -> Stamp {
     let t = raw.trim_start_matches('0');
     if t.is_empty() || !t.bytes().all(|b| b.is_ascii_digit()) {
-        Stamp(1, "0")
+        Stamp(1, "0".into())
     } else {
-        Stamp(t.len(), t)
+        Stamp(t.len(), t.into())
     }
+}
+/// The stamp of a string or number field.
+fn stamp_of(v: &Value, k: &str) -> Stamp {
+    stamp(&digits_of(v, k))
 }
 fn number(s: &str) -> usize {
     if s.bytes().all(|b| b.is_ascii_digit()) {
@@ -48,20 +52,20 @@ fn put(v: &mut Value, k: &str, x: Value) {
     let Value::Object(fields) = v else {
         unreachable!()
     };
-    if let Some(f) = fields.iter_mut().find(|f| f.0 == k) {
-        f.1 = x
-    } else {
-        fields.push((k.into(), x))
-    }
+    fields.insert(k.into(), x);
 }
 fn text(v: &Value) -> &str {
-    match v {
-        Value::String(s) | Value::Number(s) => s,
-        _ => "",
-    }
+    v.as_str().unwrap_or_default()
 }
 pub fn field<'a>(v: &'a Value, k: &str) -> &'a str {
     get(v, k).map(text).unwrap_or_default()
+}
+/// A string or number field as text.
+fn digits_of(v: &Value, k: &str) -> String {
+    match get(v, k) {
+        Some(Value::Number(n)) => n.to_string(),
+        other => other.map(text).unwrap_or_default().to_owned(),
+    }
 }
 pub fn items<'a>(v: &'a Value, k: &str) -> &'a [Value] {
     if let Some(Value::Array(a)) = get(v, k) {

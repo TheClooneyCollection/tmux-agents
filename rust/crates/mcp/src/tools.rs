@@ -70,7 +70,7 @@ impl<P: Panes> Server<P> {
             return self.base_call(method, args);
         }
         let lines = match get(args, "lines") {
-            Some(V::Number(n)) => n.parse().unwrap_or_default(),
+            Some(V::Number(n)) => n.as_i64().unwrap_or_default(),
             _ => 0,
         };
         let live = self.live()?;
@@ -212,10 +212,10 @@ fn status(root: &Path, me: Option<&Map>, live: &[Map], name: &str, lines: i64) -
             "mission",
             "msg_waiting_since",
         ] {
-            row.push((
+            row.insert(
                 key.into(),
                 get(target, key).cloned().unwrap_or_else(|| s("")),
-            ));
+            );
         }
         if field(target, "address").starts_with("tmux:") {
             reg::put(&mut row, "kind", s(&pane_kind(root, target)?));
@@ -228,7 +228,7 @@ fn status(root: &Path, me: Option<&Map>, live: &[Map], name: &str, lines: i64) -
                 .into_iter()
                 .map(V::String)
                 .collect();
-            row.push(("screen".into(), V::Array(rows)));
+            row.insert("screen".into(), V::Array(rows));
         }
         agents.push(V::Object(row));
     }
@@ -305,7 +305,7 @@ mod tests {
         use std::os::unix::net::UnixListener;
         let path = env::temp_dir().join(ids::random_hex12().unwrap());
         let listener = UnixListener::bind(&path).unwrap();
-        let target = Map::from([("address".into(), s(&format!("unix:{}", path.display())))]);
+        let target = Map::from_iter([("address".into(), s(&format!("unix:{}", path.display())))]);
         let wrapper = std::thread::spawn(move || {
             for op in b"PS" {
                 let mut conn = listener.accept().unwrap().0;
@@ -340,7 +340,7 @@ mod tests {
             text: "one\r\ntwo\rthree",
         };
         notes::write(&paths, id, &note).unwrap();
-        let args = Map::from([("keep_unread".into(), V::Bool(true))]);
+        let args = Map::from_iter([("keep_unread".into(), V::Bool(true))]);
         let V::Object(out) = read_notes(&paths, id, &args).unwrap() else {
             panic!()
         };

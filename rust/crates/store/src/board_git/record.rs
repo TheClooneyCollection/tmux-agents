@@ -25,19 +25,19 @@ impl History {
     pub fn to_json(&self) -> Value {
         let s = |v: &str| Value::String(v.to_owned());
         let commits = self.commits.iter().map(|c| {
-            Value::Object(vec![
+            ta_core::json::object(vec![
                 ("sha".into(), s(&c.sha)),
                 ("subject".into(), s(&c.subject)),
-                ("time".into(), Value::Number(c.time.to_string())),
+                ("time".into(), Value::from(c.time)),
             ])
         });
         let docs = self.docs.iter().map(|d| {
-            Value::Object(vec![
+            ta_core::json::object(vec![
                 ("path".into(), s(&d.path)),
                 ("source".into(), s("branch")),
             ])
         });
-        Value::Object(vec![
+        ta_core::json::object(vec![
             ("commits".into(), Value::Array(commits.collect())),
             ("docs".into(), Value::Array(docs.collect())),
         ])
@@ -48,7 +48,7 @@ impl History {
         let mut out = History::default();
         for c in list(field(value, "commits"))? {
             let time = match field(c, "time")? {
-                Value::Number(n) => n.parse().ok()?,
+                Value::Number(n) => n.as_u64()?,
                 _ => return None,
             };
             let (sha, subject) = (text(field(c, "sha"))?, text(field(c, "subject"))?);
@@ -62,12 +62,8 @@ impl History {
     }
 }
 
-/// Python dicts keep the last duplicate key.
 pub(super) fn field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
-    match value {
-        Value::Object(f) => f.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v),
-        _ => None,
-    }
+    value.get(name)
 }
 
 pub(super) fn text(value: Option<&Value>) -> Option<String> {

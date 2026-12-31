@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 unicode-width.workspace = true
+serde_json.workspace = true
 libc.workspace = true
 rustix.workspace = true
 ta-core = { path = "../core" }

@@ -68,21 +68,18 @@ pub struct Note {
     pub text: String,
 }
 
-fn field<'a>(fields: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
-    fields.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v)
+fn field<'a>(fields: &'a json::Map<String, Value>, key: &str) -> Option<&'a Value> {
+    fields.get(key)
 }
 fn number(value: Option<&Value>) -> f64 {
     match value {
-        Some(Value::Number(n) | Value::String(n)) => numify(n),
         Some(Value::Bool(true)) => 1.0,
-        _ => 0.0,
+        Some(v) => json::text(v).map_or(0.0, |t| numify(&t)),
+        None => 0.0,
     }
 }
 fn string(value: Option<&Value>) -> String {
-    match value {
-        Some(Value::Number(s) | Value::String(s)) => s.clone(),
-        _ => String::new(),
-    }
+    value.and_then(json::text).unwrap_or_default().into_owned()
 }
 pub(super) fn parse_note(raw: &[u8]) -> Option<Note> {
     let Value::Object(fields) = json::parse(std::str::from_utf8(raw).ok()?)? else {

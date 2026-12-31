@@ -43,12 +43,12 @@ pub fn encode_plan(plan: &Plan) -> Bytes {
     });
     let records = plan.records.iter();
     let records = records.map(|r| triple(["old", "id", "text"], [&r.old, &r.id, &r.text]));
-    let top = Value::Object(vec![
+    let top = crate::json::object(vec![
         ("names".into(), Value::Object(names.collect())),
         ("records".into(), Value::Array(records.collect())),
         ("panes".into(), Value::Object(panes.collect())),
     ]);
-    json::dumps(&top, json::Style::Compact).into_bytes()
+    json::dumps(&top).into_bytes()
 }
 
 fn members(value: Option<&Value>) -> Option<BTreeMap<Bytes, &Value>> {

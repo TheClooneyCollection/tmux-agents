@@ -12,7 +12,7 @@ use std::{
 };
 use ta_core::{
     board::{model, snapshot::*},
-    json::{self, Style, Value},
+    json::{self, Value},
     mission::record::{decode, encode},
 };
 use ta_store::{board_git, paths::Paths};
@@ -81,7 +81,7 @@ fn execute(opt: &Options) -> Result<(), String> {
     let boards = ctx.boards(current, &view, opt, &mut cache)?;
     output::write(&ctx, &view, boards, opt)?;
     if let Some(f) = file {
-        fs::write(f, json::dumps(&cache, Style::Default)).map_err(err)?
+        fs::write(f, json::dumps(&cache)).map_err(err)?
     }
     Ok(())
 }

@@ -17,7 +17,7 @@ use std::{
 use ta_core::{
     config::active::{self, Active},
     ids::valid_agent_id,
-    json::{self, Style, Value},
+    json::{self, Value},
 };
 
 type Bytes = Vec<u8>;
@@ -323,7 +323,7 @@ fn launch_args(encoded: &[u8]) -> Option<Bytes> {
         Err(_) => a.iter().map(|&b| char::from(b)).collect(),
     };
     let array = Value::Array(argv.into_iter().map(|a| Value::String(text(a))).collect());
-    Some(json::dumps(&array, Style::Compact).into_bytes())
+    Some(json::dumps(&array).into_bytes())
 }
 
 /// `chain_profile_lookup`: the root, and its decoded profile if it has one.

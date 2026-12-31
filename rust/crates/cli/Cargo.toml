@@ -9,6 +9,7 @@ name = "tmux-agents-rs"
 path = "src/main.rs"
 
 [dependencies]
+serde_json.workspace = true
 libc.workspace = true
 rustix.workspace = true
 clap.workspace = true

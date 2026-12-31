@@ -6,7 +6,7 @@ use std::{
     process::{Command, ExitCode, Stdio},
     time::{SystemTime, UNIX_EPOCH},
 };
-use ta_core::json::{dumps, Style, Value};
+use ta_core::json::{dumps, Value};
 use ta_tmux::{
     cmd::Tmux,
     options,

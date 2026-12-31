@@ -214,7 +214,7 @@ fn record(id: &str, name: &str, peers: Vec<Value>, kind: &str, socket: &Path) ->
         ("alive", Value::Bool(true)),
         ("name", text(name)),
         ("peers", Value::Array(peers)),
-        ("pid", Value::Number(std::process::id().to_string())),
+        ("pid", Value::from(std::process::id())),
         ("kind", text(kind)),
         ("cwd", text(cwd)),
         ("session", text("")),
@@ -236,7 +236,7 @@ pub fn unregister(registry: &Path, registration: &Registration) -> Result<()> {
     let _guard = lock::locked(&registry.join(".lock"), true)?;
     let id = field(&registration.record, "agent_id");
     let live = reg::read_record(&registry.join(format!("{id}.json")))?;
-    let ours = Value::Number(std::process::id().to_string());
+    let ours = Value::from(std::process::id());
     if get(&live, "pid").is_some_and(|pid| reg::py_eq(pid, &ours)) {
         remove(&registration.socket)?;
     }

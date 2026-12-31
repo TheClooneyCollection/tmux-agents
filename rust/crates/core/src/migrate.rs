@@ -288,10 +288,7 @@ mod tests {
             (b("agent_id"), b("a2")),
         ]);
         for text in texts {
-            let input = format!(
-                r#"{{"t":{}}}"#,
-                json::dumps(&Value::String(text.into()), json::Style::Compact)
-            );
+            let input = format!(r#"{{"t":{}}}"#, json::dumps(&Value::String(text.into())));
             let script = format!("{SUBS} binmode STDOUT; my $t = $in->{{t}}; utf8::encode($t); print replace_fields($t, {{parent=>'a1', name=>'', agent_id=>'a2'}}), '|', join(',', map {{ \"$_=\" . fields($t)->{{$_}} }} sort keys %{{fields($t)}});");
             let mut expected = replace_fields(text.as_bytes(), &updates);
             expected.push(b'|');

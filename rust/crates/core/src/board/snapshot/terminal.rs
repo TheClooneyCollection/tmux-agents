@@ -36,8 +36,8 @@ impl Snapshot {
         for (p, u) in &tree.usage {
             rows.push(format!(
                 "H\t{p}\t{}\t{}",
-                field(u, "helpers"),
-                field(u, "helper_limit")
+                digits_of(u, "helpers"),
+                digits_of(u, "helper_limit")
             ));
         }
         for m in ms {
@@ -66,7 +66,7 @@ impl Snapshot {
             "done",
             "done_time",
         ]
-        .map(|k| if k == "M" { k } else { field(m, k) })
+        .map(|k| if k == "M" { k.into() } else { digits_of(m, k) })
         .join("\t");
         let live = yes(m, "owner_live") || yes(m, "tagged_live");
         let excluded = self.excluded.contains(field(m, "owner"));
@@ -93,9 +93,9 @@ pub fn selection(boards: &[Value], opt: &Options) -> (String, usize) {
         let ms = items(board, "missions");
         let mut done: Vec<_> = ms.iter().filter(|m| field(m, "status") == "done").collect();
         done.sort_by_key(|m| {
-            let time = stamp(field(m, "done_time"));
+            let time = stamp_of(m, "done_time");
             std::cmp::Reverse(if time.1 == "0" {
-                stamp(field(m, "updated"))
+                stamp_of(m, "updated")
             } else {
                 time
             })

@@ -9,10 +9,7 @@ use std::{
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
-use ta_core::{
-    ids::valid_agent_id,
-    json::{self, Style, Value},
-};
+use ta_core::ids::valid_agent_id;
 
 mod record;
 mod view;
@@ -112,16 +109,25 @@ pub struct NewNote<'a> {
 }
 impl NewNote<'_> {
     fn record(&self, id: u64, at: f64) -> String {
-        let text = |s: &str| Value::String(s.into());
-        let fields = vec![
-            ("id".into(), Value::Number(id.to_string())),
-            ("message_id".into(), text(self.message_id)),
-            ("at".into(), Value::Number(perl_num(at))),
-            ("from_id".into(), text(self.from_id)),
-            ("from_name".into(), text(self.from_name)),
-            ("text".into(), text(self.text)),
-        ];
-        json::dumps(&Value::Object(fields), Style::Compact)
+        // Fields in key order, as every JSON record is written.
+        #[derive(serde::Serialize)]
+        struct Stored<'a> {
+            at: ta_core::json::Value,
+            from_id: &'a str,
+            from_name: &'a str,
+            id: u64,
+            message_id: &'a str,
+            text: &'a str,
+        }
+        let stored = Stored {
+            at: ta_core::json::number(perl_num(at)),
+            from_id: self.from_id,
+            from_name: self.from_name,
+            id,
+            message_id: self.message_id,
+            text: self.text,
+        };
+        serde_json::to_string(&stored).unwrap_or_default()
     }
 }
 

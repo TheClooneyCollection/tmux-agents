@@ -2,18 +2,14 @@
 
 use super::{Error, Map, Result};
 use std::{fs, io, path::Path};
-use ta_core::json::{self, Style, Value};
+use ta_core::json::{self, Value};
 
 pub fn get<'a>(map: &'a Map, key: &str) -> Option<&'a Value> {
-    map.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    map.get(key)
 }
 
-/// `d[key] = value`: replace in place or append.
 pub fn put(map: &mut Map, key: &str, value: Value) {
-    match map.iter_mut().find(|(k, _)| k == key) {
-        Some(entry) => entry.1 = value,
-        None => map.push((key.to_owned(), value)),
-    }
+    map.insert(key.to_owned(), value);
 }
 
 pub(super) fn text(value: &str) -> Value {
@@ -37,7 +33,7 @@ pub fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(b) => *b,
-        Value::Number(n) => n != "0",
+        Value::Number(n) => n.as_f64() != Some(0.0),
         Value::String(s) => !s.is_empty(),
         Value::Array(items) => !items.is_empty(),
         Value::Object(fields) => !fields.is_empty(),
@@ -47,8 +43,8 @@ pub fn truthy(value: &Value) -> bool {
 /// Python `==` on JSON values: dicts ignore order, `True == 1`.
 pub fn py_eq(a: &Value, b: &Value) -> bool {
     let number = |v: &Value| match v {
-        Value::Bool(b) => Some(if *b { "1" } else { "0" }.to_owned()),
-        Value::Number(n) => Some(n.clone()),
+        Value::Bool(b) => Some(f64::from(u8::from(*b))),
+        Value::Number(n) => n.as_f64(),
         _ => None,
     };
     match (a, b) {
@@ -73,7 +69,7 @@ pub fn map_eq(a: &Map, b: &Map) -> bool {
 pub fn py_str(value: &Value) -> Result<String> {
     Ok(match value {
         Value::String(s) => s.clone(),
-        Value::Number(n) => n.clone(),
+        Value::Number(n) => n.to_string(),
         Value::Bool(true) => "True".into(),
         Value::Bool(false) => "False".into(),
         Value::Null => "None".into(),
@@ -81,16 +77,10 @@ pub fn py_str(value: &Value) -> Result<String> {
     })
 }
 
-/// Numbers Python would write back unchanged: plain integers only.
+/// Records hold plain integers only.
 pub(super) fn canonical(value: &Value) -> bool {
     match value {
-        Value::Number(n) => {
-            let digits = n.strip_prefix('-').unwrap_or(n);
-            n != "-0"
-                && !digits.is_empty()
-                && digits.bytes().all(|b| b.is_ascii_digit())
-                && (digits == "0" || !digits.starts_with('0'))
-        }
+        Value::Number(n) => n.is_i64() || n.is_u64(),
         Value::Array(items) => items.iter().all(canonical),
         Value::Object(fields) => fields.iter().all(|(_, v)| canonical(v)),
         _ => true,
@@ -110,7 +100,7 @@ pub(super) fn py_split(value: &str) -> impl Iterator<Item = &str> {
 }
 
 pub fn dumps(record: &Map) -> String {
-    json::dumps(&Value::Object(record.clone()), Style::Default)
+    json::dumps(&Value::Object(record.clone()))
 }
 
 /// `read_record`: the record whose `agent_id` matches its file stem, or empty.

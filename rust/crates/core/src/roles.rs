@@ -307,8 +307,8 @@ pub fn codex_preferences(snapshot: &str, kind: &str) -> Result<Option<Vec<EnvCha
     for key in keys {
         // `key in prefs`, then `"=" + prefs[key]`.
         let value = match &prefs {
-            Value::Object(pairs) => match pairs.iter().rev().find(|(k, _)| *k == key) {
-                Some((_, Value::String(s))) if !s.contains('\0') => Some(s.clone()),
+            Value::Object(pairs) => match pairs.get(&key) {
+                Some(Value::String(s)) if !s.contains('\0') => Some(s.clone()),
                 Some(_) => return Err(invalid()),
                 None => None,
             },

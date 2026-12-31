@@ -3,10 +3,7 @@ use std::io::{self, Write};
 
 pub(super) fn empty(view: &str, detailed: bool) -> Result<(), String> {
     if detailed {
-        println!(
-            r#"{{"projects":[],"view":{}}}"#,
-            json::dumps(&string(view), Style::Default)
-        );
+        println!(r#"{{"projects":[],"view":{}}}"#, json::dumps(&string(view)));
     } else {
         println!(
             "board: cannot resolve a project for {}",
@@ -39,12 +36,12 @@ pub(super) fn write(
         fs::write(file, encode(&format!("{key} {total}\n"))).map_err(err)?;
     }
     if opt.detailed {
-        let mut val = Value::Object(vec![
+        let mut val = ta_core::json::object(vec![
             ("view".into(), string(view)),
             ("projects".into(), Value::Array(boards)),
         ]);
         normalize(&mut val);
-        println!("{}", json::dumps(&val, Style::Compact));
+        println!("{}", json::dumps(&val));
         return Ok(());
     }
     frames(ctx, view, &boards, &selected)

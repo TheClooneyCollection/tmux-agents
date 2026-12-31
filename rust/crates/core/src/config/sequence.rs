@@ -2,7 +2,7 @@
 use super::projects::{Bytes, Error};
 use crate::{
     ids::valid_agent_id,
-    json::{self, Style, Value},
+    json::{self, Value},
 };
 use std::collections::HashMap;
 
@@ -54,7 +54,7 @@ fn text(bytes: &[u8]) -> String {
     s
 }
 fn encode(v: Value) -> Bytes {
-    let s = json::dumps(&v, Style::Compact);
+    let s = json::dumps(&v);
     let mut chars = s.chars().peekable();
     let mut out = vec![];
     while let Some(c) = chars.next() {
@@ -203,7 +203,7 @@ fn string(s: &[u8]) -> Value {
     Value::String(text(s))
 }
 fn number(n: usize) -> Value {
-    Value::Number(n.to_string())
+    Value::from(n)
 }
 fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
     Value::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())

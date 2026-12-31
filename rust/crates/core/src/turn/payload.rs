@@ -58,16 +58,16 @@ pub(super) fn headers(s: &str) -> impl Iterator<Item = Header<'_>> {
 /// Perl's view of the top-level hook payload: `eval { decode_json } || {}`.
 /// None when Perl dies on it (an array or `true` is not a hash). Other
 /// scalars read as an empty hash.
-pub(super) fn top(input: &[u8]) -> Option<Vec<(String, Value)>> {
+pub(super) fn top(input: &[u8]) -> Option<json::Map<String, Value>> {
     match std::str::from_utf8(input).ok().and_then(json::parse) {
         Some(Value::Object(fields)) => Some(fields),
         Some(Value::Array(_) | Value::Bool(true)) => None,
-        _ => Some(Vec::new()),
+        _ => Some(json::Map::new()),
     }
 }
 
-pub(super) fn get<'a>(fields: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
-    fields.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+pub(super) fn get<'a>(fields: &'a json::Map<String, Value>, key: &str) -> Option<&'a Value> {
+    fields.get(key)
 }
 
 /// Perl stringification of a decoded value, `// ""` for undef. Reference
@@ -76,7 +76,8 @@ pub(super) fn perl_str(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => String::new(),
         Some(Value::Bool(b)) => if *b { "1" } else { "0" }.into(),
-        Some(Value::Number(n) | Value::String(n)) => n.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::String(n)) => n.clone(),
         Some(Value::Array(_)) => "ARRAY(0x0)".into(),
         Some(Value::Object(_)) => "HASH(0x0)".into(),
     }

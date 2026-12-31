@@ -7,7 +7,7 @@ use std::{
     env,
     path::{Path, PathBuf},
 };
-use ta_core::json::{self, Style, Value};
+use ta_core::json::{self, Value};
 use ta_store::paths::Paths;
 use ta_store::registry::{
     self as reg, clean, get, py_str, string, Error, Map, Panes, Probe, Records, Result, Row, Snap,
@@ -40,7 +40,7 @@ impl Panes for Live {
                 for (key, _) in reg::fields() {
                     let raw = row.live.get(key).cloned().unwrap_or_default();
                     let value = String::from_utf8(raw).map_err(|_| Error::Decline)?;
-                    live.push((key.to_owned(), Value::String(value)));
+                    live.insert(key.to_owned(), Value::String(value));
                 }
                 let view = String::from_utf8(row.view).map_err(|_| Error::Decline)?;
                 Ok(Row {
@@ -202,10 +202,7 @@ fn print_records(
     }
     if action == "json" {
         let list = records.iter().map(|(_, r)| Value::Object(r.clone()));
-        out.line(
-            &[&json::dumps(&Value::Array(list.collect()), Style::Default)],
-            "",
-        );
+        out.line(&[&json::dumps(&Value::Array(list.collect()))], "");
     }
     for row in rows {
         if action == "get" && row.pane == args[0] {

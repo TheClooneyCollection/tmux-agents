@@ -1,8 +1,8 @@
 //! Mission records of one directory and their board order.
 use super::docs::enrich;
-use super::python::{digit_int, json_number, py_str};
 use super::value::{
-    clean, digits, escape, field, get, hex12, int, int_value, num, obj, s, set, text, Int,
+    clean, digit_int, digits, escape, field, get, hex12, int, int_value, num, obj, s, scalar, set,
+    text, Int,
 };
 use super::{Git, Record};
 use crate::json::{self, Value};
@@ -94,7 +94,7 @@ fn report_files(state: &Path, rid: &str) -> usize {
 fn read_mission(directory: &Path, stem: &str) -> Option<(Record, Vec<String>)> {
     let (_, raw) = lines(&directory.join(format!("{stem}.mission")));
     let mut m = fields(&raw);
-    m.retain(|e| e.0 != "doc" && e.0 != "doc-root");
+    m.retain(|k, _| k != "doc" && k != "doc-root");
     let line = |k: &str| {
         let t = text(field(&m, k));
         !t.is_empty() && !t.contains(['\t', '\r', '\n'])
@@ -115,7 +115,7 @@ fn read_mission(directory: &Path, stem: &str) -> Option<(Record, Vec<String>)> {
 /// The goal and the derived fields every record carries, before entries.
 fn base_fields(m: &mut Record, log: &[String], log_raw: &[u8], limit: &str) {
     if field(m, "goal").is_none() {
-        m.push(("goal".into(), s("")));
+        m.insert("goal".into(), s(""));
     }
     let log_value = Value::Array(log.iter().map(|l| s(l)).collect());
     for (k, v) in [
@@ -177,7 +177,7 @@ impl Reports<'_> {
         }
         self.seen.insert(rid.to_owned());
         let summary = match summary {
-            Some(Value::Number(t)) => json_number(t),
+            Some(Value::Number(n)) => Value::Number(n.clone()),
             _ => s(&escape(text(summary))),
         };
         Some(obj(&[
@@ -201,7 +201,7 @@ fn summarize(
     for entry in entries {
         if let Some(meta) = metadata(&entry[2], &entry[3]) {
             let summary = field(&meta, "summary");
-            entry[3] = clean(&escape(&py_str(summary).unwrap_or_default()));
+            entry[3] = clean(&escape(&scalar(summary).unwrap_or_default()));
             docs.extend(reports.doc(&meta));
         }
         latest = Some(entry[3].clone());

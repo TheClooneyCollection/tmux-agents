@@ -1,7 +1,7 @@
 //! Read-only views of a note selection: listing, hook summary, snapshot, digest.
 use super::{clock, perl_num, Note};
 use std::collections::BTreeMap;
-use ta_core::json::{self, Style, Value};
+use ta_core::json::{self, Value};
 
 pub fn first_line(text: &str) -> String {
     let line = text.split(['\r', '\n']).next().unwrap_or_default();
@@ -42,9 +42,9 @@ pub fn senders(notes: &[Note]) -> Vec<Sender> {
 
 /// `notes_snapshot`: one JSON line describing the selection.
 pub fn snapshot(notes: &[Note]) -> String {
-    let num = |v: f64| Value::Number(perl_num(v));
+    let num = |v: f64| json::number(perl_num(v));
     let text = |s: &str| Value::String(s.into());
-    let count = |n: usize| Value::Number(n.to_string());
+    let count = |n: usize| Value::from(n);
     let sender = |s: Sender| {
         let fields = [
             ("name", text(&s.name)),
@@ -67,7 +67,7 @@ pub fn snapshot(notes: &[Note]) -> String {
         ("latest_from", text(latest.map_or("", |n| &n.from_name))),
     ];
     let object = Value::Object(fields.into_iter().map(|(k, v)| (k.into(), v)).collect());
-    json::dumps(&object, Style::Compact) + "\n"
+    json::dumps(&object) + "\n"
 }
 
 /// `notes_summary`: the one-line hook summary, empty with no notes.

@@ -95,7 +95,7 @@ pub fn notify_output(payload: &[u8]) -> Option<Vec<u8>> {
     // {"title": ...}; that is not the agent ending a turn.
     let last = perl_str(get(&j, "last-assistant-message"));
     let titled = last.trim_start().starts_with('{')
-        && matches!(json::parse(&last), Some(Value::Object(f)) if f.len() == 1 && f[0].0 == "title");
+        && matches!(json::parse(&last), Some(Value::Object(f)) if f.len() == 1 && f.contains_key("title"));
     let kind = if titled {
         "title".into()
     } else {
@@ -191,7 +191,7 @@ pub fn end_guard(payload: &[u8], latest: &[u8], rebound: &[u8]) -> EndGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::json::{dumps, Style};
+    use crate::json::dumps;
     use BeginEnd::{Keep, NeedsYou, Working};
     use ToolStep::*;
 
@@ -208,7 +208,7 @@ mod tests {
 
     fn object(fields: &[(&str, Value)]) -> Vec<u8> {
         let fields = fields.iter().map(|(k, v)| (k.to_string(), v.clone()));
-        dumps(&Value::Object(fields.collect()), Style::Default).into_bytes()
+        dumps(&Value::Object(fields.collect())).into_bytes()
     }
 
     fn s(v: &str) -> Value {
@@ -429,7 +429,7 @@ mod tests {
             prompt_kind(&object(&[("prompt", s("user"))])),
             Some((PromptKind::Local, String::new()))
         );
-        let numeric = object(&[("session_id", Value::Number("1".into()))]);
+        let numeric = object(&[("session_id", Value::from(1))]);
         assert_eq!(prompt_kind(&numeric).unwrap().1, "");
     }
 

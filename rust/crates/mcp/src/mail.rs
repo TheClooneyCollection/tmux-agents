@@ -36,7 +36,7 @@ pub fn inbox(root: &Path, me: &mut Map, args: &Map) -> Result<V> {
             ("kind", s(&m.kind)),
             ("sender", s(&m.sender)),
             ("from_id", s(&m.from_id)),
-            ("queued_at", V::Number(m.queued_at.to_string())),
+            ("queued_at", V::from(m.queued_at)),
             ("text", s(&m.text.unwrap_or_default())),
         ])
     };
@@ -184,16 +184,16 @@ fn publish(
 }
 
 fn property(name: &str, key: &str) -> V {
-    let mut spec = vec![("type", s("string")), ("minLength", V::Number("1".into()))];
+    let mut spec = vec![("type", s("string")), ("minLength", V::from(1))];
     const LOG: &str = "spawn status report request note progress decision decision-request needs-decision handoff done";
     match key {
         "all" | "keep_unread" | "from_parent" | "landing" => {
             return object(&[("type", s("boolean"))])
         }
         "lines" | "log" => {
-            spec = vec![("type", s("integer")), ("minimum", V::Number("0".into()))];
+            spec = vec![("type", s("integer")), ("minimum", V::from(0))];
             if key == "lines" {
-                spec.push(("maximum", V::Number("20".into())))
+                spec.push(("maximum", V::from(20)))
             }
         }
         "docs" | "remove_docs" => return object(&[("type", s("array")), ("items", object(&spec))]),
@@ -282,8 +282,8 @@ fn valid(value: &V, spec: V) -> bool {
             .iter()
             .all(|v| valid(v, get(&props, "items").unwrap().clone())),
         ("integer", V::Number(n)) => n
-            .parse::<i64>()
-            .is_ok_and(|i| i >= 0 && (get(&props, "maximum").is_none() || i <= 20)),
+            .as_i64()
+            .is_some_and(|i| i >= 0 && (get(&props, "maximum").is_none() || i <= 20)),
         ("boolean", V::Bool(_)) => true,
         ("string", V::String(t)) => {
             if t.is_empty() || t.contains('\0') {

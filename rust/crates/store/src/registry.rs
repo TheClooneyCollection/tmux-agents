@@ -24,7 +24,7 @@ use std::io;
 use ta_core::json::Value;
 
 /// A Python dict with string keys.
-pub type Map = Vec<(String, Value)>;
+pub type Map = ta_core::json::Map<String, Value>;
 
 #[derive(Debug)]
 pub enum Error {
@@ -279,9 +279,10 @@ mod tests {
     fn record(root: &Path, aid: &str) -> Map {
         read_record(&root.join(format!("{aid}.json"))).unwrap()
     }
-    fn write(root: &Path, record: &Map) {
-        let aid = string(record, "agent_id").unwrap();
-        fs::write(root.join(format!("{aid}.json")), dumps(record)).unwrap();
+    fn write(root: &Path, record: &[(String, Value)]) {
+        let record: Map = record.iter().cloned().collect();
+        let aid = string(&record, "agent_id").unwrap();
+        fs::write(root.join(format!("{aid}.json")), dumps(&record)).unwrap();
     }
 
     // agents-core.sh: agent_set, agent_unset and agent_get round trip.
@@ -347,14 +348,14 @@ mod tests {
         set(&root, &mut tmux, "%0", &["@agent", "renamed"], false);
         let mut row = record(&root, PARENT);
         put(&mut row, "name", text("from-file"));
-        write(&root, &row);
+        write(&root, &row.clone().into_iter().collect::<Vec<_>>());
         let mut name = || {
             let (_, records) = snapshot(&root, &mut tmux, &Snap::default()).unwrap();
             string(&records[0].1, "name").unwrap().to_owned()
         };
         assert_eq!(name(), "from-file");
         put(&mut row, "pid", text("0"));
-        write(&root, &row);
+        write(&root, &row.clone().into_iter().collect::<Vec<_>>());
         assert_eq!(name(), "renamed");
     }
 
@@ -416,7 +417,7 @@ mod tests {
         ] {
             write(
                 &root,
-                &vec![
+                &[
                     ("agent_id".into(), text(aid)),
                     ("address".into(), text(&address)),
                 ],
@@ -444,13 +445,13 @@ mod tests {
         fs::write(&sock, "").unwrap();
         write(
             &root,
-            &vec![
+            &[
                 ("agent_id".into(), text(aid)),
                 ("address".into(), text(&format!("unix:{}", sock.display()))),
                 ("alive".into(), Value::Bool(true)),
                 ("name".into(), text("direct")),
                 ("peers".into(), Value::Array(vec![text(PARENT)])),
-                ("pid".into(), Value::Number("42".into())),
+                ("pid".into(), ta_core::json::number("42")),
             ],
         );
         let socket_dir = || Ok(socket.clone());
@@ -464,7 +465,7 @@ mod tests {
             .is_empty());
         assert!(!sock.exists());
         let after = fs::read_to_string(root.join(format!("{aid}.json"))).unwrap();
-        let tail = r#""alive": false, "name": "direct", "peers": [], "pid": null}"#;
+        let tail = r#""alive":false,"name":"direct","peers":[],"pid":null}"#;
         assert!(after.ends_with(tail), "{after}");
     }
 
@@ -479,12 +480,12 @@ mod tests {
         let aid = "a00000000000e";
         write(
             &root,
-            &vec![
+            &[
                 ("agent_id".into(), text(aid)),
                 ("address".into(), text(&format!("unix:{}", sock.display()))),
                 ("alive".into(), Value::Bool(true)),
                 ("name".into(), text("solo")),
-                ("pid".into(), Value::Number("7".into())),
+                ("pid".into(), ta_core::json::number("7")),
                 ("kind".into(), text("codex")),
                 ("cwd".into(), text("/a\tb")),
                 ("role".into(), text("worker")),
@@ -511,12 +512,16 @@ mod tests {
 
     #[test]
     fn python_values() {
-        assert!(py_eq(&Value::Bool(true), &Value::Number("1".into())));
-        let a = vec![("x".into(), text("1")), ("y".into(), text("2"))];
-        let b = vec![("y".into(), text("2")), ("x".into(), text("1"))];
+        assert!(py_eq(&Value::Bool(true), &ta_core::json::number("1")));
+        let a: Map = [("x".into(), text("1")), ("y".into(), text("2"))]
+            .into_iter()
+            .collect();
+        let b: Map = [("y".into(), text("2")), ("x".into(), text("1"))]
+            .into_iter()
+            .collect();
         assert!(map_eq(&a, &b));
-        assert!(!canonical(&Value::Number("1.0".into())));
-        assert!(!canonical(&Value::Number("-0".into())));
+        assert!(!canonical(&ta_core::json::number("1.0")));
+        assert!(!canonical(&ta_core::json::number("-0")));
         assert_eq!(py_str(&Value::Bool(false)).unwrap(), "False");
         assert!(matches!(py_str(&Value::Array(vec![])), Err(Error::Decline)));
         let split: Vec<_> = py_split("%1\x1f%2\u{a0}%3  ").collect();

@@ -19,10 +19,7 @@ use ta_tmux::cmd::Tmux;
 fn values(v: &V) -> String {
     match v {
         V::String(x) => x.clone(),
-        // Python forwarded str(int), so -0 goes out as 0.
-        V::Number(x) => x
-            .parse::<i64>()
-            .map_or_else(|_| x.clone(), |i| i.to_string()),
+        V::Number(x) => x.to_string(),
         V::Array(items) => items.iter().map(values).collect::<Vec<_>>().join(","),
         _ => String::new(),
     }
@@ -134,7 +131,7 @@ fn ask(server: &mut Server<Live>, target: &str, kind: &str) -> Result<()> {
     let text = io::read_to_string(io::stdin())?
         .replace("\r\n", "\n")
         .replace('\r', "\n");
-    let args = Map::from([
+    let args = Map::from_iter([
         ("from".into(), s(sender)),
         ("to".into(), s(target)),
         ("kind".into(), s(kind)),
@@ -206,27 +203,27 @@ pub fn run(args: &[OsString]) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ta_core::json::{dumps, Style};
+    use ta_core::json::dumps;
     use ta_mcp::protocol::base_tools;
     use ta_store::registry::Map;
 
     fn respond(server: &mut Server<Live>, input: &str) -> Option<String> {
         server
             .response(input.as_bytes(), &base_tools(), Server::base_call)
-            .map(|v| dumps(&v, Style::Default))
+            .map(|v| dumps(&v))
     }
 
     #[test]
-    fn integer_args_are_normalized_like_python_str() {
-        let args = Map::from([
+    fn integer_args_are_passed_as_decimal_text() {
+        let args = Map::from_iter([
             ("id".into(), s("M1")),
             ("text".into(), s("note")),
-            ("log".into(), V::Number("-0".into())),
+            ("log".into(), V::from(-3)),
         ]);
         let mut cmd = Command::new("x");
         mission_args(&mut cmd, "show", &args);
         let argv: Vec<_> = cmd.get_args().map(|a| a.to_str().unwrap()).collect();
-        assert_eq!(argv, ["--log", "0", "--", "M1", "note"]);
+        assert_eq!(argv, ["--log", "-3", "--", "M1", "note"]);
     }
 
     #[test]
@@ -267,7 +264,7 @@ mod tests {
         let mut server = Server::new(Live(None), String::new());
         server.pane = Some("%1".into());
         server.name = Some("main".into());
-        let mut me = Map::from([
+        let mut me = Map::from_iter([
             ("agent_id".into(), s("a000000000001")),
             ("name".into(), s("main")),
             ("address".into(), s("tmux:%1")),
@@ -276,7 +273,7 @@ mod tests {
             server.resolve(&[me.clone()], false).unwrap(),
             Some(me.clone())
         );
-        me[0].1 = s("a000000000002");
+        me.insert("agent_id".into(), s("a000000000002"));
         assert!(server.resolve(&[me], false).is_err());
     }
 
@@ -289,6 +286,6 @@ mod tests {
                 Ok(ta_core::json::Value::Array(vec![]))
             })
             .unwrap();
-        assert!(dumps(&reply, Style::Default).contains(r#""structuredContent": {"messages": []}"#));
+        assert!(dumps(&reply).contains(r#""structuredContent":{"messages":[]}"#));
     }
 }

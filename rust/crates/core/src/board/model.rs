@@ -8,7 +8,6 @@
 mod agents;
 mod docs;
 mod hidden;
-mod python;
 mod records;
 mod value;
 mod web;
@@ -23,7 +22,7 @@ use crate::json::Value;
 use std::fmt::Display;
 use std::path::Path;
 
-pub type Record = Vec<(String, Value)>;
+pub type Record = crate::json::Map<String, Value>;
 
 const COLUMNS: [&str; 31] = [
     "P",
@@ -117,10 +116,9 @@ pub fn tsv(parts: &[&dyn Display]) -> String {
 #[cfg(test)]
 mod tests {
     use super::agents::b64decode;
-    use super::python::py_number;
     use super::value::{items, num, obj, s, text};
     use super::*;
-    use crate::json::{dumps, Style};
+    use crate::json::dumps;
     use std::collections::{HashMap, HashSet};
     use std::fs;
     use std::path::PathBuf;
@@ -150,7 +148,7 @@ mod tests {
     }
 
     fn compact(v: &Value) -> String {
-        dumps(v, Style::Compact)
+        dumps(v)
     }
 
     fn row(cells: &[(usize, &str)]) -> Vec<String> {
@@ -409,23 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn python_scalars() {
-        let cases = [
-            ("1e16", "1e+16"),
-            ("1e15", "1000000000000000.0"),
-            ("0.0001", "0.0001"),
-            ("1e-5", "1e-05"),
-            ("-0.0", "-0.0"),
-            ("2.50", "2.5"),
-            ("1E400", "inf"),
-            ("-0", "0"),
-            ("-12", "-12"),
-            ("1.5e-7", "1.5e-07"),
-            ("-1034243636303790.25", "-1034243636303790.2"),
-        ];
-        for (token, want) in cases {
-            assert_eq!(py_number(token), want, "{token}");
-        }
+    fn scalars() {
         assert_eq!(clean("a\0\0b\0\u{ff}\t"), "a b\0\u{ff} ");
         assert_eq!(parse_limit(b"12\nx"), "12");
         assert_eq!(parse_limit(b"012"), "5");

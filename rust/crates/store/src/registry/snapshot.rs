@@ -33,7 +33,7 @@ fn mirror(live: &Map, ids: &Index) -> Result<Map> {
     let mut mirror = Map::new();
     for (key, _) in OPTIONS {
         let value = get(live, key).ok_or(Error::Decline)?.clone();
-        mirror.push((key.to_owned(), value));
+        mirror.insert(key.to_owned(), value);
     }
     let parent = string(live, "parent")?;
     put(

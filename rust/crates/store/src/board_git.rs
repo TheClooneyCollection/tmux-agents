@@ -194,13 +194,13 @@ impl Reader {
 
 /// Write the cache record; a failure only costs the next read.
 fn store(path: &Path, key: String, history: &History) {
-    let record = Value::Object(vec![
+    let record = ta_core::json::object(vec![
         ("key".into(), Value::String(key)),
         ("data".into(), history.to_json()),
     ]);
     if let Some(parent) = path.parent() {
         if fs::create_dir_all(parent).is_ok() {
-            let text = json::dumps(&record, json::Style::Default);
+            let text = json::dumps(&record);
             let _ = replace(path, text.as_bytes());
         }
     }
@@ -772,7 +772,7 @@ mod tests {
     }
 
     #[test]
-    fn cache_record_bytes_match_python() {
+    fn cache_record_bytes() {
         let history = History {
             commits: vec![Commit {
                 sha: "abc1234".into(),
@@ -783,14 +783,14 @@ mod tests {
                 path: "docs/a.md".into(),
             }],
         };
-        let record = Value::Object(vec![
+        let record = ta_core::json::object(vec![
             ("key".into(), Value::String("k".into())),
             ("data".into(), history.to_json()),
         ]);
-        let text = json::dumps(&record, json::Style::Default);
+        let text = json::dumps(&record);
         assert_eq!(
             text,
-            r#"{"key": "k", "data": {"commits": [{"sha": "abc1234", "subject": "\u00e9\"\t", "time": 12}], "docs": [{"path": "docs/a.md", "source": "branch"}]}}"#
+            r#"{"data":{"commits":[{"sha":"abc1234","subject":"é\"\t","time":12}],"docs":[{"path":"docs/a.md","source":"branch"}]},"key":"k"}"#
         );
         let dir = scratch("record");
         let path = dir.join("slot.json");

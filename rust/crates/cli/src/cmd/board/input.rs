@@ -104,7 +104,7 @@ pub(super) fn sessions(state: &Path) -> Sessions {
             continue;
         }
         let raw = decode(&fs::read(&path).unwrap_or_default());
-        let mut fields = Vec::new();
+        let mut fields = reg::Map::new();
         for (k, v) in raw.split('\n').filter_map(|l| l.split_once('=')) {
             reg::put(&mut fields, k, string(v));
         }
@@ -123,7 +123,7 @@ pub(super) fn project(cache: &mut Value, path: &str) -> Result<String, String> {
     let directory = directory.map_err(|_| "cannot resolve project".to_owned())?;
     let name = decode(directory.file_name().unwrap_or_default().as_bytes());
     if let Value::Object(entries) = cache {
-        entries.push((path.into(), string(&name)))
+        entries.insert(path.into(), string(&name));
     }
     Ok(name)
 }

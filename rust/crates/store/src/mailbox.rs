@@ -317,7 +317,9 @@ mod tests {
     fn pending_reply_and_repeated_ack() {
         let root = Temp::new();
         fs::create_dir(root.0.join("registry")).unwrap();
-        let mut agent = vec![("agent_id".into(), Value::String(CHILD.into()))];
+        let mut agent: registry::Map = [("agent_id".into(), Value::String(CHILD.into()))]
+            .into_iter()
+            .collect();
         let mut f = fields();
         f[4] = "";
         let dir = root.0.join("mailbox");

@@ -7,8 +7,9 @@ pub(super) fn s(v: &str) -> Value {
     Value::String(v.to_owned())
 }
 
+/// A JSON number from its decimal text; text that is no number stays a string.
 pub(super) fn num(v: impl Display) -> Value {
-    Value::Number(v.to_string())
+    crate::json::number(v)
 }
 
 pub(super) fn obj(fields: &[(&str, Value)]) -> Value {
@@ -20,23 +21,16 @@ pub(super) fn obj(fields: &[(&str, Value)]) -> Value {
     )
 }
 
-pub(super) fn field<'a>(r: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
-    r.iter().find(|e| e.0 == key).map(|e| &e.1)
+pub(super) fn field<'a>(r: &'a Record, key: &str) -> Option<&'a Value> {
+    r.get(key)
 }
 
 pub fn get<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
-    match v {
-        Value::Object(fields) => field(fields, key),
-        _ => None,
-    }
+    v.get(key)
 }
 
-/// Python `dict[key] = value`: an existing key keeps its position.
 pub(super) fn set(r: &mut Record, key: &str, value: Value) {
-    match r.iter_mut().find(|e| e.0 == key) {
-        Some(entry) => entry.1 = value,
-        None => r.push((key.to_owned(), value)),
-    }
+    r.insert(key.to_owned(), value);
 }
 
 pub(super) fn text(v: Option<&Value>) -> &str {
@@ -56,7 +50,7 @@ pub(super) fn items(v: Option<&Value>) -> &[Value] {
 pub(super) fn truthy(v: Option<&Value>) -> bool {
     match v {
         None | Some(Value::Null) | Some(Value::Bool(false)) => false,
-        Some(Value::Number(n)) => !matches!(n.parse::<f64>(), Ok(f) if f == 0.0),
+        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
         Some(Value::String(t)) => !t.is_empty(),
         Some(Value::Array(a)) => !a.is_empty(),
         Some(Value::Object(o)) => !o.is_empty(),
@@ -88,7 +82,8 @@ pub(super) fn int(t: &str) -> Int {
 
 pub(super) fn int_value(v: Option<&Value>) -> Int {
     match v {
-        Some(Value::String(t) | Value::Number(t)) => int(t),
+        Some(Value::String(t)) => int(t),
+        Some(Value::Number(n)) => int(&n.to_string()),
         _ => int("0"),
     }
 }
@@ -118,4 +113,19 @@ pub fn clean(value: &str) -> String {
 /// JSON strings hold real NULs; decode form doubles them.
 pub(super) fn escape(t: &str) -> String {
     t.replace('\0', "\0\0")
+}
+
+/// The text of a scalar: a string as is, any other scalar as JSON; none for
+/// containers.
+pub(super) fn scalar(v: Option<&Value>) -> Option<String> {
+    match v? {
+        Value::String(t) => Some(t.clone()),
+        Value::Array(_) | Value::Object(_) => None,
+        other => Some(other.to_string()),
+    }
+}
+
+/// `int(text)` when the scalar's text is all ASCII digits.
+pub(super) fn digit_int(v: Option<&Value>) -> Option<Int> {
+    scalar(v).filter(|t| digits(t)).map(|t| int(&t))
 }

@@ -2,7 +2,7 @@
 //! return a snapshot or one observation of the resulting terminal.
 use crate::units::Outcome;
 use std::{ffi::OsString, process::ExitCode};
-use ta_core::json::{dumps, Style, Value};
+use ta_core::json::{dumps, Value};
 use ta_term::emulator::Terminal;
 
 pub fn run(args: &[OsString]) -> Outcome {
@@ -11,7 +11,7 @@ pub fn run(args: &[OsString]) -> Outcome {
         .map(|s| s.to_str().unwrap_or_default())
         .collect();
     let result = replay(&args)?;
-    println!("{}", dumps(&result, Style::Compact));
+    println!("{}", dumps(&result));
     Some(ExitCode::SUCCESS)
 }
 
@@ -65,9 +65,9 @@ fn snapshot(t: &Terminal, answer: Vec<u8>) -> Value {
         })
         .collect();
     Value::Array(vec![
-        Value::Number(t.x.to_string()),
-        Value::Number(t.y.to_string()),
-        Value::Number(t.sync_until.to_string()),
+        Value::from(t.x),
+        Value::from(t.y),
+        Value::from(t.sync_until),
         Value::Array(grid),
         Value::Array(
             t.history

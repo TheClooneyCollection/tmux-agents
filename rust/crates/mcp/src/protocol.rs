@@ -3,7 +3,7 @@ use std::{
     io::{self, BufRead, Write},
     process::{Command, Stdio},
 };
-use ta_core::json::{self, Style, Value as V};
+use ta_core::json::{self, Value as V};
 use ta_store::registry as reg;
 use ta_store::registry::{get, Map, Panes};
 
@@ -82,16 +82,13 @@ pub fn version_string() -> String {
 }
 
 fn error(id: V, code: i32, message: &str) -> V {
-    let detail = object(&[
-        ("code", V::Number(code.to_string())),
-        ("message", s(message)),
-    ]);
+    let detail = object(&[("code", V::from(code)), ("message", s(message))]);
     object(&[("jsonrpc", s("2.0")), ("id", id), ("error", detail)])
 }
 fn content(name: &str, outcome: Result<V>, structured: bool) -> V {
     let failed = outcome.is_err();
     let value = outcome.unwrap_or_else(|e| e.0);
-    let text = json::dumps(&value, Style::Default);
+    let text = json::dumps(&value);
     let item = object(&[("type", s("text")), ("text", s(&text))]);
     let mut result = vec![
         ("content", V::Array(vec![item])),
@@ -174,9 +171,7 @@ impl<P: Panes> Server<P> {
         }
         let id = match get(&msg, "id")? {
             V::String(t) => s(t),
-            V::Number(n) if !n.contains(['.', 'e', 'E']) => {
-                V::Number(if n == "-0" { "0".into() } else { n.clone() })
-            }
+            V::Number(n) if !n.is_f64() => V::Number(n.clone()),
             _ => return invalid(),
         };
         let empty = Map::new();
@@ -215,7 +210,7 @@ impl<P: Panes> Server<P> {
         let mut output = io::stdout().lock();
         for line in io::stdin().lock().split(b'\n') {
             if let Some(reply) = self.response(&line?, tools, call) {
-                writeln!(output, "{}", json::dumps(&reply, Style::Default))?;
+                writeln!(output, "{}", json::dumps(&reply))?;
                 output.flush()?;
             }
         }

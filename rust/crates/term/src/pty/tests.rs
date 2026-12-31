@@ -275,7 +275,7 @@ fn relays_io_signals_and_resize_then_unregisters() {
         .mode();
     assert_eq!(mode & 0o777, 0o700);
     let live = record(&state, &sock);
-    let pid = Value::Number(tty.child.id().to_string());
+    let pid = Value::from(tty.child.id());
     assert!(alive(&live) && reg::py_eq(get(&live, "pid").unwrap(), &pid));
     assert_eq!(field(&live, "address"), format!("unix:{}", sock.display()));
     let size = Winsize {

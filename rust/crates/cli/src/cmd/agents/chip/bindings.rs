@@ -234,7 +234,7 @@ pub(super) fn pins(kind: &str) -> Result<()> {
     ] {
         println!(
             "-c\nshell_environment_policy.set.{key}={}",
-            dumps(&Value::String(v), Style::Default)
+            dumps(&Value::String(v))
         );
     }
     let home = env::var_os("CODEX_HOME").filter(|h| !h.is_empty());

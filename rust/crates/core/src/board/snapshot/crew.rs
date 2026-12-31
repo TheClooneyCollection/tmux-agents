@@ -1,11 +1,6 @@
 use super::*;
 
-fn member<'a>(
-    crew: &'a mut Agents,
-    name: &str,
-    first: Stamp<'_>,
-    last: Stamp<'_>,
-) -> &'a mut Value {
+fn member<'a>(crew: &'a mut Agents, name: &str, first: Stamp, last: Stamp) -> &'a mut Value {
     let c = crew.entry(name.into()).or_insert_with(|| {
         object(&[
             ("name", string(name)),
@@ -18,12 +13,12 @@ fn member<'a>(
             ("activity", string("")),
         ])
     });
-    let old = stamp(field(c, "first"));
+    let old = stamp_of(c, "first");
     if first.1 != "0" && (old.1 == "0" || first < old) {
-        put(c, "first", Value::Number(first.1.into()))
+        put(c, "first", json::number(&first.1))
     }
-    if last > stamp(field(c, "last")) {
-        put(c, "last", Value::Number(last.1.into()))
+    if last > stamp_of(c, "last") {
+        put(c, "last", json::number(&last.1))
     }
     c
 }
@@ -48,12 +43,12 @@ fn identity(c: &mut Value, a: &Value) {
 fn history(m: &Value) -> Agents {
     let mut crew = Agents::new();
     for e in items(m, "entries") {
-        let time = stamp(field(e, "time"));
-        let c = member(&mut crew, field(e, "author"), time, time);
-        if time == stamp(field(c, "last")) {
+        let time = stamp_of(e, "time");
+        let c = member(&mut crew, field(e, "author"), time.clone(), time.clone());
+        if time == stamp_of(c, "last") {
             put(c, "activity", string(field(e, "text")))
         }
-        put(c, "entries", num(number(field(c, "entries")) + 1));
+        put(c, "entries", num(number(&digits_of(c, "entries")) + 1));
     }
     crew
 }
@@ -87,8 +82,8 @@ impl Snapshot {
                 let c = member(
                     &mut crew,
                     field(r, "name"),
-                    stamp(field(r, "started")),
-                    stamp(field(r, "closed")),
+                    stamp_of(r, "started"),
+                    stamp_of(r, "closed"),
                 );
                 identity(c, r);
             }
@@ -158,12 +153,8 @@ impl Snapshot {
 pub(super) fn shorten(name: &str, ms: &mut [Value], mut names: Names) {
     let many = ms.iter().filter(|m| field(m, "status") == "done").count() > 1;
     for m in ms.iter_mut() {
-        if many && field(m, "status") == "done" && field(m, "done_time") == "0" {
-            put(
-                m,
-                "updated",
-                Value::Number(stamp(field(m, "updated")).1.into()),
-            );
+        if many && field(m, "status") == "done" && digits_of(m, "done_time") == "0" {
+            put(m, "updated", json::number(stamp_of(m, "updated").1));
         }
         names.insert(field(m, "owner").into());
         names.extend(items(m, "crew").iter().map(|c| field(c, "name").into()));

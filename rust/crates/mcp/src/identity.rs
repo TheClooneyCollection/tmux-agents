@@ -289,7 +289,7 @@ fn registration(id: &str, name: &str, peers: Vec<V>) -> Result<Map> {
         ("alive", V::Bool(true)),
         ("name", s(name)),
         ("peers", V::Array(peers)),
-        ("pid", V::Number(std::process::id().to_string())),
+        ("pid", V::from(std::process::id())),
         ("kind", s("mcp")),
         ("cwd", s(&env::current_dir()?.to_string_lossy())),
         ("session", s("")),
