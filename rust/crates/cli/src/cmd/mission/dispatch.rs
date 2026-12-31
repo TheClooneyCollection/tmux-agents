@@ -10,7 +10,6 @@ use std::{
     process::{Command, Stdio},
     sync::atomic::AtomicI32,
 };
-use ta_core::list::timefmt::{looks_numeric, number};
 use ta_core::mission::{
     cli::{self, Args, Error, Result},
     record, send,
@@ -94,13 +93,6 @@ fn base_branch() -> Result<String> {
     }
     Ok(base)
 }
-/// awk `$2 == n`: numeric when both sides look numeric.
-fn awk_eq(field: &str, value: &str) -> bool {
-    match looks_numeric(field.as_bytes()) && looks_numeric(value.as_bytes()) {
-        true => number(field.as_bytes()) == number(value.as_bytes()),
-        false => field == value,
-    }
-}
 /// `tmux ARGS... 2>/dev/null`: stdout without trailing newlines, if it ran.
 fn tmux_quiet(args: &[&str]) -> Option<String> {
     let out = ta_tmux::cmd::command()
@@ -122,7 +114,7 @@ fn live_interface(owner: &str) -> bool {
     let hit = rows.lines().find_map(|line| {
         let mut words = line.split_whitespace();
         let pane = words.next().unwrap_or("");
-        awk_eq(words.next().unwrap_or(""), owner).then_some(pane)
+        (words.next().unwrap_or("") == owner).then_some(pane)
     });
     let Some(pane) = hit.filter(|p| !p.is_empty()) else {
         return false;

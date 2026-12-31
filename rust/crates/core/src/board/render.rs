@@ -1,26 +1,18 @@
 //! The terminal mission board (`LIST_BOARD=1`) and the board hint
-//! (`BOARD_HINT`), ported from the `board_*` half of
-//! `bin/tmux-agents-list.awk`.
-//!
-//! The awk runs under `LC_ALL=C`: lengths and `substr` count bytes, and
-//! fields that look numeric compare as numbers. Values the awk never set are
-//! `None` here, because an unset awk value equals both `""` and `0`.
+//! (`BOARD_HINT`). Lengths count bytes; numbers are plain decimals.
 
-mod awk;
+mod bytes;
 mod mission;
 mod parse;
 mod printer;
 mod tree;
 
-use crate::list::timefmt::{field_is_one, number};
-#[cfg(test)]
-use awk::awk_ge;
-use awk::{awk_eq, bar, cat, contains};
-use parse::{pair, parse, Board, Pane};
+use bytes::cat;
+use parse::{num, pair, parse, Board, Pane};
 use printer::Printer;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-/// The environment the awk reads in board mode.
+/// The board renderer's options.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     pub now: f64,
@@ -35,7 +27,7 @@ pub struct Options {
 
 /// The `BOARD_HINT` output: the hint wrapped to `columns` in style 2.
 pub fn hint(text: &[u8], columns: &[u8], opts: &Options) -> Vec<u8> {
-    let mut printer = Printer::new(number(columns), opts);
+    let mut printer = Printer::new(num(columns), opts);
     printer.wrap(b"", text, "2");
     printer.out
 }
@@ -75,14 +67,13 @@ impl<'a> Render<'a, '_> {
     fn in_project(&self, id: &[u8]) -> bool {
         let project = self.b.project.unwrap_or_default();
         let mut id = id;
-        let mut seen = Vec::new();
-        while self.live(id) && !contains(&seen, &bar(id)) {
-            if awk_eq(self.b.project_of.get(id).copied(), self.b.project)
+        let mut seen = HashSet::new();
+        while self.live(id) && seen.insert(id) {
+            if self.b.project_of.get(id).copied().unwrap_or_default() == project
                 || self.b.placement.contains(&pair(id, project))
             {
                 return true;
             }
-            seen.extend(bar(id));
             id = self.parent(id);
         }
         false
@@ -131,10 +122,9 @@ impl<'a> Render<'a, '_> {
                 continue;
             }
             let mut id = pane.id;
-            let mut seen = Vec::new();
-            while self.live(id) && !contains(&seen, &bar(id)) {
+            let mut seen = HashSet::new();
+            while self.live(id) && seen.insert(id) {
                 self.b.keep.insert(id.to_vec());
-                seen.extend(bar(id));
                 if self.rooted(id) {
                     break;
                 }
@@ -154,7 +144,7 @@ impl<'a> Render<'a, '_> {
                 let t = if mission.done_time != 0.0 {
                     mission.done_time
                 } else {
-                    number(mission.update)
+                    num(mission.update)
                 };
                 let mut k = done.len();
                 while k > 0 && done[k - 1].1 < t {
@@ -184,7 +174,7 @@ impl<'a> Render<'a, '_> {
         let title = cat(&["Mission board · ".as_bytes(), project]);
         self.printer.line(&title, "1");
         self.pinned();
-        if self.b.missing.is_some_and(field_is_one) {
+        if self.b.missing == Some(b"1") {
             self.printer.line(b"No mission records (M<N>.mission)", "");
         }
         self.missions(&expanded, project);
@@ -375,17 +365,5 @@ mod tests {
         assert_eq!(text(pr.out), "long\n: \nxy\n");
         let coloured = Options { color: true, ..o };
         assert_eq!(text(hint(b"abc", b"x", &coloured)), "\x1b[2mabc\x1b[0m\n");
-    }
-
-    #[test]
-    fn awk_comparisons() {
-        assert!(awk_eq(None, None));
-        assert!(awk_eq(None, Some(b"0.0")));
-        assert!(awk_eq(Some(b""), None));
-        assert!(!awk_eq(Some(b"x"), None));
-        assert!(awk_eq(Some(b"1"), Some(b" 1.0")));
-        assert!(!awk_eq(Some(b"%1"), Some(b"%10")));
-        assert!(awk_ge(b"10", b"9"));
-        assert!(!awk_ge(b"10", b"9x"));
     }
 }

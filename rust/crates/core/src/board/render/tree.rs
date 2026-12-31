@@ -1,7 +1,7 @@
 //! Agent trees under missions, the pinned section and unassigned panes.
 
-use super::awk::{awk_eq, awk_ge, bar, cat, contains, spaces};
-use super::parse::{status_style, Pane};
+use super::bytes::{cat, spaces};
+use super::parse::{num, status_style, Pane};
 use super::printer::SPIN;
 use super::Render;
 
@@ -14,12 +14,18 @@ impl<'a> Render<'a, '_> {
     }
 
     /// `board_tree`: prints kept nodes and returns how many were folded.
-    pub(super) fn tree(&mut self, p: usize, depth: i64, visited: &[u8], unassigned: bool) -> i64 {
+    pub(super) fn tree(
+        &mut self,
+        p: usize,
+        depth: i64,
+        visited: &[&[u8]],
+        unassigned: bool,
+    ) -> i64 {
         let id = self.b.panes[p].id;
-        if contains(visited, &bar(id)) || self.assigned[p] {
+        if visited.contains(&id) || self.assigned[p] {
             return 0;
         }
-        let visited = cat(&[visited, &bar(id)]);
+        let visited = [visited, &[id]].concat();
         self.assigned[p] = true;
         let show = self.b.keep.contains(id) || self.opts.show_done;
         if show {
@@ -29,10 +35,7 @@ impl<'a> Render<'a, '_> {
         for j in 0..self.order.len() {
             let child = self.order[j];
             let c = &self.b.panes[child];
-            if !c.live()
-                || !awk_eq(Some(c.parent), Some(id))
-                || (unassigned && !self.in_project(c.id))
-            {
+            if !c.live() || c.parent != id || (unassigned && !self.in_project(c.id)) {
                 continue;
             }
             // Each mission root is rendered separately, never inside its parent tree.
@@ -87,7 +90,7 @@ impl<'a> Render<'a, '_> {
         pr.segment(glyph, if status == b"working" { SPIN } else { style });
         pr.segment(&cat(&[b" ", &short]), "");
         if let Some((count, limit)) = helpers {
-            let full = awk_ge(count, limit);
+            let full = num(count) >= num(limit);
             let end: &[u8] = if full { b" agents) full" } else { b" agents)" };
             let text = cat(&[b" (", count, b"/", limit, end]);
             pr.segment(&text, if full { "1" } else { "" });
@@ -122,7 +125,7 @@ impl<'a> Render<'a, '_> {
                     self.printer.line(b"", "");
                     self.printer.line("▸ pinned".as_bytes(), "1;38;5;180");
                 }
-                self.tree(p, 0, b"", true);
+                self.tree(p, 0, &[], true);
             }
         }
     }
@@ -137,13 +140,13 @@ impl<'a> Render<'a, '_> {
         for j in 0..self.order.len() {
             let p = self.order[j];
             if self.loose(p) && !self.in_project(self.b.panes[p].parent) {
-                hidden += self.tree(p, 0, b"", true);
+                hidden += self.tree(p, 0, &[], true);
             }
         }
         for j in 0..self.order.len() {
             let p = self.order[j];
             if self.loose(p) {
-                hidden += self.tree(p, 0, b"", true);
+                hidden += self.tree(p, 0, &[], true);
             }
         }
         self.done_summary(hidden, 0);

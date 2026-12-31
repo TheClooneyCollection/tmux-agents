@@ -1,6 +1,6 @@
 //! Board output lines: `board_segment`, `board_flush`, `board_wrap`.
 
-use super::awk::{cat, spaces};
+use super::bytes::{cat, spaces};
 use super::Options;
 use crate::list::width::{cells, fit, head};
 

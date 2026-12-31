@@ -1,8 +1,9 @@
 //! Mission sections: header, notes, history and agent tree.
 
-use super::awk::{awk_eq, cat};
+use super::bytes::cat;
+use super::parse::num;
 use super::Render;
-use crate::list::timefmt::{elapsed, number};
+use crate::list::timefmt::elapsed;
 
 impl<'a> Render<'a, '_> {
     /// Shown missions in record order, then one line for the folded ones.
@@ -56,7 +57,7 @@ impl<'a> Render<'a, '_> {
         pr.segment(&cat(&[b"  ", mission.title, b"  "]), "");
         pr.segment(status, style);
         pr.segment(" · ".as_bytes(), "");
-        let age = elapsed(self.opts.now - number(mission.update));
+        let age = elapsed(self.opts.now - num(mission.update));
         pr.segment(format!("{age} ago").as_bytes(), "38;5;240");
         pr.flush();
     }
@@ -100,7 +101,7 @@ impl<'a> Render<'a, '_> {
         for log in logs.unwrap_or_default() {
             let mut prefix = b"  ".to_vec();
             if let Some(time) = log.time {
-                let age = elapsed(self.opts.now - number(time));
+                let age = elapsed(self.opts.now - num(time));
                 prefix.extend_from_slice(format!("{age} ago · ").as_bytes());
                 prefix.extend_from_slice(log.kind);
                 prefix.extend_from_slice(" · ".as_bytes());
@@ -119,8 +120,8 @@ impl<'a> Render<'a, '_> {
         for j in 0..self.order.len() {
             let p = self.order[j];
             let pane = &self.b.panes[p];
-            if pane.live() && awk_eq(self.b.root.get(pane.id).copied(), Some(id)) {
-                hidden += self.tree(p, 0, b"", false);
+            if pane.live() && self.b.root.get(pane.id).copied() == Some(id) {
+                hidden += self.tree(p, 0, &[], false);
             }
         }
         self.done_summary(hidden, 0);

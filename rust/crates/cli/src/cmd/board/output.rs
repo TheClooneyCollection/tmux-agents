@@ -109,7 +109,7 @@ fn render(
 ) -> Result<(), String> {
     let mut opts = opts.clone();
     opts.selected = selected.as_bytes().to_vec();
-    opts.now = ta_core::list::timefmt::number(time.as_bytes());
+    opts.now = time.parse().unwrap_or(0.0);
     let frame = ta_core::board::render::render(data, &opts);
     out.write_all(&frame)
         .and_then(|()| out.flush())

@@ -1,7 +1,6 @@
 //! The board records parsed into panes, missions and history lines.
 
-use super::awk::cat;
-use crate::list::timefmt::{field_is_one, number, numeric};
+use super::bytes::cat;
 use std::collections::{HashMap, HashSet};
 
 pub(super) struct Pane<'a> {
@@ -24,7 +23,7 @@ impl<'a> Pane<'a> {
         self.name != b"-" && !self.name.is_empty() && !self.dead && !self.shell
     }
 
-    /// The awk `live_status`: the shared list rank and status text.
+    /// The shared list rank and status text.
     pub(super) fn status(&self) -> (u8, &'a [u8]) {
         if !self.command_id.is_empty() && self.command_id != b"-" {
             (3, self.command_status)
@@ -48,6 +47,20 @@ impl<'a> Pane<'a> {
             (2, "⠿ working".as_bytes())
         }
     }
+}
+
+/// A decimal field as a number; anything else is 0.
+pub(super) fn num(t: &[u8]) -> f64 {
+    std::str::from_utf8(t)
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .filter(|n: &f64| n.is_finite())
+        .unwrap_or(0.0)
+}
+
+/// A flag field: set only when it is `1`.
+fn one(t: &[u8]) -> bool {
+    t == b"1"
 }
 
 /// The SGR parameters `color()` gives a status.
@@ -103,7 +116,7 @@ pub(super) struct Board<'a> {
     pub(super) role: HashMap<&'a [u8], &'a [u8]>,
 }
 
-/// awk records: split on newlines, with no empty record after a final one.
+/// Records split on newlines, with no empty record after a final one.
 pub(super) fn records(input: &[u8]) -> Vec<&[u8]> {
     if input.is_empty() {
         return Vec::new();
@@ -121,7 +134,7 @@ pub(super) fn after_tabs(record: &[u8], n: usize) -> Option<&[u8]> {
     Some(&record[at..])
 }
 
-/// awk `$2 SUBSEP $3` array keys.
+/// A two-part key.
 pub(super) fn pair(a: &[u8], b: &[u8]) -> Vec<u8> {
     cat(&[a, b"\x1c", b])
 }
@@ -130,14 +143,14 @@ pub(super) fn parse_pane<'a>(field: impl Fn(usize) -> &'a [u8]) -> Pane<'a> {
     Pane {
         id: field(2),
         name: field(3),
-        dead: field_is_one(field(4)),
+        dead: one(field(4)),
         perm: field(5),
         state: field(6),
         parent: field(7),
         activity: field(9),
         waiting: field(13),
-        tracked: field_is_one(field(23)),
-        shell: field_is_one(field(24)),
+        tracked: one(field(23)),
+        shell: one(field(24)),
         command_id: field(26),
         command_status: field(28),
     }
@@ -152,12 +165,12 @@ pub(super) fn parse_mission<'a>(field: impl Fn(usize) -> &'a [u8]) -> Mission<'a
         update: field(6),
         latest: field(8),
         done: field(9),
-        done_time: number(field(10)),
-        history_count: number(field(11)),
-        history_open: number(field(12)),
-        live: number(field(13)),
+        done_time: num(field(10)),
+        history_count: num(field(11)),
+        history_open: num(field(12)),
+        live: num(field(13)),
         goal: field(14),
-        filtered: number(field(15)),
+        filtered: num(field(15)),
     }
 }
 
@@ -168,7 +181,8 @@ pub(super) fn parse_log<'a>(
     nf: usize,
     field: impl Fn(usize) -> &'a [u8],
 ) -> LogLine<'a> {
-    let timed = numeric(field(3)) && nf >= 6;
+    let time = field(3);
+    let timed = !time.is_empty() && time.iter().all(u8::is_ascii_digit) && nf >= 6;
     let rest = after_tabs(record, if timed { 5 } else { 2 });
     let mut text = Vec::new();
     for &c in rest.unwrap_or(record) {
@@ -199,7 +213,7 @@ pub(super) fn parse(input: &[u8]) -> Board<'_> {
             }
             b"B" => {
                 b.project = Some(id);
-                b.width = number(field(3));
+                b.width = num(field(3));
                 b.missing = Some(field(4));
             }
             b"M" => b.missions.push(parse_mission(field)),
