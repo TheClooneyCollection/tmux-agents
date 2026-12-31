@@ -171,8 +171,6 @@ pub(super) fn needs_you(pane: &str, text: &str) -> Result<()> {
     warning.extend(warn_missing_role("1", &role, name.as_bytes()));
     let _ = io::stderr().write_all(&warning);
     turn_state::event(pane, &Event::Attention(text))?;
-    let mut chip = crate::self_exe::self_exe("tmux-agents");
-    chip.args(["--chip-layout", "on"]);
-    let _ = chip.stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let _ = crate::cmd::ask::deliver::host::quiet(crate::cmd::agents::chip::layout_on);
     Ok(())
 }

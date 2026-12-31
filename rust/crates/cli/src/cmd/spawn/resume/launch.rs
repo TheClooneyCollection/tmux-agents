@@ -41,7 +41,7 @@ fn adopt(tmux: &Tmux, p: &mut P, pane: &str, t: &Target, split: Option<bool>) ->
         lift(p.add_peer(pane, &t.parent))?;
     }
     lift(p.refresh_labels(true))?;
-    status(crate::self_exe::self_exe("tmux-agents").args(["--chip-layout", "on"]))
+    crate::cmd::agents::chip::layout_on()
 }
 
 /// `--here`: take over this shell pane, remembering what it was.

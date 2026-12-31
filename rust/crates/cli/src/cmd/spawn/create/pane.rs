@@ -219,7 +219,7 @@ pub fn adopt(
     lift(panes.add_peer(&c.owner, pane))?;
     lift(panes.add_peer(pane, &c.owner))?;
     lift(panes.refresh_labels(true))?;
-    status(crate::self_exe::self_exe("tmux-agents").args(["--chip-layout", "on"]))?;
+    crate::cmd::agents::chip::layout_on()?;
     tag(tmux, a, c, ch, p)?;
     if !a.mission.is_empty() {
         let role = if a.role.is_empty() {

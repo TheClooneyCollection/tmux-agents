@@ -69,8 +69,9 @@ check() {
 }
 
 echo "Explicit user attention through the public CLI"
-# The chip command is the binary's agents unit.
-chip_cmd="$B/tmux-agents-rs __unit agents"
+# The chip command is the agents unit of the binary that ran the report:
+# the launchers start $TMUX_AGENTS_RS, and layout runs in that process.
+chip_cmd="$TMUX_AGENTS_RS __unit agents"
 for role in top-level sub-agent; do
   reset
   if [ "$role" = top-level ]; then tmux set -pu -t %1 @parent; else tmux set -p -t %1 @parent %0; fi

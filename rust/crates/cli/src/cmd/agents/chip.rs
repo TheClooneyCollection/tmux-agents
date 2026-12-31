@@ -120,6 +120,13 @@ pub fn run(args: &[OsString]) -> Outcome {
         _ => super::cli::dispatch(args),
     }
 }
+/// `tmux-agents --chip-layout on` in process; its errors go to stderr.
+pub fn layout_on() -> std::result::Result<(), u8> {
+    match HOST.finish(require_tmux().and_then(|()| bindings::layout(true))) {
+        Some(code) if code == ExitCode::SUCCESS => Ok(()),
+        _ => Err(1),
+    }
+}
 fn sweep() -> Result<()> {
     let dir = crate::adapters::sessions_dir();
     let dir = dir.as_path();

@@ -58,6 +58,7 @@ import concurrent.futures
 import fcntl
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -156,12 +157,20 @@ harness.mkdir()
 ready, release = tmp / 'validation-ready', tmp / 'validation-release'
 os.mkfifo(ready)
 os.mkfifo(release)
-validator = harness / 'tmux-agents-chain-profile'
-validator.write_text('#!/usr/bin/env python3\nimport os, sys\nsys.stdin.buffer.read()\n'
-                     'with open(os.environ["READY"], "w") as f: f.write("ready")\n'
-                     'with open(os.environ["RELEASE"]) as f: f.read()\n')
-validator.chmod(0o755)
-barrier_env = dict(env, READY=str(ready), RELEASE=str(release), TMUX_AGENTS_STUB_DIR=str(harness))
+# Validation runs in process; its first tmux call is the barrier.
+real_tmux = shutil.which('tmux')
+gate = harness / 'tmux'
+gate.write_text('#!/usr/bin/env python3\nimport os, sys\n'
+                'held = os.path.join(os.environ["HARNESS"], "held")\n'
+                'if not os.path.exists(held):\n'
+                '    open(held, "w").close()\n'
+                '    with open(os.environ["READY"], "w") as f: f.write("ready")\n'
+                '    with open(os.environ["RELEASE"]) as f: f.read()\n'
+                'os.execv(os.environ["REAL_TMUX"], ["tmux"] + sys.argv[1:])\n')
+gate.chmod(0o755)
+barrier_env = dict(env, READY=str(ready), RELEASE=str(release), HARNESS=str(harness),
+                   REAL_TMUX=real_tmux, TMUX=os.environ['TMUX'],
+                   PATH=str(harness) + os.pathsep + env['PATH'])
 held = subprocess.Popen(store + ['save', 'barrier', '-'], stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=barrier_env)
 held.stdin.write(a)

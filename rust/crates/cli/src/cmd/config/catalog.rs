@@ -5,10 +5,8 @@ use layout::{json_layout, saved};
 use std::{
     env,
     fs::{self, File},
-    io::Write,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
-    process::Stdio,
 };
 use ta_core::config::{
     profiles::{self, error},
@@ -25,23 +23,14 @@ fn read_profile(p: &Path) -> Result<Bytes, Error> {
     })
 }
 
+/// `tmux-agents-chain-profile --validate-rows`, in process.
 fn validate(data: &[u8]) -> Result<(), Error> {
-    let exe = Path::new("tmux-agents-chain-profile");
-    let mut child = crate::self_exe::self_exe("tmux-agents-chain-profile")
-        .arg("--validate-rows")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()
-        .map_err(|e| io_error(exe, e))?;
-    let result = child.stdin.take().unwrap().write_all(data);
-    let status = child.wait().map_err(|e| io_error(exe, e))?;
-    if !status.success() {
-        return Err(error(
-            b"agent validation failed",
-            status.code().unwrap_or(255) as u8,
-        ));
-    }
-    result.map_err(|e| io_error(exe, e))
+    super::super::chain_profile::validate(data).map_err(|msg| {
+        if !msg.is_empty() {
+            eprintln!("chain profile: {msg}")
+        }
+        error(b"agent validation failed", 1)
+    })
 }
 
 fn check_name(name: &[u8]) -> Result<(), Error> {
