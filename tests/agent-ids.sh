@@ -115,6 +115,12 @@ printf '1\n' > "$FAIL_ID_MIGRATION"
 # shellcheck disable=SC2031
 if PATH="$tmp_root/bin:$PATH" ensure_agent_ids "$q"; then exit 1; fi
 check test ! -f "$d/.ids-v1"
+# tmux-agents migrate reads only ID records: it refuses this server untouched.
+before="$(cd "$d" && find . -type f | sort | xargs cat | cksum)"
+if "$here/bin/tmux-agents" migrate >"$tmp_root/migrate.out"; then echo 'migrate before IDs' >&2; exit 1; fi
+check grep -q "^migrate: server $test_sock has agent records from before IDs" "$tmp_root/migrate.out"
+check test "$(cd "$d" && find . -type f | sort | xargs cat | cksum)" = "$before"
+check test ! -e "$XDG_STATE_HOME/tmux-agents/state-version"
 rm "$FAIL_ID_MIGRATION"
 ensure_agent_ids "$q"
 check test -f "$d/.ids-v1"
@@ -209,4 +215,10 @@ check valid_agent_id "$(pane_agent_id "$v")"
   identity_lock_fd "$lock" shared 9
   check test "$(ensure_agent_id %0)" = "$live_id"
 )
+# After the ID migration, tmux-agents migrate converts the records to JSON
+# and the IDs read back unchanged.
+"$here/bin/tmux-agents" migrate >/dev/null
+check test "$(head -c1 "$d/$live_id")" = '{'
+check test "$(record_get "$live_id" id)" = live-conversation
+check test "$(ensure_agent_id %0)" = "$live_id"
 echo 'ok: stable agent IDs, migration, crash recovery, metadata and rename'

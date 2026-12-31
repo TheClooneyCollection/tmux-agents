@@ -5,6 +5,7 @@
 #   ./install.sh [--home DIR] [--dry-run] [--force]
 #
 # --home DIR  isolate all writes; ignore outside inherited targets and skip migration
+#             (TMUX_AGENTS_MIGRATE=1 there converts only state inside DIR)
 # --force     allow worktree/outside-HOME installs and back up conflicting files
 # env: BIN_DIR  where to link the commands (default ~/.local/bin)
 #      TMUX_AGENTS_CODEX_HOMES  extra Codex accounts (name=CODEX_HOME ...);
@@ -13,6 +14,8 @@
 #               the tag a release clone is on; --home installs need it set)
 #      TMUX_AGENTS_RELEASE_URL  base URL of the release downloads
 #      CARGO  cargo for the source build fallback (default cargo)
+#      TMUX_AGENTS_MIGRATE=1  also run tmux-agents migrate, converting the state
+#               to the 4.0 formats after a backup (off by default)
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -24,7 +27,7 @@ while [ "$#" -gt 0 ]; do
     --home)
       [ "$#" -ge 2 ] && [ -n "$2" ] || { echo '--home requires a directory' >&2; exit 1; }
       sandbox_home="$2"; shift ;;
-    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 1 ;;
   esac
   shift
@@ -412,6 +415,23 @@ Almost done. Add these to your own config:
 5. Optional: tell your agents to use tmux-spawn instead of built-in sub agents
    (CLAUDE.md / AGENTS.md); the skill describes it.
 EOF
+
+# Opt in only: convert the state files (tmux-agents migrate, backup first).
+# A sandbox install converts only state inside its home.
+if [ "${TMUX_AGENTS_MIGRATE:-}" = 1 ]; then
+  state="${XDG_STATE_HOME:-$HOME/.local/state}" config="${XDG_CONFIG_HOME:-$HOME/.config}"
+  if [ -n "$sandbox_home" ]; then
+    inside_home "$state" || state="$HOME/.local/state"
+    inside_home "$config" || config="$HOME/.config"
+  fi
+  if [ "$dry" -eq 0 ]; then
+    XDG_STATE_HOME="$state" XDG_CONFIG_HOME="$config" "$rust_link" __unit migrate
+  elif [ -x "$rust_link" ]; then
+    XDG_STATE_HOME="$state" XDG_CONFIG_HOME="$config" "$rust_link" __unit migrate --dry-run
+  else
+    echo 'would: tmux-agents migrate'
+  fi
+fi
 
 # Upgrade this server only. Outside tmux, the normal tmux command targets its
 # default server; a missing server is expected and does not start one.

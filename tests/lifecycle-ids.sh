@@ -20,6 +20,9 @@ for a in claude codex; do
 done
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin" TMUX_ASK_ENTER_DELAY=0
 export TMUX_AGENTS_CODEX_HOMES="extra=$tmp/codex-home"
+# The whole flow runs on format 2 state (tmux-agents migrate): JSON records.
+mkdir -p "$XDG_STATE_HOME/tmux-agents"
+printf '{"version":2}\n' >"$XDG_STATE_HOME/tmux-agents/state-version"
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 180 -y 50 -c "$tmp/project" cat
 tmux -L "$sock" has-session 2>/dev/null || { echo 'ABORT: test server not up'; exit 1; }
 S="$(tmux -L "$sock" display-message -p '#{socket_path}')"
@@ -123,5 +126,7 @@ check 'Codex stub ready' ready "$(pane_of no-conversation)" codex
 spawn --list-closed >"$tmp/closed-list"
 check 'list excludes live resumed identity' test "$(grep -c "$first_id" "$tmp/closed-list" || true)" = 0
 check 'list excludes missing conversations' test "$(grep -c "$no_conversation_id" "$tmp/closed-list" || true)" = 0
+json_only() { ! find "$XDG_STATE_HOME/tmux-agents" -path '*/sessions/a*' -type f -exec grep -L '^{' {} + | grep -q .; }
+check 'every session record is JSON' json_only
 [ "$fail" -ne 0 ] || echo "all $count checks passed"
 exit "$fail"

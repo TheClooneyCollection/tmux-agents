@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Upgrade old ledger state on writer/install paths, never display/tool paths.
+# Upgrade old ledger state on writer/install paths, never display/tool paths;
+# then tmux-agents migrate converts the stores to format 2.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 . "$here/tests/helpers/environment.sh"
@@ -98,5 +99,27 @@ mkdir -p "$XDG_STATE_HOME/tmux-agents/default/requests"
 env -i PATH="$tmp/wrapper:$PATH" HOME="$tmp/home" BIN_DIR="$tmp/home/bin" XDG_STATE_HOME="$XDG_STATE_HOME" TMUX_AGENTS_CODEX_HOMES='' /bin/bash "$here/install.sh" --force >"$tmp/install-outside.log" </dev/null
 check 'outside installer migrates its default server' test "$(tmux show -sqv @tmux_agents_state_version)" = 1
 check 'outside installer deletes only its ledger' test ! -e "$XDG_STATE_HOME/tmux-agents/default/requests"
+check 'installer without opt-in keeps format 1' test ! -e "$XDG_STATE_HOME/tmux-agents/state-version"
+# tmux-agents migrate: records become JSON after a backup, and readers and
+# writers keep working on the converted state.
+sessions="$(sessions_dir)"
+aid="$(tmux show -pqv -t %0 @agent_id)"
+"$B/tmux-agents" migrate --dry-run >"$tmp/migrate-dry.out"
+check 'dry run plans the session records' grep -Eq '^would convert [0-9]+ session records$' "$tmp/migrate-dry.out"
+check 'dry run writes no marker' test ! -e "$XDG_STATE_HOME/tmux-agents/state-version"
+"$B/tmux-agents" migrate >"$tmp/migrate.out"
+check 'migrate marks format 2' test "$(cat "$XDG_STATE_HOME/tmux-agents/state-version")" = '{"version":2}'
+check 'records are JSON' test "$(head -c1 "$sessions/$aid")" = '{'
+backup="$(sed -n 's/^backup: //p' "$tmp/migrate.out")"
+check 'backup keeps the old record' grep -q "^agent_id=$aid\$" "$backup/state/${socket##*/}/sessions/$aid"
+check 'list reads JSON records' grep -q agent0 <("$B/tmux-agents" --list)
+check 'record reads through' test "$(record_get "$aid" name)" = agent0
+tmux new-window -d cat
+new="$(tmux display -p -t '{end}' '#{pane_id}')"
+tmux set -p -t "$new" @agent agent7
+tmux set -p -t "$new" @tracked 1
+id7="$(ensure_agent_id "$new")"
+check 'new records are JSON' test "$(head -c1 "$sessions/$id7")" = '{'
+check 'migrate reruns as a no-op' test "$("$B/tmux-agents" migrate)" = 'state is format 2; nothing to migrate'
 [ "$fail" -eq 0 ] && echo 'all passed'
 exit "$fail"

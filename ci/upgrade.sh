@@ -108,3 +108,25 @@ done
 "$BIN_DIR/tmux-agents" --chip-layout on >"$tmp/repaired.out" 2>"$tmp/repaired.err" </dev/null
 [ ! -s "$tmp/repaired.err" ] || fail 'layout still warns after reinstall'
 echo 'ok: reinstall repairs all commands, four skills and rules; layout is quiet'
+# The state stays format 1 unless the user opts in; then install.sh runs
+# tmux-agents migrate, which backs up first and marks the state format 2.
+# A --home install converts only state inside its home.
+export XDG_STATE_HOME="$HOME/.local/state"
+sessions="$XDG_STATE_HOME/tmux-agents/${S##*/}/sessions"
+mkdir -p "$sessions" && touch "$sessions/.ids-v1"
+printf 'agent_id=a000000000001\nname=old\n' >"$sessions/a000000000001"
+[ ! -e "$XDG_STATE_HOME/tmux-agents/state-version" ] || fail 'state marked without opt-in'
+TMUX_AGENTS_MIGRATE=1 /bin/bash "$checkout/install.sh" --home "$HOME" --dry-run >"$tmp/migrate-dry.log" 2>&1 </dev/null
+grep -Fqx 'would convert 1 session records' "$tmp/migrate-dry.log" || { tail -5 "$tmp/migrate-dry.log" >&2; fail 'migrate dry run plan'; }
+[ "$(head -c1 "$sessions/a000000000001")" = a ] || fail 'dry run rewrote a record'
+TMUX_AGENTS_MIGRATE=1 /bin/bash "$checkout/install.sh" --home "$HOME" >"$tmp/migrate.log" 2>&1 </dev/null || { cat "$tmp/migrate.log" >&2; fail 'opt-in migrate'; }
+[ "$(cat "$sessions/a000000000001")" = '{"agent_id":"a000000000001","name":"old"}' ] || fail 'record not converted'
+[ "$(cat "$XDG_STATE_HOME/tmux-agents/state-version")" = '{"version":2}' ] || fail 'state marker'
+backup="$(sed -n 's/^backup: //p' "$tmp/migrate.log")"
+[ -f "$backup/complete" ] && grep -Fqx 'name=old' "$backup/state/${S##*/}/sessions/a000000000001" || fail 'verified backup'
+[ "$("$BIN_DIR/tmux-notes" --count </dev/null)" = 0 ] || fail 'tmux-notes after migrate'
+[ "$("$BIN_DIR/tmux-agents" migrate)" = 'state is format 2; nothing to migrate' ] || fail 'migrate rerun'
+printf '{"version":3}\n' >"$XDG_STATE_HOME/tmux-agents/state-version"
+if "$BIN_DIR/tmux-notes" --count 2>"$tmp/newer.err" </dev/null; then fail 'newer state accepted'; fi
+[ "$(cat "$tmp/newer.err")" = 'tmux-agents: state is format 3; install a newer tmux-agents' ] || fail 'newer state refusal'
+echo 'ok: opt-in migrate backs up, converts and marks; newer state is refused'

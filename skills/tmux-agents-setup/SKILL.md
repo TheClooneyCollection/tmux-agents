@@ -23,7 +23,7 @@ Clone with `git clone https://github.com/TheClooneyCollection/tmux-agents.git ~/
 
 ## 3. Run install.sh
 
-Run `./install.sh --dry-run` there; show its planned links and copies for approval, then run `./install.sh` and check the reported destinations.
+Run `./install.sh --dry-run` there; show its planned links and copies for approval, then run `./install.sh` and check the reported destinations. Set `TMUX_AGENTS_MIGRATE=1` (converts the state files to the 4.0 formats, after a backup) only when the user asks for it; see `docs/guides/install.md`.
 
 - Rerun it after every update: the binary belongs to the checked-out release. If it stops because it can neither download nor build `tmux-agents-rs`, give the user the Rust install command from [rustup.rs](https://rustup.rs) and rerun.
 - Linked worktrees and destinations or Codex homes outside `$HOME` are refused, even in dry-run mode. Use `--home DIR` for a trial; explain a refusal before proposing `--force`.

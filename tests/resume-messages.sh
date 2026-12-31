@@ -41,6 +41,11 @@ cp "$tmp/bin/claude" "$tmp/bin/codex"
 chmod +x "$tmp/bin/claude" "$tmp/bin/codex"
 export XDG_STATE_HOME="$tmp/state" TMUX_SPAWN_BIN="$tmp/bin"
 export RESUME_MESSAGES_LOG="$tmp/received"
+# Unless frozen binaries run, the flow runs on format 2 state (JSON records).
+if [ -z "${RESUME_MESSAGES_BIN:-}" ]; then
+  mkdir -p "$XDG_STATE_HOME/tmux-agents"
+  printf '{"version":2}\n' >"$XDG_STATE_HOME/tmux-agents/state-version"
+fi
 export TMUX_ASK_ENTER_DELAY=0 TMUX_ASK_COPY_IDLE_SECS=0 TMUX_ASK_QUEUE_SECS=1800
 : >"$RESUME_MESSAGES_LOG"
 tmux -L "$sock" -f /dev/null new-session -d -s work -x 160 -y 60 -c "$tmp" cat
@@ -165,7 +170,8 @@ sleep 1
 sleep 1
 "$B/tmux-ask" --from main receiver 'resume-third-request' >"$tmp/queued-3"
 request_file="$(grep -l 'resume-third-request' "$queue"/*/new/*.msg)"
-request_id="$(sed -n 's/^message_id=//p' "${request_file%.msg}.meta")"
+# Metadata is key=value in format 1 and one JSON object in format 2.
+request_id="$(sed -n 's/^message_id=//p; s/.*"message_id":"\([^"]*\)".*/\1/p' "${request_file%.msg}.meta")"
 check 'queued request has its own token' test -n "$request_id"
 check 'all three sends really queued' test "$(grep -l '^queued ' "$tmp"/queued-* | wc -l | tr -d ' ')" = 3
 check 'queue retains all three message bodies' test "$(file_count '*.msg')" = 3
@@ -225,5 +231,7 @@ new="$(pane_of receiver-2)"
 check 'completed resumed stub is ready' wait_for ready "$new"
 check 'resume after answering starts done' test "$(info "$new" @state)" = "done"
 check 'completed resume never replays delivered messages' received
+json_only() { ! find "$XDG_STATE_HOME/tmux-agents" \( -path '*/sessions/a*' -o -name '*.meta' \) -type f -exec grep -L '^{' {} + | grep -q .; }
+[ -n "${RESUME_MESSAGES_BIN:-}" ] || check 'records and message metadata are JSON' json_only
 printf '%s checks; failures=%s\n' "$count" "$fail"
 exit "$fail"

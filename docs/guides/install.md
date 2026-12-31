@@ -59,6 +59,20 @@ Every command runs in this binary. On a release tag, `install.sh` keeps the bina
 - Until you rerun `install.sh` after a pull, the old command links reach small `bin/` stubs that run the `tmux-agents-rs` linked beside them. The stubs go in the next release.
 - `TMUX_AGENTS_RELEASE_URL` changes where the downloads come from.
 
+## Convert the state files
+
+`tmux-agents migrate` converts the state and config files to the 4.0 formats (JSON records and metadata, JSON Lines logs, JSON chain profiles). Nothing converts them unless you ask: `install.sh` runs it only with `TMUX_AGENTS_MIGRATE=1`.
+
+- `tmux-agents migrate --dry-run` prints what would change and writes nothing.
+- It copies every file it converts into `~/.local/state/tmux-agents/.pre-migrate-<time>/` and checks the copies before it rewrites anything. The report goes in that directory too.
+- It writes `state-version` last. Only then do the commands write the new formats; until then they keep writing the old ones.
+- A second run changes nothing. A run that stopped partway resumes into the same backup.
+- Messages still in the old `/tmp` queue are listed and copied into the backup, never moved; `tmux-ask` delivers them as before.
+- tmux-agents 3.0.x cannot read converted files. To go back, restore the files from the backup and delete `state-version`.
+- A state from a newer release makes every command stop with one line saying which release to install.
+
+Details: [the migrate command](../reference/commands/installation.md#converting-the-state).
+
 ## Try a sandbox install
 
 Run `./install.sh --home /tmp/tmux-agents-home` to try the installer in a separate home; add `--dry-run` to preview.

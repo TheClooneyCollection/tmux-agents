@@ -16,6 +16,12 @@ All installs discover Codex accounts only from environment variables, never tmux
 settings; export the account map before installing profiles configured only in tmux.
 Runtime discovery is unchanged: empty account maps still fall back to tmux settings.
 
+### Converting the state
+
+`tmux-agents migrate [--dry-run]` converts each store under its own lock: session records, message metadata and command records become JSON, mission files JSON and JSON Lines, and chain profiles move from `NAME.tsv` to `NAME.json`. Fields with invalid UTF-8 are converted lossily and listed; the original bytes stay in the backup. Each root's `chain_legacy` snapshot is also saved as the profile `legacy-<root id>`. A server whose records predate agent IDs is refused, untouched; run any tmux-agents command in that server first.
+
+`TMUX_AGENTS_MIGRATE=1 ./install.sh` runs it after installing (`--dry-run` previews it). A `--home` sandbox converts only state inside its home.
+
 ### The Rust binary
 
 These environment variables control how `install.sh` gets `tmux-agents-rs` when the checkout has no local build in `rust/target/release/`:
