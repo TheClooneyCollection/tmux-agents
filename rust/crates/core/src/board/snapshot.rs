@@ -255,7 +255,7 @@ impl Snapshot {
         {
             return None;
         }
-        Some(model::ordered(filtered, false))
+        Some(model::ordered(filtered))
     }
 
     pub fn board(

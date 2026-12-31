@@ -1,8 +1,8 @@
 //! Mission records of one directory and their board order.
 use super::docs::enrich;
 use super::value::{
-    clean, digit_int, digits, escape, field, get, hex12, int, int_value, num, obj, s, scalar, set,
-    text, Int,
+    clean, digit_uint, digits, escape, field, get, hex12, num, obj, s, scalar, set, text, uint,
+    uint_value,
 };
 use super::{Git, Record};
 use crate::json::{self, Value};
@@ -66,7 +66,7 @@ pub fn parse_limit(raw: &[u8]) -> String {
     }
 }
 
-/// Python `Path.name`.
+/// The last path component.
 fn name_of(directory: &Path) -> String {
     match directory.components().next_back() {
         Some(c @ (Component::Normal(_) | Component::ParentDir)) => {
@@ -143,7 +143,7 @@ fn log_entries(log: &[String], m: &mut Record) -> Vec<Entry> {
         if parts.len() != 4 || !digits(parts[0]) {
             continue;
         }
-        let stamp = int(parts[0]).1;
+        let stamp = uint(parts[0]).to_string();
         let cleaned = clean(parts[3]);
         if parts[2] == "done" {
             set(m, "done", s(&cleaned));
@@ -158,7 +158,7 @@ fn log_entries(log: &[String], m: &mut Record) -> Vec<Entry> {
 struct Reports<'a> {
     detailed: bool,
     state: &'a Path,
-    now: Int,
+    now: u64,
     seen: HashSet<String>,
 }
 
@@ -167,8 +167,8 @@ impl Reports<'_> {
     fn doc(&mut self, meta: &Record) -> Option<Value> {
         let summary = field(meta, "summary");
         let rid = text(field(meta, "report"));
-        let expires = digit_int(field(meta, "expires")).unwrap_or_else(|| int("0"));
-        let time = digit_int(field(meta, "time"));
+        let expires = digit_uint(field(meta, "expires")).unwrap_or(0);
+        let time = digit_uint(field(meta, "time"));
         let (true, Some(time)) = (self.detailed && hex12(rid, b"rm"), time) else {
             return None;
         };
@@ -183,8 +183,8 @@ impl Reports<'_> {
         Some(obj(&[
             ("report", s(rid)),
             ("summary", summary),
-            ("time", num(time.1)),
-            ("expires", num(&expires.1)),
+            ("time", Value::from(time)),
+            ("expires", Value::from(expires)),
             ("source", s("report")),
         ]))
     }
@@ -234,7 +234,6 @@ pub fn records(
 ) -> (Vec<Value>, String) {
     let mut repo = repo.to_owned();
     let limit = parse_limit(limit);
-    let now = int(&now.to_string());
     let mut stems: Vec<String> = files(directory)
         .into_iter()
         .filter_map(|n| Some(n.strip_suffix(".mission")?.to_owned()))
@@ -258,7 +257,6 @@ pub fn records(
             set(&mut m, "commits", commits);
         }
         let seen = HashSet::new();
-        let now = now.clone();
         let mut reports = Reports {
             detailed,
             state,
@@ -272,13 +270,12 @@ pub fn records(
         set(&mut m, "docs", Value::Array(docs));
         result.push(Value::Object(m));
     }
-    (ordered(result, detailed), repo)
+    (ordered(result), repo)
 }
 
 /// Newest family first, then the higher root number, then the sub-mission
-/// suffix. With `legacy_json`, every created after a family's first record
-/// becomes a JSON number, the way the Perl board compared it.
-pub fn ordered(items: Vec<Value>, legacy_json: bool) -> Vec<Value> {
+/// suffix.
+pub fn ordered(items: Vec<Value>) -> Vec<Value> {
     let mut items = items;
     let root = |m: &Value| {
         text(get(m, "id"))
@@ -287,35 +284,27 @@ pub fn ordered(items: Vec<Value>, legacy_json: bool) -> Vec<Value> {
             .unwrap_or_default()
             .to_owned()
     };
-    let mut dates: HashMap<String, Int> = HashMap::new();
-    for m in &mut items {
-        let root = root(m);
-        let created = int_value(get(m, "created"));
-        if legacy_json && dates.contains_key(&root) {
-            if let Value::Object(fields) = m {
-                set(fields, "created", num(&created.1));
-            }
-        }
-        let low = dates
-            .get(&root)
-            .map_or(created.clone(), |d| d.clone().min(created));
-        dates.insert(root, low);
+    let mut dates: HashMap<String, u64> = HashMap::new();
+    for m in &items {
+        let created = uint_value(get(m, "created"));
+        let low = dates.entry(root(m)).or_insert(created);
+        *low = (*low).min(created);
     }
     for m in &items {
         let id = text(get(m, "id"));
         if !id.contains('-') {
-            dates.insert(id.to_owned(), int_value(get(m, "created")));
+            dates.insert(id.to_owned(), uint_value(get(m, "created")));
         }
     }
     let key = |m: &Value| {
         let id = text(get(m, "id"));
         let (root, suffix) = id.split_once('-').unwrap_or((id, ""));
-        let number = int(root.get(1..).unwrap_or_default());
-        let date = dates.get(root).cloned().unwrap_or_else(|| int("0"));
+        let number = uint(root.get(1..).unwrap_or_default());
+        let date = dates.get(root).copied().unwrap_or(0);
         (
             std::cmp::Reverse(date),
             std::cmp::Reverse(number),
-            int(suffix),
+            uint(suffix),
         )
     };
     items.sort_by_cached_key(key);

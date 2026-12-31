@@ -1,9 +1,8 @@
 //! Board data model before the snapshot: mission records, ordering, agent
-//! status and the web scopes (`bin/tmux_agents_board.py` up to `Snapshot`).
+//! status and the web scopes.
 //!
 //! Records are JSON objects. Their strings are in mission decode form
-//! (`mission::record::decode`), so bytes that are not UTF-8 stay reversible
-//! the way Python's surrogateescape keeps them. Git and tmux reads come in as
+//! (`mission::record::decode`), so bytes that are not UTF-8 stay reversible. Git and tmux reads come in as
 //! arguments: `Git` for history and documents, a runner for visibility.
 mod agents;
 mod docs;
@@ -163,7 +162,7 @@ mod tests {
     fn family_order_without_root() {
         let rows = [("M1-10", 40), ("M1-2", 20), ("M2", 25), ("M3", 20)]
             .map(|(id, date)| obj(&[("id", s(id)), ("created", s(&date.to_string()))]));
-        let ids: Vec<String> = ordered(rows.to_vec(), false)
+        let ids: Vec<String> = ordered(rows.to_vec())
             .iter()
             .map(|m| text(get(m, "id")).to_owned())
             .collect();
@@ -202,7 +201,7 @@ mod tests {
     }
 
     #[test]
-    fn created_type_follows_legacy_family_comparison() {
+    fn created_stays_text_in_family_order() {
         let dir = scratch("created");
         let missions = [
             ("M1", "done"),
@@ -233,20 +232,19 @@ mod tests {
         let want = [
             "M3-1=\"17\"",
             "M2-2=\"17\"",
-            "M2-10=17",
+            "M2-10=\"17\"",
             "M1=\"17\"",
-            "M1-1=17",
-            "M1-2=17",
+            "M1-1=\"17\"",
+            "M1-2=\"17\"",
         ];
         assert_eq!(created, want);
         assert!(rows.iter().all(|m| get(m, "turns") == Some(&s("4"))));
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// The model half of the Python case: updated stays a string and the
-    /// done time comes from the log. The snapshot's done sort is T24's.
+    /// Updated stays a string and the done time comes from the log.
     #[test]
-    fn updated_type_follows_legacy_done_sort() {
+    fn updated_stays_text_and_done_time_comes_from_the_log() {
         let dir = scratch("updated");
         for (id, status) in [("M1", "active"), ("M2", "done"), ("M3", "done")] {
             let body = format!(
@@ -267,8 +265,8 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// The model half of the Python case: the parent walk stops at a cycle
-    /// and hidden panes come from tmux markers. Placement is T24's.
+    /// The parent walk stops at a cycle and hidden panes come from tmux
+    /// markers.
     #[test]
     fn cycle_and_hidden_parent() {
         let parents: HashMap<&str, &str> = [("%1", "%2"), ("%2", "%1")].into();
@@ -436,8 +434,12 @@ mod tests {
         assert_eq!(model(""), "default");
         assert_eq!(model("é"), "default");
         assert_eq!(model("QQ="), "default");
-        assert_eq!(b64decode("Q Q = = QUI="), Some(b"A".to_vec()));
-        assert_eq!(b64decode("-_QUI=x"), Some(b"AB".to_vec()));
+        assert_eq!(b64decode("QQ=="), Some(b"A".to_vec()));
+        assert_eq!(b64decode("QUI="), Some(b"AB".to_vec()));
+        assert_eq!(b64decode("QUJD"), Some(b"ABC".to_vec()));
+        assert_eq!(b64decode(""), Some(Vec::new()));
+        assert_eq!(b64decode("Q Q="), None);
+        assert_eq!(b64decode("-_QUI=x"), None);
         assert_eq!(b64decode("Q"), None);
     }
 

@@ -1,6 +1,6 @@
 //! Web board scopes built from cached models.
 use super::agents::attention_count;
-use super::value::{get, items, num, obj, s, set, text, truthy};
+use super::value::{get, items, num, obj, s, set, text};
 use super::Record;
 use crate::json::Value;
 
@@ -34,7 +34,7 @@ fn current_boards(all: &[Value], current_projects: &[Value]) -> Vec<Value> {
 /// Projects with missions or agents, with their active and attention counts.
 fn project_index(all: &[Value]) -> Vec<Value> {
     all.iter()
-        .filter(|p| truthy(get(p, "missions")) || truthy(get(p, "agents")))
+        .filter(|p| !items(get(p, "missions")).is_empty() || !items(get(p, "agents")).is_empty())
         .map(|p| {
             let missions = items(get(p, "missions"));
             let active = missions

@@ -1,49 +1,43 @@
 //! Agent launch models, parent walks and attention counts.
-use super::value::{clean, get, items, text, truthy};
+use super::value::{clean, get, items, text};
 use crate::json::Value;
 use crate::mission::record::decode;
 use std::collections::HashSet;
 
-/// Lenient base64 as Python 3.12 `b64decode` reads it: characters outside
-/// the alphabet are skipped and a complete pad ends the input.
+/// Standard padded base64; anything else is none.
 pub(super) fn b64decode(encoded: &str) -> Option<Vec<u8>> {
-    if !encoded.is_ascii() {
+    let sextet = |b: u8| match b {
+        b'A'..=b'Z' => Some(b - b'A'),
+        b'a'..=b'z' => Some(b - b'a' + 26),
+        b'0'..=b'9' => Some(b - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    };
+    let bytes = encoded.as_bytes();
+    if bytes.len() % 4 != 0 {
         return None;
     }
+    let body = bytes
+        .strip_suffix(b"==")
+        .or_else(|| bytes.strip_suffix(b"="))
+        .unwrap_or(bytes);
+    let mut bits: u32 = 0;
     let mut out = Vec::new();
-    let (mut quad, mut left, mut pads) = (0, 0u8, 0);
-    for b in encoded.bytes() {
-        if b == b'=' {
-            pads += 1;
-            if quad >= 2 && quad + pads >= 4 {
-                return Some(out);
-            }
-            continue;
+    for (i, &b) in body.iter().enumerate() {
+        bits = bits << 6 | u32::from(sextet(b)?);
+        if i % 4 == 3 {
+            out.extend_from_slice(&bits.to_be_bytes()[1..]);
+            bits = 0;
         }
-        let v = match b {
-            b'A'..=b'Z' => b - b'A',
-            b'a'..=b'z' => b - b'a' + 26,
-            b'0'..=b'9' => b - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => continue,
-        };
-        pads = 0;
-        match quad {
-            0 => left = v,
-            1 => {
-                out.push(left << 2 | v >> 4);
-                left = v & 0x0f;
-            }
-            2 => {
-                out.push(left << 4 | v >> 2);
-                left = v & 0x03;
-            }
-            _ => out.push(left << 6 | v),
-        }
-        quad = (quad + 1) % 4;
     }
-    (quad == 0).then_some(out)
+    match body.len() % 4 {
+        0 => {}
+        2 => out.push((bits >> 4) as u8),
+        3 => out.extend_from_slice(&((bits >> 2) as u16).to_be_bytes()),
+        _ => return None,
+    }
+    Some(out)
 }
 
 /// The `--model` value in base64 NUL-separated launch arguments.
@@ -112,7 +106,7 @@ pub fn attention_count(project: &Value) -> usize {
     let covered: Vec<&Value> = missions
         .iter()
         .flat_map(|m| items(get(m, "crew")))
-        .filter(|a| truthy(get(a, "name")) && text(get(a, "status")) == "needs you")
+        .filter(|a| !text(get(a, "name")).is_empty() && text(get(a, "status")) == "needs you")
         .filter_map(|a| get(a, "name"))
         .collect();
     missions.len()
@@ -120,7 +114,7 @@ pub fn attention_count(project: &Value) -> usize {
             .into_iter()
             .filter(|a| {
                 matches!(text(get(a, "status")), "needs you" | "permission")
-                    && !truthy(get(a, "board_mission"))
+                    && text(get(a, "board_mission")).is_empty()
                     && get(a, "name").is_none_or(|n| !covered.contains(&n))
             })
             .count()
