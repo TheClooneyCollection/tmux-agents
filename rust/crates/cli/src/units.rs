@@ -23,7 +23,6 @@ units! {
     "mission" => mission, true;
     "config" => config, true;
     "board" => board, true;
-    "list" => list, true;
     "ask-parse" => ask_parse, true;
     "work" => work, true;
     "mcp" => mcp, true;
@@ -58,7 +57,6 @@ units! {
     "project-sync" => project_sync, true;
     "board-ui" => board_ui, true;
     "agents" => agents, true;
-    "list-build" => list_build, false;
     "term-replay" => term_replay, false;
     "fixture" => fixture, false;
     "migrate" => migrate, false;

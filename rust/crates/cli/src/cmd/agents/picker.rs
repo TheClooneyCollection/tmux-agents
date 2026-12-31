@@ -1,4 +1,4 @@
-use super::chip::{self, module};
+use super::chip;
 use crate::{cmd::peers::Adapter, units::Outcome};
 use std::{
     env,
@@ -6,7 +6,7 @@ use std::{
     fs,
     io::{self, Write},
     path::PathBuf,
-    process::{Command, Stdio},
+    process::{Command, ExitCode, Stdio},
 };
 use ta_tmux::{
     options,
@@ -171,23 +171,22 @@ fn list(initial: bool) -> Outcome {
     if let Err(e) = ensure_ids() {
         return HOST.finish(Err(e));
     }
-    let out = module::command("list-build")
-        .arg(crate::adapters::sessions_dir())
-        .args([
-            PROJECTION,
-            view.mode(),
-            view.scope(),
-            &var("TMUX_AGENTS_LIST_CLIENT"),
-        ])
-        .stderr(Stdio::inherit())
-        .output()
-        .ok()?;
-    write_rows(out, initial)
+    let client = var("TMUX_AGENTS_LIST_CLIENT");
+    let sessions = crate::adapters::sessions_dir();
+    let built = crate::cmd::list_build::picker_rows(
+        sessions.as_os_str(),
+        PROJECTION,
+        view.mode(),
+        view.scope(),
+        client.as_ref(),
+    );
+    let (rows, code) = built.unwrap_or_else(|code| (Vec::new(), code));
+    write_rows(rows, code, initial)
 }
 
-fn write_rows(out: std::process::Output, initial: bool) -> Outcome {
-    let mut rows = out.stdout;
-    if initial && out.status.success() {
+fn write_rows(mut rows: Vec<u8>, code: ExitCode, initial: bool) -> Outcome {
+    let success = code == ExitCode::SUCCESS;
+    if initial && success {
         while rows.last() == Some(&10) {
             rows.pop();
         }
@@ -199,12 +198,10 @@ fn write_rows(out: std::process::Output, initial: bool) -> Outcome {
         }
     }
     rows.iter_mut().filter(|b| **b == 30).for_each(|b| *b = 0);
-    if !initial || out.status.success() {
+    if !initial || success {
         let _ = io::stdout().write_all(&rows);
     }
-    Some(std::process::ExitCode::from(
-        out.status.code().unwrap_or(1) as u8
-    ))
+    Some(code)
 }
 
 const PROJECTION: &str = "P\t#{pane_id}\t#{?@agent,#{@agent},-}\t#{pane_dead}\t#{?@perm_since,#{@perm_since},-}\t#{?@state,#{@state},-}\t#{?@parent,#{@parent},-}\t#{session_name}\t#{?@activity,#{@activity},-}\t#{pane_current_path}\t#{session_name}:#{window_index}\t#{?@attention_since,#{@attention_since},-}\t#{?@msg_waiting_since,#{@msg_waiting_since},-}\t#{window_id}\t#{?@agent_id,#{@agent_id},-}\t#{@state_since}\t#{@worked}\t#{@last_turn}\t#{@turns}\t#{@turn_start}\t#{@started}\t#{?@member,#{@member},0}\t#{?@tracked,#{@tracked},0}\t#{?@shell,#{@shell},0}\t#{?@shell_origin_window,#{@shell_origin_window},-}\t#{?@shell_command_id,#{@shell_command_id},-}\t#{?@shell_command,#{@shell_command},-}\t#{?@shell_status,#{@shell_status},-}\t#{?@codex_startup_wait,1,0}";

@@ -161,7 +161,7 @@ mod tests {
             assert_eq!(run(name), None, "{name}");
         }
         // Internal units are never commands.
-        assert_eq!(run("tmux-list-build"), None);
+        assert_eq!(run("tmux-fixture"), None);
         assert_eq!(run("tmux-agents-term-replay"), None);
     }
 

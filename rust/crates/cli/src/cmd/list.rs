@@ -3,8 +3,7 @@ use crate::{cmd::core::registry::Live, units::Outcome};
 use std::{
     env,
     ffi::{OsStr, OsString},
-    fs,
-    io::{self, Write},
+    fs, io,
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::Path,
     process::{Command, ExitCode, Stdio},
@@ -212,15 +211,4 @@ pub(crate) fn build(
         );
     }
     Ok(out.rows)
-}
-
-pub fn run(args: &[OsString]) -> Outcome {
-    match build(args, &mut git_root) {
-        Ok(rows) => Some(if io::stdout().write_all(&rows).is_ok() {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::FAILURE
-        }),
-        Err(outcome) => outcome,
-    }
 }

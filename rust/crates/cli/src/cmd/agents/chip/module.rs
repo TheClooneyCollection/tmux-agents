@@ -1,16 +1,9 @@
 //! The units the launcher runs as child processes.
 use super::*;
 
-/// `agents_module UNIT`. `list-build` is the launcher's direct
-/// `$_rust_bin __unit list-build`, which no unit selection gates.
+/// `agents_module UNIT`.
 pub(in crate::cmd::agents) fn command(unit: &str) -> Command {
-    if unit != "list-build" {
-        return crate::adapters::module::agents_module(unit);
-    }
-    // Internal units have no command name: the binary itself, behind `__unit`.
-    let mut cmd = Command::new(ta_core::exe::current());
-    cmd.args(ta_core::exe::unit_words(&[unit]));
-    cmd
+    crate::adapters::module::agents_module(unit)
 }
 
 pub(super) fn capture(cmd: &mut Command) -> Result<String> {

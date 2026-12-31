@@ -1,13 +1,10 @@
-//! `list` fused with `render`: one process builds the picker rows.
+//! `list` fused with `render`: the picker rows, built in process.
 //!
 //! Replaces the bash `list_agents` pipeline: settings, client window and the
 //! clock are read here, tmux is asked once for settings and the window, the
 //! registry snapshot is the one `list-panes -a`, and git roots of plain
 //! repositories are found without running git.
-use crate::{
-    cmd::{list, render::rows},
-    units::Outcome,
-};
+use crate::cmd::{list, render::rows};
 
 mod git;
 use std::{
@@ -29,24 +26,24 @@ const MARK: &str = "=tmux-agents-window=";
 
 type Options = Vec<(Vec<u8>, Vec<u8>)>;
 
-pub fn run(args: &[OsString]) -> Outcome {
-    let [dir, projection, mode, scope, client] = args else {
-        return Some(crate::usage());
-    };
-    // Match awk on an early picker exit.
-    // SAFETY: restoring the default disposition has no preconditions.
-    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
-    let (prefix, days, window) = match context(client) {
-        Ok(found) => found,
-        Err(code) => return Some(code),
-    };
+/// The picker rows for `tmux-agents --list`: the registry snapshot under
+/// `dir`, rendered for `mode` and `scope` in `client`'s window, and the
+/// status the list step ended with. `Err` is a failed settings read.
+pub fn picker_rows(
+    dir: &OsStr,
+    projection: &str,
+    mode: &str,
+    scope: &str,
+    client: &OsStr,
+) -> Result<(Vec<u8>, ExitCode), ExitCode> {
+    let (prefix, days, window) = context(client)?;
     let now = clock();
     let list_args = [
-        dir.clone(),
-        projection.clone(),
+        dir.to_owned(),
+        projection.into(),
         prefix.clone(),
         window,
-        scope.clone(),
+        scope.into(),
         now.clone(),
         days,
     ];
@@ -57,13 +54,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     let now = number(now.as_bytes());
     let records = rows(&input, &prefix, now, mode == "all", windows);
     let fields = env::var_os("TMUX_AGENTS_LIST_FIELDS").is_some_and(|v| v == "1");
-    let output = rows::render(&records, windows, fields);
-    let mut stdout = io::stdout().lock();
-    if let Err(err) = stdout.write_all(&output).and_then(|()| stdout.flush()) {
-        eprintln!("tmux-agents-rs: render: {err}");
-        return Some(ExitCode::from(2));
-    }
-    Some(listed)
+    Ok((rows::render(&records, windows, fields), listed))
 }
 
 /// The list rows and the status the list step ended with, as pipefail sees it.
