@@ -87,6 +87,31 @@ impl Legacy {
         })
     }
 
+    /// The snapshot as a named chain profile's TSV rows, for S8b's migrate
+    /// of `chain_legacy`. The accounts stay with the record, as the
+    /// `chain_launch_codex_homes` a profile launch writes.
+    pub fn profile_rows(&self) -> Vec<u8> {
+        let roles = ta_core::config::profiles::ROLES.iter().zip(&self.roles);
+        roles
+            .flat_map(|(role, (agent, args))| {
+                [
+                    role,
+                    &b"\t"[..],
+                    agent.as_bytes(),
+                    b"\t",
+                    args.as_bytes(),
+                    b"\n",
+                ]
+                .concat()
+            })
+            .collect()
+    }
+
+    /// The profile name the migrate gives a root's snapshot.
+    pub fn profile_name(root: &str) -> String {
+        format!("legacy-{root}")
+    }
+
     /// `restore_legacy_chain_snapshot`'s exports, in `CHAIN_ENV_ROLES` order.
     pub fn env(&self) -> Vec<(String, OsString)> {
         let pairs = ENV_ROLES.iter().zip(&self.roles);

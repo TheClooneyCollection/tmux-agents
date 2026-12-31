@@ -33,6 +33,24 @@ pub fn error(message: &[u8], code: u8) -> Error {
     }
 }
 
+/// A profile in the 4.0 format, one JSON object of role to
+/// `{"agent","args"}`, as the TSV rows [`rows`] checks. Other bytes come
+/// back as they are.
+pub fn old_rows(raw: Bytes) -> Bytes {
+    if raw.trim_ascii_start().first() != Some(&b'{') {
+        return raw;
+    }
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_slice(&raw) else {
+        return raw;
+    };
+    let mut out = Bytes::new();
+    for (role, row) in map {
+        let field = |k: &str| row.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
+        out.extend(format!("{role}\t{}\t{}\n", field("agent"), field("args")).as_bytes());
+    }
+    out
+}
+
 pub fn rows(data: &[u8]) -> Result<Bytes, Error> {
     let fail = |msg: &[u8]| error(msg, 255);
     if data.iter().any(|c| matches!(c,0..=8|11..=31|127)) {
@@ -67,6 +85,18 @@ pub fn rows(data: &[u8]) -> Result<Bytes, Error> {
         out.extend([role, b"\t", agent, b"\t", args, b"\n"].concat());
     }
     Ok(out)
+}
+
+#[cfg(test)]
+const PROFILE_JSON: &[u8] =
+    br#"{"designer":{"agent":"claude","args":""},"interface":{"agent":"codex","args":"-m x"},"main":{"agent":"claude","args":"--a"},"researcher":{"agent":"claude","args":""},"reviewer":{"agent":"codex","args":""},"runner":{"agent":"codex","args":""},"worker":{"agent":"codex","args":""}}"#;
+
+#[test]
+fn profile_in_the_new_format_reads_as_rows() {
+    let json = PROFILE_JSON;
+    let rows = rows(&old_rows(json.to_vec())).unwrap();
+    assert!(rows.starts_with(b"main\tclaude\t--a\ndesigner\tclaude\t\ninterface\tcodex\t-m x\n"));
+    assert_eq!(old_rows(b"main\tx\t\n".to_vec()), b"main\tx\t\n");
 }
 
 #[test]

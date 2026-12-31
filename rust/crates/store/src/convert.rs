@@ -2,6 +2,7 @@
 //! disk: a key=value record becomes one JSON object of strings. Bytes that
 //! are no UTF-8 become U+FFFD, and the key is named in the report.
 use ta_core::{
+    config::profiles,
     json::{Map, Value},
     kv,
 };
@@ -99,9 +100,47 @@ pub fn tsv_rows(raw: &[u8]) -> Converted<Vec<u8>> {
     Converted { value, lossy }
 }
 
+/// A chain profile's TSV rows as one JSON object of role to
+/// `{"agent","args"}`, after the checks every profile read makes (roles
+/// canonical, all seven present). Fails with the reader's message.
+pub fn profile(raw: &[u8]) -> Result<Converted<Vec<u8>>, String> {
+    let rows = profiles::rows(raw).map_err(|e| String::from_utf8_lossy(&e.stderr).into_owned())?;
+    let mut lossy = Vec::new();
+    let mut map = Map::new();
+    for line in kv::lines_of(&rows) {
+        let mut fields = line.split(|&b| b == b'\t');
+        let mut next = || String::from_utf8_lossy(fields.next().unwrap_or_default()).into_owned();
+        let (role, agent, args) = (next(), next(), next());
+        if std::str::from_utf8(line).is_err() {
+            lossy.push(role.clone());
+        }
+        map.insert(role, serde_json::json!({ "agent": agent, "args": args }));
+    }
+    Ok(bytes(Converted { value: map, lossy }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profiles_convert_and_read_back_the_same() {
+        let rows: Vec<u8> = profiles::ROLES
+            .iter()
+            .flat_map(|&r| [r, b"\tcodex\t-m x\n"].concat())
+            .collect();
+        let out = profile(&rows).unwrap();
+        assert!(out.lossy.is_empty());
+        let back = profiles::rows(&profiles::old_rows(out.value)).unwrap();
+        assert_eq!(back, rows);
+        let bad = profile(b"main\tcodex\n").unwrap_err();
+        assert!(bad.contains("three tab-separated fields"), "{bad}");
+        let odd: Vec<u8> = profiles::ROLES
+            .iter()
+            .flat_map(|&r| [r, b"\tcodex\t\xff\n"].concat())
+            .collect();
+        assert_eq!(profile(&odd).unwrap().lossy.len(), 7);
+    }
 
     #[test]
     fn mission_files_convert_and_read_back_the_same() {

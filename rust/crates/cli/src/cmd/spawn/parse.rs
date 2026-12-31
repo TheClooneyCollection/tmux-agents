@@ -867,6 +867,31 @@ mod tests {
         assert_eq!(bad, Err("invalid legacy chain launch snapshot".into()));
     }
 
+    #[test]
+    fn spawn_profile_legacy_snapshot_becomes_a_named_profile() {
+        let mut fields = os(&["v1", "work=/legacy"]);
+        for i in 0..14 {
+            fields.push(match i % 2 {
+                0 => format!("agent{i}").into(),
+                _ => "--x".into(),
+            });
+        }
+        let snapshot = Legacy::decode(encode_agent_args(&fields).as_bytes()).unwrap();
+        let rows = snapshot.profile_rows();
+        assert!(rows.starts_with(b"main\tagent0\t--x\ndesigner\tagent2\t--x\ninterface\tagent4"));
+        let json = ta_store::convert::profile(&rows).unwrap().value;
+        let back = ta_core::config::profiles::old_rows(json);
+        assert_eq!(ta_core::config::profiles::rows(&back).unwrap(), rows);
+        assert_eq!(
+            Legacy::profile_name("a0123456789ab"),
+            "legacy-a0123456789ab"
+        );
+        fields[2] = OsString::new();
+        let empty = Legacy::decode(encode_agent_args(&fields).as_bytes()).unwrap();
+        let err = ta_store::convert::profile(&empty.profile_rows()).unwrap_err();
+        assert!(err.contains("empty agent for main"), "{err}");
+    }
+
     // spawn-agent-args.sh
 
     #[test]

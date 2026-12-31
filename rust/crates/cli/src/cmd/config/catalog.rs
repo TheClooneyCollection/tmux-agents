@@ -171,11 +171,9 @@ impl<'a> Catalog<'a> {
         let mut names = Vec::new();
         for entry in fs::read_dir(dir).map_err(|e| io_error(dir, e))? {
             let file = entry.map_err(|e| io_error(dir, e))?.file_name();
-            if let Some(n) = file
-                .as_bytes()
-                .strip_suffix(b".tsv")
-                .filter(|n| profiles::valid(n))
-            {
+            let file = file.as_bytes();
+            let stem = file.strip_suffix(b".tsv").or(file.strip_suffix(b".json"));
+            if let Some(n) = stem.filter(|n| profiles::valid(n) && !names.contains(&n.to_vec())) {
                 names.push(n.to_vec())
             }
         }
@@ -186,8 +184,23 @@ impl<'a> Catalog<'a> {
         })
     }
 
+    /// Where a profile is saved; writers keep the TSV until S8b.
     fn file(&self, n: &[u8]) -> PathBuf {
         self.dir.join(path(&[n, b".tsv"].concat()))
+    }
+
+    /// The profile in the 4.0 format, which readers prefer when present.
+    fn json(&self, n: &[u8]) -> PathBuf {
+        self.dir.join(path(&[n, b".json"].concat()))
+    }
+
+    fn source(&self, n: &[u8]) -> PathBuf {
+        let json = self.json(n);
+        if json.is_file() {
+            json
+        } else {
+            self.file(n)
+        }
     }
 
     fn has(&self, name: &[u8]) -> bool {
@@ -231,7 +244,11 @@ impl<'a> Catalog<'a> {
                     255,
                 ));
             }
-            remove(&self.file(name))?;
+            for p in [self.file(name), self.json(name)] {
+                if p.exists() {
+                    remove(&p)?;
+                }
+            }
             return Ok(Step::Done(Bytes::new()));
         }
         if current.is_empty() {
@@ -256,6 +273,10 @@ impl<'a> Catalog<'a> {
         }
         validate(data)?;
         publish(&self.file(name), data, None)?;
+        let json = self.json(name);
+        if json.exists() {
+            remove(&json)?;
+        }
         Ok([name, b"\n"].concat())
     }
 
@@ -273,7 +294,7 @@ impl<'a> Catalog<'a> {
             ));
         }
         let header = [name, b"\n"].concat();
-        let data = profiles::rows(&read_profile(&self.file(name))?)?;
+        let data = profiles::rows(&profiles::old_rows(read_profile(&self.source(name))?))?;
         if cmd == b"show" {
             return Ok(data);
         }
