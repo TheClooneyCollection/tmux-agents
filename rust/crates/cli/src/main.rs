@@ -5,19 +5,13 @@ mod self_exe;
 mod turn_state;
 mod units;
 mod usage;
+mod version;
 
 use std::{env, ffi::OsString, process::ExitCode};
 use units::UNITS;
 
-fn version() -> &'static str {
-    include_str!("../../../../CHANGELOG.md")
-        .lines()
-        .find_map(|line| line.strip_prefix("## v")?.split_whitespace().next())
-        .unwrap_or("unknown")
-}
-
 fn usage() -> ExitCode {
-    eprintln!("usage: tmux-agents-rs --version | --units | --names | UNIT [ARGS...]");
+    eprintln!("usage: tmux-agents-rs --version | -V | --units | --names | UNIT [ARGS...]");
     ExitCode::from(2)
 }
 
@@ -32,7 +26,7 @@ fn main() -> ExitCode {
         return dispatch(called.unit, &args);
     }
     match argv.next().as_deref().and_then(|s| s.to_str()) {
-        Some("--version") => println!("{}", version()),
+        Some("--version" | "-V") => println!("{} {}", self_exe::BINARY, version::text()),
         Some("--units") => {
             for unit in UNITS {
                 if unit.public {

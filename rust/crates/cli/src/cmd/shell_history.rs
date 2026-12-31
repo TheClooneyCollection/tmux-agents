@@ -76,6 +76,7 @@ pub fn command() -> clap::Command {
             .value_parser(clap::value_parser!(OsString))
     };
     clap::Command::new("tmux-shell-history")
+        .version(crate::version::text())
         .about("Pick a command from shell history")
         .after_help("Enter: history / new query. Alt-Enter: query. Esc: cancel.")
         .args_override_self(true)

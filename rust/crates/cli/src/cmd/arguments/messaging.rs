@@ -36,6 +36,7 @@ fn opt(name: &'static str) -> Arg {
 }
 fn base(name: &'static str, about: &'static str) -> Command {
     Command::new(name)
+        .version(crate::version::text())
         .about(about)
         .args_override_self(true)
         .arg(super::from())
@@ -55,6 +56,7 @@ pub fn notes() -> Command {
 }
 pub fn read() -> Command {
     Command::new("tmux-read")
+        .version(crate::version::text())
         .about("Read a retained message")
         .arg(Arg::new("ID").required(true))
 }

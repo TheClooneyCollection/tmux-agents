@@ -18,6 +18,7 @@ pub fn command() -> Command {
             .help(help)
     };
     Command::new("tmux-shell")
+        .version(crate::version::text())
         .about("Open a persistent shell or command pane")
         .arg(value("from", "AGENT", "Open it for this agent"))
         .arg(value("client", "CLIENT", "Show it on this tmux client"))

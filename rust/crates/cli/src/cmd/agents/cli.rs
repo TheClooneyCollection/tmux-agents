@@ -9,6 +9,7 @@ use std::{ffi::OsString, io, process::ExitCode};
 
 fn root() -> Command {
     Command::new("tmux-agents")
+        .version(crate::version::text())
         .about("List agents and persistent shells with a live preview (prefix + a)")
         .after_help(chip::KEYS)
         .disable_help_subcommand(true)
@@ -118,5 +119,21 @@ mod tests {
             assert!(page.contains(&format!(".SH {name}\n")));
             assert!(root().find_subcommand(name).is_none());
         }
+    }
+
+    #[test]
+    fn version_flags_print_name_and_version() {
+        let line = format!("tmux-agents {}\n", crate::version::text());
+        for flag in ["--version", "-V"] {
+            let e = root()
+                .try_get_matches_from(["tmux-agents", flag])
+                .unwrap_err();
+            assert_eq!(e.kind(), clap::error::ErrorKind::DisplayVersion);
+            assert_eq!(e.render().to_string(), line);
+        }
+        let e = arguments::messaging::read()
+            .try_get_matches_from(["tmux-read", "-V"])
+            .unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::DisplayVersion);
     }
 }

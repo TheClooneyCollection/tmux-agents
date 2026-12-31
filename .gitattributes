@@ -1,3 +1,4 @@
 docs/*.png filter=lfs diff=lfs merge=lfs -text
 docs/brand/*.png filter=lfs diff=lfs merge=lfs -text
 docs/brand/iterations/images/*.png filter=lfs diff=lfs merge=lfs -text
+rust/crates/cli/commit.txt export-subst

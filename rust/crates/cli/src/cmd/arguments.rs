@@ -18,6 +18,7 @@ fn from() -> Arg {
 
 pub fn peers() -> Command {
     Command::new("tmux-peers")
+        .version(crate::version::text())
         .about("List connected agents")
         .args_override_self(true)
         .arg(from())
