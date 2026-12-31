@@ -1,6 +1,8 @@
 //! `tmux-notes`: read quiet notes for the calling agent without a prompt.
+use super::arguments::messaging as cli;
 use crate::adapters::{sessions_dir, Native, Real};
 use crate::units::Outcome;
+use clap::builder::TypedValueParser;
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -63,8 +65,8 @@ fn fast_count() -> usize {
     notes::fast_count(&notes::notes_dir(&Paths::from_env()).join(id))
 }
 
-fn since(duration: &OsStr) -> Result<String, ExitCode> {
-    let invalid = || die("invalid --since duration");
+fn since(duration: &OsStr) -> Result<String, &'static str> {
+    let invalid = || "invalid --since duration";
     let text = duration.to_str().ok_or_else(invalid)?;
     let cut = text.char_indices().last().map_or(0, |(i, _)| i);
     let amount = &text[..cut];
@@ -81,35 +83,21 @@ fn since(duration: &OsStr) -> Result<String, ExitCode> {
 }
 
 fn parse(args: &[OsString]) -> Result<Options, ExitCode> {
-    let mut o = Options {
-        after: "0".into(),
-        ..Options::default()
+    let cmd = cli::notes().override_help(USAGE).mut_arg("since", |a| {
+        a.value_parser(clap::builder::OsStringValueParser::new().try_map(|s| since(&s)))
+    });
+    let m = cli::parse(cmd, args)?;
+    let o = Options {
+        from: m.get_one::<OsString>("from").cloned().unwrap_or_default(),
+        all: m.get_flag("all"),
+        keep: m.get_flag("keep-unread"),
+        count: m.get_flag("count"),
+        after: m
+            .get_many::<String>("since")
+            .and_then(|mut v| v.next_back())
+            .cloned()
+            .unwrap_or_else(|| "0".into()),
     };
-    let mut rest = args.iter();
-    while let Some(arg) = rest.next() {
-        match arg.to_str().unwrap_or_default() {
-            "--from" => {
-                o.from = rest
-                    .next()
-                    .ok_or_else(|| die("--from needs a name"))?
-                    .clone()
-            }
-            "--all" => o.all = true,
-            "--keep-unread" => o.keep = true,
-            "--count" => o.count = true,
-            "--since" => {
-                let value = rest
-                    .next()
-                    .ok_or_else(|| die("--since needs a duration such as 10m or 2h"))?;
-                o.after = since(value)?;
-            }
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Err(ExitCode::SUCCESS);
-            }
-            _ => return Err(die(&format!("unknown argument: {}", arg.to_string_lossy()))),
-        }
-    }
     Ok(o)
 }
 

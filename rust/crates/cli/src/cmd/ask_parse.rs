@@ -2,6 +2,7 @@
 //! message input readers `bin/tmux-ask` uses (`bin/lib.sh`
 //! `stdin_has_data`, `read_message_stdin`, `read_message_file`).
 
+use crate::cmd::ask::parse::parse_ask;
 use crate::units::Outcome;
 use std::{
     env,
@@ -13,7 +14,7 @@ use std::{
     process::ExitCode,
     time::{Duration, Instant},
 };
-use ta_core::message::{ask_token, parse_ask};
+use ta_core::message::ask_token;
 
 /// Prints NUL-framed fields for `bin/tmux-ask`, or `tmux-ask: ERROR` on
 /// stderr with status 1, like `sys.exit(f'tmux-ask: {error}')`.

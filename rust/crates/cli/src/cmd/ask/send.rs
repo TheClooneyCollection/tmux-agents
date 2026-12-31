@@ -10,6 +10,7 @@ mod usage;
 use shell::{call, capture, die, fail, feed, pe, status, trim};
 
 use super::deliver::host;
+use crate::cmd::ask::parse::{parse_ask, Ask};
 use crate::cmd::ask_parse::{read_message_file, read_message_stdin, stdin_has_data};
 use crate::units::Outcome;
 use std::{
@@ -20,7 +21,7 @@ use std::{
     path::Path,
     process::{ExitCode, Stdio},
 };
-use ta_core::message::{ask_token, parse_ask, Ask};
+use ta_core::message::ask_token;
 use ta_core::names::{is_target, valid_name};
 use ta_store::{identity, paths::Paths};
 use ta_tmux::cmd::Tmux;

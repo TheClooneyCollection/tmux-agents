@@ -62,7 +62,7 @@ check run_dc short-help 0 -h --from hub left
 check same "$tmp/short-help.out" "$usage"
 check run_dc bad-flag 1 --bogus
 check empty "$tmp/bad-flag.out"
-check same "$tmp/bad-flag.err" "$usage"
+check grep -Fq "unexpected argument '--bogus'" "$tmp/bad-flag.err"
 check run_dc missing-from 1 left --from
 check empty "$tmp/missing-from.out"
 check test "$(peers_of %0)" = '%1 %2'

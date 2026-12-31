@@ -1,3 +1,4 @@
+use super::arguments::messaging as cli;
 use super::{
     open::query,
     peers::{shell, Adapter},
@@ -24,28 +25,18 @@ fn usage() {
 }
 
 pub fn run(args: &[OsString]) -> Outcome {
-    let mut args = args.iter();
-    let (mut from, mut target, mut keep, mut done) = ("", "", false, false);
-    let die = |s: &str| HOST.finish(Err(Error::Die(s.into())));
-    while let Some(arg) = args.next() {
-        match arg.to_str()? {
-            "--from" => {
-                let Some(v) = args.next().filter(|v| !v.is_empty()) else {
-                    return die("--from needs an agent");
-                };
-                from = v.to_str()?;
-            }
-            "--keep-children" => keep = true,
-            "--done" => done = true,
-            "-h" | "--help" => {
-                usage();
-                return Some(ExitCode::SUCCESS);
-            }
-            s if s.starts_with('-') => return die(&format!("unknown option '{s}'")),
-            s if target.is_empty() => target = s,
-            _ => return die("only one agent name is allowed"),
-        }
+    if args.iter().any(|a| a.to_str().is_none()) {
+        return None;
     }
+    let m = match cli::parse(cli::dismiss(), args) {
+        Ok(m) => m,
+        Err(code) => return Some(code),
+    };
+    let from = cli::last(&m, "from");
+    let target = cli::last(&m, "NAME");
+    let done = m.get_flag("done");
+    let keep = m.get_flag("keep-children");
+    let die = |s: &str| HOST.finish(Err(Error::Die(s.into())));
     if done && !target.is_empty() {
         return die("--done cannot take an agent name");
     }

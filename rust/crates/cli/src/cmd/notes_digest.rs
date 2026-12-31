@@ -24,21 +24,31 @@ const FORMAT: &str = "#{pane_dead}|#{@tracked}|#{@shell}|#{@state}|#{@perm_since
 #{@explicit_needs_you}|#{@notes_idle_since}|#{@notes_digest_at}|#{@notes_digest_sent_at}";
 
 pub fn run(args: &[OsString]) -> Outcome {
-    let arg = |i: usize| args.get(i).and_then(|a| a.to_str()).unwrap_or_default();
-    let (mode, identity) = (arg(0), arg(1));
-    if !valid_agent_id(identity) {
+    use super::arguments::messaging as cli;
+    // Internal invocations consume only the first mode and identity.
+    let [mode, id, ..] = args else {
+        return Some(ExitCode::FAILURE);
+    };
+    let Some(key) = mode.to_str().and_then(|m| m.strip_prefix("--")) else {
+        return Some(ExitCode::FAILURE);
+    };
+    if key.contains('=') || !valid_agent_id(id.to_str().unwrap_or_default()) {
         return Some(ExitCode::FAILURE);
     }
-    if !matches!(mode, "--start" | "--watch" | "--watch-locked" | "--once") {
+    let Ok(m) = cli::digest()
+        .no_binary_name(true)
+        .try_get_matches_from(&args[..2])
+    else {
         return Some(ExitCode::FAILURE);
-    }
+    };
+    let identity = cli::last(&m, key);
     let Some(secs) = interval() else {
         return Some(ExitCode::SUCCESS);
     };
-    let code = match mode {
-        "--start" => start(identity),
-        "--watch" => watch(identity, secs),
-        "--once" => match check(identity, secs) {
+    let code = match key {
+        "start" => start(identity),
+        "watch" => watch(identity, secs),
+        "once" => match check(identity, secs) {
             0 | GONE => 0,
             _ => 1,
         },

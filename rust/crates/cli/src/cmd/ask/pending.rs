@@ -150,22 +150,20 @@ fn pending(cfg: &Settings) {
 }
 
 fn retry(cfg: &Settings, args: &[OsString]) -> ExitCode {
-    let filter = match args {
-        [] => None,
-        [flag, s] if flag == "--to" && !s.is_empty() => Some(s),
-        _ => {
-            eprintln!("tmux-ask: usage: tmux-ask --retry [--to NAME]");
-            return ExitCode::FAILURE;
-        }
+    use super::super::arguments::messaging as cli;
+    let m = match cli::parse(cli::retry(), args) {
+        Ok(m) => m,
+        Err(code) => return code,
     };
+    let filter = m.get_one::<String>("to");
     if host::require_tmux().is_err() {
         return ExitCode::FAILURE;
     }
     let mut id = None;
     if let Some(s) = filter {
-        let p = find_pane(&s.to_string_lossy()).unwrap_or_default();
+        let p = find_pane(s).unwrap_or_default();
         if p.is_empty() {
-            println!("unplaced: receiver {} is absent", s.to_string_lossy());
+            println!("unplaced: receiver {} is absent", s);
             return ExitCode::SUCCESS;
         }
         if !pane::agent(&p) {

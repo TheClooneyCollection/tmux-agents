@@ -1,4 +1,5 @@
 pub mod deliver;
+pub mod parse;
 pub mod pending;
 pub mod send;
 

@@ -1,6 +1,7 @@
+use super::arguments::messaging as cli;
 use super::peers::Adapter;
 use crate::units::Outcome;
-use std::{ffi::OsString, process::ExitCode};
+use std::ffi::OsString;
 use ta_tmux::{
     cmd::Tmux,
     panes::{Env, Error, Panes, Result},
@@ -11,27 +12,15 @@ const USAGE: &str = "usage: tmux-disconnect [name] [--from PANE]
 Unlinks this pane from name, or from every peer if no name is given.";
 
 pub fn run(args: &[OsString]) -> Outcome {
-    let mut args = args.iter();
-    let (mut from, mut target) = ("", "");
-    while let Some(arg) = args.next() {
-        match arg.to_str()? {
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Some(ExitCode::SUCCESS);
-            }
-            "--from" => {
-                from = match args.next() {
-                    Some(v) => v.to_str()?,
-                    None => return Some(ExitCode::FAILURE),
-                }
-            }
-            s if s.starts_with('-') => {
-                eprintln!("{USAGE}");
-                return Some(ExitCode::FAILURE);
-            }
-            s => target = s,
-        }
+    if args.iter().any(|a| a.to_str().is_none()) {
+        return None;
     }
+    let m = match cli::parse(cli::disconnect().override_help(USAGE), args) {
+        Ok(m) => m,
+        Err(code) => return Some(code),
+    };
+    let from = cli::last(&m, "from");
+    let target = cli::last(&m, "TARGET");
     let tmux = Tmux::from_env_or_plain();
     let mut panes = Panes::new(&tmux, HOST, Env::from_env(HOST.0, from));
     HOST.finish(disconnect(&mut panes, target))

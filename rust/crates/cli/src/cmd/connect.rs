@@ -28,6 +28,7 @@ mod form;
 mod picker;
 mod target;
 
+use super::arguments::messaging as cli;
 use super::peers::Adapter;
 use crate::{adapters, units::Outcome};
 use std::{
@@ -120,26 +121,20 @@ fn dispatch(args: &[&str]) -> Result<()> {
         }
         _ => {}
     }
-    let mut o = Opt::default();
-    let mut it = args.iter().copied();
-    while let Some(arg) = it.next() {
-        match arg {
-            "-h" | "--help" => {
-                print!("{USAGE}");
-                return Ok(());
-            }
-            "--from" => o.from = it.next().ok_or(1)?,
-            "--as" => o.name = it.next().ok_or(1)?,
-            "--all" => o.all = true,
-            "--popup" => o.popup = true,
-            "--list" => o.list = true,
-            x if x.starts_with('-') => {
-                eprint!("{USAGE}");
-                return Err(1);
-            }
-            _ => o.target = arg,
-        }
-    }
+    let words: Vec<_> = args.iter().map(OsString::from).collect();
+    let m = match cli::parse(cli::connect().override_help(USAGE), &words) {
+        Ok(m) => m,
+        Err(code) if code == ExitCode::SUCCESS => return Ok(()),
+        Err(_) => return Err(1),
+    };
+    let o = Opt {
+        from: cli::last(&m, "from"),
+        name: cli::last(&m, "as"),
+        target: cli::last(&m, "TARGET"),
+        all: m.get_flag("all"),
+        popup: m.get_flag("popup"),
+        list: m.get_flag("list"),
+    };
     finish(&o, connect(&o))
 }
 fn finish(o: &Opt, result: Result<()>) -> Result<()> {

@@ -12,6 +12,7 @@ Legacy --waiting and --local are progress reports; --local-done is a no-op.
 
 mod hooks;
 mod native;
+use super::arguments::messaging as cli;
 use crate::{self_exe::self_exe, units::Outcome};
 use std::{
     ffi::OsString,
@@ -52,43 +53,42 @@ struct Options<'a> {
 pub fn run(args: &[OsString]) -> Outcome {
     // Preserve non-UTF-8 arguments through the original entry point.
     native::init();
-    let args = args
+    let words = args
         .iter()
         .map(|a| a.to_str())
         .collect::<Option<Vec<_>>>()?;
-    Some(ExitCode::from(parse(&args).err().unwrap_or(0)))
+    Some(ExitCode::from(parse(args, &words).err().unwrap_or(0)))
 }
 
-fn value<'a>(args: &mut &[&'a str]) -> Result<&'a str> {
-    let (v, tail) = args.split_first().ok_or(1)?;
-    *args = tail;
-    Ok(*v)
-}
-
-fn parse(mut args: &[&str]) -> Result<()> {
+fn parse(args: &[OsString], words: &[&str]) -> Result<()> {
+    let mut cmd = cli::ordered(cli::report());
     let mut o = Options::default();
-    while let Some((&key, rest)) = args.split_first() {
-        if !key.starts_with('-') {
-            break;
-        }
-        args = rest;
-        let mut next = || value(&mut args);
-        match key {
-            "-h" | "--help" => {
+    let mut i = 0;
+    while i < args.len() && words[i].starts_with('-') {
+        let key = words[i];
+        let (id, v) = match cli::step(&mut cmd, &args[i..]) {
+            cli::Step::Help => {
                 print!("{USAGE}");
                 return Ok(());
             }
-            "--agent-id" => o.agent = next()?,
+            cli::Step::Invalid => return Err(usage()),
+            cli::Step::Option(id, v) => (id, v),
+        };
+        i += 1;
+        let next = words.get(i).copied().ok_or(1u8);
+        i += usize::from(v.is_some());
+        match id.as_str() {
+            "--agent-id" => o.agent = next?,
             "--mission" => {
-                o.mission = next()
+                o.mission = next
                     .ok()
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| fail("--mission needs an ID"))?
             }
-            "--from" => o.from = next()?,
-            "--pane" => o.pane = next()?,
+            "--from" => o.from = next?,
+            "--pane" => o.pane = next?,
             "--save-work" => o.save = true,
-            "--perm" => o.perm = next()?,
+            "--perm" => o.perm = next?,
             "--tool-start" => o.tool = Some(Tool::Start),
             "--tool-end" => o.tool = Some(Tool::End),
             "--asking" => o.tool = Some(Tool::Ask),
@@ -104,13 +104,13 @@ fn parse(mut args: &[&str]) -> Result<()> {
             "--turn-start" => o.turn = "start",
             "--turn-end" => o.turn = "end",
             "--codex-notify" => {
-                o.json = next()?;
+                o.json = next?;
                 o.turn = "end"
             }
             _ => return Err(usage()),
         }
     }
-    dispatch(o, args)
+    dispatch(o, &words[i..])
 }
 
 fn dispatch(o: Options, args: &[&str]) -> Result<()> {

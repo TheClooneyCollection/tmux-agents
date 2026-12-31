@@ -3,7 +3,7 @@
 //! the legacy chain snapshot, role selection, naming and the warnings.
 //! [`parse`] yields the [`Args`] plan that the create and resume paths run.
 
-use super::super::ask_parse::InputError;
+use super::super::{arguments::messaging as cli, ask_parse::InputError};
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 mod check;
@@ -200,10 +200,29 @@ pub fn parse(
             rest = &argv[1..];
         }
     }
-    while let Some(flag) = rest.first() {
-        match option(&mut a, flag, &rest[1..])? {
-            Some(tail) => rest = tail,
-            None => break,
+    let mut cmd = cli::ordered(cli::spawn());
+    while let Some(word) = rest.first() {
+        if word == "--" {
+            a.agent_args_given = true;
+            a.agent_args = rest[1..].to_vec();
+            break;
+        }
+        if !word.as_bytes().starts_with(b"-") {
+            match positional(&mut a, word, &rest[1..]) {
+                Some(tail) => {
+                    rest = tail;
+                    continue;
+                }
+                None => break,
+            }
+        }
+        match cli::step(&mut cmd, rest) {
+            cli::Step::Invalid => return Err(Exit::Usage),
+            cli::Step::Help => return Err(Exit::Help),
+            cli::Step::Option(key, value) => {
+                rest = &rest[1 + usize::from(value.is_some())..];
+                apply(&mut a, &key, value)?;
+            }
         }
     }
     check::check(&mut a, known, read_file)?;
@@ -242,22 +261,17 @@ fn switch<'s>(a: &'s mut Args, flag: &[u8]) -> Option<&'s mut bool> {
     })
 }
 
-/// One option; `None` once the rest is agent arguments or task text.
-fn option<'t>(
-    a: &mut Args,
-    flag: &OsStr,
-    tail: &'t [OsString],
-) -> Result<Option<&'t [OsString]>, Exit> {
-    let bytes = flag.as_bytes();
-    let duplicate_file = bytes == b"--message-file" && !a.message_file.is_empty();
-    a.name_given |= bytes == b"--name";
-    a.split_options |= bytes == b"--size";
+fn apply(a: &mut Args, key: &str, value: Option<OsString>) -> Result<(), Exit> {
+    let bytes = key.as_bytes();
+    let duplicate_file = key == "--message-file" && !a.message_file.is_empty();
+    a.name_given |= key == "--name";
+    a.split_options |= key == "--size";
     if let Some((need, slot)) = valued(a, bytes) {
-        return match tail.first().filter(|v| need.is_empty() || !v.is_empty()) {
+        return match value.filter(|v| need.is_empty() || !v.is_empty()) {
             Some(_) if duplicate_file => die("--message-file may be specified only once"),
-            Some(value) => {
-                *slot = value.clone();
-                Ok(Some(&tail[1..]))
+            Some(v) => {
+                *slot = v;
+                Ok(())
             }
             None if need.is_empty() => Err(Exit::Status(1)),
             None => die(need),
@@ -265,26 +279,14 @@ fn option<'t>(
     }
     if let Some(slot) = switch(a, bytes) {
         *slot = true;
-        return Ok(Some(tail));
+        return Ok(());
     }
-    match bytes {
-        b"-h" | b"--help" => Err(Exit::Help),
-        b"--right" | b"--below" if !a.split_direction.is_empty() => {
-            die("choose only one of --right and --below")
-        }
-        b"--right" | b"--below" => {
-            a.split_direction = flag.into();
-            a.split_options = true;
-            Ok(Some(tail))
-        }
-        b"--" => {
-            a.agent_args_given = true;
-            a.agent_args = tail.to_vec();
-            Ok(None)
-        }
-        [b'-', ..] => Err(Exit::Usage),
-        _ => Ok(positional(a, flag, tail)),
+    if !a.split_direction.is_empty() {
+        return die("choose only one of --right and --below");
     }
+    a.split_direction = key.into();
+    a.split_options = true;
+    Ok(())
 }
 
 /// After `--role`, one bare word names the agent; anything else is task text.

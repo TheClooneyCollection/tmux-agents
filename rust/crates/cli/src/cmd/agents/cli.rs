@@ -79,13 +79,51 @@ fn render(args: &[OsString]) -> ExitCode {
         let shell = *sub.get_one::<Shell>("SHELL").unwrap();
         let mut bytes = Vec::new();
         clap_complete::generate(shell, &mut root(), "tmux-agents", &mut bytes);
+        for mut cmd in standalone() {
+            let name = cmd.get_name().to_owned();
+            bytes.push(b'\n');
+            clap_complete::generate(shell, &mut cmd, name, &mut bytes);
+        }
         std::io::Write::write_all(&mut out, &bytes)
     } else {
-        clap_mangen::Man::new(root()).render(&mut out)
+        manual(&mut out)
     };
     if let Err(e) = result {
         eprintln!("tmux-agents generate: {e}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+fn standalone() -> Vec<Command> {
+    let mut commands = arguments::messaging::commands();
+    commands.push(arguments::peers());
+    commands
+}
+
+fn manual(out: &mut dyn io::Write) -> io::Result<()> {
+    clap_mangen::Man::new(root()).render(out)?;
+    for cmd in standalone() {
+        writeln!(out, ".SH {}", cmd.get_name())?;
+        let man = clap_mangen::Man::new(cmd);
+        man.render_synopsis_section(out)?;
+        man.render_options_section(out)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn standalone_tools_have_reference_sections_and_are_not_root_selectors() {
+        let mut bytes = Vec::new();
+        manual(&mut bytes).unwrap();
+        let page = String::from_utf8(bytes).unwrap();
+        for command in standalone() {
+            let name = command.get_name();
+            assert!(page.contains(&format!(".SH {name}\n")));
+            assert!(root().find_subcommand(name).is_none());
+        }
+    }
 }

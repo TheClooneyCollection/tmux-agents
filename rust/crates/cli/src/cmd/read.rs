@@ -1,16 +1,20 @@
+use super::arguments::messaging as cli;
 use crate::units::Outcome;
 use std::{ffi::OsString, fs, io, process::ExitCode};
 use ta_store::{messages, paths::Paths};
 
 pub fn run(args: &[OsString]) -> Outcome {
-    if matches!(args.first().and_then(|s| s.to_str()), Some("-h" | "--help")) {
-        println!("Usage: tmux-read <id>");
-        return Some(ExitCode::SUCCESS);
+    if args.len() > 1 && !matches!(args[0].to_str(), Some("-h" | "--help")) {
+        return fail("usage: tmux-read <id>");
     }
-    let id = match args {
-        [id] => id.to_str()?,
-        _ => return fail("usage: tmux-read <id>"),
+    if args.first().is_some_and(|a| a.to_str().is_none()) {
+        return None;
+    }
+    let m = match cli::parse(cli::read().override_help("Usage: tmux-read <id>"), args) {
+        Ok(m) => m,
+        Err(code) => return Some(code),
     };
+    let id = cli::last(&m, "ID");
     let valid = id.strip_prefix(['r', 'm']).is_some_and(|tail| {
         tail.len() == 12 && tail.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     });

@@ -1,3 +1,4 @@
+use super::arguments::messaging as cli;
 use super::peers::Adapter;
 use crate::units::Outcome;
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
@@ -24,28 +25,17 @@ Setting: option @tmux_agents_name_format, env TMUX_AGENTS_NAME_FORMAT
 (exact or prefixed; default prefixed). --exact overrides either setting.
 "#;
 pub fn run(args: &[OsString]) -> Outcome {
-    let mut args = args.iter();
-    let (mut from, mut target, mut new, mut exact) = ("", "", "", false);
-    let fail = |msg: String| HOST.finish(Err(Error::Die(msg)));
-    while let Some(arg) = args.next() {
-        match arg.to_str()? {
-            "-h" | "--help" => {
-                print!("{USAGE}");
-                return Some(ExitCode::SUCCESS);
-            }
-            "--from" => {
-                from = match args.next() {
-                    Some(v) if !v.is_empty() => v.to_str()?,
-                    _ => return fail("--from needs an agent".into()),
-                }
-            }
-            "--exact" => exact = true,
-            s if s.starts_with('-') => return fail(format!("unknown option '{s}'")),
-            s if target.is_empty() => target = s,
-            s if new.is_empty() => new = s,
-            _ => return fail("only an agent and a new name are allowed".into()),
-        }
+    if args.iter().any(|a| a.to_str().is_none()) {
+        return None;
     }
+    let m = match cli::parse(cli::rename().override_help(USAGE), args) {
+        Ok(m) => m,
+        Err(code) => return Some(code),
+    };
+    let from = cli::last(&m, "from");
+    let target = cli::last(&m, "NAME");
+    let new = cli::last(&m, "NEW");
+    let exact = m.get_flag("exact");
     if target.is_empty() || new.is_empty() {
         eprint!("{USAGE}");
         return Some(ExitCode::FAILURE);

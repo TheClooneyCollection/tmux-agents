@@ -1,3 +1,4 @@
+use super::arguments::messaging as cli;
 use super::peers::{shell, wrapper, Adapter};
 use crate::units::Outcome;
 use std::{
@@ -12,23 +13,35 @@ use ta_tmux::{
 const HOST: Adapter = Adapter("tmux-peek");
 
 pub fn run(args: &[OsString]) -> Outcome {
-    let (from, args) = if args.first().is_some_and(|s| s == "--from") {
-        let Some(from) = args.get(1) else {
-            return Some(ExitCode::FAILURE);
-        };
-        (from.to_str()?, &args[2..])
+    let offset = if args.first().is_some_and(|s| s == "--from") {
+        2
     } else {
-        ("", args)
+        0
     };
-    let target = args.first().map_or(Some(""), |s| s.to_str())?;
-    if matches!(target, "" | "-h" | "--help") {
-        println!("usage: tmux-peek [--from ME] <name> [lines]  (default 40)");
-        return Some(ExitCode::from(target.is_empty() as u8));
+    let mut words = args[..offset.min(args.len())].to_vec();
+    let target = args.get(offset).map_or(Some(""), |a| a.to_str())?;
+    if !matches!(target, "-h" | "--help" | "") {
+        words.push("--".into())
     }
-    let lines = args
-        .get(1)
-        .filter(|s| !s.is_empty())
-        .map_or(Some("40"), |s| s.to_str())?;
+    if !target.is_empty() {
+        words.extend_from_slice(&args[offset..args.len().min(offset + 2)])
+    }
+    if words.iter().any(|a| a.to_str().is_none()) {
+        return None;
+    }
+    let m = match super::arguments::parse(
+        cli::peek().override_help("usage: tmux-peek [--from ME] <name> [lines]  (default 40)"),
+        &words,
+    ) {
+        Ok(m) => m,
+        Err(code) => return Some(code),
+    };
+    let from = cli::last(&m, "from");
+    let target = cli::last(&m, "NAME");
+    let lines = match cli::last(&m, "LINES") {
+        "" => "40",
+        s => s,
+    };
     if !lines.bytes().all(|b| b.is_ascii_digit()) {
         return HOST.finish(Err(Error::Die("lines must be a number".into())));
     }
