@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 ta-tmux = { path = "../tmux" }
+ta-core = { path = "../core" }
 ta-store = { path = "../store" }
 
 [lints]

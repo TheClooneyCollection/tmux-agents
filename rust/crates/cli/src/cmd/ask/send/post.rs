@@ -4,7 +4,7 @@
 
 mod log_text;
 
-use super::locked::P;
+use super::live::P;
 use super::{call, die, feed, Req, R};
 use crate::cmd::ask::deliver::host;
 use crate::turn_state::{self, Event};
@@ -16,7 +16,7 @@ use ta_tmux::cmd::Tmux;
 use ta_tmux::deliver as pane;
 
 /// Who sends to whom: `self`, `me`, `from_id`, `peer`, `to_id`, `to_name`.
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Route {
     pub pane: String,
     pub me: String,

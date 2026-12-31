@@ -2,7 +2,6 @@
 //! `$(...)` captures.
 
 use super::R;
-use crate::cmd::ask_parse::InputError;
 
 use std::{
     fmt::Display,
@@ -21,11 +20,6 @@ pub(crate) fn pe<T>(result: panes::Result<T>) -> R<T> {
         panes::Error::Die(m) => die(m),
         panes::Error::Fail => Err(ExitCode::FAILURE),
     })
-}
-
-pub(crate) fn fail(e: InputError) -> ExitCode {
-    eprint!("{}", e.message("tmux-ask"));
-    ExitCode::from(e.status)
 }
 
 pub(crate) fn status(result: R<()>) -> ExitCode {

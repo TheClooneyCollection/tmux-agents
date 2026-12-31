@@ -45,6 +45,45 @@ pub trait Tmux {
     fn resolve_peer(&mut self, pane: &str, target: &str) -> Result<String>;
     fn capture(&self, args: &[&str]) -> Result<Output>;
 }
+/// What `tmux-ask`'s routing reads and holds: panes, the ask snapshot,
+/// identity records and the shared identity lock. One object, because the
+/// snapshot changes what name lookups see.
+pub trait Ask {
+    fn require(&self) -> Result<()>;
+    /// `self_pane ""`.
+    fn identify(&mut self) -> Result<String>;
+    fn require_agent(&self, pane: &str) -> Result<()>;
+    fn name(&self, pane: &str) -> String;
+    fn trusted(&self) -> bool;
+    fn auto_name(&mut self, pane: &str) -> Result<String>;
+    /// `find_pane NAME`; empty when nothing matches.
+    fn find(&self, name: &str) -> String;
+    /// `resolve_pane TARGET`.
+    fn resolve(&self, target: &str) -> Result<String>;
+    fn resolve_peer(&mut self, pane: &str, target: &str) -> Result<String>;
+    fn closed(&self, pane: &str) -> String;
+    fn alive(&self, pane: &str) -> bool;
+    /// The pane id tmux reports for a target; empty when it has none.
+    fn target(&self, target: &str) -> String;
+    /// `find_pane_by_id`: `None` for an invalid ID.
+    fn by_id(&self, id: &str) -> Option<String>;
+    /// `agent_get PANE KEY`: the ask snapshot first, then the registry.
+    fn get(&self, pane: &str, key: &str) -> Result<String>;
+    fn ensure_ids(&mut self) -> Result<()>;
+    /// The sender's ID, legacy imports when `import`, then the identity
+    /// lock, held until the object is dropped.
+    fn lock(&mut self, pane: &str, import: bool) -> Result<()>;
+    /// Load the ask snapshot under the lock.
+    fn snapshot(&mut self) -> Result<()>;
+    /// `tmux-agents mission show`; `None` when it cannot be read.
+    fn mission(&self, from: &str, id: &str) -> Option<String>;
+    /// A registered agent outside tmux.
+    fn direct_target(&self, name: &str) -> bool;
+    /// Identity record IDs carrying this name.
+    fn record_ids(&self, name: &str) -> Vec<String>;
+    fn has_record(&self, id: &str) -> bool;
+    fn record(&self, id: &str, key: &str) -> String;
+}
 pub trait Files {
     fn entries(&self, path: &Path) -> Vec<PathBuf>;
     fn is_file(&self, path: &Path) -> bool;

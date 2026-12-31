@@ -367,6 +367,7 @@ dependencies = [
 name = "ta-testkit"
 version = "0.1.0"
 dependencies = [
+ "ta-core",
  "ta-store",
  "ta-tmux",
 ]

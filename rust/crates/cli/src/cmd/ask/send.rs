@@ -2,28 +2,24 @@
 //! the recipient preflight and direct sends. The locked receiver lookup is
 //! in [`locked`], the message, mission tag and publication in [`post`].
 
+mod live;
 mod locked;
 mod post;
+mod route;
 mod shell;
+#[cfg(test)]
+mod tests;
 mod usage;
 
-use shell::{call, capture, die, fail, feed, pe, status, trim};
+use live::{Live, System};
+use route::Plan;
+use shell::{call, capture, die, feed, pe, status};
 
 use super::deliver::host;
 use crate::cmd::ask::parse::{parse_ask, Ask};
-use crate::cmd::ask_parse::{read_message_file, read_message_stdin, stdin_has_data};
 use crate::units::Outcome;
-use std::{
-    env,
-    ffi::{OsStr, OsString},
-    io::IsTerminal,
-    os::unix::ffi::OsStrExt,
-    path::Path,
-    process::{ExitCode, Stdio},
-};
+use std::{env, ffi::OsString, os::unix::ffi::OsStrExt, process::ExitCode};
 use ta_core::message::ask_token;
-use ta_core::names::{is_target, valid_name};
-use ta_store::{identity, paths::Paths};
 use ta_tmux::cmd::Tmux;
 
 const INTERNAL: [&str; 5] = [
@@ -33,7 +29,6 @@ const INTERNAL: [&str; 5] = [
     "--notes-digest-turn",
     "--notes-digest-locked",
 ];
-const HINT: &str = "supply positional text or --message-file, or close stdin";
 
 /// `Err` is the final exit status, after any message was printed.
 pub(super) type R<T> = Result<T, ExitCode>;
@@ -131,113 +126,24 @@ fn request(f: &[Vec<u8>]) -> Option<Req> {
 }
 
 fn send(mut req: Req, tmux: &Tmux) -> R<ExitCode> {
-    if !req.mission.is_empty() {
-        let from = if req.from.is_empty() {
-            "tmux-ask"
-        } else {
-            &req.from
-        };
-        req.record = mission_show(from, &req.mission).or_else(|_| {
-            die(format!(
-                "cannot read mission '{}'; message was not saved",
-                req.mission
-            ))
-        })?;
-    }
-    input(&mut req, tmux)?;
-    if !direct() {
-        return locked::send(req, tmux);
-    }
-    let from = req.from.clone();
-    send_direct(&req, &from)
-}
-
-fn input(req: &mut Req, tmux: &Tmux) -> R<()> {
-    if req.file_given {
-        let path = Path::new(OsStr::from_bytes(&req.file));
-        req.full = read_message_file(path).map_err(fail)?;
-        if req.full.is_empty() {
-            die("empty message")?
+    let mut live = Live::new(tmux, &req.from);
+    match route::route(&mut req, &mut live, &System, &System) {
+        Err(halt) => Err(halt.emit()),
+        Ok(Plan::Direct { from, pane }) => {
+            if let Some(pane) = pane {
+                env::set_var("TMUX_PANE", pane);
+            }
+            send_direct(&req, &from)
         }
-        if !req.positional {
-            req.msg = req.full.clone();
-        }
-    } else if req.positional {
-        if stdin_has_data() {
-            die("stdin conflicts with positional message text; supply the message using only one source")?
-        }
-    } else {
-        if !req.target.is_empty() {
-            recipient(req, tmux)?;
-        }
-        if std::io::stdin().is_terminal() {
-            missing_message(req, "no message (pass it as arguments or on stdin)")?
-        }
-        req.msg = read_message_stdin(HINT).map_err(fail)?;
+        Ok(Plan::Post(route)) => post::finish(req, &live.p, route),
     }
-    if req.msg.is_empty() {
-        missing_message(req, "empty message")?
-    }
-    Ok(())
-}
-
-/// Validate a named recipient before reading a pipe that may never close.
-fn recipient(req: &Req, tmux: &Tmux) -> R<()> {
-    let t = &req.target;
-    if t.chars().count() > 256 || (!valid_name(t) && !is_target(t)) {
-        if req.reply {
-            missing_message(req, "missing recipient")?
-        }
-        die("missing recipient: supply a known agent name before the message")?
-    }
-    if direct() {
-        return Ok(());
-    }
-    let p = locked::panes(tmux, &req.from);
-    if is_target(t) {
-        let out = tmux
-            .command()
-            .args(["display-message", "-p", "-t", t, "#{pane_id}"])
-            .stderr(Stdio::null())
-            .output();
-        let out = out.ok().filter(|o| o.status.success());
-        let candidate = out.map(|o| trim(&o.stdout)).unwrap_or_default();
-        if candidate.is_empty() || !p.pane_alive(&candidate) {
-            die(format!("missing recipient: no known pane '{t}'"))?
-        }
-    } else if p.find_pane(t).is_empty()
-        && identity::record_ids_by_name(&Paths::from_env().sessions_dir(), t.as_bytes()).is_empty()
-        && !direct_target(t)
-    {
-        die(format!("missing recipient: no known agent named '{t}'"))?
-    }
-    Ok(())
-}
-
-fn missing_message(req: &Req, text: &str) -> R<()> {
-    if req.reply && !req.target.is_empty() && !req.positional {
-        die(r#"reply body missing; use --reply -- "text" or --reply NAME "text""#)?
-    }
-    die(text)
 }
 
 /// Hand the body to the MCP unit, as `agents_module mcp --ask`.
-pub(super) fn send_direct(req: &Req, from: &str) -> R<ExitCode> {
-    if req.target.is_empty() {
-        die("use --reply NAME")?
-    }
-    if !req.summary.is_empty() || !req.explicit.is_empty() {
-        die("direct delivery does not support --summary or --mission")?
-    }
+fn send_direct(req: &Req, from: &str) -> R<ExitCode> {
     let mut cmd = host::unit("mcp");
     cmd.args(["--ask", from, &req.target, &req.kind]);
     Ok(status(feed(&mut cmd, &req.msg, false).map(|_| ())))
-}
-
-/// `direct_send`: an MCP wrapper, or a named agent outside tmux.
-fn direct() -> bool {
-    let var = |k| env::var_os(k).is_some_and(|v| !v.is_empty());
-    var("TMUX_AGENTS_SOCK") || (!var("TMUX") && var("TMUX_AGENTS_NAME"))
 }
 
 /// `agents_core direct-target REGISTRY NAME`.

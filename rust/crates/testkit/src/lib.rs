@@ -1,5 +1,7 @@
 //! In-memory command harness. No global environment, files or server.
+mod ask;
 mod session;
+pub use ask::{AskPane, AskWorld};
 pub use session::{Pane, Session};
 use std::{
     cell::RefCell,
