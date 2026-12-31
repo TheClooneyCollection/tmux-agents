@@ -84,6 +84,41 @@ pub trait Ask {
     fn has_record(&self, id: &str) -> bool;
     fn record(&self, id: &str, key: &str) -> String;
 }
+/// A failure as its exit status, after any message was printed.
+pub type Code<T> = std::result::Result<T, u8>;
+
+/// `tmux-agent-report`'s effects: pane options, identity steps, turn
+/// transitions, the mission log and its two output streams.
+pub trait Report {
+    fn out(&mut self, text: &str);
+    fn err(&mut self, text: &str);
+    /// Swallow stdin, as `--codex-hook`.
+    fn drain(&mut self);
+    /// A tmux server answers.
+    fn live(&self) -> bool;
+    fn ensure_ids(&mut self) -> Code<()>;
+    fn migrate(&mut self) -> Code<()>;
+    /// `PANE` when alive (empty when not), else `self_pane` acting as `from`.
+    fn target(&mut self, from: &str, pane: &str) -> Code<String>;
+    /// `@KEY` of a pane.
+    fn get(&self, pane: &str, key: &str) -> Code<String>;
+    /// `require_agent_pane; pane_name`.
+    fn agent_name(&mut self, pane: &str) -> Code<String>;
+    /// `tmux-agents-mission log --kind report`; false when it fails.
+    fn mission_log(&mut self, name: &str, id: &str, line: &str) -> bool;
+    fn track(&mut self, pane: &str) -> Code<()>;
+    fn save_work(&mut self, pane: &str) -> Code<()>;
+    fn set_activity(&mut self, pane: &str, text: &str) -> Code<()>;
+    fn set_perm(&mut self, pane: &str, on: bool) -> Code<()>;
+    fn set_working(&mut self, pane: &str) -> Code<()>;
+    fn progress(&mut self, pane: &str) -> Code<()>;
+    fn needs_you(&mut self, pane: &str, text: &str) -> Code<()>;
+    fn tool(&mut self, pane: &str, tool: ta_core::turn::Tool) -> Code<()>;
+    /// The Codex notify target: pane, rebound marker and user input.
+    fn notify(&mut self, json: &str, agent: &str) -> Code<Option<(String, String, bool)>>;
+    fn turn_start(&mut self, pane: &str) -> Code<()>;
+    fn turn_end(&mut self, pane: &str, json: &str, rebound: &str, user_input: bool) -> Code<()>;
+}
 pub trait Files {
     fn entries(&self, path: &Path) -> Vec<PathBuf>;
     fn is_file(&self, path: &Path) -> bool;

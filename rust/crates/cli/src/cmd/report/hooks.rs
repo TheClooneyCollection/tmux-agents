@@ -16,9 +16,6 @@ fn input() -> Vec<u8> {
 }
 
 pub(super) fn tool_hook(p: &str, tool: Tool) -> Result<()> {
-    if p.is_empty() {
-        return Err(usage());
-    }
     let asking = tool == Tool::Start && ta_core::turn::asks_question(&input());
     let Ok(out) = ta_tmux::cmd::command()
         .args([

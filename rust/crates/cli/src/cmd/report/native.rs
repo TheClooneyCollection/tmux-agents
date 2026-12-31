@@ -6,7 +6,7 @@
 //! body. Each keeps the bash statement's `set -e` exit status and its
 //! stderr. Work transitions and turn events go through [`turn_state`].
 
-use super::{fail, Result};
+use super::Result;
 use crate::adapters::{self, sessions_dir, Real};
 use crate::cmd::peers::Adapter;
 use crate::turn_state::{self, Event};
@@ -20,6 +20,11 @@ use ta_tmux::cmd::Tmux;
 use ta_tmux::panes::{Env, Error, Panes};
 
 const PROGRAM: &str = "tmux-agent-report";
+
+fn fail(msg: &str) -> u8 {
+    eprintln!("{PROGRAM}: {msg}");
+    1
+}
 
 static TMUX: OnceLock<Tmux> = OnceLock::new();
 

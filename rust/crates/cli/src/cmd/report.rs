@@ -11,28 +11,28 @@ Legacy --waiting and --local are progress reports; --local-done is a no-op.
 "#;
 
 mod hooks;
+mod live;
 mod native;
+#[cfg(test)]
+mod tests;
 use super::arguments::messaging as cli;
-use crate::{self_exe::self_exe, units::Outcome};
+use crate::units::Outcome;
 use std::{
     ffi::OsString,
     io::{self, BufRead, IsTerminal},
     process::{ExitCode, Stdio},
 };
 use ta_core::turn::{self, Tool, ToolStep};
+use ta_tmux::ports::Report;
 type Result<T> = std::result::Result<T, u8>;
 
-fn get(p: &str, key: &str) -> Result<String> {
-    native::get(p, key)
-}
-
-fn fail(msg: &str) -> u8 {
-    eprintln!("tmux-agent-report: {msg}");
+fn fail(r: &mut dyn Report, msg: &str) -> u8 {
+    r.err(&format!("tmux-agent-report: {msg}\n"));
     1
 }
 
-fn usage() -> u8 {
-    eprint!("{USAGE}");
+fn usage(r: &mut dyn Report) -> u8 {
+    r.err(USAGE);
     1
 }
 
@@ -57,10 +57,11 @@ pub fn run(args: &[OsString]) -> Outcome {
         .iter()
         .map(|a| a.to_str())
         .collect::<Option<Vec<_>>>()?;
-    Some(ExitCode::from(parse(args, &words).err().unwrap_or(0)))
+    let code = parse(&mut live::Live, args, &words).err().unwrap_or(0);
+    Some(ExitCode::from(code))
 }
 
-fn parse(args: &[OsString], words: &[&str]) -> Result<()> {
+fn parse(r: &mut dyn Report, args: &[OsString], words: &[&str]) -> Result<()> {
     let mut cmd = cli::ordered(cli::report());
     let mut o = Options::default();
     let mut i = 0;
@@ -68,122 +69,137 @@ fn parse(args: &[OsString], words: &[&str]) -> Result<()> {
         let key = words[i];
         let (id, v) = match cli::step(&mut cmd, &args[i..]) {
             cli::Step::Help => {
-                print!("{USAGE}");
+                r.out(USAGE);
                 return Ok(());
             }
-            cli::Step::Invalid => return Err(usage()),
+            cli::Step::Invalid => return Err(usage(r)),
             cli::Step::Option(id, v) => (id, v),
         };
         i += 1;
         let next = words.get(i).copied().ok_or(1u8);
         i += usize::from(v.is_some());
-        match id.as_str() {
-            "--agent-id" => o.agent = next?,
-            "--mission" => {
-                o.mission = next
-                    .ok()
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| fail("--mission needs an ID"))?
-            }
-            "--from" => o.from = next?,
-            "--pane" => o.pane = next?,
-            "--save-work" => o.save = true,
-            "--perm" => o.perm = next?,
-            "--tool-start" => o.tool = Some(Tool::Start),
-            "--tool-end" => o.tool = Some(Tool::End),
-            "--asking" => o.tool = Some(Tool::Ask),
-            "--codex-hook" => {
-                let _ = io::copy(&mut io::stdin(), &mut io::sink());
-                return Ok(());
-            }
-            "--needs-you" | "--waiting" | "--local" | "--local-done" => {
-                if !o.modes.contains(&key) {
-                    o.modes.push(key)
-                }
-            }
-            "--turn-start" => o.turn = "start",
-            "--turn-end" => o.turn = "end",
-            "--codex-notify" => {
-                o.json = next?;
-                o.turn = "end"
-            }
-            _ => return Err(usage()),
+        if !option(r, &mut o, &id, key, next)? {
+            return Ok(());
         }
     }
-    dispatch(o, &words[i..])
+    dispatch(r, o, &words[i..])
 }
 
-fn dispatch(o: Options, args: &[&str]) -> Result<()> {
+/// One option into `o`; `false` ends the command successfully.
+fn option<'a>(
+    r: &mut dyn Report,
+    o: &mut Options<'a>,
+    id: &str,
+    key: &'a str,
+    next: Result<&'a str>,
+) -> Result<bool> {
+    match id {
+        "--agent-id" => o.agent = next?,
+        "--mission" => match next.ok().filter(|s| !s.is_empty()) {
+            Some(m) => o.mission = m,
+            None => return Err(fail(r, "--mission needs an ID")),
+        },
+        "--from" => o.from = next?,
+        "--pane" => o.pane = next?,
+        "--save-work" => o.save = true,
+        "--perm" => o.perm = next?,
+        "--tool-start" => o.tool = Some(Tool::Start),
+        "--tool-end" => o.tool = Some(Tool::End),
+        "--asking" => o.tool = Some(Tool::Ask),
+        "--codex-hook" => {
+            r.drain();
+            return Ok(false);
+        }
+        "--needs-you" | "--waiting" | "--local" | "--local-done" => {
+            if !o.modes.contains(&key) {
+                o.modes.push(key)
+            }
+        }
+        "--turn-start" => o.turn = "start",
+        "--turn-end" => o.turn = "end",
+        "--codex-notify" => {
+            o.json = next?;
+            o.turn = "end"
+        }
+        _ => return Err(usage(r)),
+    }
+    Ok(true)
+}
+
+fn dispatch(r: &mut dyn Report, o: Options, args: &[&str]) -> Result<()> {
     let hook = o.tool.is_some() || !o.turn.is_empty() || !o.perm.is_empty();
     let mode = o.modes.first().copied().unwrap_or_default();
     if !o.mission.is_empty() && (hook || o.save || mode == "--local-done") {
-        return Err(fail("--mission requires a progress report"));
+        return Err(fail(r, "--mission requires a progress report"));
     }
     if o.modes.len() > 1 || (!mode.is_empty() && hook) {
-        return Err(usage());
+        return Err(usage(r));
     }
     match mode {
         "--local-done" => {
             if !args.is_empty() {
-                return Err(usage());
+                return Err(usage(r));
             }
-            fail("--local-done is no longer needed");
+            fail(r, "--local-done is no longer needed");
             return Ok(());
         }
         "--waiting" | "--local" => {
-            fail(&format!("{mode} is deprecated; reporting progress"));
+            fail(r, &format!("{mode} is deprecated; reporting progress"));
         }
         _ => (),
     }
     if let Some(tool) = o.tool {
-        return hooks::tool_hook(o.pane, tool);
+        if o.pane.is_empty() {
+            return Err(usage(r));
+        }
+        return r.tool(o.pane, tool);
     }
     let text = args.join(" ");
     if (!hook && !o.save && text.is_empty()) || (o.save && !mode.is_empty()) {
-        return Err(usage());
+        return Err(usage(r));
     }
-    process(&o, hook, mode, &text)
+    process(r, &o, hook, mode, &text)
 }
 
-fn process(o: &Options, hook: bool, mode: &str, text: &str) -> Result<()> {
-    if !o.json.is_empty() && !hooks::live() {
+fn process(r: &mut dyn Report, o: &Options, hook: bool, mode: &str, text: &str) -> Result<()> {
+    if !o.json.is_empty() && !r.live() {
         return Ok(());
     }
-    native::ensure_ids()?;
+    r.ensure_ids()?;
     if o.perm.is_empty() {
-        native::migrate_turn_state()?;
+        r.migrate()?;
     }
     let (pane, rebound, user_input) = if o.json.is_empty() {
-        (o.pane.to_owned(), "", false)
+        (o.pane.to_owned(), String::new(), false)
     } else {
-        let Some(target) = hooks::route(o)? else {
+        let Some(target) = r.notify(o.json, o.agent)? else {
             return Ok(());
         };
         target
     };
-    let p = native::target(o.from, &pane)?;
+    let p = r.target(o.from, &pane)?;
     if p.is_empty() {
         return Ok(());
     }
     if !hook && !o.save {
-        mission(&p, o.mission, text)?;
+        mission(r, &p, o.mission, text)?;
     }
     if mode == "--needs-you" {
-        return attention(&p, &clean(text));
+        return attention(r, &p, &clean(text));
     }
-    if get(&p, "shell")? == "1" {
+    if r.get(&p, "shell")? == "1" {
         return Ok(());
     }
     if o.save {
-        return native::save_work(&p);
+        return r.save_work(&p);
     }
     if !o.turn.is_empty() {
-        native::track(&p)?;
+        r.track(&p)?;
     }
     match o.turn {
-        "start" => hooks::start(&p),
-        "end" => hooks::end(&p, o, rebound, user_input),
-        _ => report(&p, o.perm, text),
+        "start" => r.turn_start(&p),
+        "end" => r.turn_end(&p, o.json, &rebound, user_input),
+        _ => report(r, &p, o.perm, text),
     }
 }
 
@@ -191,51 +207,51 @@ fn clean(text: &str) -> String {
     text.replace(['\n', '\t'], " ").chars().take(60).collect()
 }
 
-fn report(p: &str, perm: &str, text: &str) -> Result<()> {
+fn report(r: &mut dyn Report, p: &str, perm: &str, text: &str) -> Result<()> {
     match perm {
         "on" => {
-            if turn::perm_on_applies(&get(p, "asking")?) {
-                native::set_perm(p, true)?;
+            if turn::perm_on_applies(&r.get(p, "asking")?) {
+                r.set_perm(p, true)?;
             }
         }
         "off" => {
-            let since = get(p, "perm_since")?;
-            native::set_perm(p, false)?;
+            let since = r.get(p, "perm_since")?;
+            r.set_perm(p, false)?;
             if !since.is_empty()
                 && turn::perm_off_resumes(
                     &since,
-                    &get(p, "state")?,
-                    &get(p, "explicit_needs_you")?,
-                    &get(p, "asking")?,
+                    &r.get(p, "state")?,
+                    &r.get(p, "explicit_needs_you")?,
+                    &r.get(p, "asking")?,
                 )
             {
-                native::set_working(p)?;
+                r.set_working(p)?;
             }
         }
         _ => {
             if text.is_empty() {
-                return Err(usage());
+                return Err(usage(r));
             }
             let text = clean(text);
-            native::set_activity(p, &text)?;
-            native::progress(p)?;
-            println!("reported: {text}");
+            r.set_activity(p, &text)?;
+            r.progress(p)?;
+            r.out(&format!("reported: {text}\n"));
         }
     }
     Ok(())
 }
 
-fn mission(p: &str, id: &str, text: &str) -> Result<()> {
+fn mission(r: &mut dyn Report, p: &str, id: &str, text: &str) -> Result<()> {
     let inherited = id.is_empty();
     let id = if inherited {
-        get(p, "mission")?
+        r.get(p, "mission")?
     } else {
         id.to_owned()
     };
     if id.is_empty() {
         return Ok(());
     }
-    let name = native::agent_name(p)?;
+    let name = r.agent_name(p)?;
     let line: String = text
         .split(['\r', '\n'])
         .next()
@@ -244,29 +260,25 @@ fn mission(p: &str, id: &str, text: &str) -> Result<()> {
         .chars()
         .take(240)
         .collect();
-    if !self_exe("tmux-agents-mission")
-        .args(["log", "--from", &name, "--kind", "report", "--", &id, &line])
-        .status()
-        .is_ok_and(|s| s.success())
-    {
+    if !r.mission_log(&name, &id, &line) {
         if !inherited {
             return Err(1);
         }
-        eprintln!(
-            "tmux-agent-report: warning: could not log inherited mission '{id}'; continuing report"
-        );
+        r.err(&format!(
+            "tmux-agent-report: warning: could not log inherited mission '{id}'; continuing report\n"
+        ));
     }
     Ok(())
 }
 
-fn attention(p: &str, text: &str) -> Result<()> {
-    if get(p, "shell")? == "1" || get(p, "tracked")? != "1" {
-        return Err(fail("--needs-you requires a tracked agent"));
+fn attention(r: &mut dyn Report, p: &str, text: &str) -> Result<()> {
+    if r.get(p, "shell")? == "1" || r.get(p, "tracked")? != "1" {
+        return Err(fail(r, "--needs-you requires a tracked agent"));
     }
     if text.trim().is_empty() {
-        return Err(usage());
+        return Err(usage(r));
     }
-    native::needs_you(p, text)?;
-    println!("needs you: {text}");
+    r.needs_you(p, text)?;
+    r.out(&format!("needs you: {text}\n"));
     Ok(())
 }
