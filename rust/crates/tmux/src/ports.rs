@@ -1,7 +1,7 @@
 //! Command dependencies. The pane session owns the caller identity and socket.
 use crate::panes::Result;
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io,
     path::{Path, PathBuf},
     time::SystemTime,
@@ -155,7 +155,7 @@ pub trait Spawner {
     fn names(&self) -> Vec<String>;
     fn set_name(&mut self, pane: &str, name: &str) -> Result<()>;
     /// `tmux-agents mission show --from ME ID`: its exit status.
-    fn mission(&self, me: &str, id: &std::ffi::OsStr) -> u8;
+    fn mission(&self, me: &str, id: &OsStr) -> u8;
 }
 /// `tmux-agents open`'s world: the caller, the named pane, the clients and
 /// the three ways it shows a pane.
@@ -178,6 +178,32 @@ pub trait Opener {
     /// One tmux command, such as `switch-client` or `run-shell`.
     fn tmux(&mut self, args: &[&str]) -> Result<()>;
     fn out(&mut self, text: &str);
+}
+/// What `tmux-agents-start` reads and changes to claim the current pane:
+/// its name, tty and identity, and a Codex wrapper's pin.
+pub trait Claimer {
+    fn self_pane(&mut self) -> Code<String>;
+    /// `display-message -p -t PANE FORMAT` under `set -e`: tmux's status
+    /// on failure, stderr hidden when `quiet`.
+    fn display(&self, pane: &str, format: &str, quiet: bool) -> Code<OsString>;
+    /// `show -pqv -t PANE KEY`; empty on failure.
+    fn option(&self, pane: &str, key: &str) -> OsString;
+    /// `pane_agent_id`; empty on failure.
+    fn agent_id(&self, pane: &str) -> OsString;
+    /// stdin's terminal, `None` when stdin is not one.
+    fn stdin_tty(&self) -> Option<OsString>;
+    fn var(&self, key: &str) -> Option<OsString>;
+    /// `pane_agent_command PANE --detect`: its exit status.
+    fn detect(&self, pane: &str) -> i32;
+    /// Every pane whose `@agent_id` is ID, one per line.
+    fn owners(&self, id: &OsStr) -> Code<OsString>;
+    fn has_record(&self, id: &OsStr) -> bool;
+    /// `if-shell -F -t PANE GUARD ACTION`.
+    fn if_shell(&mut self, pane: &str, guard: &str, action: &OsStr) -> Code<()>;
+    /// `ensure_agent_ids; migrate_turn_state`.
+    fn migrate(&mut self) -> Code<()>;
+    /// `ensure_agent_id PANE ID` found the pane.
+    fn claim_id(&mut self, pane: &str, id: &OsStr) -> bool;
 }
 pub trait Files {
     fn entries(&self, path: &Path) -> Vec<PathBuf>;

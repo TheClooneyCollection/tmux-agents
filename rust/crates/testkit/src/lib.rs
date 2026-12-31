@@ -3,6 +3,8 @@ mod ask;
 mod notes;
 mod report;
 pub use notes::NotesWorld;
+mod claim;
+pub use claim::ClaimWorld;
 mod open;
 mod session;
 pub use open::OpenWorld;

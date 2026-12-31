@@ -1,16 +1,22 @@
 //! Lines 374 to 555: claim the current pane's identity and name, write the
 //! launch record, then hand over to the agent.
-use super::super::plan::{self, Agent};
+mod live;
+mod take;
+#[cfg(test)]
+mod tests;
+
+use super::super::plan::Agent;
 use super::host::{self, panes, text, Lib};
 use super::inner::{self, Inner};
-use super::shell::{argv, die, is_tty, tty, Ctx, Res};
+use super::shell::{argv, die, Ctx, Res};
 use super::{agent, record};
+use live::Live;
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use ta_core::{launch::full_agent_kind, names};
-use ta_store::paths::Paths;
 use ta_tmux::{cmd::Tmux, panes::Panes};
+use take::Stop;
 
 /// The pane and the identity this launch owns once allocated.
 pub struct Claim {
@@ -35,44 +41,20 @@ pub fn agent_id(cx: &Ctx, pane: &OsStr) -> OsString {
     .1
 }
 
-/// Lines 381 to 397: a wrapper's pinned ID may be claimed only from its own idle terminal.
-fn wrapper(cx: &Ctx, pane: &OsStr) -> Res<OsString> {
-    let id = display(cx, pane, "#{@agent_id}", true)?;
-    if id.is_empty() {
-        return Ok(id);
-    }
-    let pin = cx
-        .tmux(
-            &argv("show -pqv -t", &[pane, os("@codex_wrapper_id")]),
-            false,
-        )
-        .1;
-    let pane_tty = cx
-        .tmux(&argv("display -p -t", &[pane, os("#{pane_tty}")]), false)
-        .1;
-    let own = is_tty(0) && tty() == pane_tty;
-    let nested = ["CODEX_THREAD_ID", "CLAUDECODE", "TMUX_AGENTS_ID"]
-        .iter()
-        .any(|k| cx.nonempty(k));
-    let detect = || host::detect(pane);
-    plan::check_wrapper(
-        &pane.to_string_lossy(),
-        id.as_bytes(),
-        pin.as_bytes(),
-        own,
-        nested,
-        detect,
-    )
-    .or_else(die)?;
-    Ok(id)
-}
-
 /// `name_kind_for KIND` for a kind already known to be valid.
 fn prefix(kind: &OsStr, homes: &OsStr) -> OsString {
     if kind != "claude" && kind != "codex" && full_agent_kind(kind, homes) {
         return "codex".into();
     }
     kind.to_owned()
+}
+
+/// A takeover refusal, printed as bash would.
+fn stop<T>(r: take::R<T>) -> Res<T> {
+    r.or_else(|stop| match stop {
+        Stop::Die(text) => die(text),
+        Stop::Code(code) => Err(code),
+    })
 }
 
 /// Lines 374 to 404: the pane, its existing name and a wrapper's pinned ID.
@@ -82,20 +64,8 @@ fn locate(cx: &mut Ctx, inner: &mut Inner) -> Res<(OsString, OsString, OsString)
         inner.format = format;
         return Ok((pane, OsString::new(), OsString::new()));
     }
-    let pane = host::self_pane(cx)?;
-    let existing = display(cx, &pane, "#{@agent}", true)?;
-    let wrapper_id = if existing.is_empty() {
-        wrapper(cx, &pane)?
-    } else {
-        OsString::new()
-    };
-    if !existing.is_empty() {
-        let stdin_tty = tty();
-        let pane_tty = display(cx, &pane, "#{pane_tty}", false)?;
-        let own = is_tty(0) && plan::owns_terminal(stdin_tty.as_bytes(), pane_tty.as_bytes());
-        plan::check_named(&existing.to_string_lossy(), own).or_else(die)?;
-    }
-    Ok((pane, existing, wrapper_id))
+    let found = stop(take::locate(&mut Live(cx)))?;
+    Ok((found.pane.into(), found.existing, found.wrapper_id))
 }
 
 fn given_name(cx: &Ctx, prefix: &OsStr, agent: &Agent) -> Res<OsString> {
@@ -164,63 +134,6 @@ pub fn launch(cx: &mut Ctx, mut agent: Agent, inner: &mut Inner) -> Res<()> {
     }
 }
 
-fn cannot_claim<T>(pane: &OsStr) -> Res<T> {
-    die(format!(
-        "cannot claim agent identity for pane {}; run start from a fresh pane",
-        pane.to_string_lossy()
-    ))
-}
-
-/// Lines 461 to 467: claim the clean pane in one server-side step.
-fn take_current(cx: &Ctx, claim: &Claim, format: &str) -> Res<()> {
-    let (pane, id) = (&claim.pane, &claim.agent_id);
-    let guard = format!("#{{==:{format},}}");
-    let mut action = OsString::from("set-option -p -t ");
-    action.push(pane);
-    action.push(" @agent_id ");
-    action.push(id);
-    cx.must(&argv("if-shell -F -t", &[pane, os(&guard), &action]), false)?;
-    if agent_id(cx, pane) != *id {
-        return die("pane was claimed during chain startup; use --new-window");
-    }
-    host::migrate()
-}
-
-/// Lines 461 to 480: claim a clean pane or rotate a wrapper pin, then the identity.
-fn take_identity(cx: &Ctx, claim: &Claim, wrapper_id: &OsStr, inner: &Inner) -> Res<()> {
-    let (pane, id) = (&claim.pane, &claim.agent_id);
-    if inner.current {
-        take_current(cx, claim, &inner.format)?;
-    } else if !wrapper_id.is_empty() {
-        let mut filter = OsString::from("#{==:#{@agent_id},");
-        filter.push(wrapper_id);
-        filter.push("}");
-        let owners = cx.must(&argv("list-panes -a -F #{pane_id} -f", &[&filter]), false)?;
-        let record = Paths::from_env().sessions_dir().join(wrapper_id).exists();
-        let (p, w, i) = (
-            pane.to_string_lossy(),
-            wrapper_id.to_string_lossy(),
-            id.to_string_lossy(),
-        );
-        if let Some(guard) = plan::rotation_guard(&p, &w, &owners.to_string_lossy(), record) {
-            let action = format!(
-                "set-option -p -t {p} @agent_id {i} ; set-option -pu -t {p} @codex_wrapper_id"
-            );
-            cx.must(
-                &argv("if-shell -F -t", &[pane, os(&guard), os(&action)]),
-                false,
-            )?;
-        }
-        if agent_id(cx, pane) != *id {
-            return cannot_claim(pane);
-        }
-    }
-    if !host::claim_id(pane, id) {
-        return cannot_claim(pane);
-    }
-    Ok(())
-}
-
 /// Lines 461 to 573: everything `finish` must follow. `Ok` is the exit status.
 fn claimed(
     cx: &mut Ctx,
@@ -231,7 +144,15 @@ fn claimed(
     prefix: &OsStr,
     inner: &mut Inner,
 ) -> Res<u8> {
-    take_identity(cx, claim, wrapper_id, inner)?;
+    let pane = claim.pane.to_string_lossy();
+    let current = inner.current.then_some(inner.format.as_str());
+    stop(take::take(
+        &mut Live(cx),
+        &pane,
+        &claim.agent_id,
+        wrapper_id,
+        current,
+    ))?;
     let name = match existing.is_empty() {
         false => existing,
         true => fresh_name(cx, &agent.name, prefix)?,
@@ -295,26 +216,4 @@ fn fresh_name(cx: &Ctx, given: &OsStr, prefix: &OsStr) -> Res<OsString> {
     let home = cx.var("HOME").unwrap_or_default();
     let name = names::name_for(&text(prefix), &text(&cx.dir), &text(&home), &taken);
     Ok(name.into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn templates_expand_every_name_placeholder() {
-        assert_eq!(
-            expand(b"--name={name}/{name}", b"m"),
-            Some(b"--name=m/m".to_vec())
-        );
-        assert_eq!(expand(b"--model", b"m"), None);
-    }
-
-    #[test]
-    fn profiles_name_themselves_codex() {
-        let homes = OsStr::new("extra=/tmp/profile");
-        assert_eq!(prefix(OsStr::new("extra"), homes), "codex");
-        assert_eq!(prefix(OsStr::new("claude"), homes), "claude");
-        assert_eq!(prefix(OsStr::new("aider"), homes), "aider");
-    }
 }
