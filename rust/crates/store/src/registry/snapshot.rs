@@ -1,9 +1,9 @@
 //! `snapshot` and `reconcile`: live pane values merged into records.
 
 use super::value::{as_str, py_split, text};
-use super::{dumps, get, map_eq, put, py_eq, read_record, string, truthy};
+use super::{get, map_eq, put, py_eq, read_record, string, truthy};
 use super::{Error, Map, Panes, Records, Result, Row, Snap, OPTIONS, PROCESS};
-use crate::{atomic, lock};
+use crate::lock;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -92,7 +92,7 @@ pub fn reconcile(
     put(&mut record, "alive", Value::Bool(true));
     put(&mut record, "_mirror", Value::Object(mirror));
     if persist && !map_eq(&record, &old) {
-        atomic::replace(&path, dumps(&record).as_bytes(), None, None)?;
+        super::write_record(&path, &record)?;
     }
     Ok(record)
 }

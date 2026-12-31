@@ -1,7 +1,7 @@
 //! Python value semantics on records, and `read_record`.
 
 use super::{Error, Map, Result};
-use std::{fs, io, path::Path};
+use std::path::Path;
 use ta_core::json::{self, Value};
 
 pub fn get<'a>(map: &'a Map, key: &str) -> Option<&'a Value> {
@@ -105,12 +105,12 @@ pub fn dumps(record: &Map) -> String {
 
 /// `read_record`: the record whose `agent_id` matches its file stem, or empty.
 pub fn read_record(path: &Path) -> Result<Map> {
-    let raw = match fs::read(path) {
-        Ok(raw) => raw,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
-        Err(e) => return Err(e.into()),
-    };
-    let raw = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw);
+    super::agent::read_path(path)
+}
+
+/// A record file's bytes as Python's `read_record` reads them for `stem`.
+pub(super) fn checked(raw: &[u8], stem: &str) -> Result<Map> {
+    let raw = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw);
     // json.loads detects UTF-16 and UTF-32 from NUL bytes.
     if raw.iter().take(4).any(|&b| b == 0) {
         return Err(Error::Decline);
@@ -129,7 +129,6 @@ pub fn read_record(path: &Path) -> Result<Map> {
     if !canonical(&value) {
         return Err(Error::Decline);
     }
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     match value {
         Value::Object(record) if as_str(get(&record, "agent_id")) == Some(stem) => Ok(record),
         _ => Ok(Map::new()),

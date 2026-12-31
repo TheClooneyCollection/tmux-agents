@@ -141,7 +141,7 @@ pub fn register(
     let listener = UnixListener::bind(&socket)?;
     let record = record(&id, name, links, kind, &socket)?;
     let path = registry.join(format!("{id}.json"));
-    atomic::replace(&path, reg::dumps(&record).as_bytes(), None, None)?;
+    reg::write_record(&path, &record)?;
     Ok(Registration {
         record,
         socket,

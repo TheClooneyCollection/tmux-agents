@@ -9,10 +9,12 @@
 //! the invocation to Python before printing. Writes made before a decline are
 //! the idempotent snapshot writes Python repeats.
 
+pub mod agent;
 mod rows;
 mod snapshot;
 mod value;
 
+pub use agent::{write_path as write_record, Agent};
 pub use rows::{projected_rows, registrations, registry_rows, Probe};
 pub use snapshot::{reconcile, snapshot};
 #[cfg(test)]

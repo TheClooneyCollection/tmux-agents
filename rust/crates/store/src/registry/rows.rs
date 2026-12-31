@@ -2,9 +2,9 @@
 
 use super::snapshot::{address, record_files, snapshot};
 use super::value::{as_str, text};
-use super::{clean, dumps, get, put, read_record, string, truthy};
+use super::{clean, get, put, read_record, string, truthy};
 use super::{Error, Map, Panes, Records, Result, Row, Snap, COLUMNS};
-use crate::{atomic, lock, paths};
+use crate::{lock, paths};
 use std::{
     fs, io,
     os::unix::fs::FileTypeExt,
@@ -91,7 +91,7 @@ pub fn registrations(root: &Path, panes: &Records, probe: &Probe) -> Result<Vec<
                 put(&mut record, "alive", Value::Bool(false));
                 put(&mut record, "peers", Value::Array(Vec::new()));
                 put(&mut record, "pid", Value::Null);
-                atomic::replace(&path, dumps(&record).as_bytes(), None, None)?;
+                super::write_record(&path, &record)?;
             }
         }
         if truthy(get(&record, "alive").unwrap()) {

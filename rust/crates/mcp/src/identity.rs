@@ -5,7 +5,7 @@ use std::{
 };
 use ta_core::{ids, json::Value as V};
 use ta_store::{
-    atomic, lock,
+    lock,
     paths::Paths,
     registry::{self as reg, get, put, Map, Panes, Probe, Records, Snap},
 };
@@ -223,13 +223,7 @@ impl<P: Panes> Server<P> {
             None => format!("a{}", ids::random_hex12()?),
         };
         let record = registration(&id, name, peers)?;
-        atomic::replace(
-            &dir.join(format!("{id}.json")),
-            reg::dumps(&record).as_bytes(),
-            None,
-            None,
-        )
-        .map_err(reg::Error::from)?;
+        reg::write_record(&dir.join(format!("{id}.json")), &record)?;
         self.bound = Some(id);
         Ok(identity(&record))
     }

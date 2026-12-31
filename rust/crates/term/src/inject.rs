@@ -20,7 +20,7 @@ use std::{
 };
 use ta_core::json::Value;
 use ta_store::{
-    atomic, lock,
+    lock,
     mailbox::{self, Message},
     registry::{self as reg, get, put, Map},
 };
@@ -138,9 +138,7 @@ impl Inject {
         let since = now.map_or(0, |d| d.as_secs()).to_string();
         put(&mut live, "state", Value::String(state.to_owned()));
         put(&mut live, "state_since", Value::String(since));
-        let data = reg::dumps(&live);
-        atomic::replace(&path, data.as_bytes(), None, None)
-            .map_err(|e| io_error(reg::Error::from(e)))?;
+        reg::write_record(&path, &live).map_err(io_error)?;
         put(&mut self.agent, "state", Value::String(state.to_owned()));
         state.clone_into(&mut self.state);
         Ok(vec![])
