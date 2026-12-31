@@ -39,7 +39,7 @@ impl Panes for Live {
     }
 }
 
-pub(super) fn source(state: &Path, view: &str) -> Result<Source, String> {
+pub(super) fn source(state: &Path, req: &Request) -> Result<Source, String> {
     let mut live = Live(Tmux::from_env_or_plain());
     let rows = reg::projected_rows(
         &state.join("registry"),
@@ -62,23 +62,22 @@ pub(super) fn source(state: &Path, view: &str) -> Result<Source, String> {
         out.status.success().then_some(out.stdout)
     })?;
     let pane = var("TMUX_PANE");
-    let width = nonempty("BOARD_COLUMNS")
+    let width = req
+        .columns
+        .clone()
         .or_else(|| {
             rows.iter()
                 .find(|r| r[1] == pane)
                 .and_then(|r| r.get(28).cloned())
         })
         .unwrap_or_else(|| env::var("COLUMNS").unwrap_or_else(|_| "80".into()));
-    let prefix = format!(
-        "{}-",
-        nonempty("TMUX_AGENTS_PREFIX").unwrap_or_else(|| "agents".into())
-    );
+    let prefix = format!("{}-", req.prefix);
     Ok(Source {
         rows,
         hidden,
         width,
         prefix,
-        running: matches!(view, "running" | "current-running"),
+        running: matches!(req.view.as_str(), "running" | "current-running"),
     })
 }
 

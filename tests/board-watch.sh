@@ -17,7 +17,7 @@ for args in 'board --help' 'board --watch --help' 'mission --help'; do
 done
 rm "$tmp/bin/tmux-agents"
 cp "$here/bin/tmux-agents-board" "$tmp/bin/"
-# The stub renderer stands in for the binary's board data unit.
+# The stub renderer stands in for the board data unit a watch refresh runs.
 export TEST_REAL_RS="$TMUX_AGENTS_RS" TEST_RENDER="$tmp/render.pl"
 export TMUX_AGENTS_RS="$tmp/tmux-agents-rs"
 cat > "$TMUX_AGENTS_RS" <<'STUB'
@@ -99,13 +99,8 @@ def failure_context(code, stderr, output, **case):
     return dict(case, code=code, stderr=stderr, stdout_tail=output[-4096:])
 
 
-# Caller-supplied renderer flags cannot force escape codes into a pipe.
-result = subprocess.run([board], env=dict(base, BOARD_COLOR='1', BOARD_SPIN='1'), capture_output=True)
-context = failure_context(result.returncode, result.stderr, result.stdout, watch=False, expected_code=0)
-assert result.returncode == 0 and b'\x1b' not in result.stdout, context
-assert result.stderr == b'', ('unexpected board stderr', context)
-assert '⠿'.encode() in result.stdout, result.stdout
-assert b'a all missions' not in result.stdout, result.stdout
+# One-shot boards render in process; their colour and spin choices are
+# Rust tests (board_ui one_shot_*). The stub stands in for watch refreshes.
 help_text = subprocess.check_output([board, '--help'])
 assert b'current view key returns to previous view' in help_text, help_text
 assert b'a toggles all missions' in help_text and b'q or Ctrl-C' in help_text, help_text
@@ -330,8 +325,6 @@ for quit_signal in (False,True):
 # The footer must fit even where UTF-8's middle dot crosses the byte boundary.
 run(width=16, height=5)
 run(width=15, height=4, extra={'NO_COLOR': '1', 'LC_ALL': 'C'})
-assert b'\x1b[' in run(watch=False)
-run(watch=False, extra={'NO_COLOR': '1'})
 run(animate=True)
 run(animate=True, extra={'NO_COLOR': '', 'TEST_FPS': 'invalid'})
 run(animate=True, extra={'TEST_FPS': '999999999999999999999999'})

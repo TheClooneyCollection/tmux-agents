@@ -4,9 +4,7 @@ use std::{
     env,
     ffi::OsString,
     fs,
-    io::{self, IsTerminal, Read, Write},
-    os::fd::OwnedFd,
-    os::unix::process::CommandExt,
+    io::{self, IsTerminal, Write},
     process::{Command, ExitCode, Stdio},
 };
 use ta_tmux::cmd::Tmux;
@@ -60,6 +58,40 @@ impl Board {
             return Err("tmux-agents board: --watch requires a terminal");
         }
         Ok(())
+    }
+
+    /// The one-shot snapshot this board asks for, run in process.
+    fn request(&self, config: &Config) -> crate::cmd::board::Request {
+        use ta_core::board::snapshot::Options;
+        let mut render = crate::cmd::render::board::options();
+        render.color = config.color;
+        render.spin = false;
+        render.show_done = self.done;
+        render.all = self.all;
+        render.picker = false;
+        render.view = self.view.as_bytes().to_vec();
+        crate::cmd::board::Request {
+            opt: Options {
+                detailed: self.json,
+                expanded: self.expanded.clone(),
+                log: self
+                    .log
+                    .as_deref()
+                    .unwrap_or("0")
+                    .parse()
+                    .unwrap_or_default(),
+                all: self.all,
+                cursor: self.cursor,
+            },
+            render,
+            view: self.view.into(),
+            dir: config.dir.clone(),
+            limit: config.limit.clone(),
+            cache: Some(config.cache.clone()),
+            selection: Some(format!("{}.selection", config.cache)),
+            prefix: config.prefix.clone(),
+            columns: env::var("BOARD_COLUMNS").ok().filter(|c| !c.is_empty()),
+        }
     }
 
     /// The board module with both streams on `out`, as bash's `2>&1`
@@ -168,27 +200,20 @@ fn config() -> io::Result<Config> {
 }
 
 fn execute(board: Board) -> io::Result<u8> {
-    if board.interval == 0 {
-        if let Some(port) = board.port {
-            return Err(module("board-serve").arg(port).exec());
-        }
-    }
     let config = config()?;
     if board.interval != 0 {
         return watch::run(board, &config);
     }
-    let (mut reader, writer) = io::pipe()?;
-    let mut snapshot = board.snapshot(&config, OwnedFd::from(writer).into())?;
-    let mut child = snapshot.stdin(Stdio::null()).spawn()?;
-    drop(snapshot);
     let mut bytes = Vec::new();
-    reader.read_to_end(&mut bytes)?;
-    let frame = child.wait()?;
+    let frame = crate::cmd::board::write(&board.request(&config), &mut bytes);
+    if let Err(e) = &frame {
+        bytes.extend_from_slice(format!("tmux-agents board: {e}\n").as_bytes());
+    }
     while bytes.last() == Some(&b'\n') {
         bytes.pop();
     }
     bytes.push(b'\n');
-    if frame.success() {
+    if frame.is_ok() {
         io::stdout().write_all(&bytes)?;
         Ok(0)
     } else {
@@ -199,6 +224,12 @@ fn execute(board: Board) -> io::Result<u8> {
 
 pub fn run(args: &[OsString]) -> Outcome {
     Some(ExitCode::from(match options::parse(args) {
+        // `--serve` without `--watch` is the board server itself.
+        Ok(Board {
+            interval: 0,
+            port: Some(port),
+            ..
+        }) => return crate::cmd::board_serve::run(&[port.into()]),
         Ok(board) => execute(board).unwrap_or_else(|e| {
             if e.to_string() != "command failed" {
                 eprintln!("tmux-agents board: {e}")
@@ -256,4 +287,59 @@ fn footer(hint: &str, columns: &str, color: bool) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&out)
         .trim_end_matches('\n')
         .to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(color: bool) -> Config {
+        Config {
+            dir: "/missions/p".into(),
+            cache: "/nonexistent/board-cache".into(),
+            limit: "5".into(),
+            prefix: "helpers".into(),
+            color,
+        }
+    }
+
+    fn board() -> Board {
+        Board {
+            view: "running",
+            all: true,
+            done: true,
+            log: Some("3".into()),
+            json: true,
+            cursor: 2,
+            expanded: "|M1|".into(),
+            ..Board::default()
+        }
+    }
+
+    #[test]
+    fn one_shot_boards_never_spin_or_pick() {
+        for color in [false, true] {
+            let req = board().request(&config(color));
+            assert_eq!(req.render.color, color);
+            assert!(!req.render.spin && !req.render.picker);
+            assert!(req.render.show_done && req.render.all);
+            assert_eq!(req.render.view, b"running");
+        }
+    }
+
+    #[test]
+    fn one_shot_requests_carry_the_board_and_its_config() {
+        let req = board().request(&config(false));
+        assert_eq!(
+            (req.view.as_str(), req.dir.as_str()),
+            ("running", "/missions/p")
+        );
+        assert_eq!((req.limit.as_str(), req.prefix.as_str()), ("5", "helpers"));
+        assert_eq!(req.cache.as_deref(), Some("/nonexistent/board-cache"));
+        let selection = req.selection.as_deref();
+        assert_eq!(selection, Some("/nonexistent/board-cache.selection"));
+        let opt = &req.opt;
+        assert!(opt.detailed && opt.all);
+        assert_eq!((opt.log, opt.cursor, opt.expanded.as_str()), (3, 2, "|M1|"));
+    }
 }

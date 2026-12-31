@@ -6,6 +6,7 @@ use std::{
     env,
     ffi::OsString,
     fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::{ExitCode, Stdio},
     time::{SystemTime, UNIX_EPOCH},
@@ -36,15 +37,47 @@ fn name(path: &Path) -> String {
     decode(path.file_name().unwrap_or_default().as_encoded_bytes())
 }
 
+/// One board snapshot, typed: what `tmux-agents board` used to pass its
+/// board unit through `BOARD_*` variables.
+pub struct Request {
+    pub opt: Options,
+    pub render: ta_core::board::render::Options,
+    pub view: String,
+    pub dir: String,
+    pub limit: String,
+    pub cache: Option<String>,
+    pub selection: Option<String>,
+    pub prefix: String,
+    pub columns: Option<String>,
+}
+
+impl Request {
+    /// The request the board unit reads from its environment.
+    fn from_env() -> Self {
+        Request {
+            opt: Options {
+                detailed: var("BOARD_JSON") == "1",
+                expanded: var("BOARD_EXPANDED"),
+                log: var("BOARD_LOG").parse().unwrap_or_default(),
+                all: var("BOARD_ALL") == "1",
+                cursor: var("BOARD_CURSOR").parse().unwrap_or_default(),
+            },
+            render: crate::cmd::render::board::options(),
+            view: env::var("BOARD_VIEW").unwrap_or_else(|_| "current".into()),
+            dir: var("BOARD_MISSION_DIR"),
+            limit: var("BOARD_HELPER_LIMIT"),
+            cache: nonempty("BOARD_PROJECT_CACHE"),
+            selection: nonempty("BOARD_SELECTION_FILE"),
+            prefix: nonempty("TMUX_AGENTS_PREFIX").unwrap_or_else(|| "agents".into()),
+            columns: nonempty("BOARD_COLUMNS"),
+        }
+    }
+}
+
+/// The board unit: the snapshot its environment asks for, on stdout. The
+/// watch loop and the board server run it as a child they can stop.
 pub fn run(_: &[OsString]) -> Outcome {
-    let opt = Options {
-        detailed: var("BOARD_JSON") == "1",
-        expanded: var("BOARD_EXPANDED"),
-        log: var("BOARD_LOG").parse().unwrap_or_default(),
-        all: var("BOARD_ALL") == "1",
-        cursor: var("BOARD_CURSOR").parse().unwrap_or_default(),
-    };
-    match execute(&opt) {
+    match write(&Request::from_env(), &mut io::stdout().lock()) {
         Ok(()) => Some(ExitCode::SUCCESS),
         Err(e) => {
             eprintln!("tmux-agents board: {e}");
@@ -53,13 +86,13 @@ pub fn run(_: &[OsString]) -> Outcome {
     }
 }
 
-fn execute(opt: &Options) -> Result<(), String> {
-    let dir = var("BOARD_MISSION_DIR");
-    let view = env::var("BOARD_VIEW").unwrap_or_else(|_| "current".into());
+/// One board snapshot onto `out`, in process.
+pub fn write(req: &Request, out: &mut dyn Write) -> Result<(), String> {
+    let (dir, view, opt) = (&req.dir, &req.view, &req.opt);
     if dir.is_empty() || dir.ends_with('/') {
-        return output::empty(&view, opt.detailed);
+        return output::empty(out, view, opt.detailed);
     }
-    let file = nonempty("BOARD_PROJECT_CACHE");
+    let file = req.cache.as_ref();
     let mut cache = object(&[]);
     if let Some(f) = &file {
         let data = fs::read_to_string(f).map_err(err)?;
@@ -68,18 +101,18 @@ fn execute(opt: &Options) -> Result<(), String> {
         }
     }
     let state = Paths::from_env().state_root();
-    let src = input::source(&state, &view)?;
+    let src = input::source(&state, req)?;
     let sessions = input::sessions(&state);
     let snap = Snapshot::new(src, &sessions, |p| input::project(&mut cache, p))?;
-    let current = Path::new(&dir);
+    let current = Path::new(dir);
     let ctx = Context {
         state,
         sessions,
         snap,
         current: name(current),
     };
-    let boards = ctx.boards(current, &view, opt, &mut cache)?;
-    output::write(&ctx, &view, boards, opt)?;
+    let boards = ctx.boards(current, req, &mut cache)?;
+    output::write(out, &ctx, req, boards)?;
     if let Some(f) = file {
         fs::write(f, json::dumps(&cache)).map_err(err)?
     }
@@ -110,10 +143,10 @@ impl Context {
     fn boards(
         &self,
         current: &Path,
-        view: &str,
-        opt: &Options,
+        req: &Request,
         cache: &mut Value,
     ) -> Result<Vec<Value>, String> {
+        let (view, opt) = (req.view.as_str(), &req.opt);
         let dirs = if matches!(view, "current" | "current-running") {
             vec![current.to_owned()]
         } else {
@@ -122,7 +155,7 @@ impl Context {
                 .filter(|p| !name(p).starts_with('.') && p.is_dir())
                 .collect()
         };
-        let limit = var("BOARD_HELPER_LIMIT");
+        let limit = &req.limit;
         let mut boards = Vec::new();
         for dir in &dirs {
             let project = name(dir);
