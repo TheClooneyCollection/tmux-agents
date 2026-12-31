@@ -24,8 +24,10 @@ fi
 python3 ../ci/test_rust_sizes.py
 cargo fmt --check
 # Long functions are held by the size baseline below, not by -D warnings.
+# Once as released, once with the test units the suites drive.
 cargo clippy --locked --all-targets -- -D warnings -A clippy::too_many_lines
-cargo clippy --locked --workspace --lib --bins --message-format=json -- -W clippy::too_many_lines \
+cargo clippy --locked --all-targets --features test-units -- -D warnings -A clippy::too_many_lines
+cargo clippy --locked --workspace --lib --bins --features test-units --message-format=json -- -W clippy::too_many_lines \
   | python3 ../ci/rust_sizes.py check
-cargo test --locked
-cargo build --locked --release
+cargo test --locked --features test-units
+cargo build --locked --release --features test-units

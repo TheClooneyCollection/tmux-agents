@@ -228,7 +228,7 @@ agent_turn_state() { _agent_work "$1" "$2" "${3:-}" "${4:-}"; }
 
 agent_start_work() { _agent_work "$1" spawn "$2" "${3:-}"; }
 
-_agent_work() { _fixture work "$@"; }
+_agent_work() { _fixture fixture work "$@"; }
 
 clear_agent() { _fixture fixture pane clear "$1"; }
 

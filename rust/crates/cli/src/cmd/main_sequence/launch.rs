@@ -232,6 +232,7 @@ impl Ctx {
 }
 
 /// `projects_start_main`'s launcher for suites (`fixture project-launcher`).
+#[cfg(feature = "test-units")]
 pub(crate) fn launcher_for_test(r: &projects::Record) -> Run<Vec<u8>> {
     Ctx::load()?.launcher(r)
 }

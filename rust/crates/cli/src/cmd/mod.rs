@@ -16,6 +16,7 @@ pub mod connect;
 pub mod core;
 pub mod disconnect;
 pub mod dismiss;
+#[cfg(feature = "test-units")]
 pub mod fixture;
 pub mod list;
 pub mod list_build;
@@ -42,5 +43,6 @@ pub mod spawn;
 pub mod start;
 pub mod startup;
 pub mod status;
+#[cfg(feature = "test-units")]
 pub mod term_replay;
 pub mod work;

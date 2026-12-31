@@ -151,7 +151,7 @@ mod tests {
             run("tmux-agents-board-serve"),
             Some(("board-serve", vec![]))
         );
-        assert_eq!(run("tmux-ask-parse"), Some(("ask-parse", vec![])));
+        assert_eq!(run("tmux-agents-peek"), Some(("peek", vec![])));
         assert_eq!(run("tmux-agents-shell"), Some(("shell", vec![])));
     }
 
@@ -163,6 +163,8 @@ mod tests {
         // Internal units are never commands.
         assert_eq!(run("tmux-fixture"), None);
         assert_eq!(run("tmux-agents-term-replay"), None);
+        assert_eq!(run("tmux-ask-parse"), None);
+        assert_eq!(run("tmux-work"), None);
     }
 
     #[test]

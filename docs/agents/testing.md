@@ -8,7 +8,7 @@
 - Test servers use `set -g default-shell /bin/sh`, so the user's shell config doesn't run in test panes.
 - Stub both agents: point `TMUX_SPAWN_BIN` at a directory with `claude` and `codex` scripts that print a marker and `exec cat`, and check the marker before going on. In `tmux-spawn`, the agent type comes before the options.
 - **Tests and probes use the stub agents.** A real `claude` or `codex` session uses the user's account and quota, so ask the user first: say what it verifies and roughly how many turns it takes. Afterwards delete the session records (for Claude, under `~/.claude/projects/`) and temp files it left. The one exception is the pre-release `ci/codex-probe.sh` in the release steps, which the release approval covers.
-- Suites run the release build: run `cargo build --release` in `rust/` (or `/bin/bash ci/rust.sh`) after changing Rust code, before any suite.
+- Suites run the release build: run `cargo build --release --features test-units` in `rust/` (or `/bin/bash ci/rust.sh`) after changing Rust code, before any suite.
 - Run every suite before a release; each file's header says what it covers:
 
   ```sh

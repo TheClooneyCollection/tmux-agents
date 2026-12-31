@@ -1,45 +1,54 @@
-//! The `ask-parse` unit (`bin/tmux_agents_ask.py` as a script), plus the
-//! message input readers `bin/tmux-ask` uses (`bin/lib.sh`
+//! The `fixture ask-parse` test driver, plus the message input readers `bin/tmux-ask` uses (`bin/lib.sh`
 //! `stdin_has_data`, `read_message_stdin`, `read_message_file`).
 
-use crate::cmd::ask::parse::parse_ask;
-use crate::units::Outcome;
 use std::{
-    env,
-    ffi::{CString, OsString},
+    ffi::CString,
     fs::File,
-    io::{self, Read, Write},
+    io::{self, Read},
     os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::Path,
-    process::ExitCode,
     time::{Duration, Instant},
 };
-use ta_core::message::ask_token;
 
-/// Prints NUL-framed fields for `bin/tmux-ask`, or `tmux-ask: ERROR` on
-/// stderr with status 1, like `sys.exit(f'tmux-ask: {error}')`.
-pub fn run(args: &[OsString]) -> Outcome {
-    let bytes: Vec<&[u8]> = args.iter().map(|a| a.as_bytes()).collect();
-    let candidate = env::var_os("TMUX_ASK_MCP_ID");
-    let candidate = candidate.as_ref().and_then(|c| c.to_str());
-    let parsed = parse_ask(&bytes, |note| eprintln!("{note}"), || ask_token(candidate));
-    Some(match parsed {
-        Ok(ask) => {
-            let mut out = io::stdout().lock();
-            if out
-                .write_all(&ask.encode())
-                .and_then(|_| out.flush())
-                .is_err()
-            {
-                return Some(ExitCode::from(1));
+/// The `fixture ask-parse` driver of tests/ask-parse.sh.
+#[cfg(feature = "test-units")]
+pub mod unit {
+    use crate::cmd::ask::parse::parse_ask;
+    use crate::units::Outcome;
+    use std::{
+        env,
+        ffi::OsString,
+        io::{self, Write},
+        os::unix::ffi::OsStrExt,
+        process::ExitCode,
+    };
+    use ta_core::message::ask_token;
+
+    /// Prints NUL-framed fields for `bin/tmux-ask`, or `tmux-ask: ERROR` on
+    /// stderr with status 1, like `sys.exit(f'tmux-ask: {error}')`.
+    pub fn run(args: &[OsString]) -> Outcome {
+        let bytes: Vec<&[u8]> = args.iter().map(|a| a.as_bytes()).collect();
+        let candidate = env::var_os("TMUX_ASK_MCP_ID");
+        let candidate = candidate.as_ref().and_then(|c| c.to_str());
+        let parsed = parse_ask(&bytes, |note| eprintln!("{note}"), || ask_token(candidate));
+        Some(match parsed {
+            Ok(ask) => {
+                let mut out = io::stdout().lock();
+                if out
+                    .write_all(&ask.encode())
+                    .and_then(|_| out.flush())
+                    .is_err()
+                {
+                    return Some(ExitCode::from(1));
+                }
+                ExitCode::SUCCESS
             }
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("tmux-ask: {error}");
-            ExitCode::from(1)
-        }
-    })
+            Err(error) => {
+                eprintln!("tmux-ask: {error}");
+                ExitCode::from(1)
+            }
+        })
+    }
 }
 
 /// The `--message-file` size limit in bytes.

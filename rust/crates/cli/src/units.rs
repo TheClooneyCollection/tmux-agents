@@ -9,8 +9,8 @@ pub struct Unit {
 }
 
 macro_rules! units {
-    ($($name:literal => $module:ident, $public:expr;)*) => {
-        pub const UNITS: &[Unit] = &[$(Unit {
+    ($($(#[$meta:meta])* $name:literal => $module:ident, $public:expr;)*) => {
+        pub const UNITS: &[Unit] = &[$($(#[$meta])* Unit {
             name: $name,
             run: cmd::$module::run,
             public: $public,
@@ -22,8 +22,6 @@ units! {
     "mission" => mission, true;
     "config" => config, true;
     "board" => board, true;
-    "ask-parse" => ask_parse, true;
-    "work" => work, true;
     "mcp" => mcp, true;
     "run" => run, true;
     "attach" => attach, true;
@@ -56,7 +54,10 @@ units! {
     "project-sync" => project_sync, true;
     "board-ui" => board_ui, true;
     "agents" => agents, true;
+    // Test drivers, left out of release builds.
+    #[cfg(feature = "test-units")]
     "term-replay" => term_replay, false;
+    #[cfg(feature = "test-units")]
     "fixture" => fixture, false;
     "migrate" => migrate, false;
 }

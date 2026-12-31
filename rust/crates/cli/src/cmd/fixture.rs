@@ -1,4 +1,5 @@
-//! Internal driver for shell suites. Use the same stores and locks as commands.
+//! Internal driver for shell suites, built only with the `test-units`
+//! feature. Use the same stores and locks as commands.
 use crate::{
     adapters::{self, native, sessions_dir, Real},
     turn_state::{event, Event},
@@ -16,6 +17,11 @@ use ta_store::{identity, notes, paths::Paths};
 use ta_tmux::{cmd::Tmux, prompt};
 
 pub fn run(args: &[OsString]) -> Outcome {
+    match args.first().and_then(|a| a.to_str()) {
+        Some("work") => return super::work::run(&args[1..]),
+        Some("ask-parse") => return super::ask_parse::unit::run(&args[1..]),
+        _ => {}
+    }
     let args = args
         .iter()
         .map(|s| s.to_str())

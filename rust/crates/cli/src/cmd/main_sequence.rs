@@ -2,6 +2,7 @@
 //! order on one owner session, then join a separate `main-N` client.
 mod hooks;
 mod launch;
+#[cfg(feature = "test-units")]
 pub(crate) use launch::launcher_for_test;
 mod open;
 
@@ -283,6 +284,7 @@ fn main(args: &[OsString]) -> Run {
 
 /// `projects_session=SESSION projects_read=READ projects_write=WRITE
 /// projects_enable OWNER` for suites (`fixture project-hooks`).
+#[cfg(feature = "test-units")]
 pub(crate) fn enable_for_test(owner: &[u8], read: &OsStr, write: &OsStr) -> Run {
     let mut c = Ctx::load()?;
     (c.read, c.write) = (read.into(), write.into());

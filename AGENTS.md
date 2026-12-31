@@ -22,7 +22,7 @@ Notes for AI agents working on tmux-agents.
 ## Rust
 
 - Every command is the binary built from `rust/`; see [DESIGN.md](DESIGN.md#code). Dependencies: the standard library, `libc` and `clap` with the crates `ci/rust.sh` allows; any other crate needs the user's approval.
-- Run `cargo` only from `rust/` or through `/bin/bash ci/rust.sh` (format, Clippy, size limits, tests); both use `ci/rust-test-runner.sh`, which keeps tests off the user's tmux server. Suites run the release build, so run `cargo build --release` in `rust/` first.
+- Run `cargo` only from `rust/` or through `/bin/bash ci/rust.sh` (format, Clippy, size limits, tests); both use `ci/rust-test-runner.sh`, which keeps tests off the user's tmux server. Suites run the release build with the suite drivers, so run `cargo build --release --features test-units` in `rust/` first.
 - A function has at most 50 lines and a non-test file at most 300 code lines; `ci/rust.sh` enforces both against `rust/size-baseline.txt`, which may only shrink. No `allow` or `expect` attributes.
 
 ## Read before

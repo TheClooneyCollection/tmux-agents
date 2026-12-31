@@ -58,6 +58,7 @@ pub(crate) fn try_call(args: &[&str], body: &[u8]) -> Option<Reply> {
 
 /// `fixture core ARGS...`: the core actions for shell suites, stdin read
 /// as the body.
+#[cfg(feature = "test-units")]
 pub(crate) fn fixture(args: &[&str]) -> Result<(), u8> {
     let mut body = Vec::new();
     let mail = matches!(args.first(), Some(&("publish" | "retain")));

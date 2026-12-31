@@ -8,6 +8,11 @@ publish.workspace = true
 name = "tmux-agents-rs"
 path = "src/main.rs"
 
+[features]
+# The fixture and term-replay units the shell suites drive; release builds
+# leave them out.
+test-units = []
+
 [dependencies]
 serde_json.workspace = true
 libc.workspace = true

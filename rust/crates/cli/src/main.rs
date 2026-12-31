@@ -188,10 +188,7 @@ mod tests {
     #[test]
     fn units_run_only_behind_the_hidden_word() {
         assert_eq!(route_of(&["__unit", "board"]), Route::Unit("board", 2));
-        assert_eq!(
-            route_of(&["__unit", "term-replay"]),
-            Route::Unit("term-replay", 2)
-        );
+        assert_eq!(route_of(&["__unit", "migrate"]), Route::Unit("migrate", 2));
         assert_eq!(
             route_of(&["__unit", "mission", "run"]),
             Route::Unit("mission", 2)

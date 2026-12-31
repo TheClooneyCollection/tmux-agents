@@ -17,7 +17,7 @@ chmod +x "$tmp/stubs/tmux"
 export PATH="$tmp/stubs:$PATH"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 binary="$here/rust/target/release/tmux-agents-rs"
-[ -x "$binary" ] || fail "build $binary first (cargo build --release in rust/)"
+[ -x "$binary" ] || fail "build $binary first (cargo build --release --features test-units in rust/)"
 install() { /bin/bash "$here/install.sh" --home "$HOME" "$@" >"$tmp/install.log" 2>&1 </dev/null || { cat "$tmp/install.log"; return 1; }; }
 assert_link() {
   [ -L "$1" ] && [ -e "$1" ] && [ "$(readlink "$1")" = "$2" ] || fail "incorrect link: $1"
