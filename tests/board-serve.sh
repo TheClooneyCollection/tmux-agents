@@ -106,6 +106,18 @@ try:
    connection.endheaders()
    assert connection.getresponse().status==403,hosts
   finally: connection.close()
+ # An HTTP/1.1 connection must validate Host again for each request.
+ connection=http.client.HTTPConnection('127.0.0.1',port,timeout=5)
+ try:
+  connection.request('GET','/')
+  first=connection.getresponse()
+  assert first.status==200 and not first.will_close
+  first.read()
+  client=connection.sock
+  connection.request('GET','/board.json',headers={'Host':'evil.example'})
+  assert connection.sock is client
+  assert connection.getresponse().status==403
+ finally: connection.close()
  page,headers=fetch('/')
  assert headers['Content-Type']=='text/html; charset=utf-8'
  # Report dots differ from diamonds and accept hover for their entry title.
