@@ -10,3 +10,4 @@ pub mod paths;
 pub mod registry;
 pub mod sessions;
 pub mod shellcmd;
+pub mod store;

@@ -15,6 +15,7 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
+pub use ta_store::store::MemStore;
 use ta_tmux::{panes::Result, ports::*};
 
 #[derive(Default)]
