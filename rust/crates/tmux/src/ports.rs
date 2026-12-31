@@ -119,6 +119,20 @@ pub trait Report {
     fn turn_start(&mut self, pane: &str) -> Code<()>;
     fn turn_end(&mut self, pane: &str, json: &str, rebound: &str, user_input: bool) -> Code<()>;
 }
+/// `tmux-notes`' world: the caller's identity, the state root and output.
+pub trait Notes {
+    fn out(&mut self, bytes: &[u8]) -> io::Result<()>;
+    fn err(&mut self, text: &str);
+    /// The trusted pane's `@agent_id` for the statusline count; `None`
+    /// outside tmux.
+    fn pane_id(&self) -> Option<Vec<u8>>;
+    /// `require_tmux`, `ensure_agent_ids`, `self_pane`,
+    /// `require_agent_pane` and `ensure_agent_id`, its errors printed.
+    fn identity(&mut self, from: &str) -> Code<String>;
+    fn paths(&self) -> ta_store::paths::Paths;
+    /// Seconds since the epoch.
+    fn now(&self) -> f64;
+}
 pub trait Files {
     fn entries(&self, path: &Path) -> Vec<PathBuf>;
     fn is_file(&self, path: &Path) -> bool;

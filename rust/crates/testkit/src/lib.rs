@@ -1,6 +1,8 @@
 //! In-memory command harness. No global environment, files or server.
 mod ask;
+mod notes;
 mod report;
+pub use notes::NotesWorld;
 mod session;
 pub use ask::{AskPane, AskWorld};
 pub use report::ReportWorld;
