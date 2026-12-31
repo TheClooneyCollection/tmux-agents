@@ -30,6 +30,14 @@ tmux ls
         self.assertTrue(list(violations(path, setup + "unset TMUX\ntmux ls")))
         self.assertTrue(list(violations(path, setup.replace("*/default", "foo"))))
 
+    def test_bash32_assertions(self):
+        path = Path("tests/example.sh")
+        setup = "set -euo pipefail\n"
+        for line in ("[[ x == y ]]", "  [[ $a && $b ]]; # check both"):
+            self.assertTrue(list(violations(path, setup + line)), line)
+        for line in ("[[ $a ]] || exit 1", "if [[ $a ]]; then", "[[ $a ]] && echo ok"):
+            self.assertFalse(list(violations(path, setup + line)), line)
+
     def test_identity_isolation(self):
         path = Path("tests/example.sh")
         helper = '. "$here/tests/helpers/environment.sh"\n'

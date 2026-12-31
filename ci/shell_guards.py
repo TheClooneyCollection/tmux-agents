@@ -36,6 +36,9 @@ def violations(path, source):
             yield number, "requires Bash newer than 3.2"
         if not suite:
             continue
+        # Bash 3.2 ignores errexit on a failed standalone conditional.
+        if re.fullmatch(r"\[\[\s+.*?\s+\]\]\s*;?\s*(?:#.*)?", line):
+            yield number, "bare [[ assertion needs || exit 1 on Bash 3.2"
         # A direct suite run bypasses ci/suites.sh. Clear caller pins and
         # thread markers before the private server can inherit them.
         if check_identity:

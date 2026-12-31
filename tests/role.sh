@@ -112,7 +112,7 @@ grep -qx 'role: main (pane %0)' "$tmp/out"
 [ "$(tmux show-option -pqv -t %0 @tracked)" = 1 ]
 [ "$(tmux show-option -pqv -t %0 @state)" = idle ]
 aid="$(tmux show-option -pqv -t %0 @agent_id)"
-[[ "$aid" =~ ^a[0-9a-f]{12}$ ]]
+[[ "$aid" =~ ^a[0-9a-f]{12}$ ]] || exit 1
 status > "$tmp/status"
 grep -q 'role=main' "$tmp/status"
 if grep -q 'no role claimed' "$tmp/status"; then exit 1; fi

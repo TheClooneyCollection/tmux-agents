@@ -91,4 +91,4 @@ PYTEST
 
 "$here/bin/tmux-agents" generate completion bash | /bin/bash -n
 manual=$("$here/bin/tmux-agents" generate man)
-[[ $manual == *".TH"* && $manual == *"status"* ]]
+[[ $manual == *".TH"* && $manual == *"status"* ]] || exit 1

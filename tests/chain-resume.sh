@@ -88,7 +88,7 @@ PYCOMMAND
   fi
   "$B/tmux-agents" start chain --target work "$tmp/project" "$@" > "$tmp/out" 2> "$tmp/err" || { cat "$tmp/err" >&2; return 1; }
   launched_pane="$(cat "$tmp/out")"
-  [[ $launched_pane =~ ^%[0-9]+$ ]]
+  [[ $launched_pane =~ ^%[0-9]+$ ]] || exit 1
   [ "$(wc -l < "$tmp/out" | tr -d ' ')" = 1 ]
   wait_file "$tmp/$launched_pane.args"
   tmux capture-pane -p -t "$launched_pane" | grep -q FAKE

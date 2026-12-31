@@ -127,7 +127,7 @@ tmux select-window -t "$origin"
 mkdir -p "$tmp/picker saved"
 (cd "$tmp/picker saved" && TMUX_MAIN_SEQUENCE_SOCKET='' TMUX_PANE="$origin" "$B/tmux-agents" chain --filter "$tmp/picker saved") > "$tmp/pane" 2> "$tmp/picker-error"
 pane="$(cat "$tmp/pane")"
-[[ "$pane" =~ ^%[0-9]+$ ]]
+[[ "$pane" =~ ^%[0-9]+$ ]] || exit 1
 [ "$(wc -l < "$tmp/pane" | tr -d ' ')" = 1 ]
 [ "$pane" != "$origin" ]
 [ "$(tmux display -p -t test '#{pane_id}')" = "$pane" ]
@@ -147,7 +147,7 @@ origin="$(tmux display -p '#{pane_id}')"
 picker_session="$(tmux display -p '#{session_id}')"
 "$B/tmux-agents" chain --filter "$tmp/picker saved" --no-save > "$tmp/pane" 2> "$tmp/picker-error"
 pane="$(cat "$tmp/pane")"
-[[ "$pane" =~ ^%[0-9]+$ ]]
+[[ "$pane" =~ ^%[0-9]+$ ]] || exit 1
 [ "$pane" != "$origin" ]
 [ "$(tmux display -p -t "$picker_session" '#{pane_id}')" = "$pane" ]
 wait_file "$tmp/$pane.args"
@@ -198,7 +198,7 @@ done
 tmux capture-pane -p -t "$pane" | grep -q CUSTOM
 echo 'PASS custom agent command override'
 out=$("$B/tmux-agents" --help)
-[[ $out == *main-sequence* ]]
+[[ $out == *main-sequence* ]] || exit 1
 
 cp "$new_config" "$tmp/pre-add"
 "$B/tmux-agents" main-sequence add "$tmp/alpha" name=appended shell > "$tmp/added" 2>/dev/null

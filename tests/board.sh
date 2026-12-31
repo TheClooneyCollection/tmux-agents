@@ -738,13 +738,13 @@ for arg in 0 -1 abc; do
 done
 if "$here/bin/tmux-agents" board --watch </dev/null > /dev/null 2>&1; then echo 'FAIL watch without tty'; exit 1; fi
 out=$("$here/bin/tmux-agents" board --help)
-[[ $out == *Usage:* ]]
-[[ $out == *'Show the three most recently completed missions'* ]]
-[[ $out == *'q or Ctrl-C quits.' ]]
+[[ $out == *Usage:* ]] || exit 1
+[[ $out == *'Show the three most recently completed missions'* ]] || exit 1
+[[ $out == *'q or Ctrl-C quits.' ]] || exit 1
 # A short-reading consumer must not cause a help write error under pipefail.
 "$here/bin/tmux-agents" board --help 2> "$tmp/help-error" | head -1 > "$tmp/help-first"
 [ ! -s "$tmp/help-error" ]
-[[ $(cat "$tmp/help-first") == "Show the mission board" ]]
+[[ $(cat "$tmp/help-first") == "Show the mission board" ]] || exit 1
 # Exercise watch on a pseudo-terminal; wait for the actual frame before quitting.
 python3 - "$here/bin/tmux-agents" <<'WATCH'
 import errno, os, pty, select, subprocess, sys, time
