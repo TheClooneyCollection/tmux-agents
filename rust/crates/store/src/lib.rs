@@ -11,5 +11,6 @@ pub mod paths;
 pub mod registry;
 pub mod sessions;
 pub mod shellcmd;
+pub mod state_migrate;
 pub mod state_version;
 pub mod store;

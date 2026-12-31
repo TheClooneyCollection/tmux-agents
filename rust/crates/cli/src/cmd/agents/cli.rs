@@ -27,6 +27,7 @@ fn root() -> Command {
         .subcommand(super::super::run::command())
         .subcommand(super::super::mcp::command())
         .subcommand(super::super::ci::command())
+        .subcommand(super::super::migrate_state::command())
         .subcommand(generate())
         .subcommands(chain_args::family())
         .subcommand(Command::new("list").about("List agent names"))

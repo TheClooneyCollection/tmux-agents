@@ -66,7 +66,7 @@ pub(super) fn launch(args: &[OsString], mode: &str) -> Outcome {
         return Some(ExitCode::from(reply.code));
     }
     let mut c = match mode {
-        "attach" | "run" | "mcp" => {
+        "attach" | "run" | "mcp" | "migrate" => {
             let mut c = module::command(mode);
             c.args(&args[1..]);
             c

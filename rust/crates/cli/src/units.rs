@@ -59,7 +59,8 @@ units! {
     "term-replay" => term_replay, false;
     #[cfg(feature = "test-units")]
     "fixture" => fixture, false;
-    "migrate" => migrate, false;
+    "migrate-turns" => migrate, false;
+    "migrate" => migrate_state, true;
 }
 
 /// One installed command name: the unit it runs and the arguments its

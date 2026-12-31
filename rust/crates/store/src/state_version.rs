@@ -9,7 +9,7 @@ use std::{
 };
 
 /// The highest format this binary reads and writes.
-pub const SUPPORTED: u32 = 1;
+pub const SUPPORTED: u32 = 2;
 
 /// The file name under the `tmux-agents` state base.
 pub const FILE: &str = "state-version";
@@ -131,6 +131,8 @@ mod tests {
         assert_eq!(refusal(dir.path()), None);
         fs::write(path(dir.path()), render(2)).unwrap();
         assert_eq!(read(dir.path()).unwrap(), Marker::Format(2));
+        assert_eq!(refusal(dir.path()), None);
+        fs::write(path(dir.path()), render(SUPPORTED + 1)).unwrap();
         assert!(refusal(dir.path()).is_some());
     }
 }

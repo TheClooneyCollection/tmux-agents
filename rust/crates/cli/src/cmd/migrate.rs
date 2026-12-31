@@ -1,4 +1,4 @@
-//! `tmux-agents-rs __unit migrate`: `migrate_turn_state` on the current tmux
+//! `tmux-agents-rs __unit migrate-turns`: `migrate_turn_state` on the current tmux
 //! server, for `install.sh` once `bin/lib.sh` is gone (M151 T97w2).
 use crate::{
     adapters::{self, sessions_dir, Real},

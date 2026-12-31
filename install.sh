@@ -416,5 +416,5 @@ EOF
 # Upgrade this server only. Outside tmux, the normal tmux command targets its
 # default server; a missing server is expected and does not start one.
 if [ -z "$sandbox_home" ] && [ "$dry" -eq 0 ] && command -v tmux >/dev/null 2>&1 && tmux list-sessions >/dev/null 2>&1; then
-  "$rust_link" __unit migrate
+  "$rust_link" __unit migrate-turns
 fi
