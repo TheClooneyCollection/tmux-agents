@@ -3,7 +3,7 @@
 
 use super::post::{self, Route};
 use super::{die, direct_target, mission_show, pe, send_direct, Req, R};
-use crate::cmd::ask::deliver::host::{self, capture};
+use crate::cmd::ask::deliver::host;
 use crate::cmd::peers::Adapter;
 use std::{env, fs::File, process::ExitCode};
 use ta_core::ids::valid_agent_id;
@@ -34,10 +34,7 @@ pub(super) fn send(mut req: Req, tmux: &Tmux) -> R<ExitCode> {
         _ => Some(prepare(&mut p, &me, &req.kind)?),
     };
     let root = host::registry_root();
-    p.snapshot = Some(capture(&mut host::core(&[
-        "ask".as_ref(),
-        root.as_os_str(),
-    ]))?);
+    p.snapshot = Some(host::core_text(&["ask".as_ref(), root.as_os_str()])?);
     // Names may have changed while acquiring the lock.
     let pane = pe(p.self_pane(""))?;
     pe(p.require_agent_pane(&pane))?;

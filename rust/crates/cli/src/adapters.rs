@@ -111,24 +111,20 @@ pub fn record_set(id: &str, key: &[u8], value: &[u8]) -> Status {
     fs::rename(&tmp, dir.join(id)).map_err(|e| perl_die(&e, 18))
 }
 
-fn status(code: ExitCode) -> Status {
-    match code == ExitCode::SUCCESS {
+/// `registry ACTION ARGS...` for the actions that print nothing, in process.
+fn registry(action: &str, args: &[&OsStr]) -> Status {
+    let root = registry_root();
+    let mut argv: Vec<&OsStr> = vec![action.as_ref(), root.as_os_str()];
+    argv.extend_from_slice(args);
+    let argv: Option<Vec<&str>> = argv.iter().map(|a| a.to_str()).collect();
+    let reply = argv
+        .and_then(|argv| cmd::core::try_call(&argv, b""))
+        .ok_or(1)?;
+    let _ = std::io::stdout().write_all(&reply.out);
+    match reply.ok() {
         true => Ok(()),
         false => Err(1),
     }
-}
-
-/// `registry ACTION ARGS...` for the actions that print nothing. The Rust
-/// unit sets the Python umask, so the caller's mask is restored after it.
-fn registry(action: &str, args: &[&OsStr]) -> Status {
-    let mut argv: Vec<OsString> = vec![action.into(), registry_root().into_os_string()];
-    argv.extend(args.iter().map(|a| a.to_os_string()));
-    // SAFETY: umask has no preconditions; the old mask is put back below.
-    let mask = unsafe { libc::umask(0o077) };
-    let done = cmd::core::run(&argv);
-    // SAFETY: as above.
-    unsafe { libc::umask(mask) };
-    done.ok_or(1).and_then(status)
 }
 
 /// `registry sync`.

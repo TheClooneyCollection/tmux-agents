@@ -19,7 +19,6 @@ macro_rules! units {
 }
 
 units! {
-    "core" => core, true;
     "mission" => mission, true;
     "config" => config, true;
     "board" => board, true;

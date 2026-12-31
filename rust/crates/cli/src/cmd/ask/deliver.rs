@@ -4,10 +4,10 @@
 pub(crate) mod host;
 
 use crate::units::Outcome;
-use host::{agent_get, core, find_pane_by_id, record_get};
+use host::{agent_get, find_pane_by_id, record_get};
 use std::{env, ffi::OsString, fs, path::Path};
 use ta_store::mailbox;
-use ta_tmux::deliver::{self as pane, ok, Settings};
+use ta_tmux::deliver::{self as pane, Settings};
 
 pub fn run(args: &[OsString]) -> Outcome {
     let args = args
@@ -281,8 +281,8 @@ fn submit(cfg: &Settings, p: &str, file: &Path, m: &Meta) -> bool {
     let (kind, from) = (m["kind"].as_str(), m["from_id"].as_str());
     let args = [p, kind, from].map(std::ffi::OsStr::new);
     let delivered = || {
-        let mut cmd = core(&["delivered".as_ref(), file.as_ref(), registry.as_ref()]);
-        ok(cmd.args(args))
+        let head: [&std::ffi::OsStr; 3] = ["delivered".as_ref(), file.as_ref(), registry.as_ref()];
+        host::core_ok(&[&head[..], &args[..]].concat())
     };
     if !pane::paste(p, &file.with_extension("sending"), &cfg.delay)
         || pane::interrupted()

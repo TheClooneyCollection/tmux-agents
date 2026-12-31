@@ -61,6 +61,7 @@ fn dispatch(t: &Tmux, action: &str, args: &[&str]) -> adapters::Status {
         ("turn-begin", [pane, kind, source]) => event(pane, &Event::Start { kind, source })?,
         ("delivered", [pane, kind, token]) => event(pane, &Event::Delivered { kind, token })?,
         ("sweep", []) => sweep()?,
+        ("core", _) => return crate::cmd::core::fixture(args),
         ("notes", _) => return note(args),
         ("command", [pane]) => println!("{}", native::agent_command(t, pane)),
         ("command", [pane, "--detect"]) => {

@@ -243,9 +243,7 @@ fn direct() -> bool {
 /// `agents_core direct-target REGISTRY NAME`.
 pub(super) fn direct_target(name: &str) -> bool {
     let root = host::registry_root();
-    let mut cmd = host::core(&["direct-target".as_ref(), root.as_ref(), name.as_ref()]);
-    cmd.stdin(Stdio::null());
-    cmd.status().is_ok_and(|s| s.success())
+    host::core_ok(&["direct-target".as_ref(), root.as_ref(), name.as_ref()])
 }
 
 /// `"$here/tmux-agents-mission" show --from FROM --log 0 -- MISSION`.

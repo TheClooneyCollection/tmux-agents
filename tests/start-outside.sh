@@ -206,7 +206,7 @@ for placement in ('outside', 'target'):
     actual_records = {str(p): p.read_bytes() for p in state.rglob('sessions/a*') if p.is_file()}
     assert actual_records == records_before, (placement, set(actual_records) - set(records_before))
     registry = state / 'tmux-agents' / env['TEST_SOCKET'] / 'registry'
-    prune = [str(repo / 'bin/tmux-agents-rs'), 'core']
+    prune = [str(repo / 'bin/tmux-agents-rs'), '__unit', 'fixture', 'core']
     subprocess.run([*prune, 'json', str(registry)], env=env, stdout=subprocess.DEVNULL, check=True)
     live = set(tmux('list-panes', '-a', '-F', '#{@agent_id}').splitlines())
     assert {p.stem for p in registry.glob('a*.json')} <= live

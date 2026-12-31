@@ -176,9 +176,9 @@ pub(crate) fn build(
     let now = number(now).ok_or(None)?;
     let days = number(days).ok_or(None)?;
     let cutoff = now.saturating_sub(days.saturating_mul(86400));
-    // SAFETY: umask has no preconditions. The Python entry point sets the same mask.
-    unsafe { libc::umask(0o077) };
-    let rows = match snapshot(root_dir, projection.to_str().ok_or(None)?) {
+    let projection = projection.to_str().ok_or(None)?;
+    let snap = crate::cmd::core::private_umask(|| snapshot(root_dir, projection));
+    let rows = match snap {
         Ok(rows) => rows,
         Err(Error::Decline) => return Err(None),
         Err(Error::Tmux(msg)) => {

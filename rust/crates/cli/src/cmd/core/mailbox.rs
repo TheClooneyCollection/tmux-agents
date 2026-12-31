@@ -1,11 +1,8 @@
 //! Mailbox actions of tmux_agents_core.py. Never decline after reading
 //! stdin or moving a body, since fallback would replay the action.
-use crate::units::Outcome;
 use std::{
-    ffi::OsString,
-    io::{self, Read},
+    io::{self, Write},
     path::Path,
-    process::ExitCode,
 };
 use ta_core::message::{message_body, Envelope, Formats};
 
@@ -15,17 +12,11 @@ use ta_store::{
     messages::{self, RetainError},
 };
 
-fn stdin() -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    io::stdin().read_to_end(&mut bytes)?;
-    Ok(bytes)
-}
-
-fn publish(root: &str, args: &[&str]) -> io::Result<()> {
+fn publish(out: &mut Vec<u8>, root: &str, args: &[&str], body: &[u8]) -> io::Result<()> {
     let mut fields = [""; 9];
     let n = args.len().min(fields.len());
     fields[..n].copy_from_slice(&args[..n]);
-    let mut body = stdin()?;
+    let mut body = body.to_vec();
     if let Some(flags) = args.get(9) {
         let formats = Formats::parse(MESSAGES.as_bytes());
         body = message_body(
@@ -43,49 +34,48 @@ fn publish(root: &str, args: &[&str]) -> io::Result<()> {
         .map_err(io::Error::other)?;
     }
     let path = mailbox::publish(Path::new(root), &fields, &body)?;
-    println!("{root}/{}", path.strip_prefix(root).unwrap().display());
+    writeln!(out, "{root}/{}", path.strip_prefix(root).unwrap().display())?;
     Ok(())
 }
 
-fn execute(args: &[&str]) -> io::Result<ExitCode> {
+fn execute(out: &mut Vec<u8>, args: &[&str], body: &[u8]) -> io::Result<u8> {
     match args {
-        ["publish", root, fields @ ..] => publish(root, fields)?,
+        ["publish", root, fields @ ..] => publish(out, root, fields, body)?,
         ["import", queue, root, held] => {
             for (pane, relative) in mailbox::migrate(Path::new(queue), Path::new(root), held)? {
-                println!("{pane}\t{}", relative.display());
+                writeln!(out, "{pane}\t{}", relative.display())?;
             }
         }
         ["mail", action, path, peer @ ..] => {
             mailbox::transition(Path::new(path), action, peer.first().copied().unwrap_or(""))?
         }
         ["retain", dir, token] => {
-            if let Err(error) = messages::retain(Path::new(dir), token, &stdin()?) {
+            if let Err(error) = messages::retain(Path::new(dir), token, body) {
                 match error {
                     RetainError::Io(e) => {
                         eprintln!("cannot save message: {}", messages::strerror(&e))
                     }
                     RetainError::InvalidId => eprintln!("invalid message id"),
                 }
-                return Ok(ExitCode::FAILURE);
+                return Ok(1);
             }
         }
         ["delivered", source, registry, peer, kind, sender] => {
             if let Some(target) = mailbox::acknowledge(Path::new(source), kind, sender)? {
-                let set = ["set", registry, peer, "@last_requester", target].map(OsString::from);
-                return Ok(super::registry::run(&set).unwrap_or(ExitCode::FAILURE));
+                let set = ["set", registry, peer, "@last_requester", target];
+                let (_, code) = super::registry::exec(&set).unwrap_or((Vec::new(), 1));
+                return Ok(code);
             }
         }
         _ => unreachable!(),
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(0)
 }
 
-pub fn run(args: &[OsString]) -> Outcome {
-    let args = args
-        .iter()
-        .map(|v| v.to_str())
-        .collect::<Option<Vec<_>>>()?;
-    match args.as_slice() {
+/// One mailbox action in process, `body` standing for its stdin: its stdout
+/// and exit status, `None` when the arguments are not a valid call.
+pub(crate) fn exec(args: &[&str], body: &[u8]) -> Option<(Vec<u8>, u8)> {
+    match args {
         ["publish", _, fields @ ..] if (5..=11).contains(&fields.len()) => (),
         ["import", _, _, _] | ["delivered", _, _, _, _, _] => (),
         ["mail", action, _, rest @ ..]
@@ -97,12 +87,10 @@ pub fn run(args: &[OsString]) -> Outcome {
         ["retain", _, token] if ta_core::ids::valid_message_id(token) => (),
         _ => return None,
     }
-    // SAFETY: core runs as a standalone command, matching Python main.
-    unsafe {
-        libc::umask(0o077);
-    }
-    Some(execute(&args).unwrap_or_else(|error| {
+    let mut out = Vec::new();
+    let code = execute(&mut out, args, body).unwrap_or_else(|error| {
         eprintln!("tmux-agents: {error}");
-        ExitCode::FAILURE
-    }))
+        1
+    });
+    Some((out, code))
 }

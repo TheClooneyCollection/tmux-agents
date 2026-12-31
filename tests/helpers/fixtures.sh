@@ -15,7 +15,7 @@ pane_alive() {
   printf '%s\n' "$panes" | grep -qx -- "$1"
 }
 
-agents_core() { _fixture core "$@"; }
+agents_core() { _fixture fixture core "$@"; }
 
 registry() {
   local action="$1" sessions

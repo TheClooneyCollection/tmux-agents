@@ -1,16 +1,11 @@
 //! Registry actions of `tmux_agents_core.py` `main`: `registry_cli` (`set`,
 //! `unset`, `get`, `list`, `board`, `json`, `sweep`, `ask` and any other
 //! action, which only reconciles), `names`, `wrapped`, `direct-target` and
-//! `wrapper-peers`. Output is buffered so a decline reaches Python with
-//! nothing printed.
+//! `wrapper-peers`. Output is buffered and handed back to the caller.
 
-use crate::units::Outcome;
 use std::{
     env,
-    ffi::OsString,
-    io::Write,
     path::{Path, PathBuf},
-    process::ExitCode,
 };
 use ta_core::json::{self, Style, Value};
 use ta_store::paths::Paths;
@@ -98,17 +93,14 @@ enum Done {
     Fail(String),
 }
 
-pub fn run(args: &[OsString]) -> Outcome {
-    let args: Vec<String> = args
-        .iter()
-        .map(|a| a.to_str().map(str::to_owned))
-        .collect::<Option<_>>()?;
+/// One registry action in process: its stdout and exit status, `None` when
+/// the arguments are not a valid call. Failure messages go to stderr.
+pub(crate) fn exec(args: &[&str]) -> Option<(Vec<u8>, u8)> {
+    let args: Vec<String> = args.iter().map(|&a| a.to_owned()).collect();
     let (action, rest) = args.split_first()?;
     if !accepts(action, rest) {
         return None;
     }
-    // SAFETY: umask has no preconditions; Python's main sets the same mask.
-    unsafe { libc::umask(0o077) };
     let mut live = Live(Some(Tmux::from_env_or_plain()));
     let mut out = Out::default();
     let done = match action.as_str() {
@@ -117,27 +109,19 @@ pub fn run(args: &[OsString]) -> Outcome {
         "wrapper-peers" => wrapper_peers(rest, &mut live, &mut out),
         _ => registry_cli(Path::new(&rest[0]), action, &rest[1..], &mut live, &mut out),
     };
-    let done = match done {
-        Ok(done) => done,
+    let code = match done {
+        Ok(Done::Exit(code)) => code,
+        Ok(Done::Fail(message)) => fail(&message),
         Err(Error::Decline) => return None,
-        Err(Error::Tmux(message)) => Done::Fail(message.trim_end_matches('\n').to_owned()),
-        Err(Error::Io(error)) => Done::Fail(format!("tmux-agents: {error}")),
+        Err(Error::Tmux(message)) => fail(message.trim_end_matches('\n')),
+        Err(Error::Io(error)) => fail(&format!("tmux-agents: {error}")),
     };
-    let mut stdout = std::io::stdout().lock();
-    if stdout
-        .write_all(&out.0)
-        .and_then(|()| stdout.flush())
-        .is_err()
-    {
-        return Some(ExitCode::from(1));
-    }
-    Some(match done {
-        Done::Exit(code) => ExitCode::from(code),
-        Done::Fail(message) => {
-            eprintln!("{message}");
-            ExitCode::from(1)
-        }
-    })
+    Some((out.0, code))
+}
+
+fn fail(message: &str) -> u8 {
+    eprintln!("{message}");
+    1
 }
 
 /// Argument shapes Python handles without raising before any work.

@@ -13,7 +13,7 @@ use std::{
 };
 use ta_core::ids::valid_message_id;
 use ta_store::{lock, mailbox::META};
-use ta_tmux::deliver::{self as pane, ok, Settings};
+use ta_tmux::deliver::{self as pane, Settings};
 
 pub fn run(args: &[OsString]) -> Outcome {
     let words = args
@@ -244,7 +244,7 @@ fn replace(cfg: &Settings, path: &str, m: &Info) -> bool {
     let file = host::publish(&cfg.root, &fields, &body).unwrap_or_default();
     let retire = || {
         let args: [&OsStr; 3] = ["mail".as_ref(), "retire".as_ref(), path.as_ref()];
-        ok(&mut host::core(&args))
+        host::core_ok(&args)
     };
     if file.is_empty() || !retire() {
         return false;

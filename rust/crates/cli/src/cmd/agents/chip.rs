@@ -59,12 +59,12 @@ fn quiet(args: &[&str]) -> String {
         .unwrap_or_default()
 }
 pub(super) fn launch(args: &[OsString], mode: &str) -> Outcome {
+    if mode == "list" {
+        let reply = crate::cmd::core::call(&["names".as_ref()], b"");
+        let _ = std::io::Write::write_all(&mut std::io::stdout(), &reply.out);
+        return Some(ExitCode::from(reply.code));
+    }
     let mut c = match mode {
-        "list" => {
-            let mut c = module::command("core");
-            c.arg("names");
-            c
-        }
         "attach" | "run" | "mcp" => {
             let mut c = module::command(mode);
             c.args(&args[1..]);
@@ -122,9 +122,9 @@ fn sweep() -> Result<()> {
         dir,
         || {
             let registry = dir.with_file_name("registry");
-            module::capture(module::command("core").arg("sweep").arg(registry))
-                .ok()
-                .map(|s| s.lines().map(|l| l.as_bytes().to_vec()).collect())
+            let reply = crate::cmd::core::call(&["sweep".as_ref(), registry.as_os_str()], b"");
+            let text = reply.ok().then(|| reply.text())?;
+            Some(text.lines().map(|l| l.as_bytes().to_vec()).collect())
         },
         now,
     )

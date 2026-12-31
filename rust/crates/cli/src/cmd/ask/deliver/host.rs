@@ -1,11 +1,10 @@
 //! The lib.sh helpers the ask unit calls, in Rust (M151 T97i): identity
 //! setup and the shared identity lock, `require_tmux`, `agent_get`,
 //! `find_pane`, `find_pane_by_id`, `store_message`, `notice_body` and
-//! `mailbox_import`. `agents_core ACTION` runs this binary's `core` unit
-//! as `agents_module core` does, so a decline still reaches Python there.
+//! `mailbox_import`. `agents_core ACTION` calls the core actions in process.
 
 use crate::adapters::{sessions_dir, Plain};
-use crate::cmd::core::mailbox::MESSAGES;
+use crate::cmd::core::{mailbox::MESSAGES, Reply};
 use std::{
     env,
     ffi::OsStr,
@@ -48,11 +47,25 @@ pub(crate) fn unit(name: &str) -> Command {
     crate::adapters::module::agents_module(name)
 }
 
-/// `agents_core ACTION ARGS...`.
-pub(crate) fn core(args: &[&OsStr]) -> Command {
-    let mut cmd = unit("core");
-    cmd.args(args);
-    cmd
+/// `agents_core ACTION ARGS...`, in process.
+pub(crate) fn core(args: &[&OsStr]) -> Reply {
+    crate::cmd::core::call(args, b"")
+}
+
+/// `$(agents_core ...)` under `set -e`: its output, or its status.
+pub(crate) fn core_text(args: &[&OsStr]) -> R<String> {
+    let reply = core(args);
+    match reply.ok() {
+        true => Ok(reply.text()),
+        false => Err(ExitCode::from(reply.code)),
+    }
+}
+
+/// `agents_core ...` run for its status, its output passed through.
+pub(crate) fn core_ok(args: &[&OsStr]) -> bool {
+    let reply = core(args);
+    let _ = io::stdout().write_all(&reply.out);
+    reply.ok()
 }
 
 /// `"$here/tmux-ask" ARGS...` with the environment bash's lib call left it.
@@ -146,12 +159,7 @@ pub(crate) fn agent_get(pane: &str, key: &str) -> R<String> {
         "pane_in_mode" | "@shell" | "@agent_id" => display(pane, &format!("#{{{key}}}")),
         _ => {
             let root = registry_root();
-            capture(&mut core(&[
-                "get".as_ref(),
-                root.as_ref(),
-                pane.as_ref(),
-                key.as_ref(),
-            ]))
+            core_text(&["get".as_ref(), root.as_ref(), pane.as_ref(), key.as_ref()])
         }
     }
 }
@@ -223,16 +231,10 @@ pub(crate) fn notice_body(sender: &str, text: &str, receiver: &str, token: &str)
 pub(crate) fn publish(root: &str, fields: &[&str], body: &[u8]) -> R<String> {
     let mut args: Vec<&OsStr> = vec!["publish".as_ref(), root.as_ref()];
     args.extend(fields.iter().map(OsStr::new));
-    let mut cmd = core(&args);
-    cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|_| ExitCode::FAILURE)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(body);
-    }
-    let out = child.wait_with_output().map_err(|_| ExitCode::FAILURE)?;
-    match out.status.success() {
-        true => Ok(pane::trim(&out.stdout)),
-        false => Err(code(Ok(out.status))),
+    let reply = crate::cmd::core::call(&args, body);
+    match reply.ok() {
+        true => Ok(reply.text()),
+        false => Err(ExitCode::from(reply.code)),
     }
 }
 
@@ -262,8 +264,8 @@ pub(crate) fn import(queue: &str, root: &str, held: &str, skip: &str) {
         root.as_ref(),
         held.as_ref(),
     ];
-    let out = core(&args).stderr(Stdio::inherit()).output();
-    for line in out.iter().flat_map(|o| o.stdout.split(|&b| b == b'\n')) {
+    let reply = core(&args);
+    for line in reply.out.split(|&b| b == b'\n') {
         let line = String::from_utf8_lossy(line);
         let Some((peer, relative)) = line.split_once('\t') else {
             continue;
@@ -274,7 +276,7 @@ pub(crate) fn import(queue: &str, root: &str, held: &str, skip: &str) {
             eprintln!("notice retained at {file}");
         }
     }
-    if !out.is_ok_and(|o| o.status.success()) {
+    if !reply.ok() {
         eprintln!("tmux-ask: could not finish importing {queue}");
     }
 }

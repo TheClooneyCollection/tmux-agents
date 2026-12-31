@@ -12,7 +12,6 @@ use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::io::FromRawFd;
 use std::path::Path;
-use std::process::ExitCode;
 use ta_core::launch::{agent_executable, pane_name_kind};
 use ta_store::identity;
 use ta_tmux::cmd::Tmux;
@@ -27,27 +26,19 @@ fn lossy(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// `$(source lib.sh; FUNCTION ...)` as the Rust core unit runs it: `None`
-/// when it declines, else its stdout without trailing newlines, `Err` when
-/// it failed. The unit sets the Python umask, so the caller's is restored.
+/// `$(source lib.sh; FUNCTION ...)` through the core actions in process:
+/// `None` when they decline, else stdout without trailing newlines, `Err`
+/// when the action failed.
 pub(crate) fn core(args: &[&str]) -> Option<Result<String, ()>> {
-    let argv: Vec<OsString> = args.iter().map(OsString::from).collect();
-    // SAFETY: umask has no preconditions; the old mask is put back below.
-    let mask = unsafe { libc::umask(0o077) };
-    let captured = capture(|| crate::cmd::core::run(&argv));
-    // SAFETY: as above.
-    unsafe { libc::umask(mask) };
-    let (code, out) = captured.ok()?;
-    let code = code?;
-    let text = lossy(&out).trim_end_matches('\n').to_owned();
-    Some(if code == ExitCode::SUCCESS {
-        Ok(text)
+    let reply = crate::cmd::core::try_call(args, b"")?;
+    Some(if reply.ok() {
+        Ok(reply.text())
     } else {
         Err(())
     })
 }
 
-/// `registry get PANE OPTION`, through the core unit.
+/// `registry get PANE OPTION`, through the core actions.
 pub(crate) fn registry_get(pane: &str, option: &str) -> Option<Result<String, ()>> {
     core(&[
         "get",
