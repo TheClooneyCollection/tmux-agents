@@ -14,7 +14,7 @@ fn plain(b: u8) -> bool {
     !(quote(b) || b" \t\n\r\x0b\x0c<>()[]".contains(&b))
 }
 
-/// Markdown paths a log text names, quoted or bare (the Python `findall`).
+/// Markdown paths a log text names, quoted or bare.
 fn log_docs(text: &str) -> Vec<&str> {
     let b = text.as_bytes();
     let md = |end: usize, start: usize| end >= start + 4 && &b[end - 3..end] == b".md";

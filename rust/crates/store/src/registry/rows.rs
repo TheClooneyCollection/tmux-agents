@@ -101,14 +101,14 @@ pub fn registrations(root: &Path, panes: &Records, probe: &Probe) -> Result<Vec<
     Ok(live)
 }
 
-/// Python slice assignment `view[start:end] = items`.
+/// Replace `view[start..end]` with `items`.
 pub(super) fn splice(view: &mut Vec<String>, start: usize, end: usize, items: Vec<String>) {
     let start = start.min(view.len());
     let end = end.clamp(start, view.len());
     view.splice(start..end, items);
 }
 
-/// Python index assignment; an index past the end raises.
+/// Set one field; an index past the end declines.
 pub(super) fn assign(view: &mut [String], idx: usize, value: &str) -> Result<()> {
     *view.get_mut(idx).ok_or(Error::Decline)? = value.to_owned();
     Ok(())

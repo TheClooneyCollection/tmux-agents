@@ -64,7 +64,7 @@ pub fn record_options(
     let mut mirror = match record.get("_mirror") {
         Some(Value::Object(mirror)) => mirror.clone(),
         None => Map::new(),
-        // A snapshot declines such a record; leave it to Python's rules.
+        // A snapshot declines such a record.
         Some(_) => return Ok(false),
     };
     for (key, value) in fields {

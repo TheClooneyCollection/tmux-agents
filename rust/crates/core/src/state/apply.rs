@@ -24,7 +24,7 @@ pub enum Step {
     /// The transaction applied; `op` is the operation after `spawn` became
     /// `checkpoint` for a pane that already started.
     Applied { op: Vec<u8> },
-    /// Perl `exit 0` before any update: a restore already applied.
+    /// Nothing to update: a restore already applied.
     Skip,
 }
 

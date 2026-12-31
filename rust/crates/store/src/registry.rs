@@ -144,7 +144,7 @@ pub trait Panes {
     ) -> Result<Vec<(String, String)>>;
 }
 
-/// Arguments `set_options` accepts; Python raises on anything else.
+/// Arguments `set_options` accepts; anything else is refused.
 pub fn valid_changes(target: &str, changes: &[String], unset: bool) -> bool {
     let pane = target
         .strip_prefix('%')

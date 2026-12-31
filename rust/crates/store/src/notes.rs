@@ -22,7 +22,7 @@ pub use view::{digest, first_line, listing, senders, snapshot, summary, Sender};
 
 const RETENTION: f64 = 604800.0;
 
-/// `Refused` is the shell helper's return 1, `Died` is Perl's die (exit 255).
+/// `Refused` exits 1, `Died` exits 255.
 #[derive(Debug, PartialEq)]
 pub enum Error {
     Refused(Option<String>),
@@ -80,7 +80,7 @@ fn put(store: &dyn Store, key: &str, data: &[u8]) -> Result<()> {
     store.put(key, data).map_err(|e| died("notes write", e))
 }
 
-/// The receiver directory, created as the shell helper does before Perl runs.
+/// The receiver directory, created before the inbox is opened.
 pub fn prepare(paths: &Paths, receiver: &str) -> Result<PathBuf> {
     if !valid_agent_id(receiver) {
         return Err(Error::Refused(None));

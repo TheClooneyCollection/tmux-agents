@@ -1,14 +1,13 @@
 //! Work accounting transitions from `_agent_work`, as pure functions.
 //!
-//! Values are the pane's tmux options as bytes, with Perl's string rules:
-//! a value is "true" unless empty or `0`, and `^...$` also matches before
-//! one trailing newline.
+//! Values are the pane's tmux options as bytes: a flag is set unless empty
+//! or `0`, and numbers are plain ASCII digits.
 mod apply;
 
 pub use apply::{apply, Step};
 use std::collections::BTreeMap;
 
-/// Option order of the Perl `@keys` list: tmux format, diffs and updates.
+/// Option order for the tmux format, diffs and updates.
 pub const KEYS: [&str; 18] = [
     "state",
     "state_since",
@@ -97,7 +96,7 @@ pub fn format() -> String {
     out
 }
 
-/// Split the tmux row like Perl `split /\t/, $row, 19` after `chomp`.
+/// Split the tmux row on tabs, without its final newline.
 /// `None` is an empty row; the pane field is returned for the caller to match.
 pub fn parse_row(raw: &[u8]) -> Option<(Vec<u8>, Values)> {
     let row = raw.strip_suffix(b"\n").unwrap_or(raw);
@@ -117,24 +116,18 @@ pub fn truthy(v: &[u8]) -> bool {
     !v.is_empty() && v != b"0"
 }
 
-/// `/^PATTERN$/`: `$` also matches before a final newline.
-fn chomped(v: &[u8]) -> &[u8] {
-    v.strip_suffix(b"\n").unwrap_or(v)
-}
-
 pub fn number(v: &[u8]) -> bool {
-    let v = chomped(v);
     !v.is_empty() && v.iter().all(u8::is_ascii_digit)
 }
 
 fn numeric(v: &[u8]) -> u64 {
-    chomped(v).iter().fold(0u64, |n, d| {
+    v.iter().fold(0u64, |n, d| {
         n.saturating_mul(10).saturating_add(u64::from(d - b'0'))
     })
 }
 
 fn one_of(v: &[u8], words: &[&str]) -> bool {
-    words.iter().any(|w| chomped(v) == w.as_bytes())
+    words.iter().any(|w| v == w.as_bytes())
 }
 
 pub fn valid_pane(pane: &[u8]) -> bool {
@@ -142,7 +135,6 @@ pub fn valid_pane(pane: &[u8]) -> bool {
 }
 
 pub fn valid_agent_id(id: &[u8]) -> bool {
-    let id = chomped(id);
     id.len() == 13
         && id[0] == b'a'
         && id[1..]

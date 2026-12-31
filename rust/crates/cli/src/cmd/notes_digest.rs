@@ -104,7 +104,7 @@ fn snapshot(identity: &str) -> notes::Result<Vec<Note>> {
 }
 
 /// `--start`: detach one observer when the receiver has unread notes.
-/// A failed snapshot leaves the JSON reader with nothing: Perl's 255.
+/// A failed snapshot leaves the JSON reader with nothing: exit 255.
 fn start(identity: &str) -> u8 {
     let paths = Paths::from_env();
     if !notes::notes_dir(&paths).join(identity).is_dir() {
@@ -132,7 +132,7 @@ fn detach(identity: &str) {
         .stderr(Stdio::null());
     // SAFETY: only fork, _exit, setsid and fcntl run between fork and exec,
     // all async-signal-safe. The middle child exits at once, so the observer
-    // is reparented, and descriptors 3 to 255 close on exec as Perl closed them.
+    // is reparented, and descriptors 3 to 255 close on exec.
     unsafe {
         cmd.pre_exec(|| {
             match libc::fork() {

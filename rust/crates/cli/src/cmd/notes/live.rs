@@ -24,8 +24,9 @@ fn die(message: &str) -> u8 {
     1
 }
 
-/// A failed identity step: its message, then Perl's status.
-fn perl(e: &io::Error) -> u8 {
+/// A failed identity step: its message, then the OS error code (255 when
+/// there is none) as the exit status.
+fn failed(e: &io::Error) -> u8 {
     eprintln!("{e}");
     e.raw_os_error().map_or(255, |c| c as u8)
 }
@@ -36,8 +37,8 @@ impl Notes for Live {
         let printed = out.write_all(bytes).and_then(|()| out.flush());
         if let Err(e) = &printed {
             if e.kind() == io::ErrorKind::BrokenPipe {
-                // SAFETY: restoring the default action and raising it mirrors
-                // Perl, which dies from SIGPIPE while flushing its listing.
+                // SAFETY: restoring the default action and raising it ends
+                // the process as SIGPIPE would when the reader closed.
                 unsafe {
                     libc::signal(libc::SIGPIPE, libc::SIG_DFL);
                     libc::raise(libc::SIGPIPE);
@@ -68,7 +69,7 @@ impl Notes for Live {
         let tmux = Tmux::from_env_or_plain();
         tmux.require_tmux().map_err(|m| die(&m))?;
         let dir = sessions_dir();
-        identity::ensure_agent_ids(&mut Real(&tmux), &dir, None).map_err(|e| perl(&e))?;
+        identity::ensure_agent_ids(&mut Real(&tmux), &dir, None).map_err(|e| failed(&e))?;
         let mut p = Panes::new(&tmux, Native(PROGRAM), Env::from_env(PROGRAM, from));
         let refused = |e: panes::Error| match e {
             panes::Error::Die(m) => die(&m),
@@ -79,7 +80,7 @@ impl Notes for Live {
         match identity::ensure_agent_id(&mut Real(&tmux), &dir, pane.as_bytes(), "", false) {
             Ok(Some(id)) => Ok(id),
             Ok(None) => Err(1),
-            Err(e) => Err(perl(&e)),
+            Err(e) => Err(failed(&e)),
         }
     }
     fn paths(&self) -> Paths {

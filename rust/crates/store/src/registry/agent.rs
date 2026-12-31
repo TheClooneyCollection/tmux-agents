@@ -69,7 +69,7 @@ pub fn key(id: &str) -> String {
 }
 
 /// `read_record` through a store: the record whose `agent_id` matches `id`,
-/// or empty. Bytes Python reads differently decline.
+/// or empty.
 pub fn read(store: &dyn Store, id: &str) -> Result<Map> {
     match store.get(&key(id))? {
         None => Ok(Map::new()),
