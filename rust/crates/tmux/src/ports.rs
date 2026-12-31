@@ -217,6 +217,23 @@ pub trait Projects {
     fn start(&mut self, args: &[OsString], env: &[(&str, Vec<u8>)]) -> Code<Vec<u8>>;
     fn warn(&mut self, text: &str);
 }
+/// The closed sub agent records `tmux-spawn --resume` chooses from.
+pub trait Closed {
+    /// `find_pane_by_id ID`: the live pane holding a valid ID, else empty.
+    fn pane_by_id(&self, id: &str) -> String;
+    /// A live pane's `@agent`.
+    fn label(&self, pane: &str) -> String;
+    /// `record_get ID KEY`; its status when unreadable.
+    fn record(&self, id: &str, key: &str) -> Code<String>;
+    /// The record file exists.
+    fn has_record(&self, id: &str) -> bool;
+    /// Records whose name is NAME, in glob order.
+    fn ids_by_name(&self, name: &str) -> Vec<String>;
+    /// Every record file name, sorted.
+    fn ids(&self) -> Vec<String>;
+    fn out(&mut self, text: &str);
+    fn err(&mut self, text: &str);
+}
 pub trait Files {
     fn entries(&self, path: &Path) -> Vec<PathBuf>;
     fn is_file(&self, path: &Path) -> bool;

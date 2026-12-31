@@ -5,6 +5,8 @@ mod report;
 pub use notes::NotesWorld;
 mod claim;
 pub use claim::ClaimWorld;
+mod closed;
+pub use closed::ClosedWorld;
 mod open;
 mod projects;
 pub use projects::ProjectsWorld;
