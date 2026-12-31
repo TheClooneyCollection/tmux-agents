@@ -37,6 +37,11 @@ impl Paths {
             home,
         }
     }
+    /// `<state>/tmux-agents`, shared by every socket.
+    pub fn base(&self) -> &Path {
+        &self.base
+    }
+
     // Python core uses direct outside tmux. Shell session helpers use default.
     pub fn state_root(&self) -> PathBuf {
         self.base.join(

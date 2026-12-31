@@ -109,6 +109,12 @@ fn dispatch(unit: &units::Unit, args: &[OsString]) -> ExitCode {
         println!("{line}");
         return ExitCode::SUCCESS;
     }
+    // State a newer release migrated is not read or written here.
+    let base = ta_store::paths::Paths::from_env();
+    if let Some(line) = ta_store::state_version::refusal(base.base()) {
+        eprintln!("{line}");
+        return ExitCode::FAILURE;
+    }
     (unit.run)(args).unwrap_or_else(|| {
         let reason = if args.iter().any(|arg| arg.to_str().is_none()) {
             "argument is not valid UTF-8"
