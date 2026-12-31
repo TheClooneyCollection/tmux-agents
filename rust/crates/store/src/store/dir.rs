@@ -72,7 +72,11 @@ impl Store for DirStore {
     }
 
     fn keys(&self, dir: &str) -> io::Result<Vec<String>> {
-        let path = self.path(dir)?;
+        let path = if dir.is_empty() {
+            self.root.clone()
+        } else {
+            self.path(dir)?
+        };
         let Some(entries) = missing(fs::read_dir(path))? else {
             return Ok(Vec::new());
         };
@@ -95,6 +99,9 @@ impl Store for DirStore {
     fn lock(&self, key: &str) -> io::Result<Guard> {
         let path = self.path(key)?;
         self.parent(&path)?;
+        // Created private before flock opens it.
+        let mut options = OpenOptions::new();
+        options.append(true).create(true).mode(0o600).open(&path)?;
         Ok(Guard {
             _held: Some(lock::locked(&path, true)?),
         })

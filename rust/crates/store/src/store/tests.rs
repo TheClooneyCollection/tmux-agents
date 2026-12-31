@@ -40,6 +40,7 @@ fn contract(store: &dyn Store) {
     );
     assert_eq!(store.keys("a").unwrap(), ["one.json", "sub", "two.json"]);
     assert!(store.keys("none").unwrap().is_empty());
+    assert_eq!(store.keys("").unwrap(), ["a"]);
 
     // A record this version cannot decode reads as missing, and update
     // starts it again from the default.

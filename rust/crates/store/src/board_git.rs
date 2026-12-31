@@ -7,12 +7,10 @@ pub use paths::{document, expand, realpath};
 pub use process::bounded;
 pub use record::{Commit, Doc, History};
 
-use crate::atomic;
 use record::cached;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    fs,
     path::Path,
     sync::{Mutex, OnceLock},
 };
@@ -121,7 +119,7 @@ impl Reader {
         if !mentions.is_empty() && out.keys.len() < 50 {
             self.mentioned(repo, &mentions, &mut out);
         }
-        store(&path, key, &out.history);
+        record::store(&path, &key, &out.history);
         out.history
     }
 
@@ -187,16 +185,6 @@ impl Reader {
                     out.parse(self.read(repo, &args, None).as_deref(), false);
                 }
             }
-        }
-    }
-}
-
-/// Write the cache record; a failure only costs the next read.
-fn store(path: &Path, key: String, history: &History) {
-    if let Some(parent) = path.parent() {
-        if fs::create_dir_all(parent).is_ok() {
-            let text = record::encode(&key, history);
-            let _ = replace(path, text.as_bytes());
         }
     }
 }
@@ -291,11 +279,6 @@ fn is_doc(line: &str) -> bool {
         .is_some_and(|stem| stem == "CHANGELOG" || stem.starts_with("docs/"))
 }
 
-/// tmux_agents_core.replace: a private 0600 staging file renamed over the record.
-fn replace(path: &Path, data: &[u8]) -> Result<(), atomic::ReplaceError> {
-    atomic::replace(path, data, None, None)
-}
-
 pub fn digest(parts: &[&str]) -> String {
     let hash = Sha256::digest(parts.join("\0").as_bytes());
     hash.iter().map(|b| format!("{b:02x}")).collect()
@@ -307,6 +290,7 @@ mod tests {
     use super::paths::{document_in, expand_with};
     use super::process::{run, LIMIT};
     use super::*;
+    use std::fs;
     use std::{
         env,
         io::Write,
@@ -785,7 +769,8 @@ mod tests {
         );
         let dir = scratch("record");
         let path = dir.join("slot.json");
-        replace(&path, text.as_bytes()).unwrap();
+        record::store(&path, "k", &history);
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
         assert_eq!(cached(&path, "k"), Some(history));
         assert_eq!(cached(&path, "other"), None);
         fs::write(&path, r#"{"key": "k", "data": []}"#).unwrap();

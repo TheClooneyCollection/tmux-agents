@@ -1,6 +1,7 @@
 //! The board history record and its cache file.
+use crate::store::{DirStore, Store};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::Path};
+use std::path::Path;
 use ta_core::json::Value;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,9 +69,32 @@ pub(super) fn encode(key: &str, history: &History) -> String {
     serde_json::to_string(&record).unwrap_or_default()
 }
 
-/// A cache record this module did not write counts as a miss.
-pub(super) fn cached(path: &Path, key: &str) -> Option<History> {
-    let bytes = fs::read(path).ok()?;
+/// The cache for `key` in the store, under `name`. A record this module did
+/// not write counts as a miss.
+pub(super) fn cached_in(store: &dyn Store, name: &str, key: &str) -> Option<History> {
+    let bytes = store.get(name).ok()??;
     let record: Record = serde_json::from_slice(&bytes).ok()?;
     (record.key == key).then(|| record.data.into_owned())
+}
+
+/// Save the cache for `key` under `name`; a failure only costs the next read.
+pub(super) fn save(store: &dyn Store, name: &str, key: &str, history: &History) {
+    let _ = store.put(name, encode(key, history).as_bytes());
+}
+
+/// The cache file at `path`: its directory as a store, and its name.
+fn split(path: &Path) -> Option<(DirStore, &str)> {
+    let name = path.file_name()?.to_str()?;
+    Some((DirStore::new(path.parent()?), name))
+}
+
+pub(super) fn cached(path: &Path, key: &str) -> Option<History> {
+    let (store, name) = split(path)?;
+    cached_in(&store, name, key)
+}
+
+pub(super) fn store(path: &Path, key: &str, history: &History) {
+    if let Some((store, name)) = split(path) {
+        save(&store, name, key, history);
+    }
 }

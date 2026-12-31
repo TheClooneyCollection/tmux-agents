@@ -46,8 +46,12 @@ impl Store for MemStore {
     }
 
     fn keys(&self, dir: &str) -> io::Result<Vec<String>> {
-        check(dir)?;
-        let prefix = format!("{dir}/");
+        let prefix = if dir.is_empty() {
+            String::new()
+        } else {
+            check(dir)?;
+            format!("{dir}/")
+        };
         let mut names: Vec<String> = self
             .records()
             .keys()

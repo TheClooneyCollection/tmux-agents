@@ -1,11 +1,14 @@
 //! Quiet notes, scoped to the server and stable receiver identity. One
 //! receiver lock covers publication, snapshots, reading and expiry. JSON
 //! records never change. Sequence and read cursor survive retention pruning.
-use crate::{lock, paths::Paths};
+use crate::{
+    paths::Paths,
+    store::{DirStore, Guard, Store},
+};
 use std::{
-    fs::{self, DirBuilder, File, OpenOptions},
-    io::{self, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    fs::DirBuilder,
+    io,
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -61,11 +64,10 @@ pub fn now() -> f64 {
     since.unwrap_or_default().as_micros() as f64 / 1e6
 }
 
-fn counter(path: &Path) -> Result<u64> {
-    if !path.exists() {
+fn counter(store: &dyn Store, key: &str) -> Result<u64> {
+    let Some(raw) = store.get(key).map_err(|e| died("notes counter", e))? else {
         return Ok(0);
-    }
-    let raw = fs::read(path).map_err(|e| died("notes counter", e))?;
+    };
     let text = String::from_utf8_lossy(&raw);
     let value = text.trim_end_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
     if !digits(value, false) {
@@ -74,16 +76,8 @@ fn counter(path: &Path) -> Result<u64> {
     Ok(value.parse().unwrap_or(u64::MAX))
 }
 
-/// Perl's `"$path.$$"` staging file, created 0600 under umask 077.
-fn atomic(path: &Path, data: &[u8]) -> Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(".{}", std::process::id()));
-    let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true).mode(0o600);
-    let mut file = options.open(&tmp).map_err(|e| died("notes write", e))?;
-    file.write_all(data).map_err(|e| died("notes write", e))?;
-    drop(file);
-    fs::rename(&tmp, path).map_err(|e| died("notes publish", e))
+fn put(store: &dyn Store, key: &str, data: &[u8]) -> Result<()> {
+    store.put(key, data).map_err(|e| died("notes write", e))
 }
 
 /// The receiver directory, created as the shell helper does before Perl runs.
@@ -131,32 +125,34 @@ impl NewNote<'_> {
     }
 }
 
+/// One receiver's notes: a JSON file per note plus `.sequence` and
+/// `.cursor`, all under the receiver's `.lock`.
 pub struct Inbox {
-    dir: PathBuf,
-    _lock: File,
+    _lock: Guard,
+    store: Box<dyn Store>,
     sequence: u64,
     cursor: u64,
     notes: Vec<Note>,
 }
 
 impl Inbox {
-    /// Lock the receiver, read both counters and prune expired records.
+    /// Lock the receiver directory, read both counters and prune expired records.
     pub fn open(dir: PathBuf) -> Result<Self> {
-        let path = dir.join(".lock");
-        let mut options = OpenOptions::new();
-        options.append(true).create(true).mode(0o600);
-        options.open(&path).map_err(|e| died("notes lock", e))?;
-        let lock = lock::locked(&path, true).map_err(|e| match e.kind() {
+        Self::open_in(Box::new(DirStore::new(dir)))
+    }
+
+    /// The same over any store rooted at the receiver.
+    pub fn open_in(store: Box<dyn Store>) -> Result<Self> {
+        let lock = store.lock(".lock").map_err(|e| match e.kind() {
             io::ErrorKind::TimedOut => Error::Died(e.to_string()),
             _ => died("notes lock", e),
         })?;
-        let now = now();
-        let sequence = counter(&dir.join(".sequence"))?;
-        let cursor = counter(&dir.join(".cursor"))?;
-        let notes = load(&dir, now)?;
+        let sequence = counter(&*store, ".sequence")?;
+        let cursor = counter(&*store, ".cursor")?;
+        let notes = load(&*store, now())?;
         Ok(Self {
-            dir,
             _lock: lock,
+            store,
             sequence,
             cursor,
             notes,
@@ -170,7 +166,7 @@ impl Inbox {
         let through: u64 = through.trim_end().parse().unwrap_or(u64::MAX);
         let through = through.min(self.sequence);
         if through > self.cursor {
-            atomic(&self.dir.join(".cursor"), through.to_string().as_bytes())?;
+            put(&*self.store, ".cursor", through.to_string().as_bytes())?;
             self.cursor = through;
         }
         Ok(())
@@ -195,14 +191,17 @@ impl Inbox {
         }
         // Reserve first: an interrupted publication may leave a gap, never reuse.
         let id = self.sequence + 1;
-        atomic(&self.dir.join(".sequence"), id.to_string().as_bytes())?;
+        put(&*self.store, ".sequence", id.to_string().as_bytes())?;
         self.sequence = id;
-        let cursor = self.dir.join(".cursor");
-        if !cursor.exists() {
-            atomic(&cursor, self.cursor.to_string().as_bytes())?;
+        let cursor = self
+            .store
+            .get(".cursor")
+            .map_err(|e| died("notes counter", e))?;
+        if cursor.is_none() {
+            put(&*self.store, ".cursor", self.cursor.to_string().as_bytes())?;
         }
         let name = format!("{id:020}-{}.json", note.message_id);
-        atomic(&self.dir.join(name), note.record(id, at).as_bytes())
+        put(&*self.store, &name, note.record(id, at).as_bytes())
     }
 
     /// Notes after a publication-time cutoff, unread only unless `all`.
@@ -221,22 +220,16 @@ impl Inbox {
     }
 }
 
-fn load(dir: &Path, now: f64) -> Result<Vec<Note>> {
-    let entries = fs::read_dir(dir).map_err(|e| died("notes directory", e))?;
-    let mut names: Vec<String> = entries
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|name| record_name(name))
-        .collect();
-    names.sort();
+fn load(store: &dyn Store, now: f64) -> Result<Vec<Note>> {
+    let names = store.keys("").map_err(|e| died("notes directory", e))?;
     let mut notes = Vec::new();
-    for name in names {
-        let path = dir.join(&name);
-        let Some(note) = fs::read(&path).ok().and_then(|raw| parse_note(&raw)) else {
+    for name in names.iter().filter(|name| record_name(name)) {
+        let raw = store.get(name).ok().flatten();
+        let Some(note) = raw.and_then(|raw| parse_note(&raw)) else {
             continue;
         };
         if note.at < now - RETENTION {
-            let _ = fs::remove_file(path);
+            let _ = store.delete(name);
             continue;
         }
         notes.push(note);
@@ -264,6 +257,36 @@ pub fn unread(paths: &Paths, receiver: &str, after: &str) -> Result<Vec<Note>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::MemStore;
+    use std::{fs, sync::Arc};
+
+    #[test]
+    fn inbox_in_memory_publishes_prunes_and_advances() {
+        let mem = Arc::new(MemStore::new());
+        let old = r#"{"at":1,"from_id":"a000000000001","from_name":"b","id":1,"message_id":"m00","text":"old"}"#;
+        mem.put("00000000000000000001-m00.json", old.as_bytes())
+            .unwrap();
+        mem.put(".sequence", b"1").unwrap();
+        let mut inbox = Inbox::open_in(Box::new(mem.clone())).unwrap();
+        assert!(
+            mem.get("00000000000000000001-m00.json").unwrap().is_none(),
+            "expired note kept"
+        );
+        inbox.publish(&note("m01", "b", None, "one")).unwrap();
+        let keys: Vec<String> = mem.dump().into_keys().collect();
+        assert_eq!(
+            keys,
+            [".cursor", ".sequence", "00000000000000000002-m01.json"]
+        );
+        assert_eq!(mem.get(".cursor").unwrap().unwrap(), b"0");
+        drop(inbox);
+        let mut inbox = Inbox::open_in(Box::new(mem.clone())).unwrap();
+        assert_eq!(inbox.select("0", false).len(), 1);
+        assert!(inbox.publish(&note("m01", "b", None, "again")).is_err());
+        inbox.advance("9").unwrap();
+        assert_eq!(mem.get(".cursor").unwrap().unwrap(), b"2");
+        assert!(inbox.select("0", false).is_empty());
+    }
 
     fn store(tag: &str) -> (PathBuf, Paths) {
         let root = std::env::temp_dir().join(format!("ta-notes-{tag}-{}", std::process::id()));

@@ -24,12 +24,34 @@ pub trait Store {
     fn put(&self, key: &str, bytes: &[u8]) -> io::Result<()>;
     /// Append one line (`bytes` plus a newline) to the log at `key`.
     fn add(&self, key: &str, bytes: &[u8]) -> io::Result<()>;
-    /// Names directly under `dir`, sorted, without dot files.
+    /// Names directly under `dir` (`""` for the root), sorted, without dot files.
     fn keys(&self, dir: &str) -> io::Result<Vec<String>>;
     /// Remove `key`; a missing record is not an error.
     fn delete(&self, key: &str) -> io::Result<()>;
     /// Hold the exclusive lock named `key` until the guard drops.
     fn lock(&self, key: &str) -> io::Result<Guard>;
+}
+
+/// A shared store, so a test can keep a handle on what it handed out.
+impl<T: Store + ?Sized> Store for std::sync::Arc<T> {
+    fn get(&self, key: &str) -> io::Result<Option<Vec<u8>>> {
+        (**self).get(key)
+    }
+    fn put(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
+        (**self).put(key, bytes)
+    }
+    fn add(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
+        (**self).add(key, bytes)
+    }
+    fn keys(&self, dir: &str) -> io::Result<Vec<String>> {
+        (**self).keys(dir)
+    }
+    fn delete(&self, key: &str) -> io::Result<()> {
+        (**self).delete(key)
+    }
+    fn lock(&self, key: &str) -> io::Result<Guard> {
+        (**self).lock(key)
+    }
 }
 
 /// Keys are relative paths of plain names: no root, `.` or `..` parts.
