@@ -1,11 +1,16 @@
 use super::*;
 
-pub(super) fn empty(out: &mut dyn Write, view: &str, detailed: bool) -> Result<(), String> {
+pub(super) fn empty(
+    out: &mut dyn Write,
+    view: &str,
+    detailed: bool,
+    cwd: io::Result<PathBuf>,
+) -> Result<(), String> {
     if detailed {
         let view = json::dumps(&string(view));
         writeln!(out, r#"{{"projects":[],"view":{view}}}"#).map_err(err)
     } else {
-        let here = env::current_dir().map_err(err)?;
+        let here = cwd.map_err(err)?;
         writeln!(
             out,
             "board: cannot resolve a project for {}",
@@ -73,7 +78,7 @@ fn frames(
         let msg: String = msg.chars().take(width).collect();
         writeln!(out, "{msg}").map_err(err)?;
     }
-    let time = now().to_string();
+    let time = ctx.now.to_string();
     for (i, b) in boards.iter().enumerate() {
         if i > 0 {
             let rule = "─".repeat(width);

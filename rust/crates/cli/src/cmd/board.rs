@@ -1,5 +1,8 @@
 mod input;
+mod live;
 mod output;
+#[cfg(test)]
+mod tests;
 
 use crate::units::Outcome;
 use std::{
@@ -16,7 +19,7 @@ use ta_core::{
     json::{self, Value},
     mission::record::{decode, encode},
 };
-use ta_store::{board_git, paths::Paths};
+use ta_tmux::ports::Board;
 
 fn var(k: &str) -> String {
     env::var(k).unwrap_or_default()
@@ -88,9 +91,14 @@ pub fn run(_: &[OsString]) -> Outcome {
 
 /// One board snapshot onto `out`, in process.
 pub fn write(req: &Request, out: &mut dyn Write) -> Result<(), String> {
+    snapshot(&mut live::Live, req, out)
+}
+
+/// One board snapshot over B onto `out`.
+fn snapshot(b: &mut dyn Board, req: &Request, out: &mut dyn Write) -> Result<(), String> {
     let (dir, view, opt) = (&req.dir, &req.view, &req.opt);
     if dir.is_empty() || dir.ends_with('/') {
-        return output::empty(out, view, opt.detailed);
+        return output::empty(out, view, opt.detailed, b.cwd());
     }
     let file = req.cache.as_ref();
     let mut cache = object(&[]);
@@ -100,18 +108,19 @@ pub fn write(req: &Request, out: &mut dyn Write) -> Result<(), String> {
             cache = json::parse(&data).ok_or("invalid project cache")?
         }
     }
-    let state = Paths::from_env().state_root();
-    let src = input::source(&state, req)?;
+    let state = b.state_root();
+    let src = input::source(b, &state, req)?;
     let sessions = input::sessions(&state);
-    let snap = Snapshot::new(src, &sessions, |p| input::project(&mut cache, p))?;
+    let snap = Snapshot::new(src, &sessions, |p| input::project(b, &mut cache, p))?;
     let current = Path::new(dir);
     let ctx = Context {
         state,
         sessions,
         snap,
         current: name(current),
+        now: b.now(),
     };
-    let boards = ctx.boards(current, req, &mut cache)?;
+    let boards = ctx.boards(b, current, req, &mut cache)?;
     output::write(out, &ctx, req, boards)?;
     if let Some(f) = file {
         fs::write(f, json::dumps(&cache)).map_err(err)?
@@ -124,10 +133,12 @@ struct Context {
     sessions: Sessions,
     snap: Snapshot,
     current: String,
+    now: u64,
 }
 impl Context {
-    fn repo(&self, project: &str) -> String {
-        let cwd = env::current_dir()
+    fn repo(&self, b: &dyn Board, project: &str) -> String {
+        let cwd = b
+            .cwd()
             .ok()
             .filter(|_| project == self.current)
             .map(|p| p.to_string_lossy().into_owned());
@@ -135,13 +146,14 @@ impl Context {
         cwd.iter()
             .chain(self.snap.paths.get(project).into_iter().flatten())
             .filter(|p| seen.insert(*p))
-            .map(|p| board_git::repo_root(p))
+            .map(|p| b.git().repo_root(p))
             .find(|s| !s.is_empty())
             .unwrap_or_default()
     }
 
     fn boards(
         &self,
+        b: &dyn Board,
         current: &Path,
         req: &Request,
         cache: &mut Value,
@@ -160,7 +172,7 @@ impl Context {
         for dir in &dirs {
             let project = name(dir);
             let repo = if opt.detailed {
-                self.repo(&project)
+                self.repo(b, &project)
             } else {
                 String::new()
             };
@@ -170,13 +182,13 @@ impl Context {
                 self.state.parent().unwrap(),
                 opt.detailed,
                 limit.as_bytes(),
-                now(),
-                &input::Git,
+                b.now(),
+                b.git(),
             );
             if let Some(b) = self
                 .snap
                 .board(&project, &repo, ms, &self.sessions, opt, |p| {
-                    input::project(cache, p)
+                    input::project(b, cache, p)
                 })?
             {
                 boards.push(b)

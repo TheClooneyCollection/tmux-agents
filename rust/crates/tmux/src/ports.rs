@@ -285,6 +285,25 @@ pub trait Picker {
     /// Replace this process with the picker again.
     fn reopen(&mut self, args: &[&str]) -> Result<()>;
 }
+/// What one board snapshot reads beyond the mission and session files
+/// under its state root.
+pub trait Board {
+    fn state_root(&self) -> PathBuf;
+    /// The registry's pane rows for the board FORMAT, under STATE.
+    fn pane_rows(
+        &mut self,
+        state: &Path,
+        format: &str,
+    ) -> std::result::Result<Vec<Vec<String>>, String>;
+    /// `tmux ARGS` for the hidden-location probe: stdout, or None.
+    fn probe(&self, args: &[String]) -> Option<Vec<u8>>;
+    fn var(&self, key: &str) -> Option<String>;
+    /// The mission project name for a pane path.
+    fn project_name(&self, path: &Path) -> Option<String>;
+    fn cwd(&self) -> io::Result<PathBuf>;
+    fn now(&self) -> u64;
+    fn git(&self) -> &dyn ta_core::board::model::Git;
+}
 /// What the picker's row listing reads and writes.
 pub trait PickerList {
     /// An environment variable, empty when unset.

@@ -1,67 +1,19 @@
 use super::*;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
-use ta_store::registry::{self as reg, Error, Panes, Probe, Row};
-use ta_tmux::{cmd::Tmux, snapshot as panes};
+use ta_store::registry as reg;
+use ta_tmux::ports::Board;
 
-struct Live(Tmux);
-impl Panes for Live {
-    fn rows(&mut self, projection: &str, pane: &str) -> reg::Result<Vec<Row>> {
-        let rows =
-            panes::pane_rows(&self.0, projection, pane).map_err(|e| Error::Tmux(e.to_string()))?;
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                let live = reg::fields()
-                    .map(|(k, _)| {
-                        let raw = r.live.get(k).map(Vec::as_slice).unwrap_or_default();
-                        (k.into(), Value::String(decode(raw)))
-                    })
-                    .collect();
-                Row {
-                    pane: r.id,
-                    live,
-                    view: decode(&r.view),
-                }
-            })
-            .collect())
-    }
-    fn set(
-        &mut self,
-        target: &str,
-        changes: &[String],
-        unset: bool,
-    ) -> reg::Result<Vec<(String, String)>> {
-        let changes: Vec<_> = changes.iter().map(String::as_str).collect();
-        let updated = panes::set_options(&self.0, target, &changes, unset)
-            .map_err(|e| Error::Tmux(e.to_string()))?;
-        Ok(updated.into_iter().map(|(k, v)| (k.into(), v)).collect())
-    }
-}
-
-pub(super) fn source(state: &Path, req: &Request) -> Result<Source, String> {
-    let mut live = Live(Tmux::from_env_or_plain());
-    let rows = reg::projected_rows(
-        &state.join("registry"),
-        "board",
-        &model::projection(),
-        &mut live,
-        &Probe::system(),
-        nonempty("TMUX").is_some(),
-    )
-    .map_err(|_| "cannot read pane snapshot")?;
+pub(super) fn source(b: &mut dyn Board, state: &Path, req: &Request) -> Result<Source, String> {
+    let unreadable = |_| "cannot read pane snapshot".to_owned();
+    let rows = b
+        .pane_rows(state, &model::projection())
+        .map_err(unreadable)?;
     if rows.iter().any(|r| r.len() < 28) {
         return Err("cannot read pane snapshot".into());
     }
-    let hidden = model::hidden_locations(&rows, &|args| {
-        let out = ta_tmux::cmd::command()
-            .args(args)
-            .stderr(Stdio::inherit())
-            .output()
-            .ok()?;
-        out.status.success().then_some(out.stdout)
-    })?;
-    let pane = var("TMUX_PANE");
+    let hidden = model::hidden_locations(&rows, &|args| b.probe(args))?;
+    let pane = b.var("TMUX_PANE").unwrap_or_default();
     let width = req
         .columns
         .clone()
@@ -70,7 +22,7 @@ pub(super) fn source(state: &Path, req: &Request) -> Result<Source, String> {
                 .find(|r| r[1] == pane)
                 .and_then(|r| r.get(28).cloned())
         })
-        .unwrap_or_else(|| env::var("COLUMNS").unwrap_or_else(|_| "80".into()));
+        .unwrap_or_else(|| b.var("COLUMNS").unwrap_or_else(|| "80".into()));
     let prefix = format!("{}-", req.prefix);
     Ok(Source {
         rows,
@@ -112,43 +64,15 @@ pub(super) fn sessions(state: &Path) -> Sessions {
     sessions
 }
 
-pub(super) fn project(cache: &mut Value, path: &str) -> Result<String, String> {
+pub(super) fn project(b: &dyn Board, cache: &mut Value, path: &str) -> Result<String, String> {
     if let Some(Value::String(s)) = model::get(cache, path) {
         return Ok(s.clone());
     }
     let raw = encode(path);
-    let project = std::path::Path::new(OsStr::from_bytes(&raw));
-    let directory = crate::cmd::mission::mission_directory(Some(project));
-    let directory = directory.map_err(|_| "cannot resolve project".to_owned())?;
-    let name = decode(directory.file_name().unwrap_or_default().as_bytes());
+    let project = Path::new(OsStr::from_bytes(&raw));
+    let name = b.project_name(project).ok_or("cannot resolve project")?;
     if let Value::Object(entries) = cache {
         entries.insert(path.into(), string(&name));
     }
     Ok(name)
-}
-
-pub(super) struct Git;
-impl model::Git for Git {
-    fn repo_root(&self, path: &str) -> String {
-        board_git::repo_root(path)
-    }
-    fn history(
-        &self,
-        repo: &str,
-        branch: &str,
-        texts: &[String],
-        state: &Path,
-        slot: &str,
-    ) -> Value {
-        board_git::history(repo, branch, texts, state, slot).to_json()
-    }
-    fn document(
-        &self,
-        path: &str,
-        repo: &str,
-        worktree: &str,
-        existing: bool,
-    ) -> Option<(String, String)> {
-        board_git::document(path, repo, worktree, existing).map(|(k, v)| (k.into(), v))
-    }
 }
