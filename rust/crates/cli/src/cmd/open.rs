@@ -1,9 +1,16 @@
+//! `tmux-agents open NAME`: show a live agent on the caller's newest
+//! client, in a popup when it lives in a hidden session.
+mod live;
+#[cfg(test)]
+mod tests;
+
 use super::peers::Adapter;
 use crate::units::Outcome;
 use std::{ffi::OsString, process::Stdio};
 use ta_tmux::{
     cmd::Tmux,
-    panes::{Env, Error, Panes, Result},
+    panes::{Error, Result},
+    ports::Opener,
 };
 
 const HOST: Adapter = Adapter("tmux-agents-open");
@@ -16,7 +23,8 @@ pub fn run(args: &[OsString]) -> Outcome {
     let from = value(&m, "from");
     let name = value(&m, "NAME");
     let t = Tmux::from_env_or_plain();
-    HOST.finish(open(&t, name, from))
+    let mut live = live::Live::new(&t, HOST, from);
+    HOST.finish(open(&mut live, name, from))
 }
 
 pub(super) fn query(t: &Tmux, args: &[&str]) -> Result<String> {
@@ -34,77 +42,45 @@ pub(super) fn query(t: &Tmux, args: &[&str]) -> Result<String> {
         .into())
 }
 
-fn open(t: &Tmux, name: &str, from: &str) -> Result<()> {
-    let mut p = Panes::new(t, HOST, Env::from_env(HOST.0, from));
+fn open(o: &mut dyn Opener, name: &str, from: &str) -> Result<()> {
     if from.is_empty() {
-        p.require_trusted_pane("")?
+        o.require_trusted()?
     }
-    t.require_tmux().map_err(Error::Die)?;
-    super::peers::native::ensure_ids(t).map_err(|_| Error::Fail)?;
-    let caller = p.self_pane("")?;
-    let pane = p.find_pane(name);
+    o.require()?;
+    o.ensure_ids()?;
+    let caller = o.identify()?;
+    let pane = o.find(name);
     if pane.is_empty() {
         return Err(Error::Die(format!("no agent named '{name}'")));
     }
-    let show = |id: &str, fmt: &str| query(t, &["display-message", "-p", "-t", id, fmt]);
     for id in [&caller, &pane] {
-        p.require_agent_pane(id)?;
-        if show(id, "#{pane_dead}")? != "0" {
+        o.require_agent(id)?;
+        if o.display(id, "#{pane_dead}")? != "0" {
             return Err(Error::Die(format!("agent pane {id} is not live")));
         }
     }
-    let session = show(&caller, "#{session_id}")?;
-    let client = client_for(t, &session, from)?;
-    let target = show(&pane, "#{session_name}")?;
-    show_target(t, name, &pane, &client, &target)
-}
-
-fn client_for(t: &Tmux, session: &str, from: &str) -> Result<String> {
-    let rows = query(
-        t,
-        &[
-            "list-clients",
-            "-F",
-            "#{client_name}\t#{session_id}\t#{client_activity}",
-        ],
-    )?;
-    let client = newest(&rows, session);
+    let session = o.display(&caller, "#{session_id}")?;
+    let client = newest(&o.clients()?, &session).to_owned();
     if client.is_empty() {
-        return Err(Error::Die(format!(
-            "no client showing the session of '{from}'"
-        )));
+        let text = format!("no client showing the session of '{from}'");
+        return Err(Error::Die(text));
     }
-    Ok(client.into())
-}
-
-fn show_target(t: &Tmux, name: &str, pane: &str, client: &str, target: &str) -> Result<()> {
-    let prefix = ta_tmux::options::get(
-        &mut ta_tmux::options::settings(Some(t)),
-        "TMUX_AGENTS_PREFIX",
-        "@tmux_agents_session_prefix",
-        "agents",
-    );
-    if target.starts_with(&format!("{}-", prefix.to_string_lossy())) {
-        popup(t, name, pane, client)?;
-        println!("opened {name} in a popup");
-    } else {
-        query(t, &["switch-client", "-c", client, "-t", pane])?;
-        query(
-            t,
-            &[
-                "display-message",
-                "-c",
-                client,
-                "-d",
-                "4000",
-                &format!("jumped to {name} · prefix + L to go back"),
-            ],
-        )?;
-        println!("opened {name}");
+    let target = o.display(&pane, "#{session_name}")?;
+    if target.starts_with(&format!("{}-", o.prefix())) {
+        let line = popup(&o.viewer(), name, &pane, &client);
+        o.tmux(&["run-shell", "-b", &line])?;
+        o.out(&format!("opened {name} in a popup"));
+        return Ok(());
     }
+    o.tmux(&["switch-client", "-c", &client, "-t", &pane])?;
+    let flash = format!("jumped to {name} · prefix + L to go back");
+    o.tmux(&["display-message", "-c", &client, "-d", "4000", &flash])?;
+    o.out(&format!("opened {name}"));
     Ok(())
 }
 
+/// The client showing `session` with the latest activity; the first wins
+/// a tie.
 fn newest<'a>(rows: &'a str, session: &str) -> &'a str {
     let mut latest = None;
     let mut client = "";
@@ -126,10 +102,11 @@ fn newest<'a>(rows: &'a str, session: &str) -> &'a str {
     client
 }
 
-fn popup(t: &Tmux, name: &str, pane: &str, client: &str) -> Result<()> {
+/// The `run-shell -b` line: `display-popup` running the viewer, quoted
+/// for both shells it passes through.
+fn popup(viewer: &[String], name: &str, pane: &str, client: &str) -> String {
     let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-    let argv = crate::self_exe::self_argv("tmux-agents");
-    let words: Vec<_> = argv.iter().map(|w| quote(&w.to_string_lossy())).collect();
+    let words: Vec<_> = viewer.iter().map(|w| quote(w)).collect();
     let viewer = format!(
         "{} --view {} {} window sub",
         words.join(" "),
@@ -137,11 +114,10 @@ fn popup(t: &Tmux, name: &str, pane: &str, client: &str) -> Result<()> {
         quote(client)
     );
     let title = format!(" {name}  (prefix + d: back to the list) ");
-    let popup = format!(
+    format!(
         "tmux display-popup -c {} -E -w 90% -h 90% -T {} {}",
         quote(client),
         quote(&title),
         quote(&viewer)
-    );
-    query(t, &["run-shell", "-b", &popup]).map(drop)
+    )
 }

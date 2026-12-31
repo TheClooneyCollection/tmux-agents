@@ -157,6 +157,28 @@ pub trait Spawner {
     /// `tmux-agents mission show --from ME ID`: its exit status.
     fn mission(&self, me: &str, id: &std::ffi::OsStr) -> u8;
 }
+/// `tmux-agents open`'s world: the caller, the named pane, the clients and
+/// the three ways it shows a pane.
+pub trait Opener {
+    /// `require_trusted_pane ""`, checked only without `--from`.
+    fn require_trusted(&self) -> Result<()>;
+    fn require(&self) -> Result<()>;
+    fn ensure_ids(&mut self) -> Result<()>;
+    fn identify(&mut self) -> Result<String>;
+    fn find(&self, name: &str) -> String;
+    fn require_agent(&self, pane: &str) -> Result<()>;
+    /// `display-message -p -t PANE FORMAT`.
+    fn display(&self, pane: &str, format: &str) -> Result<String>;
+    /// `list-clients` rows: name, session id and activity, tab separated.
+    fn clients(&self) -> Result<String>;
+    /// The hidden-session prefix setting.
+    fn prefix(&self) -> String;
+    /// The caller's `tmux-agents` command words, for the popup viewer.
+    fn viewer(&self) -> Vec<String>;
+    /// One tmux command, such as `switch-client` or `run-shell`.
+    fn tmux(&mut self, args: &[&str]) -> Result<()>;
+    fn out(&mut self, text: &str);
+}
 pub trait Files {
     fn entries(&self, path: &Path) -> Vec<PathBuf>;
     fn is_file(&self, path: &Path) -> bool;
