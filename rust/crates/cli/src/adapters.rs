@@ -127,6 +127,13 @@ fn registry(action: &str, args: &[&OsStr]) -> Status {
     }
 }
 
+/// Record pane option writes tmux has taken in the pane's registry record
+/// and its `_mirror`, in process and without tmux. Best effort: on a miss
+/// or an error the next snapshot copies the live options, as it always did.
+pub fn record_options(pane: &str, pairs: &[(&str, &str)]) {
+    let _ = ta_store::registry::record_options_at(&registry_root(), pane, None, pairs);
+}
+
 /// `registry sync`.
 pub fn registry_sync() -> Status {
     registry("sync", &[])

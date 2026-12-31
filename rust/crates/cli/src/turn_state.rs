@@ -203,15 +203,23 @@ impl Turn<'_> {
             let mut tmux = ta_tmux::cmd::command();
             tmux.args(["set-option", "-pu", "-t", self.0, &format!("@{key}")]);
             last = status(tmux.status());
+            if last.is_ok() {
+                crate::adapters::record_options(self.0, &[(&format!("@{key}"), "")]);
+            }
             self.step(last)?;
         }
         last
     }
 
     fn set(&self, key: &str, value: &str) -> Status {
+        let option = format!("@{key}");
         let mut tmux = ta_tmux::cmd::command();
-        tmux.args(["set-option", "-p", "-t", self.0, &format!("@{key}"), value]);
-        status(tmux.status())
+        tmux.args(["set-option", "-p", "-t", self.0, &option, value]);
+        let set = status(tmux.status());
+        if set.is_ok() {
+            crate::adapters::record_options(self.0, &[(&option, value)]);
+        }
+        set
     }
 
     /// `_turn_event`: shell panes take no turn evidence.
@@ -233,7 +241,11 @@ impl Turn<'_> {
                 let mut tmux = ta_tmux::cmd::command();
                 tmux.args(["set-option", "-p", "-t", self.0, "@explicit_needs_you", "1"])
                     .args([";", "set-option", "-p", "-t", self.0, "@activity", text]);
-                self.step(status(tmux.status()))?;
+                let set = status(tmux.status());
+                if set.is_ok() {
+                    crate::adapters::record_options(self.0, &[("@activity", text)]);
+                }
+                self.step(set)?;
                 work(self.0, "state", "needs_you", "")
             }
             Event::End { json, rebound } => self.end(json, rebound),
@@ -326,6 +338,25 @@ mod tests {
         ));
         assert!(matches!(Event::parse(&["progress"]), Some(Event::Progress)));
         assert!(Event::parse(&["bogus"]).is_none());
+    }
+
+    // L2b: what the event writes reaches a MemStore record; turn keys that
+    // are not registry fields leave it alone.
+    #[test]
+    fn turn_option_writes_reach_the_record() {
+        use ta_store::{registry, store::MemStore, store::Store};
+        let store = MemStore::new();
+        let id = "a000000000001";
+        let raw = format!(r#"{{"_mirror":{{}},"address":"tmux:%1","agent_id":"{id}"}}"#);
+        store.put(&format!("{id}.json"), raw.as_bytes()).unwrap();
+        let write = |pairs: &[(&str, &str)]| registry::record_options(&store, "%1", None, pairs);
+        assert!(write(&[("@activity", "asks you")]).unwrap());
+        assert!(!write(&[("@turn_began", "5")]).unwrap());
+        assert!(write(&[("@activity", "")]).unwrap());
+        let record = registry::agent::read(&store, id).unwrap();
+        assert_eq!(record["activity"], "");
+        assert_eq!(record["_mirror"]["activity"], "");
+        assert!(record.get("turn_began").is_none());
     }
 
     #[test]
