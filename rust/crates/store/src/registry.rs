@@ -10,11 +10,13 @@
 //! the idempotent snapshot writes Python repeats.
 
 pub mod agent;
+mod options;
 mod rows;
 mod snapshot;
 mod value;
 
 pub use agent::{write_path as write_record, Agent};
+pub use options::{record_options, record_options_at};
 pub use rows::{projected_rows, registrations, registry_rows, Probe};
 pub use snapshot::{reconcile, snapshot};
 #[cfg(test)]
@@ -359,6 +361,26 @@ mod tests {
         put(&mut row, "pid", text("0"));
         write(&root, &row.clone().into_iter().collect::<Vec<_>>());
         assert_eq!(name(), "renamed");
+    }
+
+    // L2b: an option writer records the field; the next snapshot agrees,
+    // and a later live change still wins.
+    #[test]
+    fn recorded_options_agree_with_the_next_snapshot() {
+        let dir = tempdir("options");
+        let root = dir.0.join("registry");
+        let mut tmux = fake();
+        set(&root, &mut tmux, "%1", &["@state", "idle"], false);
+        put(&mut tmux.panes[1].1, "state", text("working"));
+        assert!(record_options_at(&root, "%1", None, &[("@state", "working")]).unwrap());
+        let before = record(&root, CHILD);
+        assert_eq!(string(&before, "state").unwrap(), "working");
+        snapshot(&root, &mut tmux, &Snap::default()).unwrap();
+        assert!(map_eq(&record(&root, CHILD), &before));
+        put(&mut tmux.panes[1].1, "state", text("done"));
+        let (_, records) = snapshot(&root, &mut tmux, &Snap::default()).unwrap();
+        let child = &records.iter().find(|(p, _)| p == "%1").unwrap().1;
+        assert_eq!(string(child, "state").unwrap(), "done");
     }
 
     // agents_core.py: test_concurrent_updates, run in sequence; the lock
