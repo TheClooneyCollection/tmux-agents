@@ -2,87 +2,18 @@
 //!
 //! The awk runs under `LC_ALL=C` and decodes UTF-8 by hand: the lead byte
 //! alone decides the sequence length, continuation bytes are not checked, and
-//! bytes past the end of the string read as 0. These helpers reproduce that
-//! byte for byte, including for malformed input, rather than what a Unicode
-//! library would report.
+//! bytes past the end of the string read as 0. Keep those byte boundaries
+//! when looking up display widths, including for malformed sequences.
+use unicode_width::UnicodeWidthChar;
 
-/// Cells one decoded code point occupies: 0 for controls and combining marks,
-/// 2 for East Asian wide and emoji, 1 otherwise. `cp` may be negative or out
-/// of range after decoding malformed bytes, as in the awk.
+/// Negative results from truncated sequences consume no cells. Surrogate
+/// values and code points beyond Unicode still occupy a single cell.
 pub fn charwidth(cp: i64) -> i64 {
-    let within = |ranges: &[(i64, i64)]| ranges.iter().any(|&(lo, hi)| lo <= cp && cp <= hi);
-    if cp < 32 || within(ZERO) {
-        0
-    } else if within(WIDE) {
-        2
-    } else {
-        1
+    match u32::try_from(cp).ok().and_then(char::from_u32) {
+        Some(c) => c.width().unwrap_or(0) as i64,
+        None => i64::from(cp >= 0),
     }
 }
-
-/// Inclusive code point ranges of zero width, besides everything below 32.
-const ZERO: &[(i64, i64)] = &[
-    (127, 159),
-    (768, 879),
-    (6832, 6911),
-    (7616, 7679),
-    (8203, 8207),
-    (8234, 8238),
-    (8294, 8297),
-    (8400, 8447),
-    (65024, 65039),
-    (65056, 65071),
-    (917760, 917999),
-];
-
-/// Inclusive code point ranges of double width; `ZERO` wins where they meet.
-const WIDE: &[(i64, i64)] = &[
-    (4352, 4447),
-    (8986, 8987),
-    (9001, 9002),
-    (9193, 9196),
-    (9200, 9200),
-    (9203, 9203),
-    (9725, 9726),
-    (9748, 9749),
-    (9800, 9811),
-    (9855, 9855),
-    (9875, 9875),
-    (9889, 9889),
-    (9898, 9899),
-    (9917, 9918),
-    (9924, 9925),
-    (9934, 9934),
-    (9940, 9940),
-    (9962, 9962),
-    (9970, 9971),
-    (9973, 9973),
-    (9978, 9978),
-    (9981, 9981),
-    (9989, 9989),
-    (9994, 9995),
-    (10024, 10024),
-    (10060, 10060),
-    (10062, 10062),
-    (10067, 10069),
-    (10071, 10071),
-    (10133, 10135),
-    (10160, 10160),
-    (10175, 10175),
-    (11035, 11036),
-    (11088, 11088),
-    (11093, 11093),
-    (11904, 12350),
-    (12352, 42191),
-    (44032, 55203),
-    (63744, 64255),
-    (65040, 65049),
-    (65072, 65135),
-    (65281, 65376),
-    (65504, 65510),
-    (127744, 129791),
-    (131072, 262141),
-];
 
 /// The awk `decode`: returns `(cells, bytes)` for the sequence at `at`.
 /// `bytes` comes from the lead byte only and may run past the end of `s`.
@@ -279,94 +210,29 @@ mod tests {
     }
 
     #[test]
-    fn charwidth_zero_ranges() {
-        for (lo, hi) in [
-            (-200, 31),
-            (127, 159),
-            (768, 879),
-            (6832, 6911),
-            (7616, 7679),
-            (8203, 8207),
-            (8234, 8238),
-            (8294, 8297),
-            (8400, 8447),
-            (65024, 65039),
-            (65056, 65071),
-            (917760, 917999),
+    fn controls_marks_and_invalid_values() {
+        for cp in [
+            -200, 0, 31, 127, 159, 0x301, 0x200d, 0xfe0f, 0x1e4ec, 0xe0100,
         ] {
-            assert_eq!(charwidth(lo), 0, "{lo}");
-            assert_eq!(charwidth(hi), 0, "{hi}");
+            assert_eq!(charwidth(cp), 0, "{cp:x}");
         }
-        for cp in [32, 126, 160, 767, 880, 6831, 6912, 7615, 7680, 8202, 8208] {
-            assert_eq!(charwidth(cp), 1, "{cp}");
-        }
-        for cp in [8233, 8239, 8293, 8298, 8399, 8448, 65023, 917759, 918000] {
-            assert_eq!(charwidth(cp), 1, "{cp}");
+        for cp in [32, 126, 160, 0x1aff, 0x3040, 0xd800, 0x110000, i64::MAX] {
+            assert_eq!(charwidth(cp), 1, "{cp:x}");
         }
     }
 
     #[test]
-    fn charwidth_wide_ranges() {
-        let ranges: &[(i64, i64)] = &[
-            (4352, 4447),
-            (8986, 8987),
-            (9001, 9002),
-            (9193, 9196),
-            (9200, 9200),
-            (9203, 9203),
-            (9725, 9726),
-            (9748, 9749),
-            (9800, 9811),
-            (9855, 9855),
-            (9875, 9875),
-            (9889, 9889),
-            (9898, 9899),
-            (9917, 9918),
-            (9924, 9925),
-            (9934, 9934),
-            (9940, 9940),
-            (9962, 9962),
-            (9970, 9971),
-            (9973, 9973),
-            (9978, 9978),
-            (9981, 9981),
-            (9989, 9989),
-            (9994, 9995),
-            (10024, 10024),
-            (10060, 10060),
-            (10062, 10062),
-            (10067, 10069),
-            (10071, 10071),
-            (10133, 10135),
-            (10160, 10160),
-            (10175, 10175),
-            (11035, 11036),
-            (11088, 11088),
-            (11093, 11093),
-            (11904, 12350),
-            (12352, 42191),
-            (44032, 55203),
-            (63744, 64255),
-            (65040, 65049),
-            (65072, 65135),
-            (65281, 65376),
-            (65504, 65510),
-            (127744, 129791),
-            (131072, 262141),
-        ];
-        for &(lo, hi) in ranges {
-            assert_eq!(charwidth(lo), 2, "{lo}");
-            assert_eq!(charwidth(hi), 2, "{hi}");
-            assert_ne!(charwidth(lo - 1), 2, "below {lo}");
-            assert_ne!(charwidth(hi + 1), 2, "above {hi}");
+    fn display_cells_control_truncation_and_padding() {
+        for c in ['中', 'あ', '한', 'Ａ', '😀', '☰', '\u{20000}'] {
+            assert_eq!(charwidth(c as i64), 2, "{c}");
         }
-        // The one hole inside the CJK block; the zero ranges win over wide.
-        assert_eq!(charwidth(12351), 1);
-        assert_eq!(charwidth(65039), 0);
-        assert_eq!(charwidth(65071), 0);
-        assert_eq!(charwidth(65050), 1);
-        assert_eq!(charwidth(65024), 0);
-        assert_eq!(charwidth(65056), 0);
+        // U+1F5A5 is text by default. The old list treated the entire block as wide.
+        let name = "🖥中a".as_bytes();
+        assert_eq!(cells(name), 4);
+        assert_eq!(head(name, 2), "🖥".as_bytes());
+        assert_eq!(fit(name, 3), "🖥…".as_bytes());
+        assert_eq!(padded(name, 5), "🖥中a ".as_bytes());
+        assert_eq!(wrapped(name, 3), "🖥中\na".as_bytes());
     }
 
     #[test]

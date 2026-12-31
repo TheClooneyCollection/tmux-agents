@@ -243,6 +243,9 @@ dependencies = [
 [[package]]
 name = "ta-core"
 version = "0.1.0"
+dependencies = [
+ "unicode-width",
+]
 
 [[package]]
 name = "ta-mcp"
@@ -270,6 +273,7 @@ dependencies = [
  "libc",
  "ta-core",
  "ta-store",
+ "unicode-width",
 ]
 
 [[package]]
@@ -313,6 +317,12 @@ name = "unicase"
 version = "2.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "windows-link"

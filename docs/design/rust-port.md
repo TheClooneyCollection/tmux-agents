@@ -81,7 +81,7 @@ A Cargo workspace under `rust/`. Crates are split by what they may touch, which 
 | `ta-core` | nothing outside its arguments | key=value and TSV records, Python-compatible JSON writer, ids and names, settings model, mission records and tasks, config parsers, board model and render, list graph and rows, state machine and work accounting, turn rules, message format, roles, launch command building |
 | `ta-store` | files under the state root and mission directories, and the `git` executable for board reads | locks, atomic replace, paths, registry, mailbox, session records, retained messages, notes, shell command records, mission store, board git history and documents, SHA-256 |
 | `ta-tmux` | the `tmux` executable | command runner, pane snapshot, options, pane lookup and labels, delivery, lifecycle, spawn, prompt checks |
-| `ta-term` | ptys and sockets | terminal emulator, width tables, pty wrapper, injection, attach |
+| `ta-term` | ptys and sockets | terminal emulator, cell widths, pty wrapper, injection, attach |
 | `ta-mcp` | stdio | protocol, identity, mail tools, board and mission tools |
 | `ta-cli` | everything above | `main.rs`, the unit table, one handler file per unit under `src/cmd/` |
 
@@ -165,7 +165,7 @@ Phases 1 and 3 are mostly library work behind module units. Phase 4 is where mos
 | Risk | Mitigation |
 | --- | --- |
 | Drift: `dev` keeps changing bash while the port runs | Short gates, landing each gate on `dev`, the both-implementations rule, the Rust leg in CI |
-| Byte parity in output: JSON spacing and escaping, tab and control character cleaning, column widths, wide characters | T10 writes the Python-compatible JSON writer and cleaning helpers once; width tables are generated, not hand-written; suites compare bytes |
+| Byte parity in output: JSON spacing and escaping, tab and control character cleaning, column widths, wide characters | T10 writes the Python-compatible JSON writer and cleaning helpers once. Version 4.0 uses `unicode-width` for cell widths and tests column positions directly |
 | Mixed implementations corrupting shared state | Same formats, same lock files and calls, same lock order; no format changes during the port |
 | Most historical bugs were tmux and agent CLI behaviour, which Rust does not prevent | Port behaviour literally, quirks included; the suites carry those lessons; no clean-ups |
 | Library phases have no bash suite until an entry point switches | Module units and argv modes switch early; Rust tests are transcribed from the suites; smallest commands first |
@@ -173,7 +173,7 @@ Phases 1 and 3 are mostly library work behind module units. Phase 4 is where mos
 | macOS runner time doubles | The Rust leg runs only suites named by markers; the bash leg is dropped at cutover |
 | Task too large for one session | Size cap in the task list; a worker that finds its task too big releases it with a note and the interface splits it |
 | bash 3.2 breakage in the remaining bash | `impl.sh` and every touched script stay within the existing guards in `ci/static.sh` |
-| Unicode width differs from Python 3.9 tables | Generate the tables from the current Python implementation and commit them (T31, T85) |
+| Unicode width differs from Python 3.9 tables | In 4.0 the list and terminal count each Unicode scalar with `unicode-width` (M165 S9c). For example, 🖥 (U+1F5A5) takes one cell and ☰ (U+2630) takes two. Emoji sequences can still differ from a terminal that measures whole grapheme clusters. |
 
 ## Decisions
 
