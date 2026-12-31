@@ -53,6 +53,11 @@ fn dispatch(t: &Tmux, action: &str, args: &[&str]) -> adapters::Status {
         ("project-hooks", [owner, read, write]) => {
             super::main_sequence::enable_for_test(owner.as_bytes(), read.as_ref(), write.as_ref())?
         }
+        ("project-launcher", [dir, name, resume, named]) => {
+            let r = [*dir, name, "", resume, "", named].map(|f| f.as_bytes().to_vec());
+            let line = super::main_sequence::launcher_for_test(&r)?;
+            io::stdout().write_all(&line).map_err(failed)?;
+        }
         ("turn-begin", [pane, kind, source]) => event(pane, &Event::Start { kind, source })?,
         ("delivered", [pane, kind, token]) => event(pane, &Event::Delivered { kind, token })?,
         ("sweep", []) => sweep()?,

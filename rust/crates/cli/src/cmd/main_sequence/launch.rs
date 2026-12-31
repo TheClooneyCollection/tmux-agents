@@ -231,6 +231,11 @@ impl Ctx {
     }
 }
 
+/// `projects_start_main`'s launcher for suites (`fixture project-launcher`).
+pub(crate) fn launcher_for_test(r: &projects::Record) -> Run<Vec<u8>> {
+    Ctx::load()?.launcher(r)
+}
+
 /// `agent_executable`: a command basename found on the spawn path.
 fn executable(agent: &OsStr) -> bool {
     let spawn = env::var_os("TMUX_SPAWN_BIN");

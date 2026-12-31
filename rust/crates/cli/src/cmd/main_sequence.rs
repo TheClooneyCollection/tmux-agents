@@ -2,6 +2,7 @@
 //! order on one owner session, then join a separate `main-N` client.
 mod hooks;
 mod launch;
+pub(crate) use launch::launcher_for_test;
 mod open;
 
 use crate::units::Outcome;

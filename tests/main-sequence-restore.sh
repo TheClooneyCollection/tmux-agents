@@ -132,6 +132,18 @@ absent() { ! contains "$1"; }
   [ "$("$B/tmux-agents" chain-config main)" = codex ]
   for option in agent agent_id role; do tmux set -pu -t "$root_pane" "@$option"; done
 )
+# Main-launch args: a resume row resumes through the main role's adapter, and
+# only an explicit name= row passes --name.
+launcher() { "$TMUX_AGENTS_RS" fixture project-launcher "$tmp/alpha" "$@"; }
+lacks() { ! grep -qF -- "$1" <<<"$2"; }
+line="$(launcher fixture "$id" 0)"
+grep -qF "'--' '--resume' '$id'" <<<"$line"
+lacks "'--' 'resume'" "$line"
+line="$(TMUX_AGENTS_CHAIN_MAIN=resume-account TMUX_AGENTS_CODEX_HOMES="resume-account=$tmp/account" launcher fixture "$id" 0)"
+grep -qF "'--' 'resume' '$id'" <<<"$line"
+grep -qF "'TMUX_AGENTS_CHAIN_MAIN=resume-account'" <<<"$line"
+grep -qF "'start' 'main' '--name' 'random'" <<<"$(launcher random '' 1)"
+lacks "'--name'" "$(launcher alpha '' 0)"
 "$B/tmux-agents" main-sequence --no-attach
 main="$(tmux display -p -t main:0.0 '#{pane_id}')"
 other="$(tmux display -p -t main:1.0 '#{pane_id}')"
