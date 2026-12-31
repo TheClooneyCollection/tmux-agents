@@ -1,4 +1,5 @@
 use crate::identity::{field, Result, Server, ToolError};
+use serde_json::json;
 use std::{
     io::{self, BufRead, Write},
     process::{Command, Stdio},
@@ -82,29 +83,21 @@ pub fn version_string() -> String {
 }
 
 fn error(id: V, code: i32, message: &str) -> V {
-    let detail = object(&[("code", V::from(code)), ("message", s(message))]);
-    object(&[("jsonrpc", s("2.0")), ("id", id), ("error", detail)])
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 fn content(name: &str, outcome: Result<V>, structured: bool) -> V {
     let failed = outcome.is_err();
     let value = outcome.unwrap_or_else(|e| e.0);
-    let text = json::dumps(&value);
-    let item = object(&[("type", s("text")), ("text", s(&text))]);
-    let mut result = vec![
-        ("content", V::Array(vec![item])),
-        ("isError", V::Bool(failed)),
-    ];
+    let item = json!({"type": "text", "text": json::dumps(&value)});
+    let mut result = json!({"content": [item], "isError": failed});
     if structured && !failed {
-        result.push((
-            "structuredContent",
-            if name == "inbox" {
-                object(&[("messages", value)])
-            } else {
-                value
-            },
-        ));
+        result["structuredContent"] = if name == "inbox" {
+            json!({ "messages": value })
+        } else {
+            value
+        };
     }
-    object(&result)
+    result
 }
 fn arguments_map<'a>(msg: &'a Map, key: &str, empty: &'a Map) -> Option<&'a Map> {
     match get(msg, key) {
@@ -125,15 +118,11 @@ impl<P: Panes> Server<P> {
             versions[0]
         };
         self.structured = version >= "2025-06-18";
-        let info = object(&[
-            ("name", s("tmux-agents")),
-            ("version", s(&version_string())),
-        ]);
-        object(&[
-            ("protocolVersion", s(version)),
-            ("capabilities", object(&[("tools", object(&[]))])),
-            ("serverInfo", info),
-        ])
+        json!({
+            "protocolVersion": version,
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "tmux-agents", "version": version_string()},
+        })
     }
 
     fn invoke(&mut self, params: &Map, tools: &[Tool], call: Call<P>) -> Option<V> {
@@ -180,14 +169,14 @@ impl<P: Panes> Server<P> {
         };
         let result = match method.as_str() {
             "initialize" => self.initialize(params),
-            "ping" => object(&[]),
+            "ping" => json!({}),
             "tools/list" => {
                 let items = tools
                     .iter()
                     .filter(|t| self.dispatch || t.0 != "mission_send")
                     .map(|t| t.schema(self.structured))
                     .collect();
-                object(&[("tools", V::Array(items))])
+                json!({ "tools": V::Array(items) })
             }
             "tools/call" => match self.invoke(params, tools, call) {
                 Some(v) => v,
@@ -195,11 +184,7 @@ impl<P: Panes> Server<P> {
             },
             _ => return Some(error(id, -32601, "Method not found")),
         };
-        Some(object(&[
-            ("jsonrpc", s("2.0")),
-            ("id", id),
-            ("result", result),
-        ]))
+        Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
     }
 
     pub fn serve(&mut self, tools: &[Tool], call: Call<P>) -> io::Result<()> {

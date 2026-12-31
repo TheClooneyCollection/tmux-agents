@@ -1,8 +1,9 @@
 //! The board history record and its cache file.
+use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
-use ta_core::json::{self, Value};
+use ta_core::json::Value;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Commit {
     pub sha: String,
     pub subject: String,
@@ -10,12 +11,36 @@ pub struct Commit {
 }
 
 /// A document the branch changed. Its source is always `branch`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "DocRecord", from = "DocRecord")]
 pub struct Doc {
     pub path: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize)]
+struct DocRecord {
+    path: String,
+    #[serde(default = "branch")]
+    source: String,
+}
+fn branch() -> String {
+    "branch".into()
+}
+impl From<Doc> for DocRecord {
+    fn from(d: Doc) -> Self {
+        DocRecord {
+            path: d.path,
+            source: branch(),
+        }
+    }
+}
+impl From<DocRecord> for Doc {
+    fn from(d: DocRecord) -> Self {
+        Doc { path: d.path }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct History {
     pub commits: Vec<Commit>,
     pub docs: Vec<Doc>,
@@ -23,68 +48,29 @@ pub struct History {
 
 impl History {
     pub fn to_json(&self) -> Value {
-        let s = |v: &str| Value::String(v.to_owned());
-        let commits = self.commits.iter().map(|c| {
-            ta_core::json::object(vec![
-                ("sha".into(), s(&c.sha)),
-                ("subject".into(), s(&c.subject)),
-                ("time".into(), Value::from(c.time)),
-            ])
-        });
-        let docs = self.docs.iter().map(|d| {
-            ta_core::json::object(vec![
-                ("path".into(), s(&d.path)),
-                ("source".into(), s("branch")),
-            ])
-        });
-        ta_core::json::object(vec![
-            ("commits".into(), Value::Array(commits.collect())),
-            ("docs".into(), Value::Array(docs.collect())),
-        ])
-    }
-
-    /// A cache record this module did not write counts as a miss.
-    fn from_json(value: &Value) -> Option<Self> {
-        let mut out = History::default();
-        for c in list(field(value, "commits"))? {
-            let time = match field(c, "time")? {
-                Value::Number(n) => n.as_u64()?,
-                _ => return None,
-            };
-            let (sha, subject) = (text(field(c, "sha"))?, text(field(c, "subject"))?);
-            out.commits.push(Commit { sha, subject, time });
-        }
-        for d in list(field(value, "docs"))? {
-            let path = text(field(d, "path"))?;
-            out.docs.push(Doc { path });
-        }
-        Some(out)
+        serde_json::to_value(self).unwrap_or_default()
     }
 }
 
-pub(super) fn field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
-    value.get(name)
+/// The cache file: the history for one key. Fields stay in key order.
+#[derive(Serialize, Deserialize)]
+struct Record<'a> {
+    data: std::borrow::Cow<'a, History>,
+    #[serde(borrow)]
+    key: std::borrow::Cow<'a, str>,
 }
 
-pub(super) fn text(value: Option<&Value>) -> Option<String> {
-    match value? {
-        Value::String(s) => Some(s.clone()),
-        _ => None,
-    }
+pub(super) fn encode(key: &str, history: &History) -> String {
+    let record = Record {
+        data: std::borrow::Cow::Borrowed(history),
+        key: key.into(),
+    };
+    serde_json::to_string(&record).unwrap_or_default()
 }
 
-pub(super) fn list(value: Option<&Value>) -> Option<&Vec<Value>> {
-    match value? {
-        Value::Array(items) => Some(items),
-        _ => None,
-    }
-}
-
+/// A cache record this module did not write counts as a miss.
 pub(super) fn cached(path: &Path, key: &str) -> Option<History> {
-    let text = String::from_utf8(fs::read(path).ok()?).ok()?;
-    let record = json::parse(&text)?;
-    match field(&record, "key")? {
-        Value::String(k) if k == key => History::from_json(field(&record, "data")?),
-        _ => None,
-    }
+    let bytes = fs::read(path).ok()?;
+    let record: Record = serde_json::from_slice(&bytes).ok()?;
+    (record.key == key).then(|| record.data.into_owned())
 }
