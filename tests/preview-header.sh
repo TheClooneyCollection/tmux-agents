@@ -10,7 +10,11 @@ export XDG_STATE_HOME="$tmp/state"
 . "$here/tests/helpers/cleanup.sh"
 # Called by the EXIT trap.
 # shellcheck disable=SC2329
-cleanup() { [ ! -s "$tmp/picker-errors" ] || cat "$tmp/picker-errors" >&2; cleanup_test_server || return; rm -rf "$tmp"; }
+cleanup() {
+  [ ! -s "$tmp/picker-errors" ] || cat "$tmp/picker-errors" >&2
+  [ ! -s "$tmp/proxy-pid" ] || kill "$(cat "$tmp/proxy-pid")" 2>/dev/null || true
+  cleanup_test_server || return; rm -rf "$tmp"
+}
 trap cleanup EXIT
 command -v fzf >/dev/null || { echo 'SKIP: fzf unavailable'; exit 0; }
 real_fzf="$(command -v fzf)"
@@ -44,18 +48,45 @@ tmux resize-window -t "$(tmux display -p -t "$short" '#{window_id}')" -y 8
 mkdir "$tmp/shim"
 : >"$tmp/polls"
 : >"$tmp/actions"
+# The production loop interval, set explicitly: paused waits are measured in it.
+interval=0.5
+tmux set -g @tmux_agents_preview_secs "$interval"
 export PREVIEW_ROOT="$tmp" PREVIEW_FZF="$real_fzf" PREVIEW_LONG="$long" PREVIEW_SHORT="$short"
-PREVIEW_SLEEP="$(command -v sleep)"
-export PREVIEW_SLEEP
-for var in PREVIEW_ROOT PREVIEW_FZF PREVIEW_LONG PREVIEW_SHORT PREVIEW_SLEEP; do
+for var in PREVIEW_ROOT PREVIEW_FZF PREVIEW_LONG PREVIEW_SHORT; do
   tmux set-environment -g "$var" "${!var}"
 done
-cat >"$tmp/shim/sleep" <<'SH'
-#!/bin/sh
-printf '%s\n' "$$" >"$PREVIEW_ROOT/sleep-pid"
-printf '.\n' >>"$PREVIEW_ROOT/polls"
-exec "$PREVIEW_SLEEP" "$@"
-SH
+# Stands between the refresh loop and fzf's --listen port: each POST the loop
+# sends is one poll, counted, then passed on to fzf with fzf's answer back.
+cat >"$tmp/proxy.py" <<'PYTEST'
+import os,pathlib,socket,sys
+root=pathlib.Path(os.environ['PREVIEW_ROOT'])
+upstream=int(sys.argv[1])
+s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen()
+root.joinpath('proxy-port.tmp').write_text('%d\n'%s.getsockname()[1])
+os.rename(root/'proxy-port.tmp',root/'proxy-port')
+while True:
+    c,_=s.accept()
+    with root.joinpath('polls').open('a') as polls: polls.write('.\n')
+    request=b''
+    while b'\r\n\r\n' not in request:
+        chunk=c.recv(4096)
+        if not chunk: break
+        request+=chunk
+    head,_,body=request.partition(b'\r\n\r\n')
+    length=next((int(l.split(b':',1)[1]) for l in head.split(b'\r\n') if l.lower().startswith(b'content-length:')),0)
+    while len(body)<length:
+        chunk=c.recv(4096)
+        if not chunk: break
+        body+=chunk
+    try:
+        u=socket.create_connection(('127.0.0.1',upstream),timeout=5)
+        u.sendall(request[:len(head)+4]+body)
+        c.sendall(u.recv(4096))
+        u.close()
+    except OSError:
+        pass
+    c.close()
+PYTEST
 cat >"$tmp/shim/fzf" <<'SH'
 #!/bin/sh
 exec python3 "$PREVIEW_ROOT/filter.py" "$@"
@@ -63,6 +94,12 @@ SH
 cat >"$tmp/with-shell" <<'SH'
 #!/bin/sh
 printf '%s\n' "$2" >>"$PREVIEW_ROOT/actions"
+case "$2" in *--preview-loop*)
+  python3 "$PREVIEW_ROOT/proxy.py" "$FZF_PORT" </dev/null >/dev/null 2>"$PREVIEW_ROOT/proxy-errors" &
+  printf '%s\n' "$!" >"$PREVIEW_ROOT/proxy-pid"
+  while [ ! -s "$PREVIEW_ROOT/proxy-port" ]; do sleep .01; done
+  FZF_PORT="$(cat "$PREVIEW_ROOT/proxy-port")"; export FZF_PORT;;
+esac
 exec bash "$@"
 SH
 cat >"$tmp/filter.py" <<'PYTEST'
@@ -104,7 +141,7 @@ bash "$PREVIEW_ROOT/original-preview" "$1" >"$PREVIEW_ROOT/held-result"
 IFS= read -r release <"$PREVIEW_ROOT/release"
 cat "$PREVIEW_ROOT/held-result"
 SH
-chmod +x "$tmp/shim/fzf" "$tmp/shim/sleep" "$tmp/with-shell"
+chmod +x "$tmp/shim/fzf" "$tmp/with-shell"
 # Keep the actual picker parent, startup and EXIT cleanup; inject only static
 # rows and the production preview bindings into real fzf.
 ui="$(tmux new-window -d -P -F '#{pane_id}' "PATH='$tmp/shim:$PATH' '$B/tmux-agents' 2>'$tmp/picker-errors'")"
@@ -167,15 +204,17 @@ cp "$tmp/initial-frame" "$tmp/screen"
 echo 'ok frame readiness rejects mixed, partial and empty redraws'
 # A ticking header proves live refresh works, not that all results drained.
 wait_live_frame() {
-  local previous i worked
+  local previous i worked polls
   previous="$(grep 'worked ' "$tmp/screen")"
+  polls="$(wc -l <"$tmp/polls")"
   # The formatter drops seconds after one minute. Advance the stored work
   # explicitly so the next timer frame is observable at either resolution.
   worked="$(tmux show-options -pqv -t "$long" @worked)"
   tmux set -p -t "$long" @worked "$((worked + 60))"
   for ((i=0;i<100;i++)); do
     tmux capture-pane -p -t "$ui" >"$tmp/screen"
-    if [ "$(grep 'worked ' "$tmp/screen")" != "$previous" ] && grep -q 'BODY-ROW' "$tmp/screen"; then return 0; fi
+    if [ "$(grep 'worked ' "$tmp/screen")" != "$previous" ] && grep -q 'BODY-ROW' "$tmp/screen" &&
+      [ "$(wc -l <"$tmp/polls")" -gt "$polls" ]; then return 0; fi
     sleep .05
   done
   echo 'FAIL live preview did not tick' >&2
@@ -192,14 +231,13 @@ wait_body_change() {
   frame_failure
   return 1
 }
-wait_polls() {
-  local target="$1" i
-  for ((i=0;i<150;i++)); do
-    [ "$(wc -l <"$tmp/polls")" -lt "$target" ] || return 0
-    sleep .05
-  done
-  echo 'FAIL preview loop stopped polling' >&2
-  return 1
+# A paused loop posts nothing, so its polls are not visible: wait out N
+# production intervals and check the loop is still there to poll.
+wait_intervals() {
+  local loop
+  sleep "$(awk -v n="$1" -v s="$interval" 'BEGIN { print n * s + 0.1 }')"
+  read -r loop <"$(cat "$tmp/state-dir")/loop"
+  kill -0 "$loop" 2>/dev/null || { echo 'FAIL preview loop stopped polling' >&2; return 1; }
 }
 assert_stable() {
   local expected actual before actions
@@ -209,8 +247,9 @@ assert_stable() {
   actions="$(wc -l <"$tmp/actions")"
   before="$(wc -l <"$tmp/polls")"
   tmux send-keys -t "$long" "tick-$before" Enter
-  # Explicitly observe three production loop intervals, not a fixed delay.
-  wait_polls "$((before+3))"
+  # Three production loop intervals, during which a paused loop posts nothing.
+  wait_intervals 3
+  [ "$(wc -l <"$tmp/polls")" -eq "$before" ] || { echo 'FAIL paused preview loop posted'; frame_failure; exit 1; }
   tmux capture-pane -p -t "$ui" >"$tmp/screen"
   actual="$(body_view)"
   [ "$actual" = "$expected" ] || { printf 'FAIL exact preview offset drift\nBefore:\n%s\nAfter:\n%s\n' "$expected" "$actual"; frame_failure; exit 1; }
@@ -222,11 +261,11 @@ assert_stable() {
 # F11 supersedes earlier previews; after releasing this result and observing
 # its actual first body row, steady-state scroll assertions have no late result.
 held_first_scroll() {
-  local action="$1" i before previous top
+  local action="$1" i previous top
   state_dir="$(cat "$tmp/state-dir")"
   printf held >"$state_dir/paused"
-  before="$(wc -l <"$tmp/polls")"
-  wait_polls "$((before+2))"
+  # Two intervals let a trigger sent before the pause drain.
+  wait_intervals 2
   rm -f "$tmp/ready"
   mkfifo "$tmp/release"
   tmux send-keys -t "$ui" F11
@@ -321,10 +360,9 @@ held_first_scroll M-Up
 assert_stable
 state_dir="$(cat "$tmp/state-dir")"
 read -r loop_pid <"$state_dir/loop"
-read -r sleep_pid <"$tmp/sleep-pid"
 tmux send-keys -t "$ui" C-c
 for ((i=0;i<100;i++)); do
-  if [ ! -e "$state_dir" ] && ! kill -0 "$loop_pid" 2>/dev/null && ! kill -0 "$sleep_pid" 2>/dev/null; then
+  if [ ! -e "$state_dir" ] && ! kill -0 "$loop_pid" 2>/dev/null; then
     echo 'ok picker exit while paused removes owned files and stops refresh loop'
     exit 0
   fi
