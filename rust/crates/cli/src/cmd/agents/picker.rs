@@ -7,9 +7,12 @@ use std::{
     path::PathBuf,
     process::{Command, Stdio},
 };
+use crate::adapters::live::Live;
 use ta_tmux::{
+    cmd::Tmux,
     options,
     panes::{Error, Result},
+    ports::Host,
 };
 
 mod actions;
@@ -21,25 +24,6 @@ const HOST: Adapter = Adapter("tmux-agents");
 
 fn var(k: &str) -> String {
     env::var(k).unwrap_or_default()
-}
-
-/// `tmux-agents` (this binary or its test stub) as a quoted shell line.
-fn here() -> String {
-    crate::self_exe::self_line("tmux-agents")
-}
-
-fn tm(a: &[&str]) -> Result<String> {
-    let o = ta_tmux::cmd::command()
-        .args(a)
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(|_| Error::Fail)?;
-    if !o.status.success() {
-        return Err(Error::Fail);
-    }
-    Ok(String::from_utf8_lossy(&o.stdout)
-        .trim_end_matches('\n')
-        .into())
 }
 
 fn check(c: &mut Command) -> Result<()> {
@@ -98,23 +82,23 @@ pub fn run(args: &[OsString]) -> Outcome {
         .collect::<Option<Vec<_>>>()?;
     let mode = a.first().copied().unwrap_or("");
     let arg = a.get(1).copied().unwrap_or("");
+    let tmux = Tmux::from_env_or_plain();
+    let h = &mut Live::new(&tmux, HOST.0, "", ());
     HOST.finish(match mode {
         "--list" | "--initial-list" => {
-            return match list::list(&mut list::Live, mode == "--initial-list") {
+            return match list::list(h, mode == "--initial-list") {
                 Ok(code) => code,
                 Err(e) => HOST.finish(Err(e)),
             }
         }
-        "--toggle" | "--toggle-scope" => {
-            list::toggle(&mut list::Live, View::parse(arg), mode == "--toggle")
-        }
+        "--toggle" | "--toggle-scope" => list::toggle(h, View::parse(arg), mode == "--toggle"),
         "--preview-loop" => preview::refresh(),
-        "--preview-info" => preview::live(a.get(1)?),
+        "--preview-info" => preview::live(h, a.get(1)?),
         "--command-info" => preview::command(a.get(1)?),
-        "--closed-info" => preview::closed(a.get(1)?),
-        "--dismiss" => actions::dismiss(&mut actions::Live, a.get(1)?),
-        "--view" => actions::attach(&mut actions::Live, &a[1..]),
-        _ => ui::open(&a),
+        "--closed-info" => preview::closed(h, a.get(1)?),
+        "--dismiss" => actions::dismiss(h, a.get(1)?),
+        "--view" => actions::attach(h, &a[1..]),
+        _ => ui::open(h, &a),
     })
 }
 

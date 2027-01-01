@@ -64,10 +64,14 @@ pub fn self_argv(name: &str) -> Vec<OsString> {
 
 /// [`self_argv`] as one shell-quoted line.
 pub fn self_line(name: &str) -> String {
-    let words = self_argv(name);
+    shell_line(&self_argv(name))
+}
+
+/// WORDS shell-quoted and joined by spaces.
+pub fn shell_line<S: AsRef<OsStr>>(words: &[S]) -> String {
     let quoted: Vec<Vec<u8>> = words
         .iter()
-        .map(|w| ta_core::launch::shell_quote(w.as_encoded_bytes()))
+        .map(|w| ta_core::launch::shell_quote(w.as_ref().as_encoded_bytes()))
         .collect();
     String::from_utf8_lossy(&quoted.join(&b' ')).into_owned()
 }

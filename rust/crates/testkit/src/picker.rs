@@ -1,99 +1,65 @@
-//! A fake [`Picker`]: tmux answers by argument line, every effect logged.
-use std::collections::HashMap;
-use ta_tmux::{
-    panes::{Error, Result},
-    ports::Picker,
-};
+//! The picker actions' part of the fake world: what `resume` returns.
+//! Every effect is a call line: `tmux ...`, `rm ID`, `run NAME ...`,
+//! `resume ID`, `show TARGET`, `attach SESSION WINDOW`, `reopen ...`.
+use crate::World;
+use ta_tmux::{panes::Result, ports::Picker};
 
-pub struct PickerWorld {
-    /// `tmux` answers keyed by the space-joined arguments; unknown lines
-    /// answer empty.
-    pub answers: HashMap<String, String>,
-    /// Lines whose `tmux` call fails.
-    pub failing: Vec<String>,
-    pub in_tmux: bool,
-    pub prefix: String,
-    /// What `resume` returns.
+pub struct PickerState {
     pub resumed: std::result::Result<String, String>,
-    /// Every effect in order: `tmux ...`, `rm ID`, `run NAME ...`,
-    /// `resume ID`, `show TARGET`, `attach SESSION WINDOW`, `reopen ...`.
-    pub log: Vec<String>,
 }
-
-impl Default for PickerWorld {
+impl Default for PickerState {
     fn default() -> Self {
-        Self {
-            answers: HashMap::new(),
-            failing: Vec::new(),
-            in_tmux: true,
-            prefix: "agents".into(),
-            resumed: Ok(String::new()),
-            log: Vec::new(),
-        }
+        let resumed = Ok(String::new());
+        Self { resumed }
+    }
+}
+pub type PickerWorld = World<PickerState>;
+
+/// Prefix `agents`, viewer `/opt/my bin/tmux-agents`, `resume` finding no pane.
+pub fn picker_world() -> PickerWorld {
+    PickerWorld {
+        prefix: "agents".into(),
+        viewer: vec!["/opt/my bin/tmux-agents".into()],
+        ..PickerWorld::default()
     }
 }
 
 impl PickerWorld {
+    /// `tmux ARGS` answers OUT.
     pub fn answer(&mut self, args: &str, out: &str) {
-        self.answers.insert(args.into(), out.into());
+        self.replies.insert(args.into(), out.into());
     }
-    /// The logged lines except tmux reads (`display-message -p`, `show-options`).
-    pub fn effects(&self) -> Vec<&str> {
-        let read = |l: &&str| {
+    /// The call lines except tmux reads (`display-message -p`, `show-options`).
+    pub fn effects(&self) -> Vec<String> {
+        let read = |l: &String| {
             l.starts_with("tmux display-message -p") || l.starts_with("tmux show-options")
         };
-        self.log
-            .iter()
-            .map(String::as_str)
-            .filter(|l| !read(l))
-            .collect()
+        self.calls().into_iter().filter(|l| !read(l)).collect()
+    }
+    fn effect(&self, line: String) -> Result<()> {
+        self.log(line);
+        Ok(())
     }
 }
 
 impl Picker for PickerWorld {
-    fn require(&self) -> Result<()> {
-        if self.in_tmux {
-            Ok(())
-        } else {
-            Err(Error::Die("not inside tmux".into()))
-        }
-    }
-    fn tmux(&mut self, args: &[&str]) -> Result<String> {
-        let line = args.join(" ");
-        self.log.push(format!("tmux {line}"));
-        if self.failing.contains(&line) {
-            return Err(Error::Fail);
-        }
-        Ok(self.answers.get(&line).cloned().unwrap_or_default())
-    }
-    fn prefix(&self) -> String {
-        self.prefix.clone()
-    }
     fn remove_record(&mut self, id: &str) -> Result<()> {
-        self.log.push(format!("rm {id}"));
-        Ok(())
+        self.effect(format!("rm {id}"))
     }
     fn run(&mut self, name: &str, args: &[&str]) -> Result<()> {
-        self.log.push(format!("run {name} {}", args.join(" ")));
-        Ok(())
+        self.effect(format!("run {name} {}", args.join(" ")))
     }
     fn resume(&mut self, id: &str) -> std::result::Result<String, String> {
-        self.log.push(format!("resume {id}"));
+        self.log(format!("resume {id}"));
         self.resumed.clone()
     }
-    fn viewer(&self) -> String {
-        "'/bin/tmux-agents'".into()
-    }
     fn show_command(&mut self, target: &str) -> Result<()> {
-        self.log.push(format!("show {target}"));
-        Ok(())
+        self.effect(format!("show {target}"))
     }
     fn attach(&mut self, session: &str, window: &str) -> Result<()> {
-        self.log.push(format!("attach {session} {window}"));
-        Ok(())
+        self.effect(format!("attach {session} {window}"))
     }
     fn reopen(&mut self, args: &[&str]) -> Result<()> {
-        self.log.push(format!("reopen {}", args.join(" ")));
-        Ok(())
+        self.effect(format!("reopen {}", args.join(" ")))
     }
 }

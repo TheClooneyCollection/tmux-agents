@@ -5,7 +5,6 @@ mod live;
 mod tests;
 
 use super::View;
-pub(super) use live::Live;
 use ta_tmux::{
     panes::{Error, Result},
     ports::Picker,
@@ -108,7 +107,8 @@ pub(super) fn accept(
     let session = display(p, &pane, "#{session_name}")?;
     if key != "ctrl-o" && is_agents_session(p, &session) {
         let (scope, mode) = (view.scope(), view.mode());
-        let viewer = format!("{} --view {pane} {client} {scope} {mode}", p.viewer());
+        let exe = crate::self_exe::shell_line(&p.viewer());
+        let viewer = format!("{exe} --view {pane} {client} {scope} {mode}");
         let popup = format!(
             "sleep 0.2; tmux display-popup -c '{client}' -E -w 90% -h 90% \
              -T ' {label}  (prefix + d: back to the list) ' '{}'",

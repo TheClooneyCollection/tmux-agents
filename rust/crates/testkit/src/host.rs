@@ -31,10 +31,15 @@ pub struct World<X = ()> {
     pub records: BTreeMap<String, BTreeMap<String, String>>,
     /// Effects, one line each.
     pub calls: RefCell<Vec<String>>,
-    /// `tmux` replies by first argument; others print nothing.
+    /// `tmux` replies by the space-joined arguments, else by the first;
+    /// others print nothing.
     pub replies: BTreeMap<String, String>,
-    /// `tmux` commands that fail, by first argument.
+    /// `tmux` commands that fail, matched the same way.
     pub failing: Vec<String>,
+    /// No tmux server answers `require`.
+    pub no_tmux: bool,
+    /// `ensure_ids` fails with status 1.
+    pub ids_fail: bool,
     pub prefix: String,
     pub viewer: Vec<String>,
     pub out: String,
@@ -90,7 +95,10 @@ fn die<T>(message: String) -> Result<T> {
 
 impl<X> Host for World<X> {
     fn require(&self) -> Result<()> {
-        Ok(())
+        match self.no_tmux {
+            true => die("not inside tmux".into()),
+            false => Ok(()),
+        }
     }
     fn trusted(&self) -> bool {
         self.trusted
@@ -152,6 +160,9 @@ impl<X> Host for World<X> {
     }
     fn ensure_ids(&mut self) -> Code<()> {
         self.log("ensure_ids");
+        if self.ids_fail {
+            return Err(1);
+        }
         Ok(())
     }
     fn migrate(&mut self) -> Code<()> {
@@ -159,11 +170,13 @@ impl<X> Host for World<X> {
         Ok(())
     }
     fn tmux(&mut self, args: &[&str]) -> Result<String> {
-        self.log(format!("tmux {}", args.join(" ")));
-        if args.first().is_some_and(|a| self.failing.iter().any(|f| f == a)) {
+        let line = args.join(" ");
+        self.log(format!("tmux {line}"));
+        let first = args.first().copied().unwrap_or_default();
+        if self.failing.iter().any(|f| *f == line || f == first) {
             return Err(Error::Fail);
         }
-        let reply = args.first().and_then(|a| self.replies.get(*a));
+        let reply = self.replies.get(&line).or(self.replies.get(first));
         Ok(reply.cloned().unwrap_or_default())
     }
     /// A pane option named by the whole FORMAT answers first.

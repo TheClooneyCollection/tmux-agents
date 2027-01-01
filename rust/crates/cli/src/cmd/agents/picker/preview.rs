@@ -99,18 +99,18 @@ fn header(line: &str) -> Result<()> {
     crate::out::write(&out).map_err(|_| Error::Fail)
 }
 
-pub(super) fn live(p: &str) -> Result<()> {
+pub(super) fn live(h: &mut dyn Host, p: &str) -> Result<()> {
     let projection =
         "V\t#{@agent}\t#{@started}\t#{@worked}\t#{@last_turn}\t#{@turns}\t#{@turn_start}\t#{@state}\t#{@perm_since}\t#{@msg_waiting_since}\t#{pane_dead}\t#{?@tracked,#{@tracked},0}\t#{@activity}";
-    let line = tm(&["display-message", "-p", "-t", p, projection])?;
+    let line = h.tmux(&["display-message", "-p", "-t", p, projection])?;
     header(&line)?;
     check(ta_tmux::cmd::command().args(["capture-pane", "-ep", "-J", "-t", p, "-S", "-300"]))
 }
 
-pub(super) fn closed(target: &str) -> Result<()> {
+pub(super) fn closed(h: &mut dyn Host, target: &str) -> Result<()> {
     let id = target.strip_prefix("closed:").unwrap_or(target);
     use ta_store::identity::{agent_name_by_id, record_get};
-    super::list::ensure_ids()?;
+    h.ensure_ids().map_err(|_| Error::Fail)?;
     actions::valid(id)?;
     let root = crate::adapters::sessions_dir();
     let get = |key: &str| {

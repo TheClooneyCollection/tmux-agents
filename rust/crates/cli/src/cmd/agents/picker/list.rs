@@ -5,7 +5,6 @@ mod live;
 mod tests;
 
 use super::View;
-pub(super) use live::{ensure_ids, Live};
 use std::process::ExitCode;
 use ta_tmux::{
     panes::{Error, Result},
@@ -47,7 +46,7 @@ pub(super) fn list(p: &mut dyn PickerList, initial: bool) -> Result<Option<ExitC
     if !initial {
         p.require()?;
     }
-    p.ensure_ids()?;
+    p.ensure_ids().map_err(|_| Error::Fail)?;
     let client = p.var("TMUX_AGENTS_LIST_CLIENT");
     let (rows, code) = p.rows(view.mode(), view.scope(), &client);
     write_rows(p, rows, code, initial)
@@ -74,7 +73,7 @@ fn write_rows(
     }
     rows.iter_mut().filter(|b| **b == 30).for_each(|b| *b = 0);
     if !initial || success {
-        p.out(&rows);
+        let _ = p.out(&rows);
     }
     Ok(Some(code))
 }
@@ -88,11 +87,8 @@ pub(super) fn toggle(p: &mut dyn PickerList, mut view: View, mode: bool) -> Resu
     } else {
         view.windows = !view.windows;
     }
-    let line = format!(
-        "change-prompt({})+reload({} --list)\n",
-        view.prompt(),
-        p.viewer()
-    );
-    p.out(line.as_bytes());
+    let exe = crate::self_exe::shell_line(&p.viewer());
+    let line = format!("change-prompt({})+reload({exe} --list)\n", view.prompt());
+    p.print(&line);
     Ok(())
 }

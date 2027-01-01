@@ -1,34 +1,14 @@
-//! The production [`PickerList`]: the environment, tmux, the session
-//! records and the list builder.
-use super::super::{here, tm, var, PROJECTION};
+//! The production [`PickerList`] on the shared host: the environment, the
+//! session records and the list builder.
+use super::super::{var, PROJECTION};
 use std::{fs, io, process::ExitCode};
-use ta_tmux::{
-    panes::{Error, Result},
-    ports::PickerList,
-};
+use ta_tmux::ports::PickerList;
 
-pub struct Live;
+pub(in crate::cmd::agents) type Live<'a> = crate::adapters::live::Live<'a>;
 
-/// Give every agent pane and closed record an agent ID.
-pub(in crate::cmd::agents::picker) fn ensure_ids() -> Result<()> {
-    let sessions = crate::adapters::sessions_dir();
-    ta_store::identity::ensure_agent_ids(&mut crate::adapters::Plain, &sessions, None).map_err(
-        |e| {
-            eprintln!("{e}");
-            Error::Fail
-        },
-    )
-}
-
-impl PickerList for Live {
+impl PickerList for Live<'_> {
     fn var(&self, key: &str) -> String {
         var(key)
-    }
-    fn require(&self) -> Result<()> {
-        crate::cmd::agents::chip::require_tmux()
-    }
-    fn ensure_ids(&mut self) -> Result<()> {
-        ensure_ids()
     }
     fn rows(&mut self, mode: &str, scope: &str, client: &str) -> (Vec<u8>, ExitCode) {
         let sessions = crate::adapters::sessions_dir();
@@ -43,14 +23,5 @@ impl PickerList for Live {
     }
     fn write(&mut self, path: &str, text: &str) -> io::Result<()> {
         fs::write(path, text)
-    }
-    fn out(&mut self, bytes: &[u8]) {
-        let _ = crate::out::write(bytes);
-    }
-    fn tmux(&mut self, args: &[&str]) -> Result<String> {
-        tm(args)
-    }
-    fn viewer(&self) -> String {
-        here()
     }
 }

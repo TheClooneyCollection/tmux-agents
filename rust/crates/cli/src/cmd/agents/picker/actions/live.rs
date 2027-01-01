@@ -1,31 +1,19 @@
-//! The production [`Picker`]: tmux, the session records and this binary.
-use super::super::{check, here, preview, tm, var};
+//! The production [`Picker`] on the shared host: the session records,
+//! this binary and the terminal.
+use super::super::{check, preview, var};
 use crate::{adapters::Plain, self_exe::self_exe};
 use std::fs;
 use std::io;
 use std::os::unix::process::CommandExt;
 use ta_store::identity;
 use ta_tmux::{
-    options,
     panes::{Error, Result},
     ports::Picker,
 };
 
-pub struct Live;
+pub(in crate::cmd::agents) type Live<'a> = crate::adapters::live::Live<'a>;
 
-impl Picker for Live {
-    fn require(&self) -> Result<()> {
-        crate::cmd::agents::chip::require_tmux()
-    }
-    fn tmux(&mut self, args: &[&str]) -> Result<String> {
-        tm(args)
-    }
-    fn prefix(&self) -> String {
-        let mut settings = options::settings(None);
-        let key = "@tmux_agents_session_prefix";
-        let prefix = options::get(&mut settings, "TMUX_AGENTS_PREFIX", key, "agents");
-        prefix.to_string_lossy().into_owned()
-    }
+impl Picker for Live<'_> {
     fn remove_record(&mut self, id: &str) -> Result<()> {
         let dir = crate::adapters::sessions_dir();
         for file in [dir.join(id), dir.join(format!(".record-{id}.lock"))] {
@@ -62,9 +50,6 @@ impl Picker for Live {
         // An invalid ID or a failed listing leaves no pane, which accept refuses.
         let pane = identity::find_pane_by_id(&mut Plain, id);
         Ok(String::from_utf8_lossy(&pane).into_owned())
-    }
-    fn viewer(&self) -> String {
-        here()
     }
     fn show_command(&mut self, target: &str) -> Result<()> {
         preview::command(target)?;

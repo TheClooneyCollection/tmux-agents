@@ -18,7 +18,7 @@ struct Picker<'a> {
     scope: &'a str,
 }
 
-pub(super) fn open(args: &[&str]) -> Result<()> {
+pub(super) fn open(h: &mut Live, args: &[&str]) -> Result<()> {
     let mut opt = Picker::default();
     for pair in args.chunks(2) {
         let [key, v] = pair else {
@@ -32,7 +32,7 @@ pub(super) fn open(args: &[&str]) -> Result<()> {
             _ => return Err(super::super::unknown_argument(key)),
         }
     }
-    let defaults = tm(&["display-message", "-p", DEFAULTS])
+    let defaults = h.tmux(&["display-message", "-p", DEFAULTS])
         .map_err(|_| Error::Die("can't reach the tmux server".into()))?;
     let mut fields = defaults.split('\t');
     let client = fields.next().unwrap_or("");
@@ -48,7 +48,7 @@ pub(super) fn open(args: &[&str]) -> Result<()> {
     let key = lines.next().unwrap_or("");
     let view = View::parse(lines.next().unwrap_or(""));
     if let Some(pane) = lines.next().and_then(|s| s.split_ascii_whitespace().next()) {
-        actions::accept(&mut actions::Live, opt.client, key, pane, view)?;
+        actions::accept(h, opt.client, key, pane, view)?;
     }
     Ok(())
 }
@@ -166,7 +166,7 @@ fn read_key() {
 }
 
 fn bindings(cmd: &mut Command, prefix: &str) {
-    let exe = here();
+    let exe = crate::self_exe::self_line("tmux-agents");
     let dismiss = crate::self_exe::self_line("tmux-dismiss");
     if let [b'C', b'-', k @ b'a'..=b'z'] = prefix.as_bytes() {
         cmd.arg("--bind")

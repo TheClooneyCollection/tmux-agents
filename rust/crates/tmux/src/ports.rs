@@ -244,14 +244,9 @@ pub trait Mission: Host + Console {
     /// The signal received while a lock or notification was in progress.
     fn pending(&self) -> &AtomicI32;
 }
-/// What the agent picker's actions do: tmux, closed records, the helper
-/// commands it runs and the picker it reopens.
-pub trait Picker {
-    fn require(&self) -> Result<()>;
-    /// `tmux ARGS`, stderr shared: stdout without trailing newlines.
-    fn tmux(&mut self, args: &[&str]) -> Result<String>;
-    /// The hidden-session prefix setting.
-    fn prefix(&self) -> String;
+/// What the agent picker's actions do beyond [`Host`]: closed records,
+/// the helper commands it runs and the picker it reopens.
+pub trait Picker: Host {
     /// Remove a closed record and its lock.
     fn remove_record(&mut self, id: &str) -> Result<()>;
     /// `tmux-NAME ARGS` in the foreground, succeeding.
@@ -259,8 +254,6 @@ pub trait Picker {
     /// `tmux-spawn --resume-id ID`: the reopened pane (empty when none
     /// holds the ID), or the command's output when it failed.
     fn resume(&mut self, id: &str) -> std::result::Result<String, String>;
-    /// `tmux-agents` as a quoted shell line.
-    fn viewer(&self) -> String;
     /// Show a shell command's output, then wait for Enter.
     fn show_command(&mut self, target: &str) -> Result<()>;
     /// Attach this terminal to SESSION and select WINDOW.
@@ -296,21 +289,14 @@ pub trait WatchInput {
     /// The last snapshot's `SELECTED-ID COUNT` line, empty when none.
     fn selection(&self) -> String;
 }
-/// What the picker's row listing reads and writes.
-pub trait PickerList {
+/// What the picker's row listing reads and writes beyond [`Host`] and
+/// [`Console`].
+pub trait PickerList: Host + Console {
     /// An environment variable, empty when unset.
     fn var(&self, key: &str) -> String;
-    fn require(&self) -> Result<()>;
-    /// Give every agent pane and closed record an agent ID.
-    fn ensure_ids(&mut self) -> Result<()>;
     /// The built rows for MODE and SCOPE, and the builder's exit code.
     fn rows(&mut self, mode: &str, scope: &str, client: &str) -> (Vec<u8>, std::process::ExitCode);
     fn write(&mut self, path: &str, text: &str) -> io::Result<()>;
-    fn out(&mut self, bytes: &[u8]);
-    /// `tmux ARGS`, stderr shared: stdout without trailing newlines.
-    fn tmux(&mut self, args: &[&str]) -> Result<String>;
-    /// `tmux-agents` as a quoted shell line.
-    fn viewer(&self) -> String;
 }
 /// What the status chip reads beyond [`Host`].
 pub trait Chip: Host {
