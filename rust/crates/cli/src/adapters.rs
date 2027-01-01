@@ -7,6 +7,7 @@
 //! the exit status the bash function would.
 
 mod host;
+pub(crate) mod live;
 pub(crate) mod module;
 pub(crate) mod native;
 use native::Live;

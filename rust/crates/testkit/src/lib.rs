@@ -1,5 +1,6 @@
 //! In-memory command harness. No global environment, files or server.
 mod ask;
+mod host;
 mod notes;
 mod report;
 pub use notes::NotesWorld;
@@ -25,10 +26,11 @@ pub use projects::ProjectsWorld;
 mod session;
 pub use open::OpenWorld;
 mod spawn;
-pub use ask::{AskPane, AskWorld};
-pub use report::ReportWorld;
+pub use ask::{AskState, AskWorld};
+pub use host::{HostPane, World};
+pub use report::{ReportState, ReportWorld};
 pub use session::{Pane, Session};
-pub use spawn::{SpawnPane, SpawnWorld};
+pub use spawn::{SpawnState, SpawnWorld};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},

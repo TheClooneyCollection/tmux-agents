@@ -39,7 +39,8 @@ pub trait Tmux {
     fn peers(&mut self, pane: &str) -> Vec<String>;
     fn closed(&self, pane: &str) -> String;
     fn name_by_id(&mut self, id: &str) -> String;
-    fn wrapper_peers(&self, args: &[&str]) -> Result<String>;
+    /// `wrapper_peers`: the MCP wrapper's peer lines for PANE as SENDER.
+    fn wrapper_peers(&self, pane: &str, sender: &str, ids: bool, only_me: bool) -> Result<String>;
     fn wrapped(&self, target: &str) -> bool;
     fn find(&self, target: &str) -> Result<String>;
     fn shell(&self, pane: &str) -> bool;
@@ -48,22 +49,58 @@ pub trait Tmux {
     fn resolve_peer(&mut self, pane: &str, target: &str) -> Result<String>;
     fn capture(&self, args: &[&str]) -> Result<Output>;
 }
-/// What `tmux-ask`'s routing reads and holds: panes, the ask snapshot,
-/// identity records and the shared identity lock. One object, because the
-/// snapshot changes what name lookups see.
-pub trait Ask {
+/// The pane and identity questions commands share: the caller, names,
+/// pane options, identity records and plain tmux commands. Command traits
+/// build on it and keep only what is theirs.
+pub trait Host {
     fn require(&self) -> Result<()>;
+    fn trusted(&self) -> bool;
+    /// `require_trusted_pane ""`.
+    fn require_trusted(&self) -> Result<()>;
     /// `self_pane ""`.
     fn identify(&mut self) -> Result<String>;
     fn require_agent(&self, pane: &str) -> Result<()>;
-    fn name(&self, pane: &str) -> String;
-    fn trusted(&self) -> bool;
-    fn auto_name(&mut self, pane: &str) -> Result<String>;
     /// `find_pane NAME`; empty when nothing matches.
     fn find(&self, name: &str) -> String;
     /// `resolve_pane TARGET`.
     fn resolve(&self, target: &str) -> Result<String>;
     fn resolve_peer(&mut self, pane: &str, target: &str) -> Result<String>;
+    fn name(&self, pane: &str) -> String;
+    fn agent_id(&self, pane: &str) -> String;
+    /// A pane option such as `@parent`; empty when unset.
+    fn option(&self, pane: &str, key: &str) -> String;
+    /// `record_get ID KEY`; `None` for an unreadable record.
+    fn record(&self, id: &str, key: &str) -> Option<String>;
+    /// The record file exists.
+    fn has_record(&self, id: &str) -> bool;
+    /// `ensure_agent_ids`; a failure is printed and returned as its status.
+    fn ensure_ids(&mut self) -> Code<()>;
+    /// `migrate_turn_state`, failing as [`Host::ensure_ids`] does.
+    fn migrate(&mut self) -> Code<()>;
+    /// `tmux ARGS`, stderr shared: stdout without trailing newlines.
+    fn tmux(&mut self, args: &[&str]) -> Result<String>;
+    /// `display-message -p -t PANE FORMAT`.
+    fn display(&self, pane: &str, format: &str) -> Result<String>;
+    /// The caller's `tmux-agents` command words.
+    fn viewer(&self) -> Vec<String>;
+    /// The hidden-session prefix setting.
+    fn prefix(&self) -> String;
+}
+/// A command's two output streams. `out` ends the process on a closed
+/// reader, as `SIGPIPE` would.
+pub trait Console {
+    fn out(&mut self, bytes: &[u8]) -> io::Result<()>;
+    fn err(&mut self, text: &str);
+    /// `out`, other write errors dropped as `print!` did.
+    fn print(&mut self, text: &str) {
+        let _ = self.out(text.as_bytes());
+    }
+}
+/// What `tmux-ask`'s routing reads and holds beyond [`Host`]: the ask
+/// snapshot, identity records and the shared identity lock. One object,
+/// because the snapshot changes what name lookups see.
+pub trait Ask: Host {
+    fn auto_name(&mut self, pane: &str) -> Result<String>;
     fn closed(&self, pane: &str) -> String;
     fn alive(&self, pane: &str) -> bool;
     /// The pane id tmux reports for a target; empty when it has none.
@@ -72,7 +109,6 @@ pub trait Ask {
     fn by_id(&self, id: &str) -> Option<String>;
     /// `agent_get PANE KEY`: the ask snapshot first, then the registry.
     fn get(&self, pane: &str, key: &str) -> Result<String>;
-    fn ensure_ids(&mut self) -> Result<()>;
     /// The sender's ID, legacy imports when `import`, then the identity
     /// lock, held until the object is dropped.
     fn lock(&mut self, pane: &str, import: bool) -> Result<()>;
@@ -84,23 +120,17 @@ pub trait Ask {
     fn direct_target(&self, name: &str) -> bool;
     /// Identity record IDs carrying this name.
     fn record_ids(&self, name: &str) -> Vec<String>;
-    fn has_record(&self, id: &str) -> bool;
-    fn record(&self, id: &str, key: &str) -> String;
 }
 /// A failure as its exit status, after any message was printed.
 pub type Code<T> = std::result::Result<T, u8>;
 
-/// `tmux-agent-report`'s effects: pane options, identity steps, turn
-/// transitions, the mission log and its two output streams.
-pub trait Report {
-    fn out(&mut self, text: &str);
-    fn err(&mut self, text: &str);
+/// `tmux-agent-report`'s effects beyond [`Host`] and [`Console`]: pane
+/// options, turn transitions and the mission log.
+pub trait Report: Host + Console {
     /// Swallow stdin, as `--codex-hook`.
     fn drain(&mut self);
     /// A tmux server answers.
     fn live(&self) -> bool;
-    fn ensure_ids(&mut self) -> Code<()>;
-    fn migrate(&mut self) -> Code<()>;
     /// `PANE` when alive (empty when not), else `self_pane` acting as `from`.
     fn target(&mut self, from: &str, pane: &str) -> Code<String>;
     /// `@KEY` of a pane.
@@ -136,22 +166,9 @@ pub trait Notes {
     /// Seconds since the epoch.
     fn now(&self) -> f64;
 }
-/// What `tmux-spawn` reads about its caller, the split target and the
-/// `--for` owner, and the one name it may give the caller.
-pub trait Spawner {
-    /// `self_pane ""`.
-    fn identify(&mut self) -> Result<String>;
-    fn require_agent(&self, pane: &str) -> Result<()>;
-    /// `find_pane NAME`; empty when nothing matches.
-    fn find(&self, name: &str) -> String;
-    fn resolve(&self, target: &str) -> Result<String>;
-    fn resolve_peer(&mut self, pane: &str, target: &str) -> Result<String>;
-    fn name(&self, pane: &str) -> String;
-    fn agent_id(&self, pane: &str) -> String;
-    /// A pane option such as `@parent`; empty when unset.
-    fn option(&self, pane: &str, key: &str) -> String;
-    /// `record_get ID KEY`; `Fail` for an unreadable record.
-    fn record(&self, id: &str, key: &str) -> Result<String>;
+/// What `tmux-spawn` reads about its caller beyond [`Host`], and the one
+/// name it may give the caller.
+pub trait Spawner: Host {
     fn name_kind(&mut self, pane: &str) -> String;
     fn path(&self, pane: &str) -> Option<String>;
     /// Every pane's `@agent`, for numbering a new name.
@@ -361,6 +378,11 @@ pub trait Clock {
 }
 pub trait Environment {
     fn var(&self, name: &str) -> Option<OsString>;
+    /// `var`, lossy, empty when unset.
+    fn text(&self, name: &str) -> String {
+        let value = self.var(name).unwrap_or_default();
+        value.to_string_lossy().into_owned()
+    }
 }
 impl Ports<'_> {
     pub fn wrapper(&self) -> bool {

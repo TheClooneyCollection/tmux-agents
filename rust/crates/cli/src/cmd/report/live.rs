@@ -1,33 +1,20 @@
-//! The production [`Report`]: tmux, the identity records, turn state and
-//! the process's stdout and stderr.
+//! The production [`Report`] on the shared host: pane options, turn state
+//! and the mission log.
 
 use super::{hooks, native, Options, Result};
 use crate::self_exe::self_exe;
-use std::io::{self, Write};
+use std::io;
 use ta_core::turn::Tool;
 use ta_tmux::ports::Report;
 
-pub(super) struct Live;
+pub(super) type Live<'a> = crate::adapters::live::Live<'a>;
 
-impl Report for Live {
-    fn out(&mut self, text: &str) {
-        out!("{text}");
-        let _ = io::stdout().flush();
-    }
-    fn err(&mut self, text: &str) {
-        eprint!("{text}");
-    }
+impl Report for Live<'_> {
     fn drain(&mut self) {
         let _ = io::copy(&mut io::stdin(), &mut io::sink());
     }
     fn live(&self) -> bool {
         hooks::live()
-    }
-    fn ensure_ids(&mut self) -> Result<()> {
-        native::ensure_ids()
-    }
-    fn migrate(&mut self) -> Result<()> {
-        native::migrate_turn_state()
     }
     fn target(&mut self, from: &str, pane: &str) -> Result<String> {
         native::target(from, pane)

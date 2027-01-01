@@ -11,7 +11,7 @@ mod shell;
 mod tests;
 mod usage;
 
-use live::{Live, System};
+use live::Stdin;
 use route::Plan;
 use shell::{call, capture, die, feed, pe, status};
 
@@ -126,8 +126,8 @@ fn request(f: &[Vec<u8>]) -> Option<Req> {
 }
 
 fn send(mut req: Req, tmux: &Tmux) -> R<ExitCode> {
-    let mut live = Live::new(tmux, &req.from);
-    match route::route(&mut req, &mut live, &System, &System) {
+    let mut live = live::new(tmux, &req.from);
+    match route::route(&mut req, &mut live, &crate::adapters::ports::System, &Stdin) {
         Err(halt) => Err(halt.emit()),
         Ok(Plan::Direct { from, pane }) => {
             if let Some(pane) = pane {

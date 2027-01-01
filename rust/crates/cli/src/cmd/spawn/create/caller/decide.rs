@@ -30,12 +30,6 @@ fn die<T>(text: impl Into<String>) -> R<T> {
     Err(Stop::Die(text.into()))
 }
 
-fn var(env: &dyn Environment, name: &str) -> String {
-    env.var(name)
-        .map(|v| v.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
 fn pane_id(text: &str) -> bool {
     let digits = text.strip_prefix('%').unwrap_or("");
     !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
@@ -62,20 +56,20 @@ fn locate(s: &mut dyn Spawner, a: &Args) -> R<(String, String)> {
 /// Stale ids and pre-upgrade markers restrict depth; `--from` must not
 /// switch a pinned caller to a shallower record.
 fn depth(s: &dyn Spawner, env: &dyn Environment, me: &str) -> R<String> {
-    let pin = var(env, "TMUX_AGENTS_PINNED") + &var(env, "TMUX_AGENTS_ID");
-    if !pin.is_empty() && me != var(env, "TMUX_PANE") {
+    let pin = env.text("TMUX_AGENTS_PINNED") + &env.text("TMUX_AGENTS_ID");
+    if !pin.is_empty() && me != env.text("TMUX_PANE") {
         return die("--from does not match the pinned pane");
     }
     let id = s.agent_id(me);
     let mut depth = match valid_agent_id(&id) {
-        true => s.record(&id, "depth")?,
+        true => s.record(&id, "depth").ok_or(Stop::Code(1))?,
         false => String::new(),
     };
     if depth.is_empty() && !s.option(me, "@parent").is_empty() && !pin.is_empty() {
         return die("cannot verify pinned sub agent depth");
     }
     if depth.is_empty() {
-        depth = var(env, "TMUX_AGENTS_DEPTH");
+        depth = env.text("TMUX_AGENTS_DEPTH");
     }
     if depth.is_empty() {
         depth = "0".into();
@@ -91,7 +85,7 @@ fn own_name(s: &mut dyn Spawner, env: &dyn Environment, pane: &str) -> R<String>
     }
     let kind = s.name_kind(pane);
     let path = s.path(pane).ok_or(Stop::Code(1))?;
-    let me = suggest_name(&kind, &path, &var(env, "HOME"), &s.names());
+    let me = suggest_name(&kind, &path, &env.text("HOME"), &s.names());
     s.set_name(pane, &me)?;
     Ok(me)
 }

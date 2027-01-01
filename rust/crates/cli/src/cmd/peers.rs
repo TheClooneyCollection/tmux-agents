@@ -80,7 +80,7 @@ fn peers(ports: &mut Ports, from: &str, ids: bool, me: bool, refresh: bool) -> R
     table(ports, header, &peers, &extra, ids)
 }
 fn wrapped(ports: &Ports, from: &str, ids: bool, me: bool) -> Result<Output> {
-    let output = ports.tmux.wrapper_peers(&["", from, flag(ids), flag(me)])?;
+    let output = ports.tmux.wrapper_peers("", from, ids, me)?;
     let (first, extra) = output.split_once('\n').unwrap_or((&output, ""));
     let header = format!("{first}\n");
     if me {
@@ -124,14 +124,6 @@ fn closed(p: &mut dyn Session, pane: &str, peers: &[String], ids: bool, header: 
     }
 }
 
-fn flag(b: bool) -> &'static str {
-    if b {
-        "1"
-    } else {
-        "0"
-    }
-}
-
 fn extra(ports: &Ports, pane: &str, ids: bool) -> Result<String> {
     let dir = ports.state_root().join("registry");
     for path in ports.fs.entries(&dir) {
@@ -153,7 +145,7 @@ fn extra(ports: &Ports, pane: &str, ids: bool) -> Result<String> {
             continue;
         };
         if marked(&s, "\"address\"", "\"unix:") && marked(&s, "\"alive\"", "true") {
-            return ports.tmux.wrapper_peers(&[pane, "", flag(ids), "0"]);
+            return ports.tmux.wrapper_peers(pane, "", ids, false);
         }
     }
     Ok(String::new())
@@ -204,12 +196,6 @@ fn table(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn invalid_wrapper_query_fails() {
-        with_ports(HOST, "", |ports| {
-            assert!(matches!(ports.tmux.wrapper_peers(&[]), Err(Error::Fail)))
-        });
-    }
     use ta_testkit::Fake;
     #[test]
     fn failed_live_wrapper_lookup_preserves_the_local_header() {

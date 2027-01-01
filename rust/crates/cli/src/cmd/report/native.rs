@@ -7,7 +7,7 @@
 //! stderr. Work transitions and turn events go through [`turn_state`].
 
 use super::Result;
-use crate::adapters::{self, sessions_dir, Real};
+use crate::adapters;
 use crate::cmd::peers::Adapter;
 use crate::turn_state::{self, Event};
 use std::io::{self, Write};
@@ -15,11 +15,10 @@ use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 use ta_core::launch::{warn_launch_hooks, warn_missing_role};
-use ta_store::identity;
 use ta_tmux::cmd::Tmux;
 use ta_tmux::panes::{Env, Error, Panes};
 
-const PROGRAM: &str = "tmux-agent-report";
+pub(super) const PROGRAM: &str = "tmux-agent-report";
 
 fn fail(msg: &str) -> u8 {
     eprintln!("{PROGRAM}: {msg}");
@@ -30,8 +29,8 @@ static TMUX: OnceLock<Tmux> = OnceLock::new();
 
 /// Remember the server in `TMUX`, else the default one bash's plain
 /// `tmux` reaches.
-pub(super) fn init() {
-    drop(TMUX.set(Tmux::from_env_or_plain()));
+pub(super) fn init() -> &'static Tmux {
+    TMUX.get_or_init(Tmux::from_env_or_plain)
 }
 
 fn tmux() -> Result<&'static Tmux> {
@@ -68,28 +67,6 @@ pub(super) fn get(pane: &str, key: &str) -> Result<String> {
 /// `tmux set-option -p -t PANE @tracked 1`.
 pub(super) fn track(pane: &str) -> Result<()> {
     run(&["set-option", "-p", "-t", pane, "@tracked", "1"], false).map(drop)
-}
-
-/// A failed identity step: its message, then its exit status.
-fn failed(e: &io::Error) -> u8 {
-    eprintln!("{e}");
-    e.raw_os_error().map_or(255, |c| c as u8)
-}
-
-/// `ensure_agent_ids`.
-pub(super) fn ensure_ids() -> Result<()> {
-    let dir = sessions_dir();
-    identity::ensure_agent_ids(&mut Real(tmux()?), &dir, None).map_err(|e| failed(&e))
-}
-
-/// `migrate_turn_state`; each settled pane is `agent_set_state PANE STATE`,
-/// whose status the migration ignores.
-pub(super) fn migrate_turn_state() -> Result<()> {
-    let mut set_state = |pane: &[u8], state: &str| {
-        let _ = work(&String::from_utf8_lossy(pane), "state", state);
-    };
-    let dir = sessions_dir();
-    identity::migrate_turn_state(&mut Real(tmux()?), &dir, &mut set_state).map_err(|e| failed(&e))
 }
 
 /// `FROM_PANE=FROM; require_tmux`, then `PANE` when it is alive (empty

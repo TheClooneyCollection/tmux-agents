@@ -330,7 +330,7 @@ fn missions_must_be_readable_before_anything_is_saved() {
     req.mission = "M3".into();
     assert!(run.route(&mut req).is_ok());
     assert_eq!(req.record, "record");
-    has(&run.world.calls.borrow().join("\n"), "mission tmux-ask M3");
+    has(&run.world.calls().join("\n"), "mission tmux-ask M3");
 }
 
 #[test]
@@ -357,11 +357,11 @@ fn nameless_senders_are_named_only_when_trusted() {
     run.world.set("%0", "@agent", "");
     let route = run.post(note("receiver", "x"));
     assert_eq!(route.me, "auto");
-    let calls = run.world.calls.borrow().clone();
     assert_eq!(
-        calls,
+        run.world.calls(),
         [
             "ensure_ids",
+            "migrate",
             "auto_name %0",
             "lock %0 import=false",
             "snapshot"
@@ -380,10 +380,10 @@ fn nameless_senders_are_named_only_when_trusted() {
 fn a_held_identity_lock_is_not_taken_again() {
     let mut run = Run::new();
     run.post(ask("receiver", "x"));
-    has(&run.world.calls.borrow().join("\n"), "lock %0 import=true");
+    has(&run.world.calls().join("\n"), "lock %0 import=true");
     let mut run = Run::new().var("TMUX_ASK_IDENTITY_LOCKED", "1");
     run.post(ask("receiver", "x"));
-    assert_eq!(*run.world.calls.borrow(), ["snapshot"]);
+    assert_eq!(run.world.calls(), ["snapshot"]);
 }
 
 #[test]

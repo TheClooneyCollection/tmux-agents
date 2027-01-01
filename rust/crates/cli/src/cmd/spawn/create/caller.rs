@@ -16,7 +16,7 @@ use ta_store::{identity::record_get, paths::Paths};
 use ta_tmux::cmd::Tmux;
 use ta_tmux::panes::{Env, Error, Host, Panes};
 use ta_tmux::ports::Spawner;
-use ta_tmux::spawn::{display, show};
+use ta_tmux::spawn::display;
 
 pub type P<'a> = Panes<'a, Adapter>;
 
@@ -54,51 +54,24 @@ pub fn record(id: &str, key: &str) -> Result<String, Fail> {
     Ok(String::from_utf8_lossy(&value).into_owned())
 }
 
-/// The production [`Spawner`]: tmux, the registry and the mission CLI.
-struct Live<'a, 'b>(&'b mut P<'a>);
+/// The production [`Spawner`]: the shared host and the mission CLI.
+type Live<'a> = crate::adapters::live::Live<'a>;
 
-impl Spawner for Live<'_, '_> {
-    fn identify(&mut self) -> ta_tmux::panes::Result<String> {
-        self.0.self_pane("")
-    }
-    fn require_agent(&self, pane: &str) -> ta_tmux::panes::Result<()> {
-        self.0.require_agent_pane(pane)
-    }
-    fn find(&self, name: &str) -> String {
-        self.0.find_pane(name)
-    }
-    fn resolve(&self, target: &str) -> ta_tmux::panes::Result<String> {
-        self.0.resolve_pane(target)
-    }
-    fn resolve_peer(&mut self, pane: &str, target: &str) -> ta_tmux::panes::Result<String> {
-        self.0.resolve_peer(pane, target)
-    }
-    fn name(&self, pane: &str) -> String {
-        self.0.pane_name(pane)
-    }
-    fn agent_id(&self, pane: &str) -> String {
-        self.0.pane_agent_id(pane)
-    }
-    fn option(&self, pane: &str, key: &str) -> String {
-        show(self.0.tmux, pane, key)
-    }
-    fn record(&self, id: &str, key: &str) -> ta_tmux::panes::Result<String> {
-        record(id, key).map_err(|_| Error::Fail)
-    }
+impl Spawner for Live<'_> {
     fn name_kind(&mut self, pane: &str) -> String {
-        self.0.host.name_kind(pane)
+        self.p.host.name_kind(pane)
     }
     fn path(&self, pane: &str) -> Option<String> {
-        display(self.0.tmux, pane, "#{pane_current_path}")
+        display(self.p.tmux, pane, "#{pane_current_path}")
     }
     fn names(&self) -> Vec<String> {
-        let out = self.0.tmux.run(&["list-panes", "-a", "-F", "#{@agent}"]);
+        let out = self.p.tmux.run(&["list-panes", "-a", "-F", "#{@agent}"]);
         let out = out.map(|o| o.stdout).unwrap_or_default();
         let text = String::from_utf8_lossy(&out);
         text.lines().map(str::to_owned).collect()
     }
     fn set_name(&mut self, pane: &str, name: &str) -> ta_tmux::panes::Result<()> {
-        self.0.set_name(pane, name)
+        self.p.set_name(pane, name)
     }
     /// `tmux-agents mission show --from ME ID >/dev/null`.
     fn mission(&self, me: &str, id: &OsStr) -> u8 {
@@ -113,9 +86,9 @@ impl Spawner for Live<'_, '_> {
 
 /// Everything about the caller, in bash order; refusals are printed here.
 pub fn resolve(tmux: &Tmux, a: &mut Args, max: &str) -> Result<Caller, Fail> {
-    let mut p = panes(tmux, &lossy(&a.from));
-    let env = crate::adapters::ports::ProcessEnv;
-    match decide::resolve(&mut Live(&mut p), &env, a, max) {
+    let mut live = Live::new(tmux, "tmux-spawn", &lossy(&a.from), ());
+    let env = crate::adapters::ports::System;
+    match decide::resolve(&mut live, &env, a, max) {
         Ok(c) => Ok(c),
         Err(Stop::Die(text)) => die(text),
         Err(Stop::Code(code)) => Err(code),

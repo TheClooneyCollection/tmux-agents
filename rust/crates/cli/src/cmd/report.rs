@@ -52,12 +52,12 @@ struct Options<'a> {
 
 pub fn run(args: &[OsString]) -> Outcome {
     // Preserve non-UTF-8 arguments through the original entry point.
-    native::init();
     let words = args
         .iter()
         .map(|a| a.to_str())
         .collect::<Option<Vec<_>>>()?;
-    let code = parse(&mut live::Live, args, &words).err().unwrap_or(0);
+    let mut live = live::Live::new(native::init(), native::PROGRAM, "", ());
+    let code = parse(&mut live, args, &words).err().unwrap_or(0);
     Some(ExitCode::from(code))
 }
 
@@ -69,7 +69,7 @@ fn parse(r: &mut dyn Report, args: &[OsString], words: &[&str]) -> Result<()> {
         let key = words[i];
         let (id, v) = match cli::step(&mut cmd, &args[i..]) {
             cli::Step::Help => {
-                r.out(USAGE);
+                r.print(USAGE);
                 return Ok(());
             }
             cli::Step::Invalid => return Err(usage(r)),
@@ -235,7 +235,7 @@ fn report(r: &mut dyn Report, p: &str, perm: &str, text: &str) -> Result<()> {
             let text = clean(text);
             r.set_activity(p, &text)?;
             r.progress(p)?;
-            r.out(&format!("reported: {text}\n"));
+            r.print(&format!("reported: {text}\n"));
         }
     }
     Ok(())
@@ -279,6 +279,6 @@ fn attention(r: &mut dyn Report, p: &str, text: &str) -> Result<()> {
         return Err(usage(r));
     }
     r.needs_you(p, text)?;
-    r.out(&format!("needs you: {text}\n"));
+    r.print(&format!("needs you: {text}\n"));
     Ok(())
 }

@@ -3,12 +3,13 @@
 
 use super::route::Source;
 use super::{direct_target, mission_show};
+use crate::adapters::live;
 use crate::cmd::ask::deliver::host;
 use crate::cmd::ask_parse::{read_message_file, read_message_stdin, stdin_has_data, InputError};
 use crate::cmd::peers::Adapter;
 use std::{
     env,
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     fs::File,
     io::IsTerminal,
     os::unix::ffi::OsStrExt,
@@ -21,7 +22,7 @@ use ta_tmux::{
     cmd::Tmux,
     deliver as pane,
     panes::{Env, Error, Panes, Result},
-    ports::{Ask, Environment},
+    ports::Ask,
 };
 
 pub(super) type P<'a> = Panes<'a, Adapter>;
@@ -32,17 +33,10 @@ pub(super) fn panes<'a>(tmux: &'a Tmux, from: &str) -> P<'a> {
 }
 
 /// The panes view plus the identity lock, held until drop like bash's FD 9.
-pub(super) struct Live<'a> {
-    pub p: P<'a>,
-    lock: Option<File>,
-}
-impl<'a> Live<'a> {
-    pub(super) fn new(tmux: &'a Tmux, from: &str) -> Self {
-        Self {
-            p: panes(tmux, from),
-            lock: None,
-        }
-    }
+pub(super) type Live<'a> = live::Live<'a, Option<File>>;
+
+pub(super) fn new<'a>(tmux: &'a Tmux, from: &str) -> Live<'a> {
+    Live::new(tmux, HOST.0, from, None)
 }
 
 /// Host helpers print their own errors.
@@ -61,32 +55,8 @@ pub(super) fn import() {
 }
 
 impl Ask for Live<'_> {
-    fn require(&self) -> Result<()> {
-        self.p.tmux.require_tmux().map_err(Error::Die)
-    }
-    fn identify(&mut self) -> Result<String> {
-        self.p.self_pane("")
-    }
-    fn require_agent(&self, pane: &str) -> Result<()> {
-        self.p.require_agent_pane(pane)
-    }
-    fn name(&self, pane: &str) -> String {
-        self.p.pane_name(pane)
-    }
-    fn trusted(&self) -> bool {
-        self.p.trusted_pane()
-    }
     fn auto_name(&mut self, pane: &str) -> Result<String> {
         self.p.auto_name(pane, false)
-    }
-    fn find(&self, name: &str) -> String {
-        self.p.find_pane(name)
-    }
-    fn resolve(&self, target: &str) -> Result<String> {
-        self.p.resolve_pane(target)
-    }
-    fn resolve_peer(&mut self, pane: &str, target: &str) -> Result<String> {
-        self.p.resolve_peer(pane, target)
     }
     fn closed(&self, pane: &str) -> String {
         self.p.closed_names(pane)
@@ -109,15 +79,12 @@ impl Ask for Live<'_> {
     fn get(&self, pane: &str, key: &str) -> Result<String> {
         quiet(get(&self.p, pane, key))
     }
-    fn ensure_ids(&mut self) -> Result<()> {
-        quiet(host::ensure_ids())
-    }
     fn lock(&mut self, pane: &str, import_legacy: bool) -> Result<()> {
         quiet(host::ensure_id(pane))?;
         if import_legacy {
             import();
         }
-        self.lock = Some(quiet(host::identity_lock())?);
+        self.x = Some(quiet(host::identity_lock())?);
         env::set_var("TMUX_ASK_IDENTITY_LOCKED", "1");
         Ok(())
     }
@@ -133,13 +100,6 @@ impl Ask for Live<'_> {
     }
     fn record_ids(&self, name: &str) -> Vec<String> {
         identity::record_ids_by_name(&sessions(), name.as_bytes())
-    }
-    fn has_record(&self, id: &str) -> bool {
-        sessions().join(id).is_file()
-    }
-    fn record(&self, id: &str, key: &str) -> String {
-        let value = identity::record_get(&sessions(), id, key.as_bytes()).unwrap_or_default();
-        String::from_utf8_lossy(&value).into_owned()
     }
 }
 
@@ -182,14 +142,9 @@ fn find_pane_by_id(tmux: &Tmux, id: &str) -> Option<String> {
     Some(found.unwrap_or_default())
 }
 
-/// The process environment and stdin.
-pub(super) struct System;
-impl Environment for System {
-    fn var(&self, name: &str) -> Option<OsString> {
-        env::var_os(name)
-    }
-}
-impl Source for System {
+/// Stdin and `--message-file`.
+pub(super) struct Stdin;
+impl Source for Stdin {
     fn file(&self, path: &[u8]) -> std::result::Result<Vec<u8>, InputError> {
         read_message_file(Path::new(OsStr::from_bytes(path)))
     }

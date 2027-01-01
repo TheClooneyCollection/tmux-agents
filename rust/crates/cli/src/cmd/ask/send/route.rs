@@ -80,15 +80,9 @@ pub(super) trait Source {
     fn stdin(&self, hint: &str) -> Result<Vec<u8>, InputError>;
 }
 
-fn var(env: &dyn Environment, name: &str) -> String {
-    env.var(name)
-        .map(|v| v.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
 /// `direct_send`: an MCP wrapper, or a named agent outside tmux.
 pub(super) fn direct(env: &dyn Environment) -> bool {
-    let set = |k| !var(env, k).is_empty();
+    let set = |k| !env.text(k).is_empty();
     set("TMUX_AGENTS_SOCK") || (!set("TMUX") && set("TMUX_AGENTS_NAME"))
 }
 
@@ -193,7 +187,7 @@ fn locked(req: &mut Req, ask: &mut dyn Ask, env: &dyn Environment) -> H<Plan> {
     ask.require()?;
     let me = ask.identify()?;
     ask.require_agent(&me)?;
-    if var(env, "TMUX_ASK_IDENTITY_LOCKED") != "1" {
+    if env.text("TMUX_ASK_IDENTITY_LOCKED") != "1" {
         prepare(ask, &me, &req.kind)?;
     }
     ask.snapshot()?;
@@ -210,7 +204,7 @@ fn locked(req: &mut Req, ask: &mut dyn Ask, env: &dyn Environment) -> H<Plan> {
     }
     let me = ask.get(&pane, "@agent")?;
     let outside = named.is_empty() && !is_target(&req.target);
-    if outside && !me.is_empty() && !var(env, "TMUX").is_empty() && ask.direct_target(&req.target) {
+    if outside && !me.is_empty() && !env.text("TMUX").is_empty() && ask.direct_target(&req.target) {
         return direct_plan(req, me, Some(pane));
     }
     let me = match me.is_empty() {
@@ -232,7 +226,8 @@ fn locked(req: &mut Req, ask: &mut dyn Ask, env: &dyn Environment) -> H<Plan> {
 
 /// Identity migration, the sender's name, then the lock.
 fn prepare(ask: &mut dyn Ask, me: &str, kind: &str) -> H<()> {
-    ask.ensure_ids()?;
+    let ready = ask.ensure_ids().and_then(|()| ask.migrate());
+    ready.map_err(|_| panes::Error::Fail)?;
     if ask.name(me).is_empty() {
         if !ask.trusted() {
             die(NO_NAME)?
@@ -292,9 +287,10 @@ fn closed(req: &Req, ask: &dyn Ask, r: &mut Route) -> H<()> {
         _ => die(format!("ambiguous closed agent '{t}'; use its agent ID"))?,
     }
     r.to_id = ids.remove(0);
-    r.to_name = ask.record(&r.to_id, "name");
+    let field = |id: &str, key| ask.record(id, key).unwrap_or_default();
+    r.to_name = field(&r.to_id, "name");
     let live = ask.by_id(&r.to_id).unwrap_or_default();
-    if !live.is_empty() || ask.record(&r.to_id, "closed").is_empty() {
+    if !live.is_empty() || field(&r.to_id, "closed").is_empty() {
         die(format!("agent '{t}' has no live pane or closed record"))?
     }
     if r.to_id == r.from_id {
@@ -302,8 +298,8 @@ fn closed(req: &Req, ask: &dyn Ask, r: &mut Route) -> H<()> {
     }
     let closed = format!(" {} ", ask.closed(&r.pane));
     let authorized = closed.contains(&format!(" {} ", r.to_id))
-        || ask.record(&r.to_id, "parent") == r.from_id
-        || ask.record(&r.from_id, "parent") == r.to_id;
+        || field(&r.to_id, "parent") == r.from_id
+        || field(&r.from_id, "parent") == r.to_id;
     if !req.any && !authorized {
         die(format!(
             "'{t}' is not connected; use --any for an unrelated closed agent"

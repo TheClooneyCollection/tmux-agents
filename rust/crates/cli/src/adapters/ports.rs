@@ -22,7 +22,8 @@ pub(crate) fn shell(tmux: &cmd::Tmux, p: &str) -> bool {
         .is_ok_and(|o| o.stdout == b"1\n")
 }
 
-struct System;
+/// The process environment, clock, files and helpers.
+pub(crate) struct System;
 struct Session<'a>(Panes<'a, Native>);
 
 pub fn with_ports<T>(host: Native, from: &str, run: impl FnOnce(&mut Ports) -> T) -> T {
@@ -88,11 +89,8 @@ impl Tmux for Session<'_> {
     fn name_by_id(&mut self, id: &str) -> String {
         self.0.host.name_by_id(id)
     }
-    fn wrapper_peers(&self, args: &[&str]) -> Result<String> {
-        let [pane, sender, ids, only_me] = args else {
-            return Err(Error::Fail);
-        };
-        native::wrapper_peers(pane, sender, *ids == "1", *only_me == "1").ok_or(Error::Fail)
+    fn wrapper_peers(&self, pane: &str, sender: &str, ids: bool, only_me: bool) -> Result<String> {
+        native::wrapper_peers(pane, sender, ids, only_me).ok_or(Error::Fail)
     }
     fn wrapped(&self, target: &str) -> bool {
         native::wrapped(target)
@@ -153,13 +151,6 @@ impl Files for System {
     }
     fn prune_messages(&self, dir: &Path, now: SystemTime) -> io::Result<()> {
         ta_store::messages::prune_at(dir, now)
-    }
-}
-/// The process environment, for commands that need only it.
-pub(crate) struct ProcessEnv;
-impl Environment for ProcessEnv {
-    fn var(&self, name: &str) -> Option<OsString> {
-        std::env::var_os(name)
     }
 }
 impl Environment for System {

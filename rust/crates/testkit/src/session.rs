@@ -79,8 +79,9 @@ impl Tmux for Session {
     fn name_by_id(&mut self, id: &str) -> String {
         self.closed[id].clone()
     }
-    fn wrapper_peers(&self, args: &[&str]) -> Result<String> {
-        self.record(args);
+    fn wrapper_peers(&self, pane: &str, sender: &str, ids: bool, only_me: bool) -> Result<String> {
+        let flag = |b: bool| if b { "1" } else { "0" };
+        self.record(&[pane, sender, flag(ids), flag(only_me)]);
         self.wrapper.clone().ok_or(Error::Fail)
     }
     fn wrapped(&self, _: &str) -> bool {

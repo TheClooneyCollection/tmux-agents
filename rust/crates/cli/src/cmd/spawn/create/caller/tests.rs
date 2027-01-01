@@ -141,7 +141,7 @@ fn an_unnamed_caller_is_named_so_replies_reach_it() {
     run.world.set("%1", "@agent", "");
     let c = run.ok(Args::default());
     assert!(!c.me.is_empty());
-    assert_eq!(run.world.calls, [format!("set_name %1 {}", c.me)]);
+    assert_eq!(run.world.calls(), [format!("set_name %1 {}", c.me)]);
     assert_eq!(c.owner_name, c.me);
 }
 
