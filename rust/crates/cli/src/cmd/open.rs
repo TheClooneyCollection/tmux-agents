@@ -105,7 +105,8 @@ fn newest<'a>(rows: &'a str, session: &str) -> &'a str {
 /// The `run-shell -b` line: `display-popup` running the viewer, quoted
 /// for both shells it passes through.
 fn popup(viewer: &[String], name: &str, pane: &str, client: &str) -> String {
-    let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let quote =
+        |s: &str| String::from_utf8_lossy(&ta_core::text::quoted(s.as_bytes())).into_owned();
     let words: Vec<_> = viewer.iter().map(|w| quote(w)).collect();
     let viewer = format!(
         "{} --view {} {} window sub",

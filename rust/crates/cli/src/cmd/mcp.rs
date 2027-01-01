@@ -14,7 +14,6 @@ use ta_mcp::{
     tools::catalog,
 };
 use ta_store::registry::{get, Map};
-use ta_tmux::cmd::Tmux;
 
 fn values(v: &V) -> String {
     match v {
@@ -152,7 +151,7 @@ fn ask(server: &mut Server<Live>, target: &str, kind: &str, text: &[u8]) -> Resu
 }
 
 fn server(sender: &str) -> Server<Live> {
-    Server::new(Live(Some(Tmux::from_env_or_plain())), sender.into())
+    Server::new(Live::server(), sender.into())
 }
 
 /// `mcp --screen MODE SENDER PEER COUNT` in process, as `pane` when given:
@@ -269,7 +268,7 @@ mod tests {
 
     #[test]
     fn protocol_and_input_errors() {
-        let mut server = Server::new(Live(None), String::new());
+        let mut server = Server::new(Live::on(None), String::new());
         assert!(respond(&mut server, r#"{"jsonrpc":"2.0","method":"ping"}"#).is_none());
         for (input, code) in [
             ("{", "-32700"),
@@ -290,7 +289,7 @@ mod tests {
 
     #[test]
     fn negotiate_output_schema() {
-        let mut server = Server::new(Live(None), String::new());
+        let mut server = Server::new(Live::on(None), String::new());
         let list = r#"{"jsonrpc":"2.0","method":"tools/list","id":"a"}"#;
         assert!(respond(&mut server, list).unwrap().contains("outputSchema"));
         respond(
@@ -302,7 +301,7 @@ mod tests {
 
     #[test]
     fn binding_survives_name_reuse() {
-        let mut server = Server::new(Live(None), String::new());
+        let mut server = Server::new(Live::on(None), String::new());
         server.pane = Some("%1".into());
         server.name = Some("main".into());
         let mut me = Map::from_iter([
@@ -320,7 +319,7 @@ mod tests {
 
     #[test]
     fn inbox_structured_content_wraps_the_array() {
-        let mut server = Server::new(Live(None), String::new());
+        let mut server = Server::new(Live::on(None), String::new());
         let msg = br#"{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"inbox"}}"#;
         let reply = server
             .response(msg, &base_tools(), |_, _, _| {

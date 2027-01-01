@@ -6,33 +6,13 @@ use super::pane::Plan;
 use super::{env_text, lossy, Fail};
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use ta_core::message::{message_body, Envelope, Formats};
 
-fn random_bytes<const N: usize>() -> [u8; N] {
-    let mut buf = [0u8; N];
-    let read = fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut buf));
-    read.expect("read /dev/urandom");
-    buf
-}
-
 /// `uuidgen`, lowercased: a random version 4 UUID.
 pub fn uuid() -> String {
-    let mut b: [u8; 16] = random_bytes();
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    let part = |r: std::ops::Range<usize>| &hex[r];
-    format!(
-        "{}-{}-{}-{}-{}",
-        part(0..8),
-        part(8..12),
-        part(12..16),
-        part(16..20),
-        part(20..32)
-    )
+    ta_core::ids::random_uuid().expect("read /dev/urandom")
 }
 
 /// `mktemp "${TMPDIR:-/tmp}/tmux-spawn.XXXXXX"`.
@@ -77,15 +57,14 @@ pub fn write_task(a: &Args, c: &Caller, name: &str, p: &Plan, agent: &OsStr) -> 
     fs::write(&p.file, body).map_err(|_| 1u8)
 }
 
-/// `$RANDOM`.
-fn random15() -> u16 {
-    u16::from_ne_bytes(random_bytes()) & 0x7fff
-}
-
 /// `tmux-agents-spawn-$$-$RANDOM-$RANDOM`: what the child waits on.
 pub fn gate() -> String {
     let pid = std::process::id();
-    format!("tmux-agents-spawn-{pid}-{}-{}", random15(), random15())
+    format!(
+        "tmux-agents-spawn-{pid}-{}-{}",
+        ta_core::ids::random15(),
+        ta_core::ids::random15()
+    )
 }
 
 /// The child's command line: `tmux-spawn --run` with everything it needs.

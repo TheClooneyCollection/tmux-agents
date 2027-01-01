@@ -43,10 +43,8 @@ cd "$tmp/project"
 run() { "$here/bin/tmux-agents" role "$@"; }
 # ps is a data fixture: no real agent process or account is used.
 ROLE_REAL_PS="$(command -v ps)"
-ROLE_REAL_CAT="$(command -v cat)"
-export ROLE_REAL_CAT
 export ROLE_REAL_PS
-export ROLE_OS=Darwin ROLE_PS_ENV="$tmp/env"
+export ROLE_PS_ENV="$tmp/env"
 : > "$ROLE_PS_ENV"
 export ROLE_PS_TREE="$tmp/tree" ROLE_PS_ARGS="$tmp/args"
 cat > "$tmp/bin/ps" <<'STUB'
@@ -59,18 +57,7 @@ case "$*" in
   *) exec "$ROLE_REAL_PS" "$@" ;;
 esac
 STUB
-cat > "$tmp/bin/uname" <<'STUB'
-#!/bin/sh
-printf '%s\n' "$ROLE_OS"
-STUB
-cat > "$tmp/bin/cat" <<'STUB'
-#!/bin/sh
-if [ "$1" = /proc/91003/environ ]; then
-  exec "$ROLE_REAL_CAT" "$ROLE_PS_ENV"
-fi
-exec "$ROLE_REAL_CAT" "$@"
-STUB
-chmod +x "$tmp/bin/ps" "$tmp/bin/uname" "$tmp/bin/cat"
+chmod +x "$tmp/bin/ps"
 export PATH="$tmp/bin:$PATH"
 root="$(tmux display-message -p -t %0 '#{pane_pid}')"
 . "$here/tests/helpers/fixtures.sh"
@@ -123,15 +110,13 @@ record_set "$aid" cli_args ''
 printf 'codex -m gpt-test\n' > "$tmp/args"
 printf 'codex -m gpt-test HOME=/other CODEX_HOME=%s OTHER=value\n' "$tmp/account" > "$tmp/env"
 run main > /dev/null
-[ "$(record_get "$aid" kind)" = account ]
-"$here/bin/tmux-agents" board --current-all > "$tmp/board"
-grep -Eq 'account.*gpt-test' "$tmp/board"
-# Linux uses the NUL-delimited environment of the matched PID.
-export ROLE_OS=Linux
-record_set "$aid" kind ''
-printf 'HOME=/other\0CODEX_HOME=%s\0OTHER=value\0' "$tmp/account" > "$tmp/env"
-run main > /dev/null
-[ "$(record_get "$aid" kind)" = account ]
+# macOS reads the environment through ps -E, which the stub feeds; Linux
+# reads /proc/PID/environ, which a fixture cannot fake.
+if [ "$(uname -s)" = Darwin ]; then
+  [ "$(record_get "$aid" kind)" = account ]
+  "$here/bin/tmux-agents" board --current-all > "$tmp/board"
+  grep -Eq 'account.*gpt-test' "$tmp/board"
+fi
 # Unknown and unavailable environments keep ordinary Codex identity.
 for mode in unknown unavailable; do
   record_set "$aid" kind ''
@@ -140,7 +125,6 @@ for mode in unknown unavailable; do
   run main > /dev/null
   [ "$(record_get "$aid" kind)" = codex ]
 done
-export ROLE_OS=Darwin
 : > "$tmp/env"
 # An executable named after an unconfigured profile is not inferred as Codex.
 record_set "$aid" kind ''

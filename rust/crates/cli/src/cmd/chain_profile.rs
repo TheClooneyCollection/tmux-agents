@@ -2,7 +2,7 @@ mod main;
 pub(super) mod scope;
 use crate::units::Outcome;
 use main::{caller, check_main};
-pub(super) use scope::{base64, lookup, parse_records, publish, read_records, records_text, Scope};
+pub(super) use scope::{lookup, parse_records, publish, read_records, records_text, Scope};
 use std::{
     env,
     ffi::{OsStr, OsString},

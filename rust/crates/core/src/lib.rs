@@ -1,3 +1,4 @@
+pub mod base64;
 pub mod board;
 pub mod codex_homes;
 pub mod config;

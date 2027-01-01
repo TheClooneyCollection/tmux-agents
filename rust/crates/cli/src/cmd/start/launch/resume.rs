@@ -14,7 +14,7 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
-use ta_core::{codex_homes, delay, launch};
+use ta_core::{codex_homes, delay, ids::is_uuid, launch};
 use ta_tmux::{cmd::Tmux, options, prompt};
 
 /// `sleep .1` between polls.
@@ -264,16 +264,6 @@ impl Delivery {
     }
 }
 
-/// The `[[:xdigit:]]` 8-4-4-4-12 shape of a session ID.
-fn uuid(id: &[u8]) -> bool {
-    let parts: Vec<&[u8]> = id.split(|&b| b == b'-').collect();
-    parts.len() == 5
-        && parts
-            .iter()
-            .zip([8, 4, 4, 4, 12])
-            .all(|(p, n)| p.len() == n && p.iter().all(u8::is_ascii_hexdigit))
-}
-
 /// `find DIR -type f -name 'rollout-*-ID.jsonl' -print -quit` finds one;
 /// symbolic links are neither followed nor matched.
 fn rollout(dir: &Path, suffix: &[u8]) -> bool {
@@ -304,7 +294,7 @@ pub fn validate(cx: &Ctx, kind: &OsStr, id: &OsStr, dir: &OsStr) -> bool {
         return false;
     }
     let id_text = id.to_string_lossy();
-    if !uuid(id.as_bytes()) {
+    if !is_uuid(id.as_bytes()) {
         eprintln!(
             "warning: --main-resume ID '{id_text}' is missing or malformed; starting a fresh main"
         );
@@ -358,14 +348,14 @@ mod tests {
 
     #[test]
     fn resume_ids_are_uuids() {
-        assert!(uuid(b"0123abcd-0000-4000-8000-ABCDEF012345"));
+        assert!(is_uuid(b"0123abcd-0000-4000-8000-ABCDEF012345"));
         for odd in [
             "",
             "0123abcd-0000-4000-8000-ABCDEF01234",
             "0123abcd-0000-4000-8000-ABCDEF012345-0",
             "g123abcd-0000-4000-8000-abcdef012345",
         ] {
-            assert!(!uuid(odd.as_bytes()), "{odd}");
+            assert!(!is_uuid(odd.as_bytes()), "{odd}");
         }
     }
 

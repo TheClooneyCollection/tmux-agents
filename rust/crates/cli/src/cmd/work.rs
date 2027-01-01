@@ -212,9 +212,6 @@ impl Job<'_> {
             sessions::record_lock(self.dir, id).map_err(|e| io_error(&e, "record lock"))?;
         let mut record = sessions::read(self.dir, id).unwrap_or_default();
         state::update_record(&mut record, id, self.pane, op, now, v);
-        sessions::write(self.dir, id, &record).map_err(|e| match e {
-            sessions::WriteError::Open(e) => io_error(&e, "record write"),
-            sessions::WriteError::Close(e) => io_error(&e, "record write"),
-        })
+        sessions::write(self.dir, id, &record).map_err(|e| io_error(&e, "record write"))
     }
 }

@@ -43,25 +43,7 @@ pub fn short(path: &[u8], home: &[u8]) -> Bytes {
     }
 }
 
-pub fn quote(value: &[u8]) -> Bytes {
-    if !value.is_empty()
-        && value
-            .iter()
-            .all(|b| b.is_ascii_alphanumeric() || b"_~./=:-".contains(b))
-    {
-        return value.to_vec();
-    }
-    let mut out = vec![b'\''];
-    for &b in value {
-        if b == b'\'' {
-            out.extend_from_slice(br"'\''")
-        } else {
-            out.push(b)
-        }
-    }
-    out.push(b'\'');
-    out
-}
+pub use crate::text::quote;
 
 pub fn render(tokens: &[Bytes], comment: &[u8]) -> Bytes {
     let mut out = tokens

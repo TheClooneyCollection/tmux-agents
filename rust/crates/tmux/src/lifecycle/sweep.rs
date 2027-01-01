@@ -61,9 +61,7 @@ pub fn sweep_closed(
         }
         r.insert(b"closed".to_vec(), now.clone());
         r.remove(&b"turn_start"[..]);
-        sessions::write(dir, id.as_bytes(), &r).map_err(|e| match e {
-            sessions::WriteError::Open(e) | sessions::WriteError::Close(e) => e,
-        })?;
+        sessions::write(dir, id.as_bytes(), &r)?;
     }
     Ok(())
 }

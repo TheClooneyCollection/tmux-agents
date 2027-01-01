@@ -6,38 +6,9 @@ use std::collections::HashSet;
 
 /// Standard padded base64; anything else is none.
 pub(super) fn b64decode(encoded: &str) -> Option<Vec<u8>> {
-    let sextet = |b: u8| match b {
-        b'A'..=b'Z' => Some(b - b'A'),
-        b'a'..=b'z' => Some(b - b'a' + 26),
-        b'0'..=b'9' => Some(b - b'0' + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    };
-    let bytes = encoded.as_bytes();
-    if bytes.len() % 4 != 0 {
-        return None;
-    }
-    let body = bytes
-        .strip_suffix(b"==")
-        .or_else(|| bytes.strip_suffix(b"="))
-        .unwrap_or(bytes);
-    let mut bits: u32 = 0;
-    let mut out = Vec::new();
-    for (i, &b) in body.iter().enumerate() {
-        bits = bits << 6 | u32::from(sextet(b)?);
-        if i % 4 == 3 {
-            out.extend_from_slice(&bits.to_be_bytes()[1..]);
-            bits = 0;
-        }
-    }
-    match body.len() % 4 {
-        0 => {}
-        2 => out.push((bits >> 4) as u8),
-        3 => out.extend_from_slice(&((bits >> 2) as u16).to_be_bytes()),
-        _ => return None,
-    }
-    Some(out)
+    (encoded.len() % 4 == 0)
+        .then(|| crate::base64::decode(encoded.as_bytes()))
+        .flatten()
 }
 
 /// The `--model` value in base64 NUL-separated launch arguments.

@@ -5,9 +5,9 @@ use ta_core::board::model;
 use ta_store::{
     board_git,
     paths::Paths,
-    registry::{self as reg, Error, Panes, Probe, Row},
+    registry::{self as reg, Probe},
 };
-use ta_tmux::{cmd::Tmux, ports::Board, snapshot as panes};
+use ta_tmux::ports::Board;
 
 pub(super) struct Live;
 
@@ -16,7 +16,7 @@ impl Board for Live {
         Paths::from_env().state_root()
     }
     fn pane_rows(&mut self, state: &Path, format: &str) -> Result<Vec<Vec<String>>, String> {
-        let mut live = Registry(Tmux::from_env_or_plain());
+        let mut live = crate::adapters::native::Live::escaped();
         let in_tmux = env::var_os("TMUX").is_some_and(|v| !v.is_empty());
         let registry = state.join("registry");
         reg::projected_rows(
@@ -54,41 +54,6 @@ impl Board for Live {
     }
     fn git(&self) -> &dyn model::Git {
         &Git
-    }
-}
-
-struct Registry(Tmux);
-impl Panes for Registry {
-    fn rows(&mut self, projection: &str, pane: &str) -> reg::Result<Vec<Row>> {
-        let rows =
-            panes::pane_rows(&self.0, projection, pane).map_err(|e| Error::Tmux(e.to_string()))?;
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                let live = reg::fields()
-                    .map(|(k, _)| {
-                        let raw = r.live.get(k).map(Vec::as_slice).unwrap_or_default();
-                        (k.into(), Value::String(decode(raw)))
-                    })
-                    .collect();
-                Row {
-                    pane: r.id,
-                    live,
-                    view: decode(&r.view),
-                }
-            })
-            .collect())
-    }
-    fn set(
-        &mut self,
-        target: &str,
-        changes: &[String],
-        unset: bool,
-    ) -> reg::Result<Vec<(String, String)>> {
-        let changes: Vec<_> = changes.iter().map(String::as_str).collect();
-        let updated = panes::set_options(&self.0, target, &changes, unset)
-            .map_err(|e| Error::Tmux(e.to_string()))?;
-        Ok(updated.into_iter().map(|(k, v)| (k.into(), v)).collect())
     }
 }
 

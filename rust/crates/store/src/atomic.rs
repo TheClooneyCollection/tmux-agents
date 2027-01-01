@@ -34,7 +34,7 @@ pub fn replace(
     tmp: Option<&Path>,
     mode: Option<u32>,
 ) -> Result<(), ReplaceError> {
-    stage(path, tmp, |file| {
+    stage(path, tmp, None, |file| {
         file.write_all(data)?;
         if let Some(mode) = mode {
             file.set_permissions(Permissions::from_mode(mode))?;
@@ -42,9 +42,19 @@ pub fn replace(
         Ok(())
     })
 }
+/// DATA at PATH through a staging file beside it, created 0666 less the
+/// umask, as a plain `open` would.
+pub fn publish(path: &Path, data: &[u8]) -> io::Result<()> {
+    let open = Some(Permissions::from_mode(0o666));
+    stage(path, None, open, |file| file.write_all(data)).map_err(|e| match e {
+        ReplaceError::TemporaryRecordError(e) | ReplaceError::Io(e) => e,
+    })
+}
+
 fn stage(
     path: &Path,
     tmp: Option<&Path>,
+    open: Option<Permissions>,
     write: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> Result<(), ReplaceError> {
     let mut prefix = OsString::from(".");
@@ -55,7 +65,11 @@ fn stage(
     prefix.push(".");
     // tempfile creates the staging file 0600 and removes it when dropped
     // unpublished.
-    let (mut file, stage) = tempfile::Builder::new()
+    let mut builder = tempfile::Builder::new();
+    if let Some(open) = open {
+        builder.permissions(open);
+    }
+    let (mut file, stage) = builder
         .prefix(&prefix)
         .rand_bytes(16)
         .tempfile_in(tmp.unwrap_or_else(|| path.parent().unwrap()))
@@ -92,7 +106,7 @@ mod tests {
             replace(&path, b"", Some(&dir.join("missing")), None),
             Err(ReplaceError::TemporaryRecordError(_))
         ));
-        assert!(stage(&path, None, |file| {
+        assert!(stage(&path, None, None, |file| {
             file.write_all(b"partial")?;
             Err(io::Error::other("write failed"))
         })

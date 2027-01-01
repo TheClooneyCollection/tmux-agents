@@ -27,17 +27,35 @@ fn lossy(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// The pane side of the registry through `ta-tmux`; `None` declines.
-pub(crate) struct Live(pub(crate) Option<Tmux>);
+/// The pane side of the registry through `ta-tmux`; no server declines.
+pub(crate) struct Live {
+    tmux: Option<Tmux>,
+    text: fn(Vec<u8>) -> reg::Result<String>,
+}
 
 impl Live {
     /// The server bash would reach.
     pub(crate) fn server() -> Self {
-        Self(Some(tmux()))
+        Self::on(Some(tmux()))
+    }
+
+    /// `server`, or a host that declines every read.
+    pub(crate) fn on(tmux: Option<Tmux>) -> Self {
+        Self { tmux, text: utf8 }
+    }
+
+    /// The board's reads: text that is not UTF-8 is escaped as mission
+    /// text, never declined.
+    pub(crate) fn escaped() -> Self {
+        let text = |raw: Vec<u8>| Ok(ta_core::mission::record::decode(&raw));
+        Self {
+            tmux: Some(tmux()),
+            text,
+        }
     }
 
     fn tmux(&self) -> reg::Result<&Tmux> {
-        self.0.as_ref().ok_or(reg::Error::Decline)
+        self.tmux.as_ref().ok_or(reg::Error::Decline)
     }
 }
 
@@ -56,9 +74,9 @@ impl reg::Panes for Live {
             let mut live = reg::Map::new();
             for (key, _) in reg::fields() {
                 let raw = row.live.get(key).cloned().unwrap_or_default();
-                live.insert(key.to_owned(), Value::String(utf8(raw)?));
+                live.insert(key.to_owned(), Value::String((self.text)(raw)?));
             }
-            let view = utf8(row.view)?;
+            let view = (self.text)(row.view)?;
             Ok(reg::Row {
                 pane: row.id,
                 live,

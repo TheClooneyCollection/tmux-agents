@@ -16,15 +16,8 @@ pub const HOOKS: [&str; 6] = [
 pub fn quote<V: AsRef<[u8]>>(values: &[V]) -> Vec<u8> {
     let mut out = Vec::new();
     for value in values {
-        out.push(b'\'');
-        for &byte in value.as_ref() {
-            if byte == b'\'' {
-                out.extend_from_slice(b"'\\''");
-            } else {
-                out.push(byte);
-            }
-        }
-        out.extend_from_slice(b"' ");
+        out.extend(crate::text::quoted(value.as_ref()));
+        out.push(b' ');
     }
     out
 }

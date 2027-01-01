@@ -35,7 +35,7 @@ pub fn records(cx: &Ctx, claim: &Claim, agent: &Agent, name: &OsStr, inner: &Inn
         .iter()
         .flat_map(|a| [a.as_bytes(), b"\0"].concat())
         .collect();
-    let encoded = crate::cmd::chain_profile::base64(&joined);
+    let encoded = ta_core::base64::encode(&joined);
     set(id, "chain_legacy", OsStr::from_bytes(&encoded))
 }
 
@@ -52,7 +52,7 @@ fn publish(claim: &Claim, agent: &Agent, frozen: &Frozen, homes: &OsStr) -> Res<
         .iter()
         .flat_map(|a| [a.as_bytes(), b"\0"].concat())
         .collect();
-    set("cli_args", &crate::cmd::chain_profile::base64(&argv))?;
+    set("cli_args", &ta_core::base64::encode(&argv))?;
     set("cli_args_known", b"1")?;
     let blob = frozen.blob.as_bytes();
     crate::cmd::chain_profile::publish(claim.agent_id.as_bytes(), blob, b"")

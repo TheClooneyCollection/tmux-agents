@@ -8,7 +8,6 @@ use ta_term::{
     inject::{Inject, Timing},
     pty,
 };
-use ta_tmux::cmd::Tmux;
 
 pub(super) const EXPERIMENTAL: &str =
     "Experimental: tested with stub agents; behaviour may change.";
@@ -75,7 +74,7 @@ pub fn run(args: &[OsString]) -> Outcome {
             return Some(ExitCode::from(2));
         }
     };
-    let mut live = Live(Some(Tmux::from_env_or_plain()));
+    let mut live = Live::server();
     let result = pty::run(args, Some(&mut live), |root, registration| {
         Inject::new(root, registration, timing)
     });

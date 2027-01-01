@@ -45,16 +45,7 @@ fn session_name(dir: &OsStr) -> OsString {
 
 /// Each word as `'word'` with `'\''` for quotes.
 fn quote(word: &OsStr) -> Vec<u8> {
-    let mut out = vec![b'\''];
-    for &b in word.as_bytes() {
-        if b == b'\'' {
-            out.extend_from_slice(b"'\\''");
-        } else {
-            out.push(b);
-        }
-    }
-    out.push(b'\'');
-    out
+    ta_core::text::quoted(word.as_bytes())
 }
 
 fn shell_command(cx: &Ctx, words: &[OsString], gate: &str, status: &OsStr) -> OsString {
@@ -86,11 +77,7 @@ fn shell_command(cx: &Ctx, words: &[OsString], gate: &str, status: &OsStr) -> Os
 }
 
 fn gate() -> String {
-    let random = || {
-        ta_core::ids::random_hex12().map_or(0, |h| {
-            u16::from_str_radix(&h[..4], 16).unwrap_or(0) & 0x7fff
-        })
-    };
+    let random = ta_core::ids::random15;
     format!(
         "tmux-agents-chain-{}-{}-{}",
         std::process::id(),

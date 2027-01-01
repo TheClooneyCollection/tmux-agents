@@ -37,17 +37,26 @@ pub fn valid_message_id(id: &str) -> bool {
     valid_prefixed(id, b'm')
 }
 
+/// `N` bytes of the OS random source.
+pub fn random_bytes<const N: usize>() -> io::Result<[u8; N]> {
+    let mut bytes = [0u8; N];
+    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// `$RANDOM`: 0 to 32767, or 0 without a random source.
+pub fn random15() -> u16 {
+    random_bytes().map_or(0, u16::from_ne_bytes) & 0x7fff
+}
+
 /// Twelve lowercase hex digits from six bytes of the OS random source.
 pub fn random_hex12() -> io::Result<String> {
-    let mut bytes = [0u8; 6];
-    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-    Ok(hex(&bytes))
+    Ok(hex(&random_bytes::<6>()?))
 }
 
 /// `uuidgen`: a random (version 4) UUID in lowercase.
 pub fn random_uuid() -> io::Result<String> {
-    let mut b = [0u8; 16];
-    File::open("/dev/urandom")?.read_exact(&mut b)?;
+    let mut b: [u8; 16] = random_bytes()?;
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h = hex(&b);
@@ -59,6 +68,15 @@ pub fn random_uuid() -> io::Result<String> {
         &h[16..20],
         &h[20..]
     ))
+}
+
+/// The `[[:xdigit:]]` 8-4-4-4-12 shape of a UUID, either case.
+pub fn is_uuid(s: &[u8]) -> bool {
+    s.len() == 36
+        && s.iter().enumerate().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => *c == b'-',
+            _ => c.is_ascii_hexdigit(),
+        })
 }
 
 fn hex(bytes: &[u8]) -> String {

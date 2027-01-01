@@ -2,9 +2,8 @@
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use ta_core::base64;
 use ta_core::roles::{role_env, ENV_ROLES};
-
-const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// `encode_agent_args`: base64 of each argument followed by NUL; no
 /// arguments encode as empty.
@@ -14,34 +13,19 @@ pub fn encode_agent_args(args: &[OsString]) -> String {
         data.extend_from_slice(arg.as_bytes());
         data.push(0);
     }
-    let mut out = String::new();
-    for part in data.chunks(3) {
-        let mut buf = [0u8; 4];
-        buf[1..=part.len()].copy_from_slice(part);
-        let n = u32::from_be_bytes(buf);
-        for i in 0..4 {
-            let digit = B64[(n >> (18 - i * 6)) as usize & 63] as char;
-            out.push(if i > part.len() { '=' } else { digit });
-        }
-    }
-    out
+    String::from_utf8(base64::encode(&data)).unwrap_or_default()
 }
 
 /// `decode_agent_args`: Perl's lenient base64, then every NUL-terminated
 /// argument; bytes after the last NUL are dropped, as `read -d ''` does.
 pub fn decode_agent_args(encoded: &[u8]) -> Vec<OsString> {
-    let (mut bytes, mut acc, mut bits) = (Vec::new(), 0u32, 0);
-    for c in encoded.iter().take_while(|&&c| c != b'=') {
-        let Some(v) = B64.iter().position(|t| t == c) else {
-            continue;
-        };
-        acc = ((acc << 6) | v as u32) & 0xffff;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            bytes.push((acc >> bits) as u8);
-        }
-    }
+    let digits: Vec<u8> = encoded
+        .iter()
+        .take_while(|&&c| c != b'=')
+        .filter(|c| base64::ALPHABET.contains(c))
+        .copied()
+        .collect();
+    let bytes = base64::decode(&digits).unwrap_or_default();
     let mut args: Vec<OsString> = bytes
         .split(|&b| b == 0)
         .map(|s| OsString::from_vec(s.to_vec()))
@@ -54,14 +38,8 @@ pub fn decode_agent_args(encoded: &[u8]) -> Vec<OsString> {
 pub fn quote_command(words: &[&OsStr]) -> OsString {
     let mut out = Vec::new();
     for word in words {
-        out.extend_from_slice(b" '");
-        for &b in word.as_bytes() {
-            match b {
-                b'\'' => out.extend_from_slice(b"'\\''"),
-                _ => out.push(b),
-            }
-        }
-        out.push(b'\'');
+        out.push(b' ');
+        out.extend(ta_core::text::quoted(word.as_bytes()));
     }
     OsString::from_vec(out)
 }

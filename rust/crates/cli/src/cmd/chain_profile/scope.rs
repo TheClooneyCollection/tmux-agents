@@ -15,6 +15,7 @@ use std::{
     process::Stdio,
 };
 use ta_core::{
+    base64,
     config::active::{self, Active},
     ids::valid_agent_id,
     json::{self, Value},
@@ -29,7 +30,6 @@ const PANES: &str = "#{pane_id}\t#{@agent}\t#{@role}\t#{@parent}\t#{pane_current
 #{@shell}\t#{@peers}\t#{@agent_id}";
 const HEADER: &[u8] = b"members (launch arguments):\n\
 PANE\tNAME\tROLE\tAGENT\tLAUNCH ARGS\tLAUNCH PROFILE\tLAUNCH REVISION\n";
-const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 fn valid(id: &[u8]) -> bool {
     std::str::from_utf8(id).is_ok_and(valid_agent_id)
@@ -280,42 +280,11 @@ impl<'a> Scope<'a> {
     }
 }
 
-/// `encode_base64(DATA, "")`.
-pub fn base64(data: &[u8]) -> Bytes {
-    let mut out = Bytes::new();
-    for part in data.chunks(3) {
-        let mut buf = [0; 4];
-        buf[1..=part.len()].copy_from_slice(part);
-        let n = u32::from_be_bytes(buf);
-        for i in 0..4 {
-            let digit = B64[((n >> (18 - i * 6)) & 63) as usize];
-            out.push(if i > part.len() { b'=' } else { digit });
-        }
-    }
-    out
-}
-
-/// `decode_base64` of text the strict pattern admits: whole bytes only.
-fn unbase64(text: &[u8]) -> Option<Bytes> {
-    let body = text.strip_suffix(b"==").or_else(|| text.strip_suffix(b"="));
-    let body = body.unwrap_or(text);
-    let (mut out, mut acc, mut bits) = (Bytes::new(), 0u32, 0);
-    for c in body {
-        let digit = B64.iter().position(|d| d == c)? as u32;
-        acc = (acc << 6 | digit) & 0xffff;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-        }
-    }
-    Some(out)
-}
-
 /// A canonical base64 NUL-terminated argv as a JSON array; arguments that
 /// are not UTF-8 read as Latin-1, as JSON::PP encodes byte strings.
 fn launch_args(encoded: &[u8]) -> Option<Bytes> {
-    let bytes = unbase64(encoded).filter(|b| base64(b) == encoded && b.ends_with(b"\0"))?;
+    let bytes =
+        base64::decode(encoded).filter(|b| base64::encode(b) == encoded && b.ends_with(b"\0"))?;
     let mut argv: Vec<&[u8]> = bytes.split(|b| *b == 0).collect();
     argv.pop();
     let text = |a: &[u8]| match std::str::from_utf8(a) {
@@ -377,7 +346,7 @@ mod tests {
     #[test]
     fn members_print_launch_arguments() {
         let panes = pane("%1", "m", "main", "", A) + &pane("%2", "w", "0", "%1", B);
-        let args = String::from_utf8(base64(b"--x\0\xff\0")).unwrap();
+        let args = String::from_utf8(base64::encode(b"--x\0\xff\0")).unwrap();
         let b =
             format!("parent=a000000000001\nkind=codex\ncli_args={args}\nchain_launch_profile=p");
         let r = records(&[(A, b"cli_args_known=1"), (B, b.as_bytes())]);

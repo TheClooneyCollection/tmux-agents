@@ -13,7 +13,6 @@ use ta_core::{
     list::graph::{Graph, Record, Snapshot},
 };
 use ta_store::registry::{projected_rows, Error, Probe};
-use ta_tmux::cmd::Tmux;
 
 fn read(path: &Path) -> io::Result<(bool, Record)> {
     let data = fs::read(path)?;
@@ -148,7 +147,7 @@ fn project(path: &[u8], root: Option<&[u8]>) -> Vec<u8> {
 }
 
 fn snapshot(root: &Path, projection: &str) -> Result<Vec<Vec<String>>, Error> {
-    let mut live = Live(Some(Tmux::from_env_or_plain()));
+    let mut live = Live::server();
     projected_rows(
         &root.join("registry"),
         "list",

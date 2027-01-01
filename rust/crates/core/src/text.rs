@@ -11,15 +11,25 @@ pub fn number(value: &str) -> u64 {
     }
 }
 
-pub fn quote(value: &str) -> String {
-    if !value.is_empty()
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_~./=:-".contains(&b))
-    {
-        value.to_owned()
-    } else {
-        format!("'{}'", value.replace('\'', "'\\''"))
+/// `'VALUE'` for the shell, each `'` as `'\''`.
+pub fn quoted(value: &[u8]) -> Vec<u8> {
+    let mut out = vec![b'\''];
+    for &b in value {
+        match b {
+            b'\'' => out.extend_from_slice(b"'\\''"),
+            _ => out.push(b),
+        }
+    }
+    out.push(b'\'');
+    out
+}
+
+/// VALUE bare when every byte is shell safe, else [`quoted`].
+pub fn quote(value: &[u8]) -> Vec<u8> {
+    let safe = |b: &u8| b.is_ascii_alphanumeric() || b"_~./=:-".contains(b);
+    match !value.is_empty() && value.iter().all(safe) {
+        true => value.to_vec(),
+        false => quoted(value),
     }
 }
 
@@ -31,9 +41,10 @@ fn board_and_config() {
     );
     assert_eq!(number("0012"), 12);
     assert_eq!(number("+12"), 0);
-    assert_eq!(quote("o'h"), "'o'\\''h'");
-    assert_eq!(quote(""), "''");
-    assert_eq!(quote("a_b~./=:-"), "a_b~./=:-");
+    assert_eq!(quote(b"o'h"), b"'o'\\''h'");
+    assert_eq!(quote(b""), b"''");
+    assert_eq!(quote(b"a_b~./=:-"), b"a_b~./=:-");
+    assert_eq!(quoted(b"a"), b"'a'");
 }
 
 /// `tail -n N`: the last `n` lines, an unterminated last line included.

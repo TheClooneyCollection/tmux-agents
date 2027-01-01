@@ -12,19 +12,6 @@ use ta_core::{kv, roles, settings::Settings};
 use ta_store::paths::Paths;
 use ta_tmux::{cmd::Tmux, options};
 
-fn quote(value: &[u8]) -> Vec<u8> {
-    let mut out = vec![b'\''];
-    for &byte in value {
-        if byte == b'\'' {
-            out.extend(b"'\\''")
-        } else {
-            out.push(byte)
-        }
-    }
-    out.push(b'\'');
-    out
-}
-
 fn set(fields: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     let role = std::str::from_utf8(&fields[1]).unwrap();
     let agent = OsStr::from_bytes(&fields[2]);
@@ -50,7 +37,7 @@ fn set(fields: &[Vec<u8>]) -> Result<Vec<u8>, String> {
             return Err(String::new());
         }
         out.extend(format!("set -g {key} ").bytes());
-        out.extend(quote(value.as_bytes()));
+        out.extend(ta_core::text::quoted(value.as_bytes()));
         out.push(b'\n');
     }
     Ok(out)

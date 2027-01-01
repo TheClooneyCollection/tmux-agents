@@ -89,9 +89,7 @@ pub fn record_set(id: &str, key: &[u8], value: &[u8]) -> Status {
         true => record.remove(key),
         false => record.insert(key.to_vec(), value.to_vec()),
     };
-    sessions::write(&dir, id.as_bytes(), &record).map_err(|e| match e {
-        sessions::WriteError::Open(e) | sessions::WriteError::Close(e) => failed(&e),
-    })
+    sessions::write(&dir, id.as_bytes(), &record).map_err(|e| failed(&e))
 }
 
 /// Record pane option writes tmux has taken in the pane's registry record
@@ -185,14 +183,7 @@ pub struct Plain;
 
 impl identity::Tmux for Plain {
     fn run(&mut self, args: &[&[u8]], quiet: bool) -> io::Result<(bool, Vec<u8>)> {
-        let err = match quiet {
-            true => Stdio::null(),
-            false => Stdio::inherit(),
-        };
-        let mut cmd = ta_tmux::cmd::command();
-        cmd.args(args.iter().map(|a| OsStr::from_bytes(a)));
-        let out = cmd.stdin(Stdio::null()).stderr(err).output()?;
-        Ok((out.status.success(), out.stdout))
+        Real(&Tmux::plain()).run(args, quiet)
     }
 }
 

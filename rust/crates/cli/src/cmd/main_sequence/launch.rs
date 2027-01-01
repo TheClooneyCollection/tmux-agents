@@ -205,7 +205,11 @@ impl Ctx {
         owner: &[u8],
     ) -> Run<Vec<u8>> {
         let launcher = self.launcher(r)?;
-        let gate = format!("main-sequence-{}-{}", std::process::id(), random());
+        let gate = format!(
+            "main-sequence-{}-{}",
+            std::process::id(),
+            ta_core::ids::random15()
+        );
         let shell = loose(
             self.tmux().args(["show-option", "-gv", "default-shell"]),
             true,
@@ -245,12 +249,4 @@ fn executable(agent: &OsStr) -> bool {
     let spawn = env::var_os("TMUX_SPAWN_BIN");
     let path = var("PATH");
     launch::agent_executable(agent, spawn.as_deref(), &path, executable_path).is_some()
-}
-
-/// `$RANDOM`: 0 to 32767.
-fn random() -> u32 {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.subsec_nanos());
-    (nanos ^ std::process::id().rotate_left(7)) % 32768
 }

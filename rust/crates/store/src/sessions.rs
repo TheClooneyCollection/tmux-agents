@@ -4,8 +4,8 @@ use crate::lock;
 use std::{
     ffi::OsStr,
     fs::{self, File},
-    io::{self, Write},
-    os::unix::{ffi::OsStrExt, io::IntoRawFd},
+    io,
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 use ta_core::{kv, state::Record};
@@ -58,31 +58,10 @@ fn render_old(record: &Record) -> Vec<u8> {
     out
 }
 
-/// Where a write failed, matching the Perl statement that would `die`.
-#[derive(Debug)]
-pub enum WriteError {
-    Open(io::Error),
-    Close(io::Error),
-}
-
-/// Replace the record through `.rec-PID` in the same directory, created with
-/// the process umask, then rename. Callers hold the record lock.
-pub fn write(dir: &Path, id: &[u8], record: &Record) -> Result<(), WriteError> {
-    let tmp = dir.join(format!(".rec-{}", std::process::id()));
-    let mut out = File::create(&tmp).map_err(WriteError::Open)?;
-    // Perl's buffered print reports its errors at close.
-    let written = out.write_all(&render(record));
-    let fd = out.into_raw_fd();
-    // SAFETY: ownership passed to us above, and close is called exactly once.
-    let closed = if unsafe { libc::close(fd) } == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    };
-    written
-        .and(closed)
-        .and_then(|()| fs::rename(&tmp, file(dir, b"", id, b"")))
-        .map_err(WriteError::Close)
+/// Replace the record through a staging file in the same directory,
+/// created with the process umask, then rename. Callers hold the record lock.
+pub fn write(dir: &Path, id: &[u8], record: &Record) -> io::Result<()> {
+    crate::atomic::publish(&file(dir, b"", id, b""), &render(record))
 }
 
 #[cfg(test)]
@@ -146,7 +125,11 @@ mod tests {
             fs::read(dir.join("a0123456789ab")).unwrap(),
             b"agent_id=a0123456789ab\nname=y\nnote=a=b\n"
         );
-        assert!(!dir.join(format!(".rec-{}", std::process::id())).exists());
+        assert_eq!(
+            fs::read_dir(&dir).unwrap().count(),
+            3,
+            "no staging file left"
+        );
         // Perl open(">") applies the umask; it does not force 0600.
         let plain = dir.join("plain");
         File::create(&plain).unwrap();

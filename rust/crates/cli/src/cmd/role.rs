@@ -2,13 +2,13 @@ use super::peers::Adapter;
 use crate::units::Outcome;
 use std::{
     ffi::OsString,
-    os::unix::ffi::OsStringExt,
     process::{Command, Stdio},
 };
 use ta_core::config::chain;
 use ta_store::{identity::record_get, paths::Paths};
 use ta_tmux::{
     cmd::Tmux,
+    options,
     panes::{Env, Error, Host, Panes, Result},
 };
 
@@ -100,7 +100,13 @@ fn recover(p: &Panes<Adapter>, pane: &str, id: &str) -> Result<()> {
     if !missing("kind") {
         return Ok(());
     }
-    let mut host = Detection(p.tmux);
+    let mut host = ta_tmux::prompt::LiveProcesses {
+        record_kind: |id: &str| {
+            let kind = record_get(&crate::adapters::sessions_dir(), id, b"kind");
+            String::from_utf8_lossy(&kind.unwrap_or_default()).into_owned()
+        },
+        codex_homes: || options::codex_homes(Some(p.tmux), &mut options::settings(Some(p.tmux))),
+    };
     let detected = ta_tmux::prompt::pane_agent_command(p.tmux, pane.as_ref(), true, &mut host)
         .unwrap_or_default();
     if detected.is_empty() {
@@ -133,50 +139,4 @@ fn recover(p: &Panes<Adapter>, pane: &str, id: &str) -> Result<()> {
         save("id", &String::from_utf8_lossy(&sid))?
     }
     save("kind", kind)
-}
-
-// Explicit role recovery follows the runtime uname and process tools used
-// by process_codex_home, including when they describe another platform.
-struct Detection<'a>(&'a Tmux);
-
-impl ta_core::launch::ProcessHost for Detection<'_> {
-    fn record_kind(&mut self, id: &str) -> String {
-        record_get(&crate::adapters::sessions_dir(), id, b"kind")
-            .map(|v| String::from_utf8_lossy(&v).into_owned())
-            .unwrap_or_default()
-    }
-    fn codex_homes(&mut self) -> OsString {
-        ta_tmux::options::codex_homes(Some(self.0), &mut ta_tmux::options::settings(Some(self.0)))
-    }
-    fn processes(&mut self) -> Option<String> {
-        let out = Command::new("ps")
-            .args(["-axo", "pid=,ppid=,comm="])
-            .output()
-            .ok()?;
-        out.status
-            .success()
-            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-    }
-    fn process_codex_home(&mut self, pid: &str) -> Option<OsString> {
-        use ta_core::launch::{codex_home_from_environ, codex_home_from_ps};
-        let os = Command::new("uname").arg("-s").output().ok()?;
-        let value = match os.stdout.trim_ascii_end() {
-            b"Linux" => {
-                let out = Command::new("cat")
-                    .arg(format!("/proc/{pid}/environ"))
-                    .output()
-                    .ok()?;
-                codex_home_from_environ(&out.stdout)
-            }
-            b"Darwin" => {
-                let out = Command::new("ps")
-                    .args(["-E", "-p", pid, "-o", "command="])
-                    .output()
-                    .ok()?;
-                codex_home_from_ps(&out.stdout)
-            }
-            _ => None,
-        };
-        value.map(OsString::from_vec)
-    }
 }

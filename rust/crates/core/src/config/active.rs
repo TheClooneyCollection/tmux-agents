@@ -4,7 +4,6 @@
 //! Errors are the message after `chain profile: `.
 use super::profiles::ROLES;
 use crate::json::{self, Value};
-use std::{fs::File, io::Read};
 
 pub type Bytes = Vec<u8>;
 
@@ -152,7 +151,7 @@ impl Active {
             "codex_homes": text(&self.codex_homes),
             "rows": rows.collect::<Vec<_>>(),
         });
-        base64_encode(json::dumps(&value).as_bytes())
+        crate::base64::encode(json::dumps(&value).as_bytes())
     }
 
     /// `chain_profile_select` after the catalog lookup and validation:
@@ -168,52 +167,7 @@ impl Active {
 
 /// The 16 random bytes behind a revision.
 pub fn random() -> Result<[u8; 16], Bytes> {
-    let mut bytes = [0; 16];
-    let mut file = File::open("/dev/urandom").map_err(|e| e.to_string().into_bytes())?;
-    file.read_exact(&mut bytes)
-        .map_err(|_| b"short random read".to_vec())?;
-    Ok(bytes)
-}
-
-fn base64_encode(data: &[u8]) -> Bytes {
-    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = Bytes::new();
-    for part in data.chunks(3) {
-        let mut buf = [0; 4];
-        buf[1..=part.len()].copy_from_slice(part);
-        let n = u32::from_be_bytes(buf);
-        for i in 0..4 {
-            out.push(if i > part.len() {
-                b'='
-            } else {
-                TABLE[((n >> (18 - i * 6)) & 63) as usize]
-            });
-        }
-    }
-    out
-}
-
-/// `MIME::Base64::decode_base64` after the strict pattern check: whole
-/// bytes only, a short tail dropped.
-fn base64_decode(body: &[u8]) -> Option<Bytes> {
-    let digit = |c: u8| match c {
-        b'A'..=b'Z' => Some(c - b'A'),
-        b'a'..=b'z' => Some(c - b'a' + 26),
-        b'0'..=b'9' => Some(c - b'0' + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    };
-    let (mut out, mut acc, mut bits) = (Bytes::new(), 0u32, 0);
-    for &c in body {
-        acc = (acc << 6 | u32::from(digit(c)?)) & 0xffff;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-        }
-    }
-    Some(out)
+    crate::ids::random_bytes().map_err(|e| e.to_string().into_bytes())
 }
 
 /// A string, or a number's text, with no control character.
@@ -258,7 +212,7 @@ pub fn decode(blob: &[u8]) -> Result<Active, Bytes> {
         return Err(b"invalid active encoding".to_vec());
     }
     let invalid = || b"invalid active snapshot".to_vec();
-    let json = base64_decode(body).ok_or_else(invalid)?;
+    let json = crate::base64::decode(body).ok_or_else(invalid)?;
     let value = std::str::from_utf8(&json)
         .ok()
         .and_then(json::parse)
@@ -407,7 +361,7 @@ mod tests {
         let json = format!(
             r#"{{"version":{version},"name":"p","revision":7,"codex_homes":"","rows":[{first}{rest}]}}"#
         );
-        base64_encode(json.as_bytes())
+        crate::base64::encode(json.as_bytes())
     }
 
     #[test]
@@ -432,12 +386,5 @@ mod tests {
         );
         let wide = decode(&doc("1", r#"["main","c","\u00e9\u2603","explicit"]"#)).unwrap();
         assert_eq!(wide.rows[0].args, "é☃".as_bytes());
-    }
-
-    #[test]
-    fn base64_drops_a_short_tail() {
-        assert_eq!(base64_decode(b"QUI").unwrap(), b"AB");
-        assert_eq!(base64_decode(b"QUJDRA").unwrap(), b"ABCD");
-        assert_eq!(base64_decode(b"Q").unwrap(), b"");
     }
 }

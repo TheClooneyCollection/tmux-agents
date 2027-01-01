@@ -144,35 +144,6 @@ fn options(args: &[Bytes], claim: bool) -> Result<Option<Options<'_>>, Bytes> {
     Ok(Some(o))
 }
 
-fn base64(data: &[u8]) -> Bytes {
-    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = Bytes::new();
-    for part in data.chunks(3) {
-        let mut buf = [0; 4];
-        buf[1..=part.len()].copy_from_slice(part);
-        let n = u32::from_be_bytes(buf);
-        for i in 0..4 {
-            out.push(if i > part.len() {
-                b'='
-            } else {
-                TABLE[((n >> (18 - i * 6)) & 63) as usize]
-            })
-        }
-    }
-    out
-}
-
-fn uuid(s: &[u8]) -> bool {
-    s.len() == 36
-        && s.iter().enumerate().all(|(i, c)| {
-            if matches!(i, 8 | 13 | 18 | 23) {
-                *c == b'-'
-            } else {
-                c.is_ascii_hexdigit()
-            }
-        })
-}
-
 pub fn process_fields(args: &[u8]) -> (Bytes, Bytes) {
     let mut model = Bytes::new();
     let mut sid = Bytes::new();
@@ -206,9 +177,11 @@ pub fn process_fields(args: &[u8]) -> (Bytes, Bytes) {
                         .iter()
                         .all(|c| c.is_ascii_alphanumeric() || b"._:+-".contains(c)) =>
             {
-                model = base64(&[b"--model\0", value, b"\0"].concat())
+                model = crate::base64::encode(&[b"--model\0", value, b"\0"].concat())
             }
-            b"--resume" | b"--session-id" | b"-r" if sid.is_empty() && uuid(value) => {
+            b"--resume" | b"--session-id" | b"-r"
+                if sid.is_empty() && crate::ids::is_uuid(value) =>
+            {
                 sid = value.to_ascii_lowercase()
             }
             _ => (),
