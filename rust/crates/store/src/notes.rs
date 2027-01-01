@@ -16,7 +16,7 @@ use ta_core::ids::valid_agent_id;
 
 mod record;
 mod view;
-pub use record::{clock, fast_count, time_text, time_value, Note};
+pub use record::{clock, fast_count, stamp, time_text, time_value, Note};
 use record::{digits, hex_id, numify, parse_note, record_name};
 pub use view::{digest, first_line, listing, senders, snapshot, summary, Sender};
 

@@ -108,13 +108,9 @@ impl Target {
         self.send(&args)
     }
 
-    /// `sleep "$delay"`: an unusual value goes to `sleep` itself, as bash's
-    /// does, so its error and status stay the same.
+    /// `sleep "$delay"`: a value that is not plain decimal seconds fails.
     fn settle(&self, delay: &OsStr) -> bool {
-        match delay::seconds(delay) {
-            Some(pause) => self.stop.pause(pause),
-            None => delay::sleep(delay) && self.stop.live(),
-        }
+        delay::seconds(delay).is_some_and(|pause| self.stop.pause(pause))
     }
 
     /// `chain_rc_dialog`: `/rc` on a connected conversation opened its

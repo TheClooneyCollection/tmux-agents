@@ -135,9 +135,6 @@ impl Files for System {
     }
 }
 impl Process for System {
-    fn filter(&self, program: &str, args: &[&str], input: &[u8]) -> io::Result<Output> {
-        Ok(self.invoke(program, args, input))
-    }
     fn screen(&self, args: &[&str], pane: Option<&str>) -> Result<Output> {
         Ok(self.invoke("mcp", args, pane.unwrap_or_default().as_bytes()))
     }

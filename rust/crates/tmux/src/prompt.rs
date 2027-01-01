@@ -5,7 +5,7 @@
 
 use crate::cmd::Tmux;
 use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::{ffi::OsStringExt, process::CommandExt};
 use std::process::{Command, Stdio};
 use ta_core::launch::{self, PaneSnapshot, ProcessHost};
 
@@ -259,13 +259,22 @@ pub fn launch_startup_observer(
     else {
         return Ok(());
     };
-    Command::new("nohup")
-        .args(args)
+    detached(&args).spawn().map(drop)
+}
+
+/// ARGV with null stdio in a session of its own, so the pane's hangup never
+/// reaches it: `nohup` without the program.
+pub fn detached(argv: &[OsString]) -> Command {
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(drop)
+        .stderr(Stdio::null());
+    // SAFETY: setsid is async-signal-safe and touches no parent memory.
+    unsafe {
+        cmd.pre_exec(|| Ok(rustix::process::setsid().map(drop)?));
+    }
+    cmd
 }
 
 /// `process_codex_home PID`: the matched process's own `CODEX_HOME`, never

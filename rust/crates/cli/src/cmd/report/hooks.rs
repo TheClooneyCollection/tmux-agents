@@ -125,7 +125,10 @@ fn log_notify(thread: &str, to: &str, words: &str, suffix: &str) {
     // SAFETY: getuid has no preconditions.
     let dir = format!("/tmp/tmux-agents-{}", unsafe { libc::getuid() });
     let to = if to.is_empty() { "-" } else { to };
-    let line = format!("{} {thread} to={to} {words}{suffix}\n", pane::stamp());
+    let line = format!(
+        "{} {thread} to={to} {words}{suffix}\n",
+        ta_store::notes::stamp()
+    );
     let _ = std::fs::create_dir_all(&dir).and_then(|()| {
         let mut log = std::fs::OpenOptions::new()
             .create(true)

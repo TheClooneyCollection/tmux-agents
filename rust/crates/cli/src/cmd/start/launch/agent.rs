@@ -10,7 +10,7 @@ use super::shell::{argv, die, Ctx, Res, PROGRAM};
 use std::{
     ffi::{OsStr, OsString},
     os::unix::ffi::OsStrExt,
-    process::{Command, Stdio},
+    process::Command,
 };
 use ta_core::launch::{self, Launch, LaunchError, LaunchMode, LaunchRequest};
 use ta_store::{identity, paths::Paths};
@@ -143,13 +143,9 @@ pub fn start(cx: &Ctx, claim: &Claim, agent: &mut Agent, inner: &mut Inner) -> R
     if let Some(observer) =
         launch::startup_observer_args(&agent.kind, &cx.codex_homes, &claim.pane, &id, pid)
     {
-        let mut cmd = Command::new("nohup");
-        with_env(cmd.args(observer));
-        let _ = cmd
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
+        let mut cmd = ta_tmux::prompt::detached(&observer);
+        with_env(&mut cmd);
+        let _ = cmd.spawn();
     }
     hold_signals();
     let mut cmd = Command::new(&built.argv[0]);

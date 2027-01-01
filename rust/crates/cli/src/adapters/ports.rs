@@ -3,8 +3,7 @@ use super::{native, Native};
 use crate::units::Outcome;
 use std::{
     ffi::OsString,
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
     time::SystemTime,
@@ -184,20 +183,6 @@ impl Git for System {
     }
 }
 impl Process for System {
-    fn filter(&self, program: &str, args: &[&str], input: &[u8]) -> io::Result<Output> {
-        let mut child = Command::new(program)
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()?;
-        let mut pipe = child.stdin.take().unwrap();
-        std::thread::scope(|scope| {
-            let writer = scope.spawn(move || pipe.write_all(input));
-            let out = child.wait_with_output()?;
-            writer.join().unwrap()?;
-            Ok(convert(out))
-        })
-    }
     /// `mcp --screen MODE SENDER PEER COUNT`, in process.
     fn screen(&self, args: &[&str], pane: Option<&str>) -> Result<Output> {
         let [mode, sender, peer, count] = args else {

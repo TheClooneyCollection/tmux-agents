@@ -796,9 +796,6 @@ rust.write_text('#!/bin/sh\n'
                 'exec '+shlex.quote(os.environ['TMUX_AGENTS_RS'])+' "$@"\n')
 rust.chmod(0o755)
 os.environ['TMUX_AGENTS_RS']=str(rust)
-stty=tmp/'bin/stty'
-stty.write_text('#!/bin/sh\nif [ "${WATCH_ERROR:-}" = 1 ]; then echo "fixture terminal failure" >&2; exit 1; fi\nexec '+shlex.quote(shutil.which('stty'))+' "$@"\n')
-stty.chmod(0o755)
 
 def gone(pid):
  try: os.kill(pid,0)
@@ -857,7 +854,7 @@ def startup_diagnostics(child, pid_file):
  finally:
   for _,stream in errors: stream.close()
 
-def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expected_view='current-running', expected_all=False, startup_signal=None):
+def watch(args, stop='q', width=120, conflict=False, expected_view='current-running', expected_all=False, startup_signal=None):
  master,slave=pty.openpty()
  fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',30,width,0,0))
  def terminal():
@@ -868,7 +865,6 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
  pid_file=tmp/'server.pid'
  pid_file.unlink(missing_ok=True)
  env=dict(os.environ, TMPDIR=str(tmp), SERVE_PID=str(pid_file), NO_COLOR='1', TMUX_AGENTS_PREFIX='agents')
- if terminal_error: env['WATCH_ERROR']='1'
  gate=tmp/'startup-gate'
  gate.unlink(missing_ok=True);os.mkfifo(gate)
  gate_write=os.open(gate,os.O_RDWR)
@@ -903,7 +899,7 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
    return
   assert not select.select([master],[],[],0)[0], 'watch painted before server readiness'
   os.write(gate_write,b'go\n')
-  if conflict or terminal_error:
+  if conflict:
    deadline=time.monotonic()+8
    while b'\x1b[?25h' not in data and time.monotonic()<deadline:
     if select.select([master],[],[],.1)[0]:
@@ -915,10 +911,8 @@ def watch(args, stop='q', width=120, conflict=False, terminal_error=False, expec
    code=child.wait(timeout=8)
    errors=child.stderr.read()
    assert code!=0,(code,data,errors)
-   if conflict:
-    assert b'Address already in use' in errors,errors
-    assert b'\x1b[?25l' not in data and b'\x1b[2J' not in data,data
-   else: assert b'fixture terminal failure' in errors,errors
+   assert b'Address already in use' in errors,errors
+   assert b'\x1b[?25l' not in data and b'\x1b[2J' not in data,data
   else:
    deadline=time.monotonic()+30
    while b'\x1b[J' not in data and time.monotonic()<deadline:
@@ -984,7 +978,6 @@ watch(['--watch','1','--projects','--serve','0'],stop=signal.SIGHUP,expected_vie
 watch(['--all','--serve','0','--watch','1'],stop=signal.SIGINT,expected_view='current',expected_all=True)
 watch(['--watch','1','--serve','0'],width=28)
 watch(['--serve','0','--watch','1'],stop='close')
-watch(['--watch','--serve','0'],terminal_error=True)
 with socket.socket() as occupied:
  occupied.bind(('127.0.0.1',0));occupied.listen()
  watch(['--serve',str(occupied.getsockname()[1]),'--watch'],conflict=True)

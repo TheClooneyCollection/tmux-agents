@@ -1,16 +1,12 @@
 use super::*;
-use std::sync::atomic::{AtomicI32, Ordering::SeqCst};
-static SLEEP: AtomicI32 = AtomicI32::new(0);
-
-extern "C" fn stop(_: i32) {
-    let pid = SLEEP.swap(-1, SeqCst);
-    if pid > 1 {
-        // SAFETY: kill is async signal safe, and targets only our current sleep.
-        unsafe {
-            libc::kill(pid, libc::SIGTERM);
-        }
-    }
-}
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpStream,
+    sync::{Condvar, Mutex, PoisonError},
+    time::Duration,
+};
+static STOPPED: Mutex<bool> = Mutex::new(false);
+static WAKE: Condvar = Condvar::new();
 
 pub(super) fn refresh() -> Result<()> {
     let delay = options::get(
@@ -19,55 +15,81 @@ pub(super) fn refresh() -> Result<()> {
         "@tmux_agents_preview_secs",
         "0.5",
     );
+    let delay = ta_core::delay::seconds(&delay).ok_or(Error::Fail)?;
     let dir = PathBuf::from(var("TMUX_AGENTS_PREVIEW_DIR"));
-    for sig in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
-        // SAFETY: this single-purpose process only uses atomic state and kill in stop.
-        unsafe {
-            libc::signal(sig, stop as *const () as libc::sighandler_t);
-        }
-    }
-    while SLEEP.load(SeqCst) >= 0 && dir.is_dir() {
+    watch_signals();
+    while dir.is_dir() {
         if !dir.join("paused").metadata().is_ok_and(|m| m.len() > 0) {
             let port = var("FZF_PORT");
             if port.is_empty() {
                 return Err(Error::Fail);
             }
-            if check(
-                Command::new("curl")
-                    .args([
-                        "-fs",
-                        "-XPOST",
-                        &format!("http://localhost:{port}"),
-                        "-d",
-                        "trigger(f11)",
-                    ])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null()),
-            )
-            .is_err()
-            {
+            if !post(&port, "trigger(f11)") {
                 break;
             }
         }
-        sleep_once(&delay)?;
+        if pause(delay) {
+            break;
+        }
     }
     Ok(())
 }
-// Publish the sleep PID only if a shutdown signal has not already arrived.
-fn sleep_once(delay: &std::ffi::OsStr) -> Result<()> {
-    let mut child = Command::new("sleep")
-        .arg(delay)
-        .spawn()
-        .map_err(|_| Error::Fail)?;
-    if SLEEP
-        .compare_exchange(0, child.id() as i32, SeqCst, SeqCst)
-        .is_err()
-    {
-        let _ = child.kill();
-    }
-    let _ = child.wait();
-    let _ = SLEEP.compare_exchange(child.id() as i32, 0, SeqCst, SeqCst);
-    Ok(())
+
+// TERM, HUP and INT go to one thread that ends the current pause at once.
+fn watch_signals() {
+    // SAFETY: the set is initialised by sigemptyset before any other use, and
+    // blocking it here, before the thread starts, covers every thread.
+    let set = unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        for sig in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
+            libc::sigaddset(&mut set, sig);
+        }
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        set
+    };
+    std::thread::spawn(move || {
+        let mut sig = 0;
+        // SAFETY: set is a valid signal set, blocked in every thread.
+        unsafe { libc::sigwait(&set, &mut sig) };
+        *STOPPED.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        WAKE.notify_all();
+    });
+}
+
+/// Waits `delay`; true when a signal asked to stop.
+fn pause(delay: Duration) -> bool {
+    let stopped = STOPPED.lock().unwrap_or_else(PoisonError::into_inner);
+    let (stopped, _) = WAKE
+        .wait_timeout_while(stopped, delay, |stopped| !*stopped)
+        .unwrap_or_else(PoisonError::into_inner);
+    *stopped
+}
+
+/// `curl -fs -XPOST http://localhost:PORT -d ACTION`: false when fzf is gone
+/// or answers with an error status.
+fn post(port: &str, action: &str) -> bool {
+    let Ok(number) = port.parse::<u16>() else {
+        return false;
+    };
+    let Ok(mut stream) = TcpStream::connect(("localhost", number)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let request = format!(
+        "POST / HTTP/1.1\r\nHost: localhost:{port}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{action}",
+        action.len()
+    );
+    let mut status = String::new();
+    stream.write_all(request.as_bytes()).is_ok()
+        && BufReader::new(stream.take(256))
+            .read_line(&mut status)
+            .is_ok()
+        && status
+            .split(' ')
+            .nth(1)
+            .and_then(|code| code.parse::<u16>().ok())
+            .is_some_and(|code| (200..400).contains(&code))
 }
 
 fn header(line: &str) -> Result<()> {
@@ -173,4 +195,42 @@ pub(super) fn command(target: &str) -> Result<()> {
     out.extend(fs::read(dir.join(format!("{id}.command"))).unwrap_or_default());
     out.extend(b"\n\nctrl-x: clear command; saved commands cannot be reopened\n");
     crate::out::write(&clean(&out)).map_err(|_| Error::Fail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    // One fzf-like answer per request; returns what the client sent.
+    fn answer(status: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = vec![0; 4096];
+            let n = stream.read(&mut request).unwrap();
+            stream.write_all(status.as_bytes()).unwrap();
+            String::from_utf8_lossy(&request[..n]).into_owned()
+        });
+        (port, server)
+    }
+
+    #[test]
+    fn post_sends_the_action_and_reads_the_status() {
+        let (port, server) = answer("HTTP/1.1 200 OK\r\n\r\n");
+        assert!(post(&port, "trigger(f11)"));
+        let request = server.join().unwrap();
+        assert!(request.starts_with("POST / HTTP/1.1\r\n"), "{request}");
+        assert!(request.ends_with("\r\n\r\ntrigger(f11)"), "{request}");
+        let (port, server) = answer("HTTP/1.1 400 Bad Request\r\n\r\n");
+        assert!(!post(&port, "trigger(f11)"));
+        server.join().unwrap();
+        assert!(!post("not-a-port", "trigger(f11)"));
+    }
+
+    #[test]
+    fn pause_times_out_unless_stopped() {
+        assert!(!pause(Duration::from_millis(1)));
+    }
 }

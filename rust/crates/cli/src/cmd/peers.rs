@@ -197,16 +197,7 @@ fn table(
         rows.push('\n')
     }
     let mut out = text(header);
-    match ports
-        .proc
-        .filter("column", &["-t", "-s", "\t"], rows.as_bytes())
-    {
-        Ok(table) => {
-            out.stdout.extend(table.stdout);
-            out.code = u8::from(table.code != 0);
-        }
-        Err(_) => out.code = 1,
-    }
+    out.stdout.extend(ta_core::text::table(&rows).into_bytes());
     Ok(out)
 }
 
@@ -267,11 +258,8 @@ mod tests {
         let s = String::from_utf8(out.stdout).unwrap();
         assert!(s.starts_with("you: main (%1) ID a1\nclosed by user: old [a4]"));
         assert!(!s.contains("a3"));
-        assert!(s.ends_with("ID\tNAME\tPANE\tCOMMAND\tWHERE\na2\tworker\t%2\tcodex\twork\n"));
-        assert_eq!(
-            fake.system.calls.into_inner(),
-            [["column", "-t", "-s", "\t"]]
-        );
+        assert!(s.ends_with("ID  NAME    PANE  COMMAND  WHERE\na2  worker  %2    codex    work\n"));
+        assert!(fake.system.calls.into_inner().is_empty());
     }
     #[test]
     fn wrapper_me_and_refresh_take_different_routes() {

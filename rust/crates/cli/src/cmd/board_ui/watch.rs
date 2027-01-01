@@ -1,4 +1,5 @@
 use super::*;
+use rustix::termios::{self, OptionalActions, Termios};
 use std::{
     io::Read,
     os::fd::{AsFd, AsRawFd},
@@ -86,7 +87,7 @@ impl WatchInput for Keys {
     }
 }
 struct Screen {
-    state: String,
+    state: Option<Termios>,
     server: Option<Job>,
     hint: String,
     frame: String,
@@ -97,8 +98,8 @@ struct Screen {
 impl Drop for Screen {
     fn drop(&mut self) {
         self.server.take();
-        if !self.state.is_empty() {
-            let _ = Command::new("stty").arg(&self.state).status();
+        if let Some(saved) = &self.state {
+            let _ = termios::tcsetattr(rustix::stdio::stdin(), OptionalActions::Now, saved);
         }
         let _ = io::stdout().write_all(b"\x1b[?25h");
     }
@@ -221,19 +222,15 @@ impl Screen {
         if let Some(port) = &b.port {
             self.serve(port, c)?
         }
-        self.state = output(Command::new("stty").arg("-g").stdin(Stdio::inherit()))?;
-        output(
-            Command::new("stty")
-                .args(["-icanon", "-echo", "min", "1", "time", "0"])
-                .stdin(Stdio::inherit()),
-        )?;
+        self.state = Some(raw()?);
         let fps = fps();
         let delay = ((1000 + fps / 2) / fps) as i32;
         io::stdout().write_all(b"\x1b[?25l")?;
         let mut previous = String::new();
         loop {
             check()?;
-            let size = output(Command::new("stty").arg("size").stdin(Stdio::inherit()))
+            let size = termios::tcgetwinsize(rustix::stdio::stdin())
+                .map(|w| format!("{} {}", w.ws_row, w.ws_col))
                 .unwrap_or_default();
             let (rows, cols) = size.split_once(' ').unwrap_or_default();
             let wide = cols.parse::<usize>().unwrap_or(0) > 1;
@@ -272,7 +269,7 @@ pub(super) fn run(board: Board, c: &Config) -> io::Result<u8> {
         }
     }
     let mut screen = Screen {
-        state: String::new(),
+        state: None,
         server: None,
         hint: HINT.into(),
         frame: String::new(),

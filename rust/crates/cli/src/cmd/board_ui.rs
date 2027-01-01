@@ -151,14 +151,17 @@ impl Drop for Config {
     }
 }
 
-fn output(cmd: &mut Command) -> io::Result<String> {
-    let out = cmd.stderr(Stdio::inherit()).output()?;
-    if !out.status.success() {
-        return Err(io::Error::other("command failed"));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .trim_end_matches('\n')
-        .to_owned())
+// Non-canonical, no echo, one byte per read; returns the mode to restore.
+fn raw() -> io::Result<rustix::termios::Termios> {
+    let stdin = rustix::stdio::stdin();
+    use rustix::termios::{self, LocalModes, OptionalActions, SpecialCodeIndex};
+    let saved = termios::tcgetattr(stdin)?;
+    let mut mode = saved.clone();
+    mode.local_modes -= LocalModes::ICANON | LocalModes::ECHO;
+    mode.special_codes[SpecialCodeIndex::VMIN] = 1;
+    mode.special_codes[SpecialCodeIndex::VTIME] = 0;
+    termios::tcsetattr(stdin, OptionalActions::Now, &mode)?;
+    Ok(saved)
 }
 
 fn config() -> io::Result<Config> {

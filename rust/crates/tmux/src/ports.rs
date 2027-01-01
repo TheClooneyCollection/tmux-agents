@@ -351,7 +351,6 @@ pub trait Files {
     fn prune_messages(&self, dir: &Path, now: SystemTime) -> io::Result<()>;
 }
 pub trait Process {
-    fn filter(&self, program: &str, args: &[&str], input: &[u8]) -> io::Result<Output>;
     fn screen(&self, args: &[&str], pane: Option<&str>) -> Result<Output>;
 }
 pub trait Git {

@@ -16,6 +16,20 @@ pub fn time_text(at: f64) -> String {
     time_value(at).to_string()
 }
 
+/// `$(date '+%F %T')` in local time.
+pub fn stamp() -> String {
+    let mut buf = [0u8; 64];
+    // SAFETY: time(NULL) and localtime_r write only into the locals given,
+    // and strftime writes at most buf.len() bytes into buf.
+    let len = unsafe {
+        let t = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&t, &mut tm);
+        libc::strftime(buf.as_mut_ptr().cast(), buf.len(), c"%F %T".as_ptr(), &tm)
+    };
+    String::from_utf8_lossy(&buf[..len]).into_owned()
+}
+
 /// Local `HH:MM` of a Unix time, truncated to the minute.
 pub fn clock(at: f64) -> String {
     let time = at as libc::time_t;

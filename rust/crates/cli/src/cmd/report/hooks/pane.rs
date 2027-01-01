@@ -77,17 +77,3 @@ pub(super) fn now() -> String {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     since.map_or(0, |d| d.as_secs()).to_string()
 }
-
-/// `$(date '+%F %T')` in local time.
-pub(super) fn stamp() -> String {
-    let mut buf = [0u8; 64];
-    // SAFETY: time(NULL) and localtime_r write only into the locals given,
-    // and strftime writes at most buf.len() bytes into buf.
-    let len = unsafe {
-        let t = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        libc::strftime(buf.as_mut_ptr().cast(), buf.len(), c"%F %T".as_ptr(), &tm)
-    };
-    String::from_utf8_lossy(&buf[..len]).into_owned()
-}

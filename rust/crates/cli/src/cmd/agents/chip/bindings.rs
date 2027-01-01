@@ -198,15 +198,7 @@ fn animate(
         }
         sleep(Duration::from_millis((1000 + fps / 2) / fps));
     };
-    let date = Command::new("date")
-        .arg("+%F %T")
-        .output()
-        .map(|o| o.stdout)
-        .unwrap_or_default();
-    eprintln!(
-        "{} {reason} gone, exiting",
-        String::from_utf8_lossy(&date).trim()
-    );
+    eprintln!("{} {reason} gone, exiting", ta_store::notes::stamp());
     for k in [PID, "@chip"] {
         quiet(&["set-option", "-gu", k]);
     }

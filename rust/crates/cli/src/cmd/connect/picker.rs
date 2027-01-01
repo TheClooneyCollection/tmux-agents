@@ -120,9 +120,6 @@ fn pipe(cmd: &mut Command, text: &str) -> Result<String> {
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
-fn column(text: &str) -> Result<String> {
-    pipe(Command::new("column").args(["-t", "-s", "\t"]), text)
-}
 pub(super) fn rows(ps: &mut P, scope: &str, p: &str) -> Result<String> {
     let data = collect(ps, scope, p)?;
     if data.is_empty() {
@@ -132,7 +129,7 @@ pub(super) fn rows(ps: &mut P, scope: &str, p: &str) -> Result<String> {
     for r in &data {
         text += &format!("{}\t{}\t{}\t{}\n", r.name, r.cmd, r.project, r.link)
     }
-    let table = column(&text)?;
+    let table = ta_core::text::table(&text);
     let mut lines = table.lines();
     let mut result = format!("ID {}\0", lines.next().unwrap_or_default());
     let mut last = "";
@@ -269,7 +266,7 @@ fn numbered(tmux: &Tmux, scope: &str, p: &str) -> Result<String> {
     if ids.is_empty() {
         return fail("no other panes in this window (try --all)");
     }
-    for (i, line) in column(&text)?.lines().enumerate() {
+    for (i, line) in ta_core::text::table(&text).lines().enumerate() {
         if i == 0 {
             eprintln!("{line}")
         } else {

@@ -124,25 +124,38 @@ tmux set -g @tmux_agents_chip_fps 1
 value="$(tmux show -gv 'status-format[0]')"
 check 'one FPS option selects command-rendered chip' test "$value" = "#($chip_cmd --chip)"
 "$B/tmux-agents" --chip-layout off
-# One deterministic preview iteration; inspect the requested delay, never sleep.
-mkdir "$tmp/bin" "$tmp/preview"
+# The preview loop against a stand-in for fzf's --listen port: it answers one
+# POST, refuses the next (which ends the loop) and prints the seconds between
+# them, the preview's pause. Only lower bounds are checked, so a slow host
+# cannot fail them; each expected pause is longer than the value it overrides.
+mkdir "$tmp/preview"
 export TMUX_AGENTS_PREVIEW_DIR="$tmp/preview"
-cat >"$tmp/bin/curl" <<'STUB'
-#!/bin/sh
-[ ! -f "$SETTINGS_PREVIEW_ONCE" ] || exit 1
-: >"$SETTINGS_PREVIEW_ONCE"
-STUB
-cat >"$tmp/bin/sleep" <<'STUB'
-#!/bin/sh
-printf '%s\n' "$1" >"$SETTINGS_SLEEP"
-STUB
-chmod +x "$tmp/bin/curl" "$tmp/bin/sleep"
-export SETTINGS_PREVIEW_ONCE="$tmp/once" SETTINGS_SLEEP="$tmp/sleep" FZF_PORT=1
-tmux set -g @tmux_agents_preview_secs 0.125
-PATH="$tmp/bin:$PATH" "$B/tmux-agents" --preview-loop
-check 'preview interval option' test "$(cat "$tmp/sleep")" = 0.125
-rm "$tmp/once"
-TMUX_AGENTS_PREVIEW_SECS=0.25 PATH="$tmp/bin:$PATH" "$B/tmux-agents" --preview-loop
-check 'preview interval env override' test "$(cat "$tmp/sleep")" = 0.25
+preview_gap() {
+  local port gap
+  exec 3< <(python3 -c '
+import socket, sys, time
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen()
+print(s.getsockname()[1], flush=True)
+times = []
+for status in (b"200 OK", b"400 Bad Request"):
+    c, _ = s.accept(); times.append(time.monotonic())
+    c.sendall(b"HTTP/1.1 " + status + b"\r\n\r\n"); c.shutdown(socket.SHUT_WR)
+    while c.recv(4096): pass
+    c.close()
+print("%.3f" % (times[1] - times[0]))
+')
+  read -r port <&3
+  FZF_PORT="$port" "$B/tmux-agents" --preview-loop
+  read -r gap <&3
+  exec 3<&-
+  printf '%s\n' "$gap"
+}
+fails() { ! "$@" 2>/dev/null; }
+at_least() { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a + 0 >= b + 0) }'; }
+tmux set -g @tmux_agents_preview_secs 0.75
+check 'preview interval option' at_least "$(preview_gap)" 0.75
+check 'preview interval env override' at_least "$(TMUX_AGENTS_PREVIEW_SECS=1 preview_gap)" 1
+tmux set -g @tmux_agents_preview_secs bad
+check 'unreadable preview interval fails' fails "$B/tmux-agents" --preview-loop
 printf '%s checks; failures=%s\n' "$count" "$failures"
 [ "$failures" = 0 ]

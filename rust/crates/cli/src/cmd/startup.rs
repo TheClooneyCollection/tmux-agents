@@ -77,8 +77,8 @@ extern "C" fn on_signal(_: libc::c_int) {
     SIGNALLED.store(true, Ordering::SeqCst);
 }
 
-/// A non-interactive bash cannot trap a signal ignored on entry, such as
-/// `nohup`'s HUP, so those stay ignored.
+/// A non-interactive bash cannot trap a signal ignored on entry, so those
+/// stay ignored.
 fn trap_signals() {
     for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
         // SAFETY: zeroed sigaction structs are valid, and the handler only

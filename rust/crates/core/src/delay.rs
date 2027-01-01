@@ -1,13 +1,7 @@
-//! `sleep "$delay"` without a process for the plain decimals tmux options
-//! and settings use. Anything else still goes to `sleep` itself, so its
-//! suffixes, error text and status stay the same.
+//! `sleep "$delay"` without a process, for the plain decimal seconds tmux
+//! options and settings use. Any other value is rejected.
 
-use std::{
-    ffi::OsStr,
-    process::{Command, Stdio},
-    thread,
-    time::Duration,
-};
+use std::{ffi::OsStr, thread, time::Duration};
 
 /// Plain decimal seconds (`2`, `0.5`, `.1`); `None` for anything else.
 pub fn seconds(delay: &OsStr) -> Option<Duration> {
@@ -21,18 +15,10 @@ pub fn seconds(delay: &OsStr) -> Option<Duration> {
         .and_then(|s| Duration::try_from_secs_f64(s).ok())
 }
 
-/// `sleep "$delay"`: true when it slept.
+/// `sleep "$delay"`: true when it slept, false for a value [`seconds`]
+/// cannot read.
 pub fn sleep(delay: impl AsRef<OsStr>) -> bool {
-    let delay = delay.as_ref();
-    if let Some(pause) = seconds(delay) {
-        thread::sleep(pause);
-        return true;
-    }
-    let status = Command::new("sleep")
-        .arg(delay)
-        .stdin(Stdio::null())
-        .status();
-    status.is_ok_and(|s| s.success())
+    seconds(delay.as_ref()).map(thread::sleep).is_some()
 }
 
 #[cfg(test)]
@@ -55,11 +41,12 @@ mod tests {
     }
 
     #[test]
-    fn plain_delays_sleep_in_process_and_odd_ones_keep_sleeps_status() {
+    fn plain_delays_sleep_in_process_and_odd_ones_fail() {
         let start = Instant::now();
         assert!(sleep("0.05"));
         assert!(start.elapsed() >= Duration::from_millis(50));
         assert!(sleep("0"));
         assert!(!sleep("not-a-delay"));
+        assert!(!sleep("1s"));
     }
 }

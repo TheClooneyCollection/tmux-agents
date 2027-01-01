@@ -117,11 +117,7 @@ fn launch(p: &mut Panes<Adapter>, mut o: Options, owner: String) -> Result<()> {
     let origin = fields.next().ok_or(Error::Fail)?;
     let shell = fields.next().ok_or(Error::Fail)?;
     let session = super::spawn::create::native::agents_session_for(p.tmux, dir.as_ref());
-    let check = process::Command::new("test")
-        .args(["-x", shell])
-        .status()
-        .map_err(fail)?;
-    if !check.success() {
+    if rustix::fs::access(shell, rustix::fs::Access::EXEC_OK).is_err() {
         return Err(die(&format!("configured shell is not executable: {shell}")));
     }
     let default = fields.next().filter(|s| !s.is_empty()).unwrap_or("3");

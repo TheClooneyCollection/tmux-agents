@@ -126,7 +126,7 @@ pub fn claude_trust_dialog(screen: &str) -> bool {
     screen.contains("Accessing workspace:") && screen.contains("Yes, I trust this folder")
 }
 
-/// `launch_startup_observer`'s command after `nohup`, or `None` for kinds
+/// `launch_startup_observer`'s command, or `None` for kinds
 /// without folder trust: this binary's `startup` unit (or its test stub).
 /// `pid` is the launching shell's `$$`.
 pub fn startup_observer_args(

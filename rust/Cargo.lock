@@ -396,6 +396,7 @@ name = "ta-tmux"
 version = "4.0.0-dev"
 dependencies = [
  "libc",
+ "rustix",
  "serde_json",
  "ta-core",
  "ta-store",
