@@ -76,10 +76,7 @@ impl Pane {
 
 fn world(panes: &[Pane]) -> ChipWorld {
     let panes = panes.iter().map(Pane::line).collect();
-    ChipWorld {
-        panes: Ok(panes),
-        ..ChipWorld::default()
-    }
+    ChipWorld::chip(Some(panes))
 }
 
 #[test]
@@ -220,42 +217,32 @@ fn the_prefix_setting_names_projects() {
 
 #[test]
 fn no_agents_turns_the_second_status_line_off() {
-    let mut w = ChipWorld::default();
+    let mut w = ChipWorld::chip(Some(String::new()));
+    let ask = "tmux show-options -gv status";
     assert_eq!(chip(&mut w, None).unwrap(), "");
-    assert!(w.log.is_empty(), "one status line stays");
-    w.status_lines = "2".into();
+    assert_eq!(w.calls(), [ask], "one status line stays");
+    w.replies.insert("show-options".into(), "2".into());
     assert_eq!(chip(&mut w, None).unwrap(), "");
-    assert_eq!(w.log, ["run-shell -b '/bin/tmux-agents' --chip-layout off"]);
-    let mut w = ChipWorld {
-        panes: Err(Error::Fail),
-        ..ChipWorld::default()
-    };
+    let off = "tmux run-shell -b /bin/tmux-agents --chip-layout off";
+    assert_eq!(w.calls(), [ask, ask, off]);
+    let mut w = ChipWorld::chip(None);
     assert!(chip(&mut w, None).is_err());
 }
 
 #[test]
 fn status_counts_sub_agents_once_each() {
     let rows = "%1 1 0 0 0 0\n%1 1 0 0 0 0\n%2 1 0 1 0 0\n%3 1 1 0 0 0\n%4 1 0 0 1 0\n%5 0 0 0 0 0\n%6 1 0 0 1 1\n";
-    let mut w = ChipWorld {
-        status_panes: Ok(rows.into()),
-        ..ChipWorld::default()
-    };
+    let mut w = ChipWorld::chip(Some(rows.into()));
     let (text, res) = status(&mut w);
     assert_eq!(text, "active subagents: 2 · 1 needs you · 2 done");
     assert!(res.is_ok());
-    let mut w = ChipWorld {
-        status_panes: Ok("%6 1 0 0 1 1\n".into()),
-        ..ChipWorld::default()
-    };
+    let mut w = ChipWorld::chip(Some("%6 1 0 0 1 1\n".into()));
     assert_eq!(
         status(&mut w).0,
         "active subagents: 0",
         "members are not sub agents"
     );
-    let mut w = ChipWorld {
-        status_panes: Err(Error::Fail),
-        ..ChipWorld::default()
-    };
+    let mut w = ChipWorld::chip(None);
     let (text, res) = status(&mut w);
     assert_eq!(text, "active subagents: 0");
     assert!(res.is_err());

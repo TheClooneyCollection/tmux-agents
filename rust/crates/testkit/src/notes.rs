@@ -1,60 +1,61 @@
-//! An in-memory `tmux-notes` caller over a real state root (a temporary
-//! directory the test owns), so the notes store itself runs unchanged.
-use std::{io, path::PathBuf};
+//! `tmux-notes`' part of the fake world over a real state root (a
+//! temporary directory the test owns), so the notes store runs unchanged.
+use crate::World;
+use std::path::PathBuf;
 use ta_store::paths::Paths;
 use ta_tmux::ports::{Code, Notes};
 
-pub struct NotesWorld {
+pub struct NotesState {
     /// `XDG_STATE_HOME`.
     pub state: PathBuf,
-    /// What `identity` returns.
+    /// What `claim` returns.
     pub id: Code<String>,
     /// The statusline pane's raw `@agent_id` output.
     pub pane_id: Option<Vec<u8>>,
     pub now: f64,
-    /// Fail stdout writes with this kind.
-    pub broken: Option<io::ErrorKind>,
-    pub out: Vec<u8>,
-    pub err: String,
     pub froms: Vec<String>,
 }
+pub type NotesWorld = World<NotesState>;
 
-impl NotesWorld {
-    pub fn new(state: PathBuf, id: &str) -> Self {
+impl Default for NotesState {
+    fn default() -> Self {
         Self {
-            state,
-            id: Ok(id.into()),
+            state: PathBuf::new(),
+            id: Err(1),
             pane_id: None,
             now: 0.0,
-            broken: None,
-            out: Vec::new(),
-            err: String::new(),
             froms: Vec::new(),
         }
     }
-    pub fn stdout(&self) -> String {
-        String::from_utf8_lossy(&self.out).into_owned()
+}
+
+impl NotesWorld {
+    /// The agent `%1` as the caller, with records under STATE.
+    pub fn notes(state: PathBuf, id: &str) -> Self {
+        let x = NotesState {
+            state,
+            id: Ok(id.into()),
+            ..NotesState::default()
+        };
+        let mut w = World {
+            caller: "%1".into(),
+            x,
+            ..World::default()
+        };
+        w.agent("%1", "me", id);
+        w
     }
 }
 
 impl Notes for NotesWorld {
-    fn out(&mut self, bytes: &[u8]) -> io::Result<()> {
-        match self.broken {
-            Some(kind) => Err(kind.into()),
-            None => {
-                self.out.extend_from_slice(bytes);
-                Ok(())
-            }
-        }
-    }
-    fn err(&mut self, text: &str) {
-        self.err += text;
-    }
     fn pane_id(&self) -> Option<Vec<u8>> {
         self.pane_id.clone()
     }
-    fn identity(&mut self, from: &str) -> Code<String> {
+    fn act_as(&mut self, from: &str) {
         self.froms.push(from.into());
+    }
+    fn claim(&mut self, pane: &str) -> Code<String> {
+        self.log(format!("claim {pane}"));
         self.id.clone()
     }
     fn paths(&self) -> Paths {

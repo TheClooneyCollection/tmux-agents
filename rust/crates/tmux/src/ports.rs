@@ -83,6 +83,14 @@ pub trait Host {
     fn display(&self, pane: &str, format: &str) -> Result<String>;
     /// The caller's `tmux-agents` command words.
     fn viewer(&self) -> Vec<String>;
+    /// [`Host::viewer`] as a quoted shell line.
+    fn viewer_line(&self) -> String {
+        let words = self.viewer();
+        let quoted = words
+            .iter()
+            .map(|w| ta_core::launch::shell_quote(w.as_bytes()));
+        String::from_utf8_lossy(&quoted.collect::<Vec<_>>().join(&b' ')).into_owned()
+    }
     /// The hidden-session prefix setting.
     fn prefix(&self) -> String;
 }
@@ -152,16 +160,16 @@ pub trait Report: Host + Console {
     fn turn_start(&mut self, pane: &str) -> Code<()>;
     fn turn_end(&mut self, pane: &str, json: &str, rebound: &str, user_input: bool) -> Code<()>;
 }
-/// `tmux-notes`' world: the caller's identity, the state root and output.
-pub trait Notes {
-    fn out(&mut self, bytes: &[u8]) -> io::Result<()>;
-    fn err(&mut self, text: &str);
+/// `tmux-notes`' world beyond [`Host`] and [`Console`]: the statusline's
+/// pane, the caller's ID record, the state root and the time.
+pub trait Notes: Host + Console {
     /// The trusted pane's `@agent_id` for the statusline count; `None`
     /// outside tmux.
     fn pane_id(&self) -> Option<Vec<u8>>;
-    /// `require_tmux`, `ensure_agent_ids`, `self_pane`,
-    /// `require_agent_pane` and `ensure_agent_id`, its errors printed.
-    fn identity(&mut self, from: &str) -> Code<String>;
+    /// Act as FROM for [`Host::identify`].
+    fn act_as(&mut self, from: &str);
+    /// `ensure_agent_id PANE`, its errors printed.
+    fn claim(&mut self, pane: &str) -> Code<String>;
     fn paths(&self) -> ta_store::paths::Paths;
     /// Seconds since the epoch.
     fn now(&self) -> f64;
@@ -225,34 +233,15 @@ pub trait Claimer {
     /// `ensure_agent_id PANE ID` found the pane.
     fn claim_id(&mut self, pane: &str, id: &OsStr) -> bool;
 }
-/// What `tmux-agents chain` needs to open a project's chain window: the
-/// project server and the `start chain` it hands over to.
-pub trait Projects {
-    /// `tmux [-L SOCKET] ARGS`, stdin and stderr shared: its stdout without
-    /// trailing newlines, or its exit status.
-    fn tmux(&mut self, args: &[&OsStr]) -> Code<Vec<u8>>;
-    /// `tmux [-L SOCKET] has-session`.
-    fn has_session(&mut self) -> bool;
-    /// `tmux-agents start chain ARGS` with ENV, captured the same way.
-    fn start(&mut self, args: &[OsString], env: &[(&str, Vec<u8>)]) -> Code<Vec<u8>>;
-    fn warn(&mut self, text: &str);
-}
-/// The closed sub agent records `tmux-spawn --resume` chooses from.
-pub trait Closed {
+/// The closed sub agent records `tmux-spawn --resume` chooses from,
+/// beyond [`Host`]'s names and records.
+pub trait Closed: Host + Console {
     /// `find_pane_by_id ID`: the live pane holding a valid ID, else empty.
     fn pane_by_id(&self, id: &str) -> String;
-    /// A live pane's `@agent`.
-    fn label(&self, pane: &str) -> String;
-    /// `record_get ID KEY`; its status when unreadable.
-    fn record(&self, id: &str, key: &str) -> Code<String>;
-    /// The record file exists.
-    fn has_record(&self, id: &str) -> bool;
     /// Records whose name is NAME, in glob order.
     fn ids_by_name(&self, name: &str) -> Vec<String>;
     /// Every record file name, sorted.
     fn ids(&self) -> Vec<String>;
-    fn out(&mut self, text: &str);
-    fn err(&mut self, text: &str);
 }
 /// `tmux-agents mission`'s world beyond its store: the caller, the clock,
 /// the helper limit, live agents, notifications, `send` and output.
@@ -346,8 +335,8 @@ pub trait PickerList {
     /// `tmux-agents` as a quoted shell line.
     fn viewer(&self) -> String;
 }
-/// What the status chip reads and does.
-pub trait Chip {
+/// What the status chip reads beyond [`Host`].
+pub trait Chip: Host {
     /// A setting: env override, else the global tmux option, else DEFAULT.
     fn setting(&mut self, env: &str, option: &str, default: &str) -> String;
     fn now(&self) -> u64;
@@ -355,10 +344,6 @@ pub trait Chip {
     fn spin(&self) -> String;
     /// `tmux list-panes -a -F FORMAT`, raw.
     fn panes(&mut self, format: &str) -> Result<Vec<u8>>;
-    /// `tmux ARGS`, stderr shared: stdout without trailing newlines.
-    fn tmux(&mut self, args: &[&str]) -> Result<String>;
-    /// `tmux-agents` as a quoted shell line.
-    fn agents_line(&self) -> String;
 }
 pub trait Files {
     fn entries(&self, path: &Path) -> Vec<PathBuf>;

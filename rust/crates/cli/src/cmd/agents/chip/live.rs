@@ -1,20 +1,30 @@
-//! The production [`Chip`]: tmux options and panes, the clock and this binary.
-use super::{line, now, tm};
+//! The production [`Chip`] on the shared host: tmux options and panes, and
+//! the clock.
+use super::now;
 use std::process::Stdio;
 use ta_core::settings::Settings;
 use ta_tmux::{
+    cmd::Tmux,
     options,
     panes::{Error, Result},
     ports::Chip,
 };
 
-pub(super) struct Live<'a, F: FnMut() -> Vec<u8>>(pub &'a mut Settings<F>);
+type Live<'a, S> = crate::adapters::live::Live<'a, &'a mut S>;
 
-impl<F: FnMut() -> Vec<u8>> Chip for Live<'_, F> {
+/// F over the chip's world on the default server, reading SETTINGS.
+pub(super) fn with<F: FnMut() -> Vec<u8>, T>(
+    settings: &mut Settings<F>,
+    f: impl FnOnce(&mut dyn Chip) -> T,
+) -> T {
+    let tmux = Tmux::plain();
+    f(&mut Live::new(&tmux, "tmux-agents", "", settings))
+}
+
+impl<F: FnMut() -> Vec<u8>> Chip for Live<'_, Settings<F>> {
     fn setting(&mut self, env: &str, option: &str, default: &str) -> String {
-        options::get(self.0, env, option, default)
-            .to_string_lossy()
-            .into_owned()
+        let value = options::get(self.x, env, option, default);
+        value.to_string_lossy().into_owned()
     }
     fn now(&self) -> u64 {
         now()
@@ -23,20 +33,13 @@ impl<F: FnMut() -> Vec<u8>> Chip for Live<'_, F> {
         std::env::var("CHIP_SPIN").unwrap_or_default()
     }
     fn panes(&mut self, format: &str) -> Result<Vec<u8>> {
-        let o = ta_tmux::cmd::command()
-            .args(["list-panes", "-a", "-F", format])
-            .stderr(Stdio::inherit())
-            .output()
-            .map_err(|_| Error::Fail)?;
-        if !o.status.success() {
-            return Err(Error::Fail);
+        let mut cmd = self.p.tmux.command();
+        cmd.args(["list-panes", "-a", "-F", format])
+            .stderr(Stdio::inherit());
+        let o = cmd.output().map_err(|_| Error::Fail)?;
+        match o.status.success() {
+            true => Ok(o.stdout),
+            false => Err(Error::Fail),
         }
-        Ok(o.stdout)
-    }
-    fn tmux(&mut self, args: &[&str]) -> Result<String> {
-        tm(args)
-    }
-    fn agents_line(&self) -> String {
-        line("tmux-agents")
     }
 }

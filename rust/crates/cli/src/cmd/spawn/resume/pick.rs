@@ -11,6 +11,11 @@ pub use live::{pane_by_id, Live};
 use ta_core::ids::valid_agent_id;
 use ta_tmux::ports::Closed;
 
+/// `record_get ID KEY`; status 1 when unreadable.
+fn record(c: &dyn Closed, id: &str, key: &str) -> Result<String, Fail> {
+    c.record(id, key).ok_or(1)
+}
+
 fn die<T>(c: &mut dyn Closed, text: &str) -> Result<T, Fail> {
     c.err(&format!("tmux-spawn: {text}\n"));
     Err(1)
@@ -30,22 +35,22 @@ fn name_by_id(c: &dyn Closed, id: &str) -> Result<String, Fail> {
         return Err(1);
     }
     match c.pane_by_id(id) {
-        pane if pane.is_empty() => c.record(id, "name"),
-        pane => Ok(c.label(&pane)),
+        pane if pane.is_empty() => record(c, id, "name"),
+        pane => Ok(c.name(&pane)),
     }
 }
 
 /// `closed_row ID`: id, name, closed time, parent label and project.
 fn closed_row(c: &dyn Closed, id: &str) -> Result<String, Fail> {
-    let parent_id = c.record(id, "parent")?;
-    let mut parent = c.record(id, "parent_name")?;
+    let parent_id = record(c, id, "parent")?;
+    let mut parent = record(c, id, "parent_name")?;
     if !parent_id.is_empty() {
         let current = name_by_id(c, &parent_id)?;
         if !current.is_empty() {
             parent = current;
         }
     }
-    let field = |key| c.record(id, key);
+    let field = |key| record(c, id, key);
     Ok(format!(
         "{id}\t{}\t{}\t{parent}\t{}\n",
         field("name")?,
@@ -95,7 +100,7 @@ pub fn closed(c: &mut dyn Closed, a: &Args) -> Result<String, Fail> {
 /// `--list-closed`: the header, then every resumable closed record's row in
 /// glob order. Rows print as they are read, as the script's loop does.
 pub fn list(c: &mut dyn Closed) -> Result<(), Fail> {
-    c.out("id\tname\tclosed\tparent\tproject\n");
+    c.print("id\tname\tclosed\tparent\tproject\n");
     for id in c.ids() {
         if !valid_agent_id(&id) || !closed_record(c, &id) {
             continue;
@@ -104,7 +109,7 @@ pub fn list(c: &mut dyn Closed) -> Result<(), Fail> {
             continue;
         }
         let row = closed_row(c, &id)?;
-        c.out(&row);
+        c.print(&row);
     }
     Ok(())
 }

@@ -1,7 +1,7 @@
 use super::*;
 use std::{fs, path::PathBuf};
 use ta_core::launch::codex_mcp_pins;
-use ta_tmux::cmd::Tmux;
+use ta_tmux::{cmd::Tmux, ports::Chip};
 fn warnings(settings: &mut ta_core::settings::Settings<impl FnMut() -> Vec<u8>>) {
     let home = env::var("HOME").unwrap_or_default();
     let mut dirs = vec![format!("{home}/.claude"), format!("{home}/.codex")];
@@ -181,8 +181,8 @@ fn animate(
             if !quiet(&["show-options", "-gv", FORMAT]).contains("@chip") {
                 break "chip line";
             }
-            template = display::chip(&mut super::live::Live(settings), Some("@@SPIN@@"))
-                .unwrap_or_default();
+            let frame = |c: &mut dyn Chip| display::chip(c, Some("@@SPIN@@"));
+            template = super::live::with(settings, frame).unwrap_or_default();
             last = t;
         }
         let line = template.replace("@@SPIN@@", frames.next().unwrap());

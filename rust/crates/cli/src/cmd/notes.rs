@@ -7,7 +7,11 @@ use std::{
     process::{ExitCode, Stdio},
 };
 use ta_store::notes;
-use ta_tmux::ports::Notes;
+use ta_tmux::{
+    cmd::Tmux,
+    panes::Error,
+    ports::{Code, Notes},
+};
 
 mod live;
 #[cfg(test)]
@@ -17,7 +21,8 @@ const USAGE: &str =
     "usage: tmux-notes [--from ME] [--all] [--since 10m|2h] [--keep-unread] [--count]";
 
 pub fn run(args: &[OsString]) -> Outcome {
-    main(&mut live::Live, args)
+    let tmux = Tmux::from_env_or_plain();
+    main(&mut live::Live::new(&tmux, live::PROGRAM, "", ()), args)
 }
 
 fn main(r: &mut dyn Notes, args: &[OsString]) -> Outcome {
@@ -107,7 +112,7 @@ fn slow(r: &mut dyn Notes, args: &[OsString]) -> Result<Outcome, ExitCode> {
     let Some(from) = o.from.to_str() else {
         return Ok(None);
     };
-    let id = r.identity(from).map_err(ExitCode::from)?;
+    let id = identity(r, from).map_err(ExitCode::from)?;
     // Count always means unread and never advances the read cursor.
     if o.count {
         let dir = notes::prepare(&r.paths(), &id).map_err(|e| refused(r, e))?;
@@ -121,9 +126,30 @@ fn slow(r: &mut dyn Notes, args: &[OsString]) -> Result<Outcome, ExitCode> {
     Ok(Some(ExitCode::SUCCESS))
 }
 
+/// A refused identity step: a message names the command, status 1.
+fn die(r: &mut dyn Notes, e: Error) -> u8 {
+    if let Error::Die(m) = e {
+        r.err(&format!("{}: {m}\n", live::PROGRAM));
+    }
+    1
+}
+
+/// `require_tmux`, `ensure_agent_ids`, `self_pane`, `require_agent_pane`
+/// and `ensure_agent_id` as FROM: the caller's ID.
+fn identity(r: &mut dyn Notes, from: &str) -> Code<String> {
+    r.act_as(from);
+    r.require().map_err(|e| die(r, e))?;
+    r.ensure_ids()?;
+    let pane = r.identify().map_err(|e| die(r, e))?;
+    r.require_agent(&pane).map_err(|e| die(r, e))?;
+    r.claim(&pane)
+}
+
 /// `_notes_store read`: print the selection, then mark exactly it read.
 pub(crate) fn read(id: &str, after: &str, all: bool, keep: bool) -> notes::Result<()> {
-    read_with(&mut live::Live, id, after, all, keep)
+    let tmux = Tmux::from_env_or_plain();
+    let mut live = live::Live::new(&tmux, live::PROGRAM, "", ());
+    read_with(&mut live, id, after, all, keep)
 }
 
 fn read_with(r: &mut dyn Notes, id: &str, after: &str, all: bool, keep: bool) -> notes::Result<()> {

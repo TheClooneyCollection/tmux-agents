@@ -3,26 +3,33 @@
 
 use super::super::super::parse::Args;
 use super::{closed, list};
-use ta_testkit::ClosedWorld;
+use ta_testkit::World;
 
 const MAIN: &str = "a000000000001";
 const OLD: &str = "a000000000002";
 const TWIN: &str = "a000000000003";
 const LIVE: &str = "a000000000004";
 
+/// A record with these fields, replacing any earlier one.
+fn record(w: &mut World, id: &str, fields: &[(&str, &str)]) {
+    let map = fields.iter().map(|(k, v)| (k.to_string(), v.to_string()));
+    w.records.insert(id.into(), map.collect());
+}
+
 /// main is live in %0; worker (OLD) closed under it; a live helper.
-fn world() -> ClosedWorld {
-    let mut w = ClosedWorld::default();
-    w.panes.insert("%0".into(), (MAIN.into(), "main".into()));
-    w.panes.insert("%4".into(), (LIVE.into(), "helper".into()));
-    w.record(MAIN, &[("name", "main"), ("id", "t0")]);
+fn world() -> World {
+    let mut w = World::<()>::default();
+    w.agent("%0", "main", MAIN);
+    w.agent("%4", "helper", LIVE);
+    record(&mut w, MAIN, &[("name", "main"), ("id", "t0")]);
     let worker = [
         ("name", "worker"),
         ("id", "t2"),
         ("closed", "100"),
         ("dir", "/p"),
     ];
-    w.record(
+    record(
+        &mut w,
         OLD,
         &[
             &worker[..],
@@ -30,7 +37,7 @@ fn world() -> ClosedWorld {
         ]
         .concat(),
     );
-    w.record(LIVE, &[("name", "helper"), ("id", "t4")]);
+    record(&mut w, LIVE, &[("name", "helper"), ("id", "t4")]);
     w
 }
 
@@ -58,7 +65,7 @@ fn a_closed_record_is_found_by_id_or_unique_name() {
 
 #[test]
 fn live_launcher_and_unknown_records_are_refused() {
-    let refused = |w: &mut ClosedWorld, a: Args, text: &str| {
+    let refused = |w: &mut World, a: Args, text: &str| {
         assert_eq!(closed(w, &a), Err(1));
         assert_eq!(std::mem::take(&mut w.err), format!("tmux-spawn: {text}\n"));
     };
@@ -100,7 +107,8 @@ fn live_launcher_and_unknown_records_are_refused() {
 #[test]
 fn several_closed_namesakes_are_listed_for_resume_id() {
     let mut w = world();
-    w.record(
+    record(
+        &mut w,
         TWIN,
         &[
             ("name", "worker"),
@@ -122,15 +130,15 @@ fn list_closed_shows_resumable_records_with_current_parent_names() {
     let mut w = world();
     // Parent closed too: its recorded name stands in for the live label.
     w.panes.remove("%0");
-    w.record(MAIN, &[("name", "main-then"), ("closed", "5")]);
-    w.record(TWIN, &[("name", "no-thread"), ("closed", "200")]);
-    w.record("not-an-id", &[("name", "x"), ("id", "t")]);
+    record(&mut w, MAIN, &[("name", "main-then"), ("closed", "5")]);
+    record(&mut w, TWIN, &[("name", "no-thread"), ("closed", "200")]);
+    record(&mut w, "not-an-id", &[("name", "x"), ("id", "t")]);
     list(&mut w).unwrap();
     let rows = format!("id\tname\tclosed\tparent\tproject\n{OLD}\tworker\t100\tmain-then\t/p\n");
     assert_eq!(w.out, rows, "no thread, no row; the live helper stays out");
     // A live parent's label wins over the recorded name.
     let mut w = world();
-    w.panes.insert("%0".into(), (MAIN.into(), "renamed".into()));
+    w.agent("%0", "renamed", MAIN);
     list(&mut w).unwrap();
     assert!(
         w.out

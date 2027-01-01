@@ -4,7 +4,7 @@ use std::{
     env,
     ffi::OsString,
     path::Path,
-    process::{Command, ExitCode, Stdio},
+    process::{Command, ExitCode},
     time::{SystemTime, UNIX_EPOCH},
 };
 use ta_core::json::{dumps, Value};
@@ -30,18 +30,9 @@ pub(super) fn now() -> u64 {
 fn line(name: &str) -> String {
     crate::self_exe::self_line(name)
 }
+/// `$(tmux ARGS)` on the default server, tmux's stderr on ours.
 fn tm(args: &[&str]) -> Result<String> {
-    let o = ta_tmux::cmd::command()
-        .args(args)
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(|_| Error::Fail)?;
-    if !o.status.success() {
-        return Err(Error::Fail);
-    }
-    Ok(String::from_utf8_lossy(&o.stdout)
-        .trim_end_matches('\n')
-        .into())
+    crate::adapters::live::query(&Tmux::plain(), args)
 }
 fn set(k: &str, v: &str) -> Result<()> {
     tm(&["set-option", "-g", k, v]).map(drop)
@@ -113,7 +104,7 @@ pub fn run(args: &[OsString]) -> Outcome {
             args.get(2).and_then(|s| s.to_str()).unwrap_or(""),
         )),
         "--status" => HOST.finish({
-            let (text, res) = display::status(&mut live::Live(&mut options::settings(None)));
+            let (text, res) = live::with(&mut options::settings(None), display::status);
             out!("{text}");
             res
         }),
@@ -131,7 +122,7 @@ pub fn run(args: &[OsString]) -> Outcome {
                     "--chip-layout" => bindings::layout(matches!(arg, "" | "on")),
                     "--chip-daemon" => bindings::daemon(),
                     "--sweep-closed" => sweep(),
-                    _ => display::chip(&mut live::Live(&mut options::settings(None)), None)
+                    _ => live::with(&mut options::settings(None), |c| display::chip(c, None))
                         .map(|s| out!("{s}")),
                 }
             }))

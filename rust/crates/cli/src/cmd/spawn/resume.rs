@@ -44,9 +44,9 @@ pub(super) fn resume(tmux: &Tmux, mut sh: Shell, pre: &Prelude, a: Args) -> Resu
         false => native::init(tmux, &sh)?,
     };
     if a.list_closed {
-        return pick::list(&mut pick::Live(tmux));
+        return pick::list(&mut pick::Live::new(tmux, "tmux-spawn", "", ()));
     }
-    let id = pick::closed(&mut pick::Live(tmux), &a)?;
+    let id = pick::closed(&mut pick::Live::new(tmux, "tmux-spawn", "", ()), &a)?;
     let sub_exit = pre.sub_exit.to_string_lossy().into_owned();
     reopen::reopen(tmux, &mut sh, &a, &id, &sub_exit)
 }

@@ -37,6 +37,8 @@ pub struct World<X = ()> {
     pub viewer: Vec<String>,
     pub out: String,
     pub err: String,
+    /// Fail stdout writes with this kind.
+    pub broken: Option<io::ErrorKind>,
     pub x: X,
 }
 
@@ -171,6 +173,9 @@ impl<X> Host for World<X> {
 
 impl<X> Console for World<X> {
     fn out(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if let Some(kind) = self.broken {
+            return Err(kind.into());
+        }
         self.out += &String::from_utf8_lossy(bytes);
         Ok(())
     }

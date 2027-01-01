@@ -170,7 +170,7 @@ pub(super) fn chip(c: &mut dyn Chip, spin: Option<&str>) -> Result<String> {
         if c.tmux(&["show-options", "-gv", "status"])
             .is_ok_and(|s| s == "2")
         {
-            let off = format!("{} --chip-layout off", c.agents_line());
+            let off = format!("{} --chip-layout off", c.viewer_line());
             c.tmux(&["run-shell", "-b", &off])?;
         }
         return Ok(String::new());
@@ -181,7 +181,9 @@ pub(super) fn chip(c: &mut dyn Chip, spin: Option<&str>) -> Result<String> {
 /// `--status`: the one-line sub agent summary, and whether listing worked.
 pub(super) fn status(c: &mut dyn Chip) -> (String, Result<()>) {
     const STATUS:&str="#{pane_id} #{?@parent,1,0} #{pane_dead} #{window_bell_flag} #{?#{==:#{@state},done},1,0} #{?@member,#{@member},0}";
-    let data = c.tmux(&["list-panes", "-a", "-F", STATUS]);
+    let data = c
+        .panes(STATUS)
+        .map(|o| String::from_utf8_lossy(&o).into_owned());
     let mut seen = std::collections::HashSet::new();
     let (mut n, mut b, mut d) = (0, 0, 0);
     for line in data.as_deref().unwrap_or_default().lines() {

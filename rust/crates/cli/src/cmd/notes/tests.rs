@@ -19,7 +19,7 @@ struct Box {
 
 fn inbox() -> Box {
     let dir = tempfile::tempdir().unwrap();
-    let mut world = NotesWorld::new(dir.path().into(), ME);
+    let mut world = NotesWorld::notes(dir.path().into(), ME);
     world.now = notes::now();
     Box { _dir: dir, world }
 }
@@ -48,7 +48,7 @@ impl Box {
             "{}",
             self.world.err
         );
-        self.world.stdout()
+        self.world.out.clone()
     }
     fn count(&mut self) -> String {
         self.read(&["--count", "--from", "me"])
@@ -114,6 +114,12 @@ fn identity_failures_end_before_the_store() {
     b.world.id = Err(3);
     assert_eq!(b.run(&["--count", "--from", "me"]), Some(ExitCode::from(3)));
     assert!(b.world.out.is_empty());
+    // A shell pane is refused before its ID is claimed.
+    b.world.panes.get_mut("%1").unwrap().shell = true;
+    assert_eq!(b.run(&["--from", "me"]), Some(ExitCode::from(1)));
+    assert_eq!(b.world.err, "tmux-notes: %1 is a shell pane\n");
+    assert_eq!(b.world.calls(), ["ensure_ids", "claim %1", "ensure_ids"]);
+    b.world.panes.get_mut("%1").unwrap().shell = false;
     // A non-UTF-8 --from is left to the shell entry point.
     let bad = OsString::from_vec(b"\xff".to_vec());
     let args = [OsString::from("--from"), bad];

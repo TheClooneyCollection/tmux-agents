@@ -1,7 +1,6 @@
 //! `projects_settings` and `projects_start_chain`.
 use super::*;
 use ta_core::settings::Settings;
-use ta_tmux::ports::Projects;
 
 type Loader = Box<dyn FnMut() -> Bytes>;
 
@@ -149,26 +148,5 @@ impl Launcher {
         let mut cmd = self.own("tmux-agents-project-config");
         cmd.arg(action).arg(os(&self.read)).arg(os(&self.write));
         cmd
-    }
-}
-
-impl Projects for Launcher {
-    fn tmux(&mut self, args: &[&OsStr]) -> Res<Bytes> {
-        self.output(Launcher::tmux(self).args(args))
-    }
-    fn has_session(&mut self) -> bool {
-        let live = Launcher::tmux(self).arg("has-session").status();
-        live.is_ok_and(|s| s.success())
-    }
-    fn start(&mut self, args: &[OsString], env: &[(&str, Bytes)]) -> Res<Bytes> {
-        let mut cmd = self.own("tmux-agents");
-        cmd.args(args);
-        for (key, value) in env {
-            cmd.env(key, os(value));
-        }
-        self.output(&mut cmd)
-    }
-    fn warn(&mut self, text: &str) {
-        eprintln!("{text}");
     }
 }
