@@ -1,56 +1,55 @@
-//! A `tmux-agents mission` world over a real mission directory: a fixed
-//! clock, caller and live agents, recorded notifications and output.
+//! `tmux-agents mission`'s part of the fake world over a real mission
+//! directory: a fixed clock, live agents, notifications and `send`.
+use crate::World;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicI32;
 use ta_core::mission::cli::{Args, Result};
-use ta_tmux::{panes, ports::Mission};
+use ta_tmux::ports::Mission;
 
-pub struct MissionWorld {
+#[derive(Default)]
+pub struct MissionState {
     pub dir: PathBuf,
-    /// The calling pane's name, or the refusal.
-    pub caller: std::result::Result<String, String>,
     pub now: String,
     pub limit: String,
     pub live: HashMap<String, String>,
-    pub agent_id: String,
+    pub self_id: String,
     pub notify_ok: bool,
     pub notified: Vec<String>,
     /// stdin for `send` without a text argument.
     pub stdin: Option<String>,
     pub sent: Vec<String>,
-    pub out: Vec<u8>,
     pub flag: AtomicI32,
 }
+pub type MissionWorld = World<MissionState>;
 
 impl MissionWorld {
+    /// Trusted pane `%0` named `tester`, the mission directory DIR.
     pub fn new(dir: &Path) -> Self {
-        Self {
+        let x = MissionState {
             dir: dir.to_owned(),
-            caller: Ok("tester".into()),
             now: "100".into(),
             limit: "5".into(),
-            live: HashMap::new(),
-            agent_id: String::new(),
             notify_ok: true,
-            notified: Vec::new(),
-            stdin: None,
-            sent: Vec::new(),
-            out: Vec::new(),
-            flag: AtomicI32::new(0),
-        }
+            ..MissionState::default()
+        };
+        let mut w = Self {
+            caller: "%0".into(),
+            trusted: true,
+            x,
+            ..Self::default()
+        };
+        w.set("%0", "@agent", "tester");
+        w
     }
     /// The output so far, emptied.
     pub fn take(&mut self) -> String {
-        String::from_utf8(std::mem::take(&mut self.out)).unwrap()
+        std::mem::take(&mut self.out)
     }
 }
 
 impl Mission for MissionWorld {
-    fn caller(&mut self) -> panes::Result<String> {
-        self.caller.clone().map_err(panes::Error::Die)
-    }
     fn directory(&self) -> io::Result<PathBuf> {
         std::fs::create_dir_all(&self.dir)?;
         Ok(self.dir.clone())
@@ -64,8 +63,8 @@ impl Mission for MissionWorld {
     fn registration(&self) -> HashMap<String, String> {
         self.live.clone()
     }
-    fn agent_id(&self) -> String {
-        self.agent_id.clone()
+    fn self_id(&self) -> String {
+        self.self_id.clone()
     }
     fn notify(&mut self, author: &str, mode: &str, peer: &str, text: &str) -> io::Result<bool> {
         self.notified.push(format!("{author} {mode} {peer} {text}"));
@@ -77,10 +76,6 @@ impl Mission for MissionWorld {
     }
     fn send(&mut self, _: &Path, a: &Args, author: &str, body: &str) -> Result<()> {
         self.sent.push(format!("{} {author} {body}", a.args[0]));
-        Ok(())
-    }
-    fn out(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.out.extend_from_slice(bytes);
         Ok(())
     }
     fn pending(&self) -> &AtomicI32 {

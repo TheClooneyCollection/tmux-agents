@@ -107,7 +107,9 @@ fn module(args: &[OsString]) -> Result<()> {
                 .iter()
                 .map(|s| record::decode(s.as_encoded_bytes()))
                 .collect();
-            let result = execute::execute(&mut live::Live, &words);
+            let tmux = ta_tmux::cmd::Tmux::from_env_or_plain();
+            let mut live = live::Live::new(&tmux, "tmux-agents-mission", "", ());
+            let result = execute::execute(&mut live, &words);
             check_signal(&PENDING)?;
             result?;
         }

@@ -92,10 +92,10 @@ fn add_allocates_ids_and_records_the_author() {
 #[test]
 fn the_author_is_the_calling_pane_unless_from_names_one() {
     let mut r = Run::new();
-    r.w.caller = Ok("trusted-worker".into());
+    r.w.set("%0", "@agent", "trusted-worker");
     r.ok(&["add", "Trusted"]);
     assert!(r.has("M1.mission", "owner=trusted-worker"));
-    r.w.caller = Err("this pane has no name; pass --from ME".into());
+    r.w.set("%0", "@agent", "");
     assert_eq!(
         r.message(&["add", "Refused"]),
         "this pane has no name; pass --from ME"

@@ -18,10 +18,24 @@ fn author(m: &mut dyn Mission, a: &cli::Args) -> Result<String> {
     if !a.get("--from").is_empty() {
         return Ok(a.get("--from").into());
     }
-    m.caller().map_err(|e| match e {
+    caller(m).map_err(|e| match e {
         panes::Error::Die(s) => Error::Message(s),
         panes::Error::Fail => Error::Exit(1),
     })
+}
+
+/// `require_trusted_pane; require_tmux; pane_name "$(self_pane)"`. Without
+/// TMUX the pane is never trusted, so bash stops before running tmux.
+fn caller(m: &mut dyn Mission) -> panes::Result<String> {
+    m.require_trusted()?;
+    m.require()?;
+    let pane = m.identify()?;
+    let from = m.name(&pane);
+    if from.is_empty() {
+        let text = "this pane has no name; pass --from ME";
+        return Err(panes::Error::Die(text.into()));
+    }
+    Ok(from)
 }
 
 fn task(m: &mut dyn Mission, a: cli::Args) -> Result<()> {
@@ -29,7 +43,7 @@ fn task(m: &mut dyn Mission, a: cli::Args) -> Result<()> {
     let dir = directory.as_path();
     if a.command == "list" {
         let rows = store::read_tasks(&store::existing(dir, a.args[0])?)?;
-        let listing = tasks::list(&rows, &a, &m.registration(), &m.agent_id())?;
+        let listing = tasks::list(&rows, &a, &m.registration(), &m.self_id())?;
         m.out(&record::encode(&listing))?;
         return Ok(());
     }

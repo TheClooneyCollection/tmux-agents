@@ -222,11 +222,10 @@ pub trait Closed: Host + Console {
     /// Every record file name, sorted.
     fn ids(&self) -> Vec<String>;
 }
-/// `tmux-agents mission`'s world beyond its store: the caller, the clock,
-/// the helper limit, live agents, notifications, `send` and output.
-pub trait Mission {
-    /// `require_trusted_pane; require_tmux; pane_name "$(self_pane)"`.
-    fn caller(&mut self) -> Result<String>;
+/// `tmux-agents mission`'s world beyond [`Host`], [`Console`] and its
+/// store: the clock, the helper limit, live agents, notifications and
+/// `send`.
+pub trait Mission: Host + Console {
     /// The project's mission directory.
     fn directory(&self) -> io::Result<PathBuf>;
     /// Seconds since the epoch, as text.
@@ -236,13 +235,12 @@ pub trait Mission {
     /// Live agent names to their IDs.
     fn registration(&self) -> HashMap<String, String>;
     /// `TMUX_AGENTS_ID`.
-    fn agent_id(&self) -> String;
+    fn self_id(&self) -> String;
     /// `tmux-ask --from AUTHOR MODE PEER TEXT` succeeded.
     fn notify(&mut self, author: &str, mode: &str, peer: &str, text: &str) -> io::Result<bool>;
     /// The `send` text from its argument or stdin.
     fn text(&mut self, a: &MissionArgs) -> MissionResult<String>;
     fn send(&mut self, dir: &Path, a: &MissionArgs, author: &str, body: &str) -> MissionResult<()>;
-    fn out(&mut self, bytes: &[u8]) -> io::Result<()>;
     /// The signal received while a lock or notification was in progress.
     fn pending(&self) -> &AtomicI32;
 }

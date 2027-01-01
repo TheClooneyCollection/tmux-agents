@@ -8,7 +8,7 @@ mod claim;
 pub use claim::{claim_world, ClaimState, ClaimWorld};
 mod closed;
 mod mission;
-pub use mission::MissionWorld;
+pub use mission::{MissionState, MissionWorld};
 mod board;
 mod chip;
 mod keys;
