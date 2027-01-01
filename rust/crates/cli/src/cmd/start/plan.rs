@@ -1,7 +1,7 @@
 //! Start planning. The launcher supplies the frozen profile, picker and live pane probes.
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStrExt;
 use ta_core::{roles, roles::Resolved, state::valid_agent_id};
 
 const KEYS: &str = "agent agent_id tracked launch_hooks parent orphan_of member role mission peers peer_names closed state state_since worked last_turn turns turn_start turn_work turn_active started perm_since codex_startup_wait msg_waiting_since work_closed work_restored activity attention_since explicit_needs_you asking codex_thread notes_idle_since notes_digest_at notes_digest_sent_at turn_began last_delivered last_requester shell shell_command_id";
@@ -203,18 +203,6 @@ impl Agent {
 }
 
 pub type Snapshot = BTreeMap<&'static str, Resolved>;
-pub fn chain_prompt(snapshot: &Snapshot, profile: &OsStr) -> Result<OsString, String> {
-    let mut prompt = OsString::from("start the chain. You are the main agent. Load the agent-chain skill.\nRole snapshot (role, agent, args, source):\n");
-    prompt.push(OsString::from_vec(roles::print(snapshot, "", true, true)?));
-    prompt.push("Explicit choices are for this chain and override instruction-file preferences.\nFor env/option/default choices, apply applicable CLAUDE.md/AGENTS.md member preferences before spawning. The current agent remains main.");
-    if !profile.is_empty() {
-        prompt.push("\nNamed profile ");
-        prompt.push(profile);
-        prompt.push(" is an explicit choice for every role.");
-    }
-    Ok(prompt)
-}
-
 pub fn role_env(snapshot: &Snapshot) -> Vec<OsString> {
     let mut env = vec![];
     for role in roles::ROLES {
@@ -303,6 +291,7 @@ pub fn rotation_guard(pane: &str, id: &str, owners: &str, record: bool) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::ffi::OsStringExt;
     fn argv(s: &str) -> Vec<OsString> {
         s.split_whitespace().map(Into::into).collect()
     }
@@ -451,11 +440,6 @@ mod tests {
         let env = role_env(&snapshot);
         assert!(env.contains(&"TMUX_AGENTS_CHAIN_SECONDARY=extra".into()));
         assert!(env.contains(&"TMUX_AGENTS_CHAIN_WORKER=codex".into()));
-        let prompt = chain_prompt(&snapshot, OsStr::new("alpha")).unwrap();
-        assert!(prompt.to_string_lossy().contains("interface\textra"));
-        assert!(prompt
-            .to_string_lossy()
-            .ends_with("Named profile alpha is an explicit choice for every role."));
     }
     #[test]
     fn launcher_role_resume_and_explicit_arguments() {

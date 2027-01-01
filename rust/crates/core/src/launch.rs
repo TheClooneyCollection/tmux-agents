@@ -2,7 +2,7 @@
 //! `pane_name_kind`, the decision half of `pane_agent_command` and
 //! `process_codex_home`, `launch_env_snapshot`, `warn_launch_hooks`,
 //! `warn_missing_role`, `claude_trust_dialog`, `codex_mcp_pins`,
-//! `build_agent_command` and `project_base_branch`.
+//! and `build_agent_command`.
 //!
 //! Everything here is pure: tmux, records, processes, files and git come in
 //! through closures or host traits. Command lines are argument vectors; the
@@ -31,7 +31,6 @@ pub use pane::{
 use crate::codex_homes;
 use crate::ids::valid_agent_id;
 use crate::names;
-use command::joined;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
@@ -114,40 +113,6 @@ pub fn pane_name_kind(
         is_executable,
     )
     .unwrap_or_else(pane_command)
-}
-
-/// What `project_base_branch` asks git and the file system.
-pub trait GitHost {
-    /// `$(git rev-parse --show-toplevel 2>/dev/null)`; `None` on failure.
-    fn toplevel(&mut self) -> Option<OsString>;
-    /// `[ -f PATH ]`.
-    fn is_file(&mut self, path: &Path) -> bool;
-    /// `$(git config --file PATH --get chain.baseBranch)`: the output with
-    /// trailing newlines removed, or the exit status.
-    fn config_base_branch(&mut self, path: &Path) -> Result<OsString, i32>;
-    /// `git check-ref-format REFNAME` succeeds.
-    fn check_ref_format(&mut self, refname: &OsStr) -> bool;
-}
-
-/// `project_base_branch`: `chain.baseBranch` from the worktree root's
-/// `.tmux-agents.conf`, else `main`. Errors are the `die` messages.
-pub fn project_base_branch(git: &mut impl GitHost) -> Result<OsString, String> {
-    let Some(root) = git.toplevel() else {
-        return Ok("main".into());
-    };
-    let mut base = OsString::from("main");
-    let conf = Path::new(&joined(&[&root, OsStr::new("/.tmux-agents.conf")])).to_path_buf();
-    if git.is_file(&conf) {
-        match git.config_base_branch(&conf) {
-            Ok(value) => base = value,
-            Err(1) => {}
-            Err(_) => return Err("cannot read .tmux-agents.conf".into()),
-        }
-    }
-    if !git.check_ref_format(&joined(&[OsStr::new("refs/heads/"), &base])) {
-        return Err("invalid chain.baseBranch".into());
-    }
-    Ok(base)
 }
 
 #[cfg(test)]
@@ -817,61 +782,6 @@ mod tests {
         assert_eq!(
             q(b"a,b=c@d%e^f+g:h]i{j}k!l#m"),
             "a\\,b=c@d%e\\^f+g:h\\]i\\{j\\}k\\!l#m"
-        );
-    }
-
-    // tmux_agents_mission.py `project_base_branch`
-
-    struct Git {
-        root: Option<&'static str>,
-        conf: bool,
-        value: Result<&'static str, i32>,
-        valid: bool,
-        asked: Vec<OsString>,
-    }
-
-    impl GitHost for Git {
-        fn toplevel(&mut self) -> Option<OsString> {
-            self.root.map(OsString::from)
-        }
-        fn is_file(&mut self, path: &Path) -> bool {
-            assert_eq!(path, Path::new("/repo/.tmux-agents.conf"));
-            self.conf
-        }
-        fn config_base_branch(&mut self, _path: &Path) -> Result<OsString, i32> {
-            self.value.map(OsString::from)
-        }
-        fn check_ref_format(&mut self, refname: &OsStr) -> bool {
-            self.asked.push(refname.to_owned());
-            self.valid
-        }
-    }
-
-    #[test]
-    fn project_base_branch_reads_the_checkout_policy() {
-        let git = |root, conf, value, valid| Git {
-            root,
-            conf,
-            value,
-            valid,
-            asked: vec![],
-        };
-        let mut outside = git(None, true, Ok("dev"), false);
-        assert_eq!(project_base_branch(&mut outside), Ok("main".into()));
-        let mut set = git(Some("/repo"), true, Ok("dev"), true);
-        assert_eq!(project_base_branch(&mut set), Ok("dev".into()));
-        assert_eq!(set.asked, [OsString::from("refs/heads/dev")]);
-        let mut unset = git(Some("/repo"), true, Err(1), true);
-        assert_eq!(project_base_branch(&mut unset), Ok("main".into()));
-        let mut broken = git(Some("/repo"), true, Err(3), true);
-        assert_eq!(
-            project_base_branch(&mut broken),
-            Err("cannot read .tmux-agents.conf".into())
-        );
-        let mut invalid = git(Some("/repo"), false, Ok("x"), false);
-        assert_eq!(
-            project_base_branch(&mut invalid),
-            Err("invalid chain.baseBranch".into())
         );
     }
 }

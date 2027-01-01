@@ -13,5 +13,9 @@ sha2.workspace = true
 tempfile.workspace = true
 ta-core = { path = "../core" }
 
+[features]
+# MemStore, for ta-testkit and other crates' tests; never in the release build.
+testkit = []
+
 [lints]
 workspace = true

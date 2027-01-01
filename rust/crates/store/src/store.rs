@@ -8,8 +8,10 @@ use serde::{de::DeserializeOwned, Serialize};
 use std::io;
 
 mod dir;
+#[cfg(any(test, feature = "testkit"))]
 mod mem;
 pub use dir::DirStore;
+#[cfg(any(test, feature = "testkit"))]
 pub use mem::MemStore;
 
 /// Held while a lock key is locked; dropping it releases the lock.

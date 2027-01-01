@@ -15,7 +15,7 @@ mod rows;
 mod snapshot;
 mod value;
 
-pub use agent::{write_path as write_record, Agent};
+pub use agent::write_path as write_record;
 pub use calls::{ask, names, private_umask, set, sweep, sync, values};
 pub use options::{record_options, record_options_at};
 pub use rows::{projected_rows, registrations, registry_rows, Probe};
