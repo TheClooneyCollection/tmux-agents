@@ -8,7 +8,7 @@ use std::io;
 use ta_store::identity;
 use ta_tmux::{
     cmd::Tmux,
-    panes::{Env, Error, Panes, Result},
+    panes::{Error, Panes, Result},
     ports::{Code, Console, Host},
 };
 
@@ -20,8 +20,7 @@ pub(crate) struct Live<'a, X = ()> {
 impl<'a, X> Live<'a, X> {
     /// PROGRAM's view of the server, acting as `from` when it is set.
     pub(crate) fn new(tmux: &'a Tmux, program: &'static str, from: &str, x: X) -> Self {
-        let env = Env::from_env(program, from);
-        let p = Panes::new(tmux, Native(program), env);
+        let p = Native(program).panes(tmux, from);
         Self { p, x }
     }
 }

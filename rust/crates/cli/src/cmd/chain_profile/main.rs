@@ -9,10 +9,7 @@ use std::{
     os::unix::ffi::OsStrExt,
     process::Stdio,
 };
-use ta_tmux::{
-    cmd::Tmux,
-    panes::{Env, Error, Panes},
-};
+use ta_tmux::panes::Error;
 
 const PROGRAM: &str = "tmux-agents-chain-profile";
 const LIVE: &str = "#{@agent}\t#{pane_dead}\t#{@shell}\t#{@parent}\t#{@role}";
@@ -25,16 +22,13 @@ fn message(e: Error) -> String {
     }
 }
 
-/// The server bash's `tmux` reaches: `TMUX`'s, else the default one.
-fn server() -> Tmux {
-    Tmux::from_env_or_plain()
-}
+use crate::adapters::native::tmux as server;
 
 /// The pane `--from MAIN` (or this pane) names.
 fn caller_pane(from: &OsStr) -> Result<OsString, String> {
     let tmux = server();
     let from = from.to_string_lossy();
-    let mut p = Panes::new(&tmux, Native(PROGRAM), Env::from_env(PROGRAM, &from));
+    let mut p = Native(PROGRAM).panes(&tmux, &from);
     if from.is_empty() {
         p.require_trusted_pane("MAIN").map_err(message)?;
     }

@@ -10,7 +10,7 @@ use std::{
 };
 use ta_tmux::{
     cmd,
-    panes::{Env, Error, Host, Panes, Result},
+    panes::{Error, Host, Panes, Result},
     ports::*,
 };
 
@@ -28,8 +28,7 @@ struct Session<'a>(Panes<'a, Native>);
 
 pub fn with_ports<T>(host: Native, from: &str, run: impl FnOnce(&mut Ports) -> T) -> T {
     let tmux = cmd::Tmux::from_env_or_plain();
-    let env = Env::from_env(host.0, from);
-    let mut session = Session(Panes::new(&tmux, host, env));
+    let mut session = Session(host.panes(&tmux, from));
     run(&mut Ports {
         tmux: &mut session,
         fs: &System,

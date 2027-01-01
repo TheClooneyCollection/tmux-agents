@@ -1,13 +1,11 @@
 use super::arguments::messaging as cli;
 use super::peers::Adapter;
 use crate::units::Outcome;
-use std::{ffi::OsString, path::PathBuf, process::ExitCode};
+use std::{ffi::OsString, process::ExitCode};
 use ta_core::names::format_given_name;
-use ta_store::paths::Paths;
 use ta_tmux::{
-    cmd::Tmux,
-    lifecycle::{Hooks, RENAME_PROGRAM},
-    panes::{Env, Error, Host, Panes, Result},
+    lifecycle::RENAME_PROGRAM,
+    panes::{Error, Host, Panes, Result},
 };
 const HOST: Adapter = Adapter("tmux-rename");
 const USAGE: &str = r#"usage: tmux-rename [--from ME] <agent> <new> [--exact]
@@ -40,9 +38,7 @@ pub fn run(args: &[OsString]) -> Outcome {
         eprint!("{USAGE}");
         return Some(ExitCode::FAILURE);
     }
-    let tmux = Tmux::from_env_or_plain();
-    let mut panes = Panes::new(&tmux, HOST, Env::from_env(HOST.0, from));
-    HOST.finish(rename(&mut panes, target, new, exact))
+    HOST.run(from, |panes| rename(panes, target, new, exact))
 }
 fn rename(p: &mut Panes<Adapter>, target: &str, given: &str, exact: bool) -> Result<()> {
     p.tmux.require_tmux().map_err(Error::Die)?;
@@ -99,62 +95,4 @@ fn formatted(p: &mut Panes<Adapter>, pane: &str, given: &str, exact: bool) -> Re
         format.as_deref(),
     )
     .map_err(|e| Error::Die(e.to_string()))
-}
-
-impl Hooks for Adapter {
-    fn sessions_dir(&self) -> PathBuf {
-        Paths::from_env().sessions_dir()
-    }
-    fn save_work(&mut self, pane: &str) -> Result<()> {
-        crate::adapters::save_work(pane).map_err(|_| Error::Fail)
-    }
-    fn registry_sync(&mut self) -> Result<()> {
-        crate::adapters::registry_sync().map_err(|_| Error::Fail)
-    }
-    fn migrate_ids_locked(&mut self) -> Result<()> {
-        let t = Tmux::from_env_or_plain();
-        ta_store::identity::migrate_agent_ids_locked(
-            &mut crate::adapters::Real(&t),
-            &self.sessions_dir(),
-            None,
-        )
-        .map_err(|e| {
-            eprintln!("{e}");
-            Error::Fail
-        })
-    }
-    fn ensure_id_locked(&mut self, pane: &str) -> Result<String> {
-        let t = Tmux::from_env_or_plain();
-        ta_store::identity::ensure_agent_id_locked(
-            &mut crate::adapters::Real(&t),
-            &self.sessions_dir(),
-            pane.as_bytes(),
-            "",
-            false,
-        )
-        .ok_or(Error::Fail)
-    }
-    fn record_set(&mut self, aid: &str, key: &str, value: &str) -> Result<()> {
-        crate::adapters::record_set(aid, key.as_bytes(), value.as_bytes()).map_err(|_| Error::Fail)
-    }
-    fn notice(&mut self, pane: &str, text: &str) -> Result<()> {
-        // `"$ask" --system-notice`: the tmux-ask launcher's unit selection.
-        let argv = crate::adapters::module::launcher("ask", "tmux-ask");
-        if std::process::Command::new(&argv[0])
-            .args(&argv[1..])
-            .args(["--system-notice", pane, text])
-            .status()
-            .is_ok_and(|s| s.success())
-        {
-            Ok(())
-        } else {
-            Err(Error::Fail)
-        }
-    }
-    fn codex_home(&mut self, kind: &str) -> bool {
-        let t = Some(Tmux::from_env_or_plain());
-        let homes =
-            ta_tmux::options::codex_homes(t.as_ref(), &mut ta_tmux::options::settings(t.as_ref()));
-        ta_core::codex_homes::home_for(&homes, kind.as_ref()).is_some()
-    }
 }

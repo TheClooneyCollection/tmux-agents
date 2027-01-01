@@ -21,7 +21,7 @@ use ta_store::{identity, paths::Paths};
 use ta_tmux::{
     cmd::Tmux,
     deliver as pane,
-    panes::{Env, Error, Panes, Result},
+    panes::{Error, Panes, Result},
     ports::Ask,
 };
 
@@ -29,7 +29,7 @@ pub(super) type P<'a> = Panes<'a, Adapter>;
 const HOST: Adapter = Adapter("tmux-ask");
 
 pub(super) fn panes<'a>(tmux: &'a Tmux, from: &str) -> P<'a> {
-    Panes::new(tmux, HOST, Env::from_env("tmux-ask", from))
+    HOST.panes(tmux, from)
 }
 
 /// The panes view plus the identity lock, held until drop like bash's FD 9.

@@ -15,7 +15,6 @@ use std::{
 use ta_core::launch::LaunchHost;
 use ta_store::identity;
 use ta_tmux::{
-    cmd::Tmux,
     lifecycle::{Hooks, RENAME_PROGRAM},
     options,
     panes::{self, Env, Error, Panes},
@@ -77,33 +76,21 @@ fn io_fail(e: io::Error) -> Error {
     Error::Fail
 }
 
-/// The pane helpers' host: option writes,
-/// identities and lookups in Rust, the lookups as `tmux-peers` makes them.
+/// The pane helpers' host, with the launcher's lifecycle hooks.
 pub(super) struct Lib<'a> {
     cx: &'a Ctx,
-    tmux: &'a Tmux,
 }
 
+/// The pane helpers as `tmux-peers` makes them, named as the launcher.
 impl panes::Host for Lib<'_> {
     fn set(&mut self, pane: &str, option: &str, value: Option<&str>) -> panes::Result<()> {
-        match value {
-            Some(v) => adapters::agent_set(pane, &[option, v]),
-            None => adapters::agent_unset_quiet(pane, &[option]),
-        }
-        .map_err(|_| Error::Fail)
+        Adapter(PROGRAM).set(pane, option, value)
     }
     fn get(&mut self, pane: &str, option: &str) -> String {
         Adapter(PROGRAM).get(pane, option)
     }
-    /// `ensure_agent_ids || return 1; ensure_agent_id PANE >/dev/null || return 1`.
     fn ensure_id(&mut self, pane: &str) -> panes::Result<()> {
-        let (dir, mut t) = (adapters::sessions_dir(), Real(self.tmux));
-        identity::ensure_agent_ids(&mut t, &dir, None).map_err(io_fail)?;
-        match identity::ensure_agent_id(&mut t, &dir, pane.as_bytes(), "", false) {
-            Ok(Some(_)) => Ok(()),
-            Ok(None) => Err(Error::Fail),
-            Err(e) => Err(io_fail(e)),
-        }
+        Adapter(PROGRAM).ensure_id(pane)
     }
     fn name_kind(&mut self, pane: &str) -> String {
         Adapter(PROGRAM).name_kind(pane)
@@ -116,25 +103,26 @@ impl panes::Host for Lib<'_> {
     }
 }
 
+/// The hooks as `tmux-rename` has them, but the notice and Codex homes
+/// come from the launcher.
 impl Hooks for Lib<'_> {
     fn sessions_dir(&self) -> PathBuf {
-        adapters::sessions_dir()
+        Adapter(PROGRAM).sessions_dir()
     }
     fn save_work(&mut self, pane: &str) -> panes::Result<()> {
-        adapters::save_work(pane).map_err(|_| Error::Fail)
+        Adapter(PROGRAM).save_work(pane)
     }
     fn registry_sync(&mut self) -> panes::Result<()> {
-        adapters::registry_sync().map_err(|_| Error::Fail)
+        Adapter(PROGRAM).registry_sync()
     }
     fn migrate_ids_locked(&mut self) -> panes::Result<()> {
-        let dir = adapters::sessions_dir();
-        identity::migrate_agent_ids_locked(&mut Real(self.tmux), &dir, None).map_err(io_fail)
+        Adapter(PROGRAM).migrate_ids_locked()
     }
     fn ensure_id_locked(&mut self, pane: &str) -> panes::Result<String> {
-        ensure_id_locked(self.tmux, pane).ok_or(Error::Fail)
+        Adapter(PROGRAM).ensure_id_locked(pane)
     }
     fn record_set(&mut self, aid: &str, key: &str, value: &str) -> panes::Result<()> {
-        adapters::record_set(aid, key.as_bytes(), value.as_bytes()).map_err(|_| Error::Fail)
+        Adapter(PROGRAM).record_set(aid, key, value)
     }
     /// `tmux-ask --system-notice PANE TEXT`.
     fn notice(&mut self, pane: &str, text: &str) -> panes::Result<()> {
@@ -148,42 +136,6 @@ impl Hooks for Lib<'_> {
     fn codex_home(&mut self, kind: &str) -> bool {
         ta_core::codex_homes::home_for(&self.cx.codex_homes, OsStr::new(kind)).is_some()
     }
-}
-
-/// `_ensure_agent_id_locked PANE` under a held identity lock: the pane's
-/// ID, drawn new unless it has a valid one; `None` where bash returns 1.
-fn ensure_id_locked(tmux: &Tmux, pane: &str) -> Option<String> {
-    let mut t = Real(tmux);
-    let run = |t: &mut Real, args: &[&str], quiet| {
-        let args: Vec<&[u8]> = args.iter().map(|a| a.as_bytes()).collect();
-        identity::Tmux::run(t, &args, quiet)
-            .ok()
-            .filter(|(ok, _)| *ok)
-    };
-    let (_, panes) = run(&mut t, &["list-panes", "-a", "-F", "#{pane_id}"], false)?;
-    panes
-        .split(|&b| b == b'\n')
-        .any(|p| p == pane.as_bytes())
-        .then_some(())?;
-    let shell = run(
-        &mut t,
-        &["show-option", "-pqv", "-t", pane, "@shell"],
-        false,
-    );
-    (shell.map(|(_, out)| out) != Some(b"1\n".to_vec())).then_some(())?;
-    // `aid="$(pane_agent_id ...)"` carries on with whatever a failed
-    // display printed, so a new ID is drawn.
-    let (_, aid) = identity::pane_agent_id(&mut t, pane.as_bytes());
-    let mut aid = String::from_utf8_lossy(&aid).into_owned();
-    if !ta_core::ids::valid_agent_id(&aid) {
-        aid = identity::new_agent_id(&mut t, &adapters::sessions_dir()).ok()?;
-    }
-    run(
-        &mut t,
-        &["set-option", "-p", "-t", pane, "@agent_id", &aid],
-        false,
-    )?;
-    Some(aid)
 }
 
 /// The environment `self_pane` and its checks read, as bash sees it now.
@@ -205,16 +157,12 @@ fn env(cx: &Ctx) -> Env {
     }
 }
 
-/// The server bash's `tmux` reaches: `TMUX`'s, else the default one.
-pub(super) fn server() -> Tmux {
-    Tmux::from_env_or_plain()
-}
+pub(super) use crate::adapters::native::tmux as server;
 
 /// `f` on this server's panes.
 pub(super) fn panes<T>(cx: &Ctx, f: impl FnOnce(&mut Panes<Lib>) -> panes::Result<T>) -> Res<T> {
     let tmux = server();
-    let lib = Lib { cx, tmux: &tmux };
-    let mut p = Panes::new(&tmux, lib, env(cx));
+    let mut p = Panes::new(&tmux, Lib { cx }, env(cx));
     f(&mut p).or_else(fail)
 }
 

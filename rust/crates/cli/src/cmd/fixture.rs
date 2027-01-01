@@ -191,8 +191,8 @@ fn note(args: &[&str]) -> adapters::Status {
 
 fn pane(t: &Tmux, args: &[&str]) -> ta_tmux::panes::Result<()> {
     use ta_core::names::{format_given_name, suggest_name};
-    use ta_tmux::panes::{Env, Error, Panes};
-    let mut p = Panes::new(t, adapters::Native("fixture"), Env::from_env("fixture", ""));
+    use ta_tmux::panes::Error;
+    let mut p = adapters::Native("fixture").panes(t, "");
     match args {
         ["border-format"] => out!("{}", ta_tmux::labels::BORDER_FORMAT),
         ["self", from, mode] => {

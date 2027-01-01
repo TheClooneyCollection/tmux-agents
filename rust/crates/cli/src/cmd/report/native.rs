@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 use ta_core::launch::{warn_launch_hooks, warn_missing_role};
 use ta_tmux::cmd::Tmux;
-use ta_tmux::panes::{Env, Error, Panes};
+use ta_tmux::panes::Error;
 
 pub(super) const PROGRAM: &str = "tmux-agent-report";
 
@@ -74,7 +74,7 @@ pub(super) fn track(pane: &str) -> Result<()> {
 pub(super) fn target(from: &str, pane: &str) -> Result<String> {
     let tmux = tmux()?;
     tmux.require_tmux().map_err(|m| fail(&m))?;
-    let mut panes = Panes::new(tmux, Adapter(PROGRAM), Env::from_env(PROGRAM, from));
+    let mut panes = Adapter(PROGRAM).panes(tmux, from);
     if !pane.is_empty() {
         let alive = panes.pane_alive(pane);
         return Ok(if alive {

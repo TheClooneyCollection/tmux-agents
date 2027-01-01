@@ -7,7 +7,7 @@ use std::{collections::HashSet, env, ffi::OsString, process::ExitCode};
 use ta_core::roles;
 use ta_tmux::{
     cmd::Tmux,
-    panes::{Env, Error, Panes, Result},
+    panes::{Error, Result},
 };
 const HOST: Adapter = Adapter("tmux-agents-status");
 const FORMAT:&str="#{pane_id}\t#{@agent}\t#{@role}\t#{@parent}\t#{pane_current_command}\t#{@state}\t#{@state_since}\t#{@perm_since}\t#{@msg_waiting_since}\t#{pane_dead}\t#{@tracked}\t#{@shell}\t#{@peers}\t#{@agent_id}\t#{pane_current_path}\t#{session_name}:#{window_index}.#{pane_index}\t#{@activity}\t#{@launch_hooks}";
@@ -53,7 +53,7 @@ fn screen(o: &Options, p: Option<String>) -> Outcome {
 type Row<'a> = [&'a str; 18];
 fn local(t: &Tmux, o: &Options) -> Result<Option<String>> {
     if o.from.is_empty() {
-        Panes::new(t, HOST, Env::from_env(HOST.0, "")).require_trusted_pane("")?
+        HOST.panes(t, "").require_trusted_pane("")?
     }
     t.require_tmux().map_err(Error::Die)?;
     let raw = t

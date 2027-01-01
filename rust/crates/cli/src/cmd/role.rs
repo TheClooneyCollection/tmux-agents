@@ -7,9 +7,8 @@ use std::{
 use ta_core::config::chain;
 use ta_store::{identity::record_get, paths::Paths};
 use ta_tmux::{
-    cmd::Tmux,
     options,
-    panes::{Env, Error, Host, Panes, Result},
+    panes::{Error, Host, Panes, Result},
 };
 
 const HOST: Adapter = Adapter("tmux-agents-role");
@@ -24,9 +23,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     let role = std::str::from_utf8(chain_args::os(&m, "ROLE")).ok()?;
     let role = ta_core::roles::canon(role).ok()?;
     let from = std::str::from_utf8(chain_args::os(&m, "from")).ok()?;
-    let tmux = Tmux::from_env_or_plain();
-    let mut panes = Panes::new(&tmux, HOST, Env::from_env(HOST.0, from));
-    HOST.finish(claim(&mut panes, role))
+    HOST.run(from, |panes| claim(panes, role))
 }
 
 fn claim(p: &mut Panes<Adapter>, role: &str) -> Result<()> {

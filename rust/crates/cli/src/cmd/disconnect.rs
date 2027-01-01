@@ -2,10 +2,7 @@ use super::arguments::messaging as cli;
 use super::peers::Adapter;
 use crate::units::Outcome;
 use std::ffi::OsString;
-use ta_tmux::{
-    cmd::Tmux,
-    panes::{Env, Error, Panes, Result},
-};
+use ta_tmux::panes::{Error, Panes, Result};
 const HOST: Adapter = Adapter("tmux-disconnect");
 const USAGE: &str = "usage: tmux-disconnect [name] [--from PANE]
 
@@ -21,9 +18,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     };
     let from = cli::last(&m, "from");
     let target = cli::last(&m, "TARGET");
-    let tmux = Tmux::from_env_or_plain();
-    let mut panes = Panes::new(&tmux, HOST, Env::from_env(HOST.0, from));
-    HOST.finish(disconnect(&mut panes, target))
+    HOST.run(from, |panes| disconnect(panes, target))
 }
 fn disconnect(p: &mut Panes<Adapter>, target: &str) -> Result<()> {
     p.tmux.require_tmux().map_err(Error::Die)?;

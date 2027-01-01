@@ -26,7 +26,6 @@ use std::process::Stdio;
 use ta_core::ids::valid_agent_id;
 use ta_store::{identity, paths::Paths, sessions};
 use ta_tmux::cmd::Tmux;
-use ta_tmux::panes::{Env, Panes};
 
 /// `Err` is the helper's non-zero exit status; its message is printed.
 pub type Status = Result<(), u8>;
@@ -161,8 +160,7 @@ pub fn record_closed(tmux: &Tmux, pane: &str) -> Status {
 /// `note_closed PANE [CLOSER]`: before killing `pane`, tell each peer but
 /// `closer` that the user closed it. `program` is bash's `$0`.
 pub fn note_closed(tmux: &Tmux, program: &'static str, pane: &str, closer: &str) {
-    let mut panes = Panes::new(tmux, Native(program), Env::from_env(program, ""));
-    panes.note_closed(pane, closer);
+    Native(program).panes(tmux, "").note_closed(pane, closer);
 }
 
 /// `ensure_agent_id PANE "" [wrapper]`: the pane's agent ID, `None`

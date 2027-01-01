@@ -40,7 +40,7 @@ use std::{
 use ta_store::identity;
 use ta_tmux::{
     cmd::Tmux,
-    panes::{Env, Error, Panes},
+    panes::{Error, Panes},
 };
 type Result<T> = std::result::Result<T, u8>;
 type P<'a> = Panes<'a, Adapter>;
@@ -62,7 +62,7 @@ fn ok<T>(result: ta_tmux::panes::Result<T>) -> Result<T> {
     })
 }
 fn panes<'a>(tmux: &'a Tmux, from: &str) -> P<'a> {
-    Panes::new(tmux, Adapter(PROGRAM), Env::from_env(PROGRAM, from))
+    Adapter(PROGRAM).panes(tmux, from)
 }
 fn require(tmux: &Tmux) -> Result<()> {
     tmux.require_tmux().or_else(|msg| fail(&msg))

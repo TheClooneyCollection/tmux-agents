@@ -14,7 +14,7 @@ use std::ffi::{OsStr, OsString};
 use std::process::Stdio;
 use ta_store::{identity::record_get, paths::Paths};
 use ta_tmux::cmd::Tmux;
-use ta_tmux::panes::{Env, Error, Host, Panes};
+use ta_tmux::panes::{Error, Host, Panes};
 use ta_tmux::ports::Spawner;
 use ta_tmux::spawn::display;
 
@@ -31,11 +31,7 @@ pub struct Caller {
 }
 
 pub fn panes<'a>(tmux: &'a Tmux, from: &str) -> P<'a> {
-    Panes::new(
-        tmux,
-        Adapter("tmux-spawn"),
-        Env::from_env("tmux-spawn", from),
-    )
+    Adapter("tmux-spawn").panes(tmux, from)
 }
 
 pub fn lift<T>(result: ta_tmux::panes::Result<T>) -> Result<T, Fail> {

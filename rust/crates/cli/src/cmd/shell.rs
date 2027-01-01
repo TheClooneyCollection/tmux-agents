@@ -10,13 +10,13 @@ use std::{
     env,
     ffi::OsString,
     fs,
-    process::{self, ExitCode, Stdio},
+    process::{self, ExitCode},
     sync::atomic::Ordering,
 };
 use ta_core::{launch::shell_quote, names::name_for};
 use ta_tmux::{
     cmd::Tmux,
-    panes::{Env, Error, Panes, Result},
+    panes::{Error, Panes, Result},
 };
 const HOST: Adapter = Adapter("tmux-shell");
 pub(super) const LOCK: &str = "tmux-agents-shell-create";
@@ -33,18 +33,7 @@ fn script(name: &str) -> String {
     crate::self_exe::self_line(name)
 }
 pub(super) fn tmux(args: &[&str]) -> Result<String> {
-    let out = Tmux::from_env_or_plain()
-        .command()
-        .args(args)
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(fail)?;
-    if !out.status.success() {
-        return Err(Error::Fail);
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .trim_end_matches('\n')
-        .into())
+    crate::adapters::live::query(&crate::adapters::native::tmux(), args)
 }
 #[derive(Default)]
 struct Options {
@@ -61,7 +50,7 @@ pub fn run(args: &[OsString]) -> Outcome {
         Err(code) => return Some(code),
     };
     let t = Tmux::from_env_or_plain();
-    let mut p = Panes::new(&t, HOST, Env::from_env(HOST.0, &o.from));
+    let mut p = HOST.panes(&t, &o.from);
     let result = open(&mut p, o);
     match SIGNAL.load(Ordering::Relaxed) {
         0 => HOST.finish(result),
