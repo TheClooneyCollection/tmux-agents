@@ -363,7 +363,7 @@ mod tests {
             None,
             &[],
         );
-        assert_eq!(existing, "codex-project-existing");
+        assert_eq!(existing, "codex-project-codex-project-existing");
         let live = ["codex-project-build", "codex-project-build-2"];
         assert_eq!(
             named("codex", &["codex", "--name", "build"], None, &live[..1]),

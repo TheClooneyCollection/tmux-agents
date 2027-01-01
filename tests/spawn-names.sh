@@ -11,7 +11,7 @@ expect_spawn codex-project-1 codex extra
 TMUX_AGENTS_KIND=claude expect_spawn codex-project-own-kind codex codex --name own-kind
 TMUX_AGENTS_KIND=codex expect_spawn claude-project-own-kind claude claude --name own-kind
 TMUX_AGENTS_KIND=extra expect_spawn codex-project-inherited codex --name inherited
-expect_spawn codex-project-existing codex codex --name codex-project-existing
+expect_spawn codex-project-codex-project-existing codex codex --name codex-project-existing
 expect_spawn codex-project-build-2 codex codex --name build
 expect_spawn codex-project-build-3 codex codex --name build
 expect_spawn codex-project-Auth-Review codex codex --name "Auth Review"

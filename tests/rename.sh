@@ -65,7 +65,7 @@ check test "$(pane_name %1)" = "${prefix}short"
 check "$B/tmux-rename" "${prefix}short" "Auth Review"
 check test "$(pane_name %1)" = "${prefix}Auth-Review"
 check reject "$B/tmux-rename" "${prefix}Auth-Review" "Auth Review" --exact
-check "$B/tmux-rename" "${prefix}Auth-Review" "${prefix}full"
+check "$B/tmux-rename" "${prefix}Auth-Review" full
 check test "$(pane_name %1)" = "${prefix}full"
 tmux set -g @tmux_agents_name_format exact
 check "$B/tmux-rename" "${prefix}full" option-exact
@@ -81,7 +81,7 @@ check test "$(pane_name %1)" = env-exact
 check env TMUX_AGENTS_NAME_FORMAT=invalid "$B/tmux-rename" env-exact kid --exact
 check reject env TMUX_AGENTS_NAME_FORMAT=invalid "$B/tmux-rename" kid no
 check test "$(format_given_name codex "$HOME" main 0)" = 'codex-~-main'
-check test "$(format_given_name codex "$HOME" codex-~-main 0)" = 'codex-~-main'
+check test "$(format_given_name codex "$HOME" codex-~-main 0)" = 'codex-~-codex-~-main'
 check test "$(format_given_name bash "$HOME" main 0)" = '~-main'
 # Persisted and live references, whole-word lists, current/legacy/other queues.
 parent_id="$(pane_agent_id %0)" kid_id="$(pane_agent_id %1)"

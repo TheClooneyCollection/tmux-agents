@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **4.0 change:** `--name` is now only the task part. `tmux-spawn`, `tmux-agents start AGENT` and `tmux-rename` always add `<kind>-<project>-`, with the kind taken from the role's configured agent, so a full name gets the prefix twice. Use `--exact` to keep a full name.
+
 - `--version` and the MCP server now report the version set in `rust/Cargo.toml`, such as `4.0.0-dev (abc1234)`, instead of reading CHANGELOG.md or `git describe`.
 
 - Rust now runs by default when installed. Existing selections still apply. For one release, use `tmux-agents rust none` to switch back to Bash and `tmux-agents rust all` to restore Rust.

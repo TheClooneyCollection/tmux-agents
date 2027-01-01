@@ -222,7 +222,7 @@ takeover_case 'same formatted name' "$prefix" "$prefix" codex --name task
 takeover_case 'profile uses incoming Codex prefix' old-claude "$prefix" extra --name task
 claude_prefix="$(format_given_name claude "$tmp" Task-Name 0)"
 takeover_case 'incoming Claude prefix and sanitization' old-codex "$claude_prefix" claude --name 'Task Name'
-takeover_case 'already prefixed name' old-codex "$prefix" codex --name "$prefix"
+takeover_case 'prefixed name is prefixed again' old-codex "${prefix%task}$prefix" codex --name "$prefix"
 tmux set -g @tmux_agents_name_format exact
 takeover_case 'exact option' old-codex option-name codex --name option-name
 tmux set -g @tmux_agents_name_format prefixed

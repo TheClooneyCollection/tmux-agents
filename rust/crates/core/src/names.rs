@@ -148,7 +148,7 @@ impl std::error::Error for NameError {}
 /// `TMUX_AGENTS_NAME_FORMAT` / `@tmux_agents_name_format` setting, `None`
 /// when unset. Unset or empty means `prefixed`. Exact mode validates
 /// without sanitising; prefixed mode sanitises and adds the `<kind>-<dir>-`
-/// prefix unless the name already starts with it.
+/// prefix, always: a name that already looks prefixed is prefixed again.
 pub fn format_given_name(
     kind: &str,
     dir: &str,
@@ -175,12 +175,7 @@ pub fn format_given_name(
         }
         "prefixed" => {
             let given = sanitize_name(given);
-            let prefix = format!("{}-", name_base(kind, dir, home));
-            if given.starts_with(&prefix) {
-                Ok(given)
-            } else {
-                Ok(format!("{prefix}{given}"))
-            }
+            Ok(format!("{}-{given}", name_base(kind, dir, home)))
         }
         other => Err(NameError::InvalidFormat(other.to_string())),
     }
@@ -335,7 +330,7 @@ mod tests {
     fn spawn_names_codex_project_existing() {
         assert_eq!(
             prefixed("codex", "codex-project-existing"),
-            "codex-project-existing"
+            "codex-project-codex-project-existing"
         );
     }
 
@@ -473,10 +468,10 @@ mod tests {
     }
 
     #[test]
-    fn rename_full_prefixed_name_is_kept() {
+    fn rename_full_prefixed_name_is_prefixed_again() {
         assert_eq!(
             prefixed("codex", "codex-project-full"),
-            "codex-project-full"
+            "codex-project-codex-project-full"
         );
     }
 
@@ -510,7 +505,7 @@ mod tests {
     fn rename_format_given_name_codex_home_codex_main() {
         assert_eq!(
             format_given_name("codex", HOME, HOME, "codex-~-main", false, None).unwrap(),
-            "codex-~-main"
+            "codex-~-codex-~-main"
         );
     }
 
