@@ -32,7 +32,8 @@ pub(super) fn open(h: &mut Live, args: &[&str]) -> Result<()> {
             _ => return Err(super::super::unknown_argument(key)),
         }
     }
-    let defaults = h.tmux(&["display-message", "-p", DEFAULTS])
+    let defaults = h
+        .tmux(&["display-message", "-p", DEFAULTS])
         .map_err(|_| Error::Die("can't reach the tmux server".into()))?;
     let mut fields = defaults.split('\t');
     let client = fields.next().unwrap_or("");

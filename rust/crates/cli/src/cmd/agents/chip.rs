@@ -160,7 +160,7 @@ fn sweep() -> Result<()> {
         Error::Fail
     })
 }
-pub(super) fn require_tmux() -> Result<()> {
+fn require_tmux() -> Result<()> {
     Tmux::from_env_or_plain().require_tmux().map_err(Error::Die)
 }
 

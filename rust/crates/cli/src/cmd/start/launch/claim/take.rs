@@ -53,7 +53,9 @@ fn wrapper(c: &dyn Claimer, pane: &str) -> R<OsString> {
         return Ok(id);
     }
     let pin = c.option(pane, "@codex_wrapper_id");
-    let pane_tty = c.must_display(pane, "#{pane_tty}", false).unwrap_or_default();
+    let pane_tty = c
+        .must_display(pane, "#{pane_tty}", false)
+        .unwrap_or_default();
     let own = c.stdin_tty().is_some_and(|t| t == pane_tty);
     let nested = ["CODEX_THREAD_ID", "CLAUDECODE", "TMUX_AGENTS_ID"]
         .iter()

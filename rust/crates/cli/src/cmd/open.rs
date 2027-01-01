@@ -5,8 +5,8 @@ mod live;
 mod tests;
 
 use super::peers::Adapter;
-use crate::units::Outcome;
 use crate::adapters::live::Live;
+use crate::units::Outcome;
 use std::ffi::OsString;
 use ta_tmux::{
     cmd::Tmux,

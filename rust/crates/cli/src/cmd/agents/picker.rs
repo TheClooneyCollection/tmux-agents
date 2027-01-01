@@ -1,4 +1,5 @@
 use super::chip;
+use crate::adapters::live::Live;
 use crate::{cmd::peers::Adapter, units::Outcome};
 use std::{
     env,
@@ -7,7 +8,6 @@ use std::{
     path::PathBuf,
     process::{Command, Stdio},
 };
-use crate::adapters::live::Live;
 use ta_tmux::{
     cmd::Tmux,
     options,

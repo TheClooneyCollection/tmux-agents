@@ -88,7 +88,11 @@ fn the_first_listing_records_the_selected_row() {
     w.rows = ROWS.to_vec();
     w.var_set("TMUX_AGENTS_SELECT_FILE", "/sel");
     list(&mut w, true).unwrap();
-    assert_eq!(w.calls()[2], "write /sel \"\"", "no selection empties the file");
+    assert_eq!(
+        w.calls()[2],
+        "write /sel \"\"",
+        "no selection empties the file"
+    );
     let mut w = list_world();
     w.writable = false;
     w.var_set("TMUX_AGENTS_SELECT_FILE", "/sel");
@@ -108,7 +112,11 @@ fn a_failed_build_keeps_its_code_and_hides_first_rows() {
     w.rows = b"partial".to_vec();
     w.built = false;
     assert!(matches!(list(&mut w, false), Ok(Some(c)) if c == ExitCode::FAILURE));
-    assert_eq!(w.out.as_bytes(), b"partial", "a reload still shows what it has");
+    assert_eq!(
+        w.out.as_bytes(),
+        b"partial",
+        "a reload still shows what it has"
+    );
 }
 
 #[test]
