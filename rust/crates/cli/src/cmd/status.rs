@@ -50,7 +50,7 @@ pub(super) fn wrapped(name: &str) -> bool {
 /// `mcp --screen status FROM PEER 5`, in process.
 fn screen(o: &Options, p: Option<String>) -> Outcome {
     let (out, code) = crate::cmd::mcp::screen(["status", o.from, o.peer, "5"], p.as_deref());
-    let _ = std::io::Write::write_all(&mut std::io::stdout(), &out);
+    let _ = crate::out::write(&out);
     Some(ExitCode::from(code))
 }
 type Row<'a> = [&'a str; 18];
@@ -159,7 +159,7 @@ fn render(rows: &[Row], p: &Row, peer: bool, records: &str) {
         })
         .map(|r| r[1])
         .collect();
-    print!(
+    out!(
         "{}: {} ({}) role={role} parent={} depth={} kind={kind} state={} since={}",
         if peer { "peer" } else { "you" },
         p[1],
@@ -170,20 +170,20 @@ fn render(rows: &[Row], p: &Row, peer: bool, records: &str) {
         since(p)
     );
     if !waiting.is_empty() {
-        print!(" waiting on {}", waiting.join(", "))
+        out!(" waiting on {}", waiting.join(", "))
     }
-    println!();
+    outln!();
     details(rows, p, peer)
 }
 fn details(rows: &[Row], p: &Row, peer: bool) {
     if peer {
         if !p[16].is_empty() {
-            println!("activity: {}", p[16])
+            outln!("activity: {}", p[16])
         }
         return;
     }
     if p[3].is_empty() && p[2].is_empty() {
-        println!(
+        outln!(
             "no role claimed; run: tmux-agents role main --from {}",
             p[1]
         )
@@ -194,9 +194,9 @@ fn details(rows: &[Row], p: &Row, peer: bool) {
         .enumerate()
     {
         if i == 0 {
-            println!("peers:\nNAME\tPANE\tCOMMAND\tWHERE\tSTATE\tSINCE\tWAITING ON")
+            outln!("peers:\nNAME\tPANE\tCOMMAND\tWHERE\tSTATE\tSINCE\tWAITING ON")
         }
-        println!(
+        outln!(
             "{}\t{}\t{}\t{}\t{}\t{}\t{}",
             r[1],
             r[0],

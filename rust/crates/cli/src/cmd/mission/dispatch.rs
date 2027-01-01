@@ -4,7 +4,7 @@ use crate::cmd::ask_parse::read_message_stdin;
 use std::{
     env,
     ffi::{OsStr, OsString},
-    io::{self, Write},
+    io,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -247,6 +247,6 @@ impl send::Io for Dispatch<'_> {
     fn print(&mut self, line: &str) -> Result<()> {
         let mut out = record::encode(line);
         out.push(b'\n');
-        Ok(io::stdout().write_all(&out)?)
+        Ok(crate::out::write(&out)?)
     }
 }

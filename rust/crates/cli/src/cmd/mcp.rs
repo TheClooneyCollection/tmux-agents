@@ -147,7 +147,7 @@ fn ask(server: &mut Server<Live>, target: &str, kind: &str, text: &[u8]) -> Resu
     let V::Object(result) = server.base_call("send", &args)? else {
         unreachable!()
     };
-    println!("sent {}", field(&result, "id"));
+    outln!("sent {}", field(&result, "id"));
     Ok(())
 }
 
@@ -225,7 +225,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     Some(match (values("screen"), values("ask")) {
         (Some(v), _) => {
             let (out, code) = screen([&v[0], &v[1], &v[2], &v[3]], None);
-            let _ = io::Write::write_all(&mut io::stdout(), &out);
+            let _ = crate::out::write(&out);
             ExitCode::from(code)
         }
         (_, Some(v)) => match io::read_to_string(io::stdin()) {

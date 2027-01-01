@@ -11,7 +11,7 @@ pub fn run(args: &[OsString]) -> Outcome {
         .map(|s| s.to_str().unwrap_or_default())
         .collect();
     let result = replay(&args)?;
-    println!("{}", dumps(&result));
+    outln!("{}", dumps(&result));
     Some(ExitCode::SUCCESS)
 }
 

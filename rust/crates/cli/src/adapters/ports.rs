@@ -42,9 +42,7 @@ pub fn with_ports<T>(host: Native, from: &str, run: impl FnOnce(&mut Ports) -> T
 pub fn finish(host: Native, result: Result<Output>) -> Outcome {
     match result {
         Err(e) => host.finish(Err(e)),
-        Ok(out) => io::stdout()
-            .lock()
-            .write_all(&out.stdout)
+        Ok(out) => crate::out::write(&out.stdout)
             .ok()
             .map_or(Some(ExitCode::FAILURE), |_| Some(ExitCode::from(out.code))),
     }

@@ -131,13 +131,13 @@ fn name(s: &str) -> &str {
 }
 
 fn pending(cfg: &Settings) {
-    println!("time\tsender\treceiver\tstate\tpath");
+    outln!("time\tsender\treceiver\tstate\tpath");
     for path in scan::all(&cfg.queue, &cfg.root) {
         if !Path::new(&path).is_file() {
             continue;
         }
         let m = info(&path);
-        println!(
+        outln!(
             "{}\t{}\t{}\t{}\t{path}",
             m["queued_at"],
             name(&m["from_name"]),
@@ -161,7 +161,7 @@ fn retry(cfg: &Settings, args: &[OsString]) -> ExitCode {
     if let Some(s) = filter {
         let p = find_pane(s).unwrap_or_default();
         if p.is_empty() {
-            println!("unplaced: receiver {} is absent", s);
+            outln!("unplaced: receiver {} is absent", s);
             return ExitCode::SUCCESS;
         }
         if !pane::agent(&p) {
@@ -216,19 +216,19 @@ fn restart(path: &str, m: &Info) {
 
 fn replace(cfg: &Settings, path: &str, m: &Info) -> bool {
     if m["to_id"].is_empty() {
-        println!("unplaced: {path} (legacy receiver identity cannot be established safely)");
+        outln!("unplaced: {path} (legacy receiver identity cannot be established safely)");
         return true;
     }
     let peer = find_pane_by_id(&m["to_id"]).unwrap_or_default();
     if peer.is_empty() {
-        println!(
+        outln!(
             "unplaced: {path} (receiver {} is absent)",
             name(&m["to_name"])
         );
         return true;
     }
     if !pane::agent(&peer) {
-        println!("unplaced: {path} (receiver is a shell, not an agent)");
+        outln!("unplaced: {path} (receiver is a shell, not an agent)");
         return true;
     }
     if !Path::new(path).is_file() {
@@ -248,9 +248,9 @@ fn replace(cfg: &Settings, path: &str, m: &Info) -> bool {
         return false;
     }
     if deliver(&peer, &file) {
-        println!("retried: {path}")
+        outln!("retried: {path}")
     } else {
-        println!("queued retry: {path} -> {file}")
+        outln!("queued retry: {path} -> {file}")
     }
     true
 }

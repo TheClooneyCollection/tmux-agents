@@ -62,14 +62,14 @@ fn dispatch(t: &Tmux, action: &str, args: &[&str]) -> adapters::Status {
         ("project-launcher", [dir, name, resume, named]) => {
             let r = [*dir, name, "", resume, "", named].map(|f| f.as_bytes().to_vec());
             let line = super::main_sequence::launcher_for_test(&r)?;
-            io::stdout().write_all(&line).map_err(failed)?;
+            crate::out::write(&line).map_err(failed)?;
         }
         ("turn-begin", [pane, kind, source]) => event(pane, &Event::Start { kind, source })?,
         ("delivered", [pane, kind, token]) => event(pane, &Event::Delivered { kind, token })?,
         ("sweep", []) => sweep()?,
         ("core", _) => return crate::cmd::core::fixture(args),
         ("notes", _) => return note(args),
-        ("command", [pane]) => println!("{}", native::agent_command(t, pane)),
+        ("command", [pane]) => outln!("{}", native::agent_command(t, pane)),
         ("command", [pane, "--detect"]) => {
             use ta_tmux::options;
             let mut host = prompt::LiveProcesses {
@@ -78,7 +78,7 @@ fn dispatch(t: &Tmux, action: &str, args: &[&str]) -> adapters::Status {
             };
             let found = prompt::pane_agent_command(t, pane.as_ref(), true, &mut host)
                 .map_err(|c| c as u8)?;
-            println!("{found}");
+            outln!("{found}");
         }
         ("prompt", [row, col, glyph, expected, screen]) => {
             if !prompt::prompt_input_matches(
@@ -105,19 +105,19 @@ fn records(t: &Tmux, action: &str, args: &[&str]) -> adapters::Status {
         }
         ("record-get", [id, key]) => {
             let value = identity::record_get(&dir, id, key.as_bytes()).ok_or(1)?;
-            io::stdout().write_all(&value).map_err(failed)?;
+            crate::out::write(&value).map_err(failed)?;
         }
         ("ids-by-name", [name]) => {
             for id in identity::record_ids_by_name(&dir, name.as_bytes()) {
-                println!("{id}");
+                outln!("{id}");
             }
         }
-        ("new-id", []) => println!("{}", identity::new_agent_id(host, &dir).map_err(failed)?),
+        ("new-id", []) => outln!("{}", identity::new_agent_id(host, &dir).map_err(failed)?),
         ("ensure-id", [pane, id, mode]) => {
             let id = identity::ensure_agent_id(host, &dir, pane.as_bytes(), id, *mode == "wrapper")
                 .map_err(failed)?
                 .ok_or(1)?;
-            println!("{id}");
+            outln!("{id}");
         }
         ("ensure-ids", [root]) => {
             let root = (!root.is_empty()).then(|| Path::new(root));
@@ -174,11 +174,11 @@ fn note(args: &[&str]) -> adapters::Status {
             .map_err(error)?;
         }
         ["read", id, through] => notes::mark_read(&paths, id, through).map_err(error)?,
-        ["snapshot", id, after] => print!(
+        ["snapshot", id, after] => out!(
             "{}",
             notes::snapshot(&notes::unread(&paths, id, after).map_err(error)?)
         ),
-        ["summary", id, name, after] => print!(
+        ["summary", id, name, after] => out!(
             "{}",
             notes::summary(&notes::unread(&paths, id, after).map_err(error)?, name)
         ),
@@ -192,14 +192,14 @@ fn pane(t: &Tmux, args: &[&str]) -> ta_tmux::panes::Result<()> {
     use ta_tmux::panes::{Env, Error, Panes};
     let mut p = Panes::new(t, adapters::Native("fixture"), Env::from_env("fixture", ""));
     match args {
-        ["border-format"] => print!("{}", ta_tmux::labels::BORDER_FORMAT),
+        ["border-format"] => out!("{}", ta_tmux::labels::BORDER_FORMAT),
         ["self", from, mode] => {
             p.env.from_pane = from.to_string();
-            println!("{}", p.self_pane(mode)?);
+            outln!("{}", p.self_pane(mode)?);
         }
-        ["auto-name", id, flag] => println!("{}", p.auto_name(id, *flag == "quiet")?),
+        ["auto-name", id, flag] => outln!("{}", p.auto_name(id, *flag == "quiet")?),
         ["set-name", id, name] => p.set_name(id, name)?,
-        ["rename", id, name] => println!("{}", p.rename_locked(id, name)?),
+        ["rename", id, name] => outln!("{}", p.rename_locked(id, name)?),
         ["clear", id] => p.clear_agent(id, false)?,
         ["set-peers", id, peers] => p.set_peers(id, peers)?,
         ["add-peer", id, peer] => p.add_peer(id, peer)?,
@@ -207,7 +207,7 @@ fn pane(t: &Tmux, args: &[&str]) -> ta_tmux::panes::Result<()> {
         ["verify", id] => p.verify_resume_shell(id)?,
         ["hint", kind, name, sid, role] => {
             if let Some(hint) = p.top_level_resume_hint(kind, name, sid, role) {
-                print!("{hint}");
+                out!("{hint}");
             }
         }
         ["descendant", id, parent] if p.pane_is_descendant(id, parent, "") => (),
@@ -215,7 +215,7 @@ fn pane(t: &Tmux, args: &[&str]) -> ta_tmux::panes::Result<()> {
             let name =
                 format_given_name(kind, dir, &p.env.home, given, *exact == "1", Some(format))
                     .map_err(|e| Error::Die(e.to_string()))?;
-            println!("{name}");
+            outln!("{name}");
         }
         ["suggest", id, taken @ ..] => {
             let path = t
@@ -224,7 +224,7 @@ fn pane(t: &Tmux, args: &[&str]) -> ta_tmux::panes::Result<()> {
             let dir = String::from_utf8_lossy(&path.stdout);
             let kind = native::name_kind(t, id);
             let name = suggest_name(&kind, dir.trim_end_matches('\n'), &p.env.home, taken);
-            println!("{name}");
+            outln!("{name}");
         }
         _ => return Err(Error::Fail),
     }
@@ -259,8 +259,8 @@ fn build(agent: &str, mode: &str, sid: &str, resume: bool) -> adapters::Status {
         1
     })?;
     for arg in launch.argv {
-        io::stdout().write_all(arg.as_bytes()).map_err(failed)?;
-        io::stdout().write_all(&[0]).map_err(failed)?;
+        crate::out::write(arg.as_bytes()).map_err(failed)?;
+        crate::out::write(&[0]).map_err(failed)?;
     }
     Ok(())
 }
@@ -274,7 +274,7 @@ fn profile(args: &[&str]) -> Result<(), ()> {
         ["root", pane] => {
             let (panes, records) = scope::snapshot()?;
             if let Some(root) = scope::Scope::new(&panes, &records).find_root(pane.as_bytes()) {
-                io::stdout().write_all(&root.id).map_err(drop)?;
+                crate::out::write(&root.id).map_err(drop)?;
             }
         }
         ["validate"] => {
@@ -284,13 +284,13 @@ fn profile(args: &[&str]) -> Result<(), ()> {
         }
         ["select", name] => {
             if let Some(active) = chain_profile::select(name.as_ref()).map_err(error)? {
-                io::stdout().write_all(&active.blob).map_err(drop)?;
+                crate::out::write(&active.blob).map_err(drop)?;
             }
         }
         ["decode", blob] => {
             let data = active::decode(blob.as_bytes())
                 .map_err(|msg| eprintln!("{}", String::from_utf8_lossy(&msg)))?;
-            let mut out = io::stdout().lock();
+            let mut out = crate::out::Stdout;
             for field in [data.name, data.revision, data.codex_homes] {
                 out.write_all(&field).map_err(drop)?;
                 writeln!(out).map_err(drop)?;

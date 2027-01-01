@@ -185,6 +185,6 @@ fn edit(
     let Some(data) = output else {
         return Ok(Some((0, Bytes::new())));
     };
-    let _ = io::stdout().write_all(&data);
+    let _ = crate::out::write(&data);
     Ok(None)
 }

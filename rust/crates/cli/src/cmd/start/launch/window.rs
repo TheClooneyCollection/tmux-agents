@@ -251,7 +251,7 @@ pub fn open(cx: &Ctx, mut w: Window) -> Res<()> {
     }
     let mut out = pane.into_vec();
     out.push(b'\n');
-    std::io::Write::write_all(&mut std::io::stdout(), &out).map_err(|_| 1u8)
+    crate::out::write(&out).map_err(|_| 1u8)
 }
 
 #[cfg(test)]

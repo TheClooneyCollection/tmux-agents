@@ -77,7 +77,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     let args: Vec<_> = args.iter().map(|s| s.as_bytes().to_vec()).collect();
     Some(match dispatch(action.as_bytes(), &args) {
         Ok((code, data)) => {
-            let _ = io::stdout().write_all(&data);
+            let _ = crate::out::write(&data);
             ExitCode::from(code)
         }
         Err(e) => {

@@ -177,8 +177,13 @@ impl<P: Panes> Server<P> {
         let mut output = io::stdout().lock();
         for line in io::stdin().lock().split(b'\n') {
             if let Some(reply) = self.response(&line?, tools, call) {
-                writeln!(output, "{}", json::dumps(&reply))?;
-                output.flush()?;
+                let sent =
+                    writeln!(output, "{}", json::dumps(&reply)).and_then(|()| output.flush());
+                match sent {
+                    // The client went away: the session is over.
+                    Err(e) if e.kind() == io::ErrorKind::BrokenPipe => return Ok(()),
+                    sent => sent?,
+                }
             }
         }
         Ok(())

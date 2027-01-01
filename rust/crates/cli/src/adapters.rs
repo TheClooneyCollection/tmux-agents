@@ -120,7 +120,7 @@ fn registry(action: &str, args: &[&OsStr]) -> Status {
     let reply = argv
         .and_then(|argv| cmd::core::try_call(&argv, b""))
         .ok_or(1)?;
-    let _ = std::io::stdout().write_all(&reply.out);
+    let _ = crate::out::write(&reply.out);
     match reply.ok() {
         true => Ok(()),
         false => Err(1),

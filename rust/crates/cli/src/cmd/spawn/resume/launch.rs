@@ -136,8 +136,8 @@ fn finish(
         "its parent is gone, so it is not connected to anyone",
     );
     match t.parent.is_empty() {
-        true => println!("reopened {name} ({pane}) with its conversation; {gone}."),
-        false => println!(
+        true => outln!("reopened {name} ({pane}) with its conversation; {gone}."),
+        false => outln!(
             "reopened {name} ({pane}) with its conversation, connected to {}; send it the next task with tmux-ask.",
             p.pane_name(&t.parent)
         ),

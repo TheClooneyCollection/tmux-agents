@@ -161,8 +161,7 @@ fn switch(name: &OsStr, from: &OsStr) -> Result<(), String> {
     };
     root(&pane, Some(&id))?;
     scope::publish(&id, &picked.blob, b"").map_err(|()| "could not publish profile")?;
-    io::stdout()
-        .write_all(&[&id[..], b"\t", &picked.name, b"\t", &picked.revision, b"\n"].concat())
+    crate::out::write(&[&id[..], b"\t", &picked.name, b"\t", &picked.revision, b"\n"].concat())
         .map_err(|e| e.to_string())
 }
 
@@ -196,7 +195,7 @@ fn dispatch(args: &[OsString]) -> Result<ExitCode, String> {
         |m: &clap::ArgMatches, key: &str| m.try_get_one::<OsString>(key).ok().flatten().cloned();
     let (command, tail): (&str, Vec<_>) = match m.subcommand() {
         None => {
-            println!("{}", cmd.render_help());
+            outln!("{}", cmd.render_help());
             return Ok(ExitCode::SUCCESS);
         }
         Some(("use", sub)) => {

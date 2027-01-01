@@ -1,3 +1,7 @@
+// First, so its `out!` and `outln!` macros reach every module below.
+#[macro_use]
+mod out;
+
 mod adapters;
 pub mod cmd;
 mod retired;
@@ -64,15 +68,15 @@ fn main() -> ExitCode {
     }
     let args: Vec<OsString> = argv.collect();
     match route(&args) {
-        Route::Flag("--version") => println!("{} {}", self_exe::BINARY, version::text()),
+        Route::Flag("--version") => outln!("{} {}", self_exe::BINARY, version::text()),
         Route::Flag("--units") => {
             for unit in UNITS.iter().filter(|u| u.public) {
-                println!("{}", unit.name);
+                outln!("{}", unit.name);
             }
         }
         Route::Flag(_) => {
             for name in self_exe::names() {
-                println!("{name}");
+                outln!("{name}");
             }
         }
         Route::Unit(name, skip) => {
@@ -106,7 +110,7 @@ fn hand_parsed_version(unit: &units::Unit, args: &[OsString]) -> Option<String> 
 fn dispatch(unit: &units::Unit, args: &[OsString]) -> ExitCode {
     usage::record(unit.name);
     if let Some(line) = hand_parsed_version(unit, args) {
-        println!("{line}");
+        outln!("{line}");
         return ExitCode::SUCCESS;
     }
     // State a newer release migrated is not read or written here.

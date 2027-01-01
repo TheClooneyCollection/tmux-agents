@@ -1,11 +1,7 @@
 //! The production [`PickerList`]: the environment, tmux, the session
 //! records and the list builder.
 use super::super::{here, tm, var, PROJECTION};
-use std::{
-    fs,
-    io::{self, Write},
-    process::ExitCode,
-};
+use std::{fs, io, process::ExitCode};
 use ta_tmux::{
     panes::{Error, Result},
     ports::PickerList,
@@ -49,7 +45,7 @@ impl PickerList for Live {
         fs::write(path, text)
     }
     fn out(&mut self, bytes: &[u8]) {
-        let _ = io::stdout().write_all(bytes);
+        let _ = crate::out::write(bytes);
     }
     fn tmux(&mut self, args: &[&str]) -> Result<String> {
         tm(args)

@@ -15,13 +15,7 @@ use std::{
 pub mod unit {
     use crate::cmd::ask::parse::parse_ask;
     use crate::units::Outcome;
-    use std::{
-        env,
-        ffi::OsString,
-        io::{self, Write},
-        os::unix::ffi::OsStrExt,
-        process::ExitCode,
-    };
+    use std::{env, ffi::OsString, os::unix::ffi::OsStrExt, process::ExitCode};
     use ta_core::message::ask_token;
 
     /// Prints NUL-framed fields for `bin/tmux-ask`, or `tmux-ask: ERROR` on
@@ -33,12 +27,7 @@ pub mod unit {
         let parsed = parse_ask(&bytes, |note| eprintln!("{note}"), || ask_token(candidate));
         Some(match parsed {
             Ok(ask) => {
-                let mut out = io::stdout().lock();
-                if out
-                    .write_all(&ask.encode())
-                    .and_then(|_| out.flush())
-                    .is_err()
-                {
+                if crate::out::write(&ask.encode()).is_err() {
                     return Some(ExitCode::from(1));
                 }
                 ExitCode::SUCCESS

@@ -58,8 +58,8 @@ pub(super) fn finish(mut req: Req, p: &P, r: Route) -> R<ExitCode> {
     }
     let label = p.label(&r.peer);
     match queued {
-        true => println!("queued {} to {label}: the user is typing or scrolling there; it will be delivered once they stop", req.kind),
-        false => println!("sent {} to {label}", req.kind),
+        true => outln!("queued {} to {label}: the user is typing or scrolling there; it will be delivered once they stop", req.kind),
+        false => outln!("sent {} to {label}", req.kind),
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -128,7 +128,7 @@ fn note(req: &Req, r: &Route) -> R<ExitCode> {
     notes::write(&Paths::from_env(), &r.to_id, &new).map_err(crate::cmd::notes::failed)?;
     crate::cmd::notes::start_digest(&r.to_id);
     let peer = if r.peer.is_empty() { "closed" } else { &r.peer };
-    println!("noted to {} ({peer})", r.to_name);
+    outln!("noted to {} ({peer})", r.to_name);
     Ok(ExitCode::SUCCESS)
 }
 

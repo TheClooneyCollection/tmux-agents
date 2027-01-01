@@ -90,8 +90,8 @@ fn dispatch(flag: &AtomicI32, action: impl FnOnce() -> io::Result<bool>) -> Resu
 }
 fn module(args: &[OsString]) -> Result<()> {
     match args.first().and_then(|s| s.to_str()) {
-        Some("--limit") => println!("{}", limit()),
-        Some("usage") if args.len() > 1 => println!(
+        Some("--limit") => outln!("{}", limit()),
+        Some("usage") if args.len() > 1 => outln!(
             "{} {}",
             record::helpers(&store::read(Path::new(&args[1]))?),
             limit()
@@ -119,7 +119,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     let status = match module(args) {
         Ok(()) => 0,
         Err(Error::Help(s)) => {
-            println!("{s}");
+            outln!("{s}");
             0
         }
         Err(Error::Exit(n)) => n,

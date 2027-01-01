@@ -295,7 +295,15 @@ fn finish(result: io::Result<()>, sig: i32) -> io::Result<u8> {
         return Ok(128 + sig as u8);
     }
     match result {
-        Err(e) if e.kind() == io::ErrorKind::ConnectionAborted => Ok(0),
+        // A closed reader ends the watch quietly, as a stop does.
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::ConnectionAborted | io::ErrorKind::BrokenPipe
+            ) =>
+        {
+            Ok(0)
+        }
         other => other.map(|_| 0),
     }
 }

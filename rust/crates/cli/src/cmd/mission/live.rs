@@ -2,7 +2,7 @@
 //! directory, tmux settings and panes, `tmux-ask` and stdout.
 use super::{dispatch, limit, mission_directory, now, registration, PENDING};
 use std::collections::HashMap;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicI32;
 use ta_core::mission::cli::{Args, Result};
@@ -60,7 +60,7 @@ impl Mission for Live {
         dispatch::send(dir, &PENDING, a, author, body)
     }
     fn out(&mut self, bytes: &[u8]) -> io::Result<()> {
-        io::stdout().write_all(bytes)
+        crate::out::write(bytes)
     }
     fn pending(&self) -> &AtomicI32 {
         &PENDING

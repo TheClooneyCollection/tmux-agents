@@ -99,7 +99,7 @@ The bash suites are the specification. They run twice.
 
 - **Bash leg.** Unchanged: four shards on macOS and Ubuntu.
 - **Rust leg.** `TMUX_AGENTS_IMPL=rust` makes `tests/helpers/environment.sh` set `TMUX_AGENTS_RUST=all`, strict mode, the trace file and `TMUX_AGENTS_RS` to the release build. `ci/suites.sh` then runs only the suites named in `rust/ported/*`. With both units selected, `list-build` fuses `list` and `render` rows and traces only itself, so a suite named in the `list` or `render.rows` marker also runs with `TMUX_AGENTS_RUST_LEG` set to that unit alone, and that leg's trace must show the unit handled. It started as one shard per OS so macOS runner use followed real coverage (see [unqueued macOS jobs](../decisions/2026-12-03-ci-unqueued-macos.md)); from G4 it runs four shards per OS, split by the `rust` rows of `ci/shards.txt`.
-- **Rust checks.** `ci/rust.sh` runs `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` and the release build. CI runs it on both OSes and hands the binary to the Rust leg.
+- **Rust checks.** `ci/rust.sh` runs `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` and the release build. CI runs it on both OSes and hands the binary to the Rust leg. `rust/clippy.toml` bans `println!` and `print!`: command output goes through `out!`, `outln!` or `out::write` in `crates/cli/src/out.rs`, which ends the process as `SIGPIPE` would when the reader has closed (`tests/broken-pipe.sh`).
 
 Rules:
 

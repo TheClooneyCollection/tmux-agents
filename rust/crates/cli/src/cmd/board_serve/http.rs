@@ -234,7 +234,7 @@ fn listen(args: &[OsString], page: &'static str, doc: Document) -> io::Result<()
     let server = Arc::new(Server { page, doc, cache });
     let address = socket.local_addr()?;
     let http = tiny_http::Server::from_listener(socket, None).map_err(io::Error::other)?;
-    println!("Mission board: http://{address}");
+    outln!("Mission board: http://{address}");
     io::stdout().flush()?;
     let session = options
         .get_many::<OsString>("session")

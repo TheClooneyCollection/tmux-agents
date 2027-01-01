@@ -19,9 +19,9 @@ const HOST: Adapter = Adapter("tmux-dismiss");
 type Agents<'a> = Panes<'a, Adapter>;
 
 fn usage() {
-    println!("usage: tmux-dismiss [--from ME] [--keep-children] <name> | --done");
-    println!("Closes the whole subtree deepest first; session records are kept for --resume.");
-    println!("A relaunched parent may also close orphans left by its earlier same-named instance.");
+    outln!("usage: tmux-dismiss [--from ME] [--keep-children] <name> | --done");
+    outln!("Closes the whole subtree deepest first; session records are kept for --resume.");
+    outln!("A relaunched parent may also close orphans left by its earlier same-named instance.");
 }
 
 pub fn run(args: &[OsString]) -> Outcome {
@@ -66,11 +66,11 @@ fn dismiss(p: &mut Agents, target: &str, keep: bool) -> Result<()> {
     let panes = if target.is_empty() {
         let ordered = finished(p, allowed, keep)?;
         if ordered.is_empty() {
-            println!("No done or exited sub agents eligible to close.");
+            outln!("No done or exited sub agents eligible to close.");
             return Ok(());
         }
         if !confirm(p, &ordered) {
-            println!("Nothing closed.");
+            outln!("Nothing closed.");
             return Ok(());
         }
         ordered
@@ -124,7 +124,7 @@ fn close(p: &mut Agents, id: &str, closer: &str, keep: bool) -> Result<()> {
         crate::adapters::record_closed(p.tmux, id).map_err(|_| Error::Fail)?;
     }
     query(p.tmux, &["kill-pane", "-t", id])?;
-    println!(
+    outln!(
         "dismissed {} ({id})",
         if name.is_empty() { "unnamed" } else { &name }
     );
@@ -141,7 +141,7 @@ fn label(p: &Agents, id: &str) -> String {
 
 fn eligible(p: &Agents, id: &str) -> Option<Vec<String>> {
     if member(p, id) {
-        println!("skipped {}: member", label(p, id));
+        outln!("skipped {}: member", label(p, id));
         return None;
     }
     if !p.pane_finished(id) {
@@ -163,7 +163,7 @@ fn eligible(p: &Agents, id: &str) -> Option<Vec<String>> {
         ("has unfinished agents", blocked),
     ] {
         if !list.is_empty() {
-            println!(
+            outln!(
                 "skipped {}: subtree {reason}: {}",
                 label(p, id),
                 list.join(", ")
@@ -214,11 +214,11 @@ fn finished(p: &Agents, allowed: impl Fn(&str) -> bool, keep: bool) -> Result<Ve
 }
 
 fn confirm(p: &Agents, ordered: &[String]) -> bool {
-    println!("Dismiss these agents and their transcripts? (Session records are kept.)");
+    outln!("Dismiss these agents and their transcripts? (Session records are kept.)");
     for id in ordered {
-        println!("  {}", label(p, id))
+        outln!("  {}", label(p, id))
     }
-    print!("Close {} pane(s)? [y/N] ", ordered.len());
+    out!("Close {} pane(s)? [y/N] ", ordered.len());
     let _ = io::stdout().flush();
     let Ok(tty) = std::fs::File::open("/dev/tty") else {
         return false;

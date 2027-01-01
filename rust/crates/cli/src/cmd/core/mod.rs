@@ -67,7 +67,7 @@ pub(crate) fn fixture(args: &[&str]) -> Result<(), u8> {
     }
     let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
     let reply = call(&args, &body);
-    let _ = std::io::Write::write_all(&mut std::io::stdout(), &reply.out);
+    let _ = crate::out::write(&reply.out);
     match reply.code {
         0 => Ok(()),
         code => Err(code),

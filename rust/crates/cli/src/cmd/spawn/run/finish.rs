@@ -56,7 +56,7 @@ fn close(c: &Child, pane: &OsStr) -> Result<(), Fail> {
     if full_agent_kind(&kind, &c.sh.homes) && !sid.is_empty() {
         let id = id.to_string_lossy();
         if valid_agent_id(&id) {
-            println!("Resume this sub agent with: tmux-spawn --resume-id {id} --here");
+            outln!("Resume this sub agent with: tmux-spawn --resume-id {id} --here");
         }
     }
     Ok(())

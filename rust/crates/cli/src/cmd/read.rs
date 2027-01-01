@@ -3,11 +3,7 @@ use crate::{
     adapters::{ports::with_ports, Native},
     units::Outcome,
 };
-use std::{
-    ffi::OsString,
-    io::{self, Write},
-    process::ExitCode,
-};
+use std::{ffi::OsString, process::ExitCode};
 use ta_tmux::ports::Ports;
 
 pub fn run(args: &[OsString]) -> Outcome {
@@ -23,7 +19,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     };
     let id = cli::last(&m, "ID");
     match with_ports(Native("tmux-read"), "", |ports| read(ports, id)) {
-        Ok(bytes) => Some(if io::stdout().lock().write_all(&bytes).is_ok() {
+        Ok(bytes) => Some(if crate::out::write(&bytes).is_ok() {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE

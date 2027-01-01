@@ -233,7 +233,7 @@ pub(super) fn pins(kind: &str) -> Result<()> {
             if kind.is_empty() { "codex" } else { kind }.into(),
         ),
     ] {
-        println!(
+        outln!(
             "-c\nshell_environment_policy.set.{key}={}",
             dumps(&Value::String(v))
         );
@@ -251,7 +251,7 @@ pub(super) fn pins(kind: &str) -> Result<()> {
         id.as_ref(),
     );
     for line in pins.ok_or(Error::Fail)? {
-        println!("{}", line.to_string_lossy());
+        outln!("{}", line.to_string_lossy());
     }
     Ok(())
 }

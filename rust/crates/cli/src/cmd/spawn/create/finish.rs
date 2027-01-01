@@ -10,7 +10,7 @@ use super::profile::Choice;
 use super::{die, lossy, status, Fail};
 use crate::cmd::peers::native::capture;
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io::Write;
 use std::process::Stdio;
 use ta_tmux::cmd::Tmux;
 use ta_tmux::spawn::show;
@@ -106,8 +106,7 @@ pub fn helper_limit(tmux: &Tmux, a: &Args, c: &Caller, p: &Plan) {
 }
 
 fn out(text: &[u8]) {
-    let mut stdout = io::stdout();
-    let _ = stdout.write_all(text).and_then(|_| stdout.flush());
+    let _ = crate::out::write(text);
 }
 
 /// `finish_spawn`: the resolution line, then `--open`.

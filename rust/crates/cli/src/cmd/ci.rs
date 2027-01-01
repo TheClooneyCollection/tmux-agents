@@ -108,7 +108,7 @@ impl<'a> Summary<'a> {
         } else {
             self.failure.get_or_insert(id);
         }
-        println!("{name}: {result} ({id})");
+        outln!("{name}: {result} ({id})");
         Ok(())
     }
 }
@@ -135,7 +135,7 @@ fn check(reference: &str, watch: bool) -> Result<u8> {
         "cannot list CI runs",
     )?;
     if runs.is_empty() {
-        println!("CI pending: no runs for {commit}");
+        outln!("CI pending: no runs for {commit}");
         return Ok(2);
     }
     let mut summary = Summary::default();
@@ -143,14 +143,14 @@ fn check(reference: &str, watch: bool) -> Result<u8> {
         summary.row(row, watch)?
     }
     if let Some(id) = summary.failure {
-        println!("CI failed");
+        outln!("CI failed");
         failure_log(id);
         Ok(1)
     } else if summary.pending {
-        println!("CI pending");
+        outln!("CI pending");
         Ok(2)
     } else {
-        println!("CI passed");
+        outln!("CI passed");
         Ok(0)
     }
 }
@@ -163,6 +163,6 @@ fn failure_log(id: &str) {
         .output();
     if let Ok(log) = log {
         let tail = ta_core::text::last_lines(&log.stdout, 14);
-        let _ = std::io::Write::write_all(&mut std::io::stdout(), tail);
+        let _ = crate::out::write(tail);
     }
 }

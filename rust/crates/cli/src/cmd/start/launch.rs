@@ -29,7 +29,7 @@ use ta_tmux::{cmd::Tmux, options};
 pub fn run(args: &[OsString]) -> Outcome {
     if let Some(status) = plan::usage_status(args) {
         if status == 0 {
-            print!("{}", help(args));
+            out!("{}", help(args));
         } else {
             eprint!("{}", help(args));
         }

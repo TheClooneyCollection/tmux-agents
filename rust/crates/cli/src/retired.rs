@@ -22,6 +22,6 @@ pub fn check_env() {
 
 /// `tmux-agents rust [ANY...]`: the notice, and success.
 pub fn rust_command() -> ExitCode {
-    println!("{NOTICE}");
+    outln!("{NOTICE}");
     ExitCode::SUCCESS
 }

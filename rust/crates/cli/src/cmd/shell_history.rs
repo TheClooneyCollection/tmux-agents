@@ -119,7 +119,7 @@ fn history(o: &mut Options, args: &[OsString]) -> Result<(), String> {
     if let Some(dest) = &o.output {
         return pick(&rows, dest, &tmp.0);
     }
-    io::stdout().write_all(&rows).map_err(|e| e.to_string())
+    crate::out::write(&rows).map_err(|e| e.to_string())
 }
 fn fish(o: &Options, tmp: &Path) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new(&o.shell);

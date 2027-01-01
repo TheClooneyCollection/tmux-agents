@@ -83,7 +83,7 @@ pub(super) fn parsed(args: &[OsString], homes: &OsStr) -> Result<Args, Fail> {
     match parse(args, |a| known(a, homes), read) {
         Ok(a) => Ok(a),
         Err(Exit::Help) => {
-            print!("{USAGE}");
+            out!("{USAGE}");
             Err(0)
         }
         Err(Exit::Usage) => {

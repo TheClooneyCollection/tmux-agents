@@ -95,7 +95,7 @@ pub fn run(args: &[OsString]) -> Outcome {
 /// `usage` on stdout with status 0, or on stderr with status 1.
 fn usage(help: bool) -> ExitCode {
     match help {
-        true => print!("{}", usage::USAGE),
+        true => out!("{}", usage::USAGE),
         false => eprint!("{}", usage::USAGE),
     }
     ExitCode::from(u8::from(!help))

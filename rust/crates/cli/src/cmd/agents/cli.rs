@@ -74,7 +74,7 @@ fn render(args: &[OsString]) -> ExitCode {
         Ok(m) => m,
         Err(code) => return code,
     };
-    let mut out = io::stdout().lock();
+    let mut out = crate::out::Stdout;
     let result = if let Some(sub) = m.subcommand_matches("completion") {
         let shell = *sub.get_one::<Shell>("SHELL").unwrap();
         let mut bytes = Vec::new();

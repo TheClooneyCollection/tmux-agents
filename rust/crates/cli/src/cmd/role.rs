@@ -72,7 +72,7 @@ fn claim(p: &mut Panes<Adapter>, role: &str) -> Result<()> {
     }
     recover(p, &pane, &id)?;
     p.host.set(&pane, "@role", Some(role))?;
-    println!("role: {role} (pane {pane})");
+    outln!("role: {role} (pane {pane})");
     Ok(())
 }
 fn display(p: &Panes<Adapter>, pane: &str, fmt: &str) -> String {

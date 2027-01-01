@@ -62,7 +62,7 @@ fn quiet(args: &[&str]) -> String {
 pub(super) fn launch(args: &[OsString], mode: &str) -> Outcome {
     if mode == "list" {
         let reply = crate::cmd::core::call(&["names".as_ref()], b"");
-        let _ = std::io::Write::write_all(&mut std::io::stdout(), &reply.out);
+        let _ = crate::out::write(&reply.out);
         return Some(ExitCode::from(reply.code));
     }
     let mut c = match mode {
@@ -95,7 +95,7 @@ pub fn run(args: &[OsString]) -> Outcome {
         )),
         "--status" => HOST.finish({
             let (text, res) = display::status(&mut live::Live(&mut options::settings(None)));
-            print!("{text}");
+            out!("{text}");
             res
         }),
         "--chip-ensure" => HOST.finish(ensure()),
@@ -113,7 +113,7 @@ pub fn run(args: &[OsString]) -> Outcome {
                     "--chip-daemon" => bindings::daemon(),
                     "--sweep-closed" => sweep(),
                     _ => display::chip(&mut live::Live(&mut options::settings(None)), None)
-                        .map(|s| print!("{s}")),
+                        .map(|s| out!("{s}")),
                 }
             }))
         }
@@ -155,7 +155,7 @@ pub(super) fn require_tmux() -> Result<()> {
 fn prefix() -> Result<()> {
     let at = get("@tmux_agents_prefix_at")?;
     quiet(&["set-option", "-gu", "@tmux_agents_prefix_at"]);
-    println!(
+    outln!(
         "{}",
         if at
             .parse::<u64>()

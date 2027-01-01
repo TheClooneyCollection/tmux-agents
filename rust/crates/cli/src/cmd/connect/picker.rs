@@ -67,23 +67,23 @@ fn collect(ps: &mut P, scope: &str, p: &str) -> Result<Vec<Row>> {
 pub(super) fn list(ps: &mut P, p: &str) -> Result<()> {
     let data = collect(ps, "all", p)?;
     if data.is_empty() {
-        println!("no other panes");
+        outln!("no other panes");
         return Ok(());
     }
     let mut last = "";
     for r in &data {
         if last != r.window {
             if !last.is_empty() {
-                println!()
+                outln!()
             }
-            println!(
+            outln!(
                 "== {}{}",
                 r.window,
                 if r.here { "  (this window)" } else { "" }
             );
             last = &r.window;
         }
-        println!(
+        outln!(
             "  {:<5} {:<28} {:<18} {:<20} {}",
             r.id,
             r.name,
@@ -91,10 +91,10 @@ pub(super) fn list(ps: &mut P, p: &str) -> Result<()> {
             r.project,
             if r.link == "-" { "" } else { "linked" }
         );
-        println!("        {}", r.activity);
+        outln!("        {}", r.activity);
     }
     let name = ps.pane_name(p);
-    println!(
+    outln!(
         "\nConnect with: tmux-connect --from {} <name or pane id>",
         if name.is_empty() {
             "<your name>"
@@ -154,7 +154,7 @@ pub(super) fn toggle(prompt: &str, p: &str) -> Result<()> {
         ("all", "all windows> ")
     };
     tm(&["set-option", "-g", "@tmux_connect_scope", scope])?;
-    println!(
+    outln!(
         "change-prompt({next})+reload({} --rows {scope} '{p}')",
         script()
     );

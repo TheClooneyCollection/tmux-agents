@@ -2,7 +2,12 @@
 //! TMUX_AGENTS_COMMIT build variable, the enclosing checkout, then
 //! commit.txt, which `git archive` (release tarballs) fills in through
 //! export-subst. Builds with none of these print the version alone.
-use std::{fs, process::Command};
+use std::{fs, io::Write, process::Command};
+
+/// One Cargo directive on stdout, where Cargo reads them.
+fn cargo(line: &str) {
+    writeln!(std::io::stdout(), "cargo:{line}").expect("cargo reads stdout");
+}
 
 fn git(args: &[&str]) -> Option<String> {
     let out = Command::new("git").args(args).output().ok()?;
@@ -15,12 +20,12 @@ fn git(args: &[&str]) -> Option<String> {
 fn checkout() -> Option<String> {
     for path in ["HEAD", "packed-refs"] {
         if let Some(file) = git(&["rev-parse", "--git-path", path]) {
-            println!("cargo:rerun-if-changed={file}");
+            cargo(&format!("rerun-if-changed={file}"));
         }
     }
     if let Some(head) = git(&["symbolic-ref", "-q", "HEAD"]) {
         if let Some(file) = git(&["rev-parse", "--git-path", &head]) {
-            println!("cargo:rerun-if-changed={file}");
+            cargo(&format!("rerun-if-changed={file}"));
         }
     }
     git(&["ls-files", "--error-unmatch", "build.rs"])?;
@@ -33,14 +38,14 @@ fn archive() -> Option<String> {
 }
 
 fn main() {
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=commit.txt");
-    println!("cargo:rerun-if-env-changed=TMUX_AGENTS_COMMIT");
+    cargo("rerun-if-changed=build.rs");
+    cargo("rerun-if-changed=commit.txt");
+    cargo("rerun-if-env-changed=TMUX_AGENTS_COMMIT");
     let commit = std::env::var("TMUX_AGENTS_COMMIT")
         .ok()
         .filter(|c| !c.is_empty())
         .or_else(checkout)
         .or_else(archive)
         .unwrap_or_default();
-    println!("cargo:rustc-env=TMUX_AGENTS_COMMIT={commit}");
+    cargo(&format!("rustc-env=TMUX_AGENTS_COMMIT={commit}"));
 }

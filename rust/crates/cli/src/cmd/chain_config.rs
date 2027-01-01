@@ -277,7 +277,7 @@ pub fn run(args: &[OsString]) -> Outcome {
         _ => query(&fields),
     };
     Some(match result {
-        Ok(data) if io::stdout().write_all(&data).is_ok() => ExitCode::SUCCESS,
+        Ok(data) if crate::out::write(&data).is_ok() => ExitCode::SUCCESS,
         Err(msg) if !msg.is_empty() => {
             eprintln!("tmux-agents-chain-config: {msg}");
             ExitCode::FAILURE

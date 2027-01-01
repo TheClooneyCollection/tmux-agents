@@ -162,7 +162,7 @@ pub fn start(cx: &Ctx, claim: &Claim, agent: &mut Agent, inner: &mut Inner) -> R
 fn hint(cx: &Ctx, inner: &Inner, args: [&OsStr; 4]) -> Res<()> {
     let mut hint = host::resume_hint(cx, args)?;
     if inner.caller_dir.is_empty() || inner.caller_dir == cx.dir {
-        return std::io::Write::write_all(&mut std::io::stdout(), &hint).map_err(|_| 1);
+        return crate::out::write(&hint).map_err(|_| 1);
     }
     hint.truncate(hint.len() - hint.iter().rev().take_while(|&&b| b == b'\n').count());
     if hint.is_empty() {
@@ -181,7 +181,7 @@ fn hint(cx: &Ctx, inner: &Inner, args: [&OsStr; 4]) -> Res<()> {
     out.extend_from_slice(b"' ");
     out.extend_from_slice(rest);
     out.push(b'\n');
-    std::io::Write::write_all(&mut std::io::stdout(), &out).map_err(|_| 1)
+    crate::out::write(&out).map_err(|_| 1)
 }
 
 /// `finish`: stop the delivery, then clear the identity only while this

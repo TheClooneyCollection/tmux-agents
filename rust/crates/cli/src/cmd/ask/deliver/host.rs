@@ -59,7 +59,7 @@ pub(crate) fn core_text(args: &[&OsStr]) -> R<String> {
 /// `agents_core ...` run for its status, its output passed through.
 pub(crate) fn core_ok(args: &[&OsStr]) -> bool {
     let reply = core(args);
-    let _ = io::stdout().write_all(&reply.out);
+    let _ = crate::out::write(&reply.out);
     reply.ok()
 }
 

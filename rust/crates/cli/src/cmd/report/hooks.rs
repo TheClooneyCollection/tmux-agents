@@ -217,7 +217,7 @@ pub(super) fn start(p: &str) -> Result<()> {
     let summary = notes_summary(p)?;
     if !summary.is_empty() {
         let context = json::dumps(&Value::String(summary));
-        println!(
+        outln!(
             r#"{{"hookSpecificOutput":{{"hookEventName":"UserPromptSubmit","additionalContext":{context}}}}}"#
         );
     }

@@ -126,7 +126,7 @@ fn chain(o: Opts) -> Res<()> {
             return Err(status);
         }
     }
-    let _ = std::io::stdout().write_all(&[&pane[..], b"\n"].concat());
+    let _ = crate::out::write(&[&pane[..], b"\n"].concat());
     Ok(())
 }
 

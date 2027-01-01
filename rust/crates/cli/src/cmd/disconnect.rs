@@ -35,13 +35,13 @@ fn disconnect(p: &mut Panes<Adapter>, target: &str) -> Result<()> {
         vec![p.resolve_peer(&pane, target)?]
     };
     if peers.is_empty() {
-        println!("no connections");
+        outln!("no connections");
         return Ok(());
     }
     for peer in peers {
         p.remove_peer(&pane, &peer)?;
         p.remove_peer(&peer, &pane)?;
-        println!("disconnected {} -/- {}", p.label(&pane), p.label(&peer));
+        outln!("disconnected {} -/- {}", p.label(&pane), p.label(&peer));
     }
     p.refresh_labels(true)
 }

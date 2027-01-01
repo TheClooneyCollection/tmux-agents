@@ -74,11 +74,7 @@ fn header(line: &str) -> Result<()> {
     let columns = std::env::var_os("FZF_PREVIEW_COLUMNS").unwrap_or_default();
     let input = format!("{line}\n");
     let out = crate::cmd::render::small::preview(input.as_bytes(), chip::now() as i64, &columns);
-    let mut stdout = std::io::stdout().lock();
-    stdout
-        .write_all(&out)
-        .and_then(|()| stdout.flush())
-        .map_err(|_| Error::Fail)
+    crate::out::write(&out).map_err(|_| Error::Fail)
 }
 
 pub(super) fn live(p: &str) -> Result<()> {
@@ -118,7 +114,7 @@ pub(super) fn closed(target: &str) -> Result<()> {
     header(&format!(
         "V\t{name}\t{start}\t{worked}\t{last}\t{turns}\t\t\t\t\t\t1\t{activity}"
     ))?;
-    println!("closed, can be reopened\n\n  ID       {id}\n  agent    {kind}\n  dir      {dir}\n  parent   {parent}\n  session  {session}\n\nenter: reopen it with its conversation, connected to {parent}\nctrl-o: reopen and jump there · ctrl-x: forget it");
+    outln!("closed, can be reopened\n\n  ID       {id}\n  agent    {kind}\n  dir      {dir}\n  parent   {parent}\n  session  {session}\n\nenter: reopen it with its conversation, connected to {parent}\nctrl-o: reopen and jump there · ctrl-x: forget it");
     Ok(())
 }
 
@@ -176,7 +172,5 @@ pub(super) fn command(target: &str) -> Result<()> {
     .concat();
     out.extend(fs::read(dir.join(format!("{id}.command"))).unwrap_or_default());
     out.extend(b"\n\nctrl-x: clear command; saved commands cannot be reopened\n");
-    io::stdout()
-        .write_all(&clean(&out))
-        .map_err(|_| Error::Fail)
+    crate::out::write(&clean(&out)).map_err(|_| Error::Fail)
 }

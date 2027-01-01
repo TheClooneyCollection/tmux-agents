@@ -293,6 +293,8 @@ fn exec_failed(error: &io::Error, argv0: &str) -> Result<i32> {
     if let Some(saved) = &saved {
         restore_tty(saved)?;
     }
-    written?;
-    Ok(127)
+    match written {
+        Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(e.into()),
+        _ => Ok(127),
+    }
 }

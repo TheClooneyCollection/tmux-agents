@@ -193,7 +193,7 @@ impl Setup<'_> {
         }
         traps(false);
         result?;
-        println!("opened {} ({})", self.name, self.pane);
+        outln!("opened {} ({})", self.name, self.pane);
         let client = q(client);
         let view = format!(
             "{} --view {} {client}",

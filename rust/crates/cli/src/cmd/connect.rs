@@ -112,7 +112,7 @@ fn dispatch(args: &[&str]) -> Result<()> {
         ["--rows", scope, p, ..] => {
             let tmux = Tmux::from_env_or_plain();
             require(&tmux)?;
-            print!("{}", picker::rows(&mut panes(&tmux, ""), scope, p)?);
+            out!("{}", picker::rows(&mut panes(&tmux, ""), scope, p)?);
             return Ok(());
         }
         ["--toggle", prompt, p, ..] => return picker::toggle(prompt, p),
@@ -142,7 +142,7 @@ fn finish(o: &Opt, result: Result<()>) -> Result<()> {
         picker::clear()
     }
     if result.is_err() && o.popup {
-        print!("\npress enter to close ");
+        out!("\npress enter to close ");
         let _ = io::stdout().flush();
         if let Ok(tty) = std::fs::File::open("/dev/tty") {
             use io::BufRead;
@@ -192,7 +192,7 @@ fn connect(o: &Opt) -> Result<()> {
     ok(p.add_peer(&peer, &me))?;
     ok(p.refresh_labels(true))?;
     let msg = format!("connected {} <-> {}", p.label(&me), p.label(&peer));
-    println!("{msg}");
+    outln!("{msg}");
     if o.popup {
         tm(&["display-message", &msg])?;
     }

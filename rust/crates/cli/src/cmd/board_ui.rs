@@ -215,7 +215,7 @@ fn execute(board: Board) -> io::Result<u8> {
     }
     bytes.push(b'\n');
     if frame.is_ok() {
-        io::stdout().write_all(&bytes)?;
+        crate::out::write(&bytes)?;
         Ok(0)
     } else {
         io::stderr().write_all(&bytes)?;

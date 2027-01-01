@@ -3,8 +3,7 @@ use crate::{cmd::peers::Adapter, units::Outcome};
 use std::{
     env,
     ffi::OsString,
-    fs,
-    io::{self, Write},
+    fs, io,
     path::PathBuf,
     process::{Command, Stdio},
 };

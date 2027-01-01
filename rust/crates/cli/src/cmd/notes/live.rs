@@ -2,12 +2,7 @@
 //! the identity records, the environment's state root and stdout.
 
 use crate::adapters::{sessions_dir, Native, Real};
-use std::{
-    env,
-    ffi::OsStr,
-    io::{self, Write},
-    process::Stdio,
-};
+use std::{env, ffi::OsStr, io, process::Stdio};
 use ta_store::{identity, notes, paths::Paths};
 use ta_tmux::{
     cmd::Tmux,
@@ -33,19 +28,7 @@ fn failed(e: &io::Error) -> u8 {
 
 impl Notes for Live {
     fn out(&mut self, bytes: &[u8]) -> io::Result<()> {
-        let mut out = io::stdout().lock();
-        let printed = out.write_all(bytes).and_then(|()| out.flush());
-        if let Err(e) = &printed {
-            if e.kind() == io::ErrorKind::BrokenPipe {
-                // SAFETY: restoring the default action and raising it ends
-                // the process as SIGPIPE would when the reader closed.
-                unsafe {
-                    libc::signal(libc::SIGPIPE, libc::SIG_DFL);
-                    libc::raise(libc::SIGPIPE);
-                }
-            }
-        }
-        printed
+        crate::out::write(bytes)
     }
     fn err(&mut self, text: &str) {
         eprint!("{text}");

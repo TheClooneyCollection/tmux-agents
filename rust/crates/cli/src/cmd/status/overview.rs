@@ -57,7 +57,7 @@ pub(super) fn profile(snapshot: &str, records: &str, me: &Row, p: &Row, peer: bo
         out.extend_from_slice(b"roles:\n");
         out.extend(resolved_roles()?);
     }
-    let _ = std::io::stdout().write_all(&out);
+    let _ = crate::out::write(&out);
     Ok(())
 }
 /// `chain_roles_resolve; chain_roles_print '' 1 1` with no overrides.
@@ -96,7 +96,7 @@ pub(super) fn tail(data: &[u8], n: usize) {
         .filter(|(_, b)| **b == b'\n')
         .nth(n - 1)
         .map_or(0, |(i, _)| i + 1);
-    let _ = std::io::stdout().write_all(&data[start..]);
+    let _ = crate::out::write(&data[start..]);
 }
 fn mission_list(name: &str, full: bool) -> Result<String> {
     let mut args = vec!["run", "list", "--from", name];
@@ -121,7 +121,7 @@ pub(super) fn overview(me: &Row, o: &Options) -> Result<()> {
     let root = mission_root(&cwd).map_err(|_| Error::Fail)?;
     let missions = mission_list(me[1], o.full)?;
     if !missions.is_empty() {
-        println!("missions:\n{missions}");
+        outln!("missions:\n{missions}");
         logs(
             &paths.mission_directory(&cwd).map_err(|_| Error::Fail)?,
             me[1],
@@ -152,7 +152,7 @@ pub(super) fn overview(me: &Row, o: &Options) -> Result<()> {
         .filter(|p| p.is_file())
         .count();
     if pending > 0 {
-        println!("messages: {pending} queued or undelivered (this server)")
+        outln!("messages: {pending} queued or undelivered (this server)")
     }
     handoff(&root, o.handoff)
 }
@@ -175,7 +175,7 @@ fn logs(dir: &Path, name: &str, full: bool) {
         }
         let log = path.with_extension("log");
         if let Ok(data) = fs::read(&log).map(ta_core::mission::format::rows) {
-            println!("{} recent log:", log.file_name().unwrap().to_string_lossy());
+            outln!("{} recent log:", log.file_name().unwrap().to_string_lossy());
             tail(&data, 3);
         }
     }
@@ -215,13 +215,13 @@ fn unread(dir: &Path) {
             .iter()
             .map(|(s, n)| format!("{s} ({n})"))
             .collect::<Vec<_>>();
-        println!("notes: {count} unread; {}", names.join(", "));
+        outln!("notes: {count} unread; {}", names.join(", "));
     }
 }
 fn handoff(root: &Path, show: bool) -> Result<()> {
     let file = root.join("HANDOFF.md");
     if !file.is_file() {
-        println!("HANDOFF.md: none");
+        outln!("HANDOFF.md: none");
         return Ok(());
     }
     let git = |args: &[&str]| Command::new("git").current_dir(root).args(args).output();
@@ -233,12 +233,12 @@ fn handoff(root: &Path, show: bool) -> Result<()> {
         "present, untracked, not ignored"
     };
     let data = fs::read(file).map_err(|_| Error::Fail)?;
-    println!(
+    outln!(
         "HANDOFF.md: {state} ({} lines)",
         data.iter().filter(|b| **b == b'\n').count()
     );
     if show {
-        let _ = std::io::stdout().write_all(&data);
+        let _ = crate::out::write(&data);
     }
     Ok(())
 }

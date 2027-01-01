@@ -60,7 +60,7 @@ impl Closed for Live<'_> {
         ids
     }
     fn out(&mut self, text: &str) {
-        print!("{text}");
+        out!("{text}");
     }
     fn err(&mut self, text: &str) {
         let _ = std::io::stderr().write_all(text.as_bytes());

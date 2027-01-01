@@ -1,1 +1,7 @@
 too-many-lines-threshold = 50
+# Stdout goes through ta-cli's `out` module, which ends quietly on a closed
+# reader; `println!` panics there instead (M166 audit, section 5).
+disallowed-macros = [
+  { path = "std::println", reason = "use outln! (crates/cli/src/out.rs)" },
+  { path = "std::print", reason = "use out! (crates/cli/src/out.rs)" },
+]

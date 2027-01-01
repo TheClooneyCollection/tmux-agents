@@ -80,7 +80,7 @@ impl Request {
 /// The board unit: the snapshot its environment asks for, on stdout. The
 /// watch loop and the board server run it as a child they can stop.
 pub fn run(_: &[OsString]) -> Outcome {
-    match write(&Request::from_env(), &mut io::stdout().lock()) {
+    match write(&Request::from_env(), &mut crate::out::Stdout) {
         Ok(()) => Some(ExitCode::SUCCESS),
         Err(e) => {
             eprintln!("tmux-agents board: {e}");

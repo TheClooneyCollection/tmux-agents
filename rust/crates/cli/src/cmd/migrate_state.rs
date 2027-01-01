@@ -42,7 +42,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     };
     notes.extend(lines);
     for line in notes {
-        println!("{line}");
+        outln!("{line}");
     }
     Some(code)
 }

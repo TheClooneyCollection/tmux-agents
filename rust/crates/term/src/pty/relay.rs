@@ -136,8 +136,11 @@ fn pump(io: &mut Io, hooks: &mut dyn Hooks, exited: bool, left: &mut isize) -> i
         *left -= n as isize;
     }
     let mut out = io::stdout().lock();
-    out.write_all(&buf[..n])?;
-    out.flush()?;
+    match out.write_all(&buf[..n]).and_then(|()| out.flush()) {
+        // The reader of our stdout went away: end the relay quietly.
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => return Ok(false),
+        written => written?,
+    }
     hooks.output(io, &buf[..n])?;
     Ok(true)
 }

@@ -62,6 +62,6 @@ impl Opener for Live<'_> {
         query(self.t, args).map(drop)
     }
     fn out(&mut self, text: &str) {
-        println!("{text}");
+        outln!("{text}");
     }
 }

@@ -11,7 +11,7 @@ pub(super) struct Live;
 
 impl Report for Live {
     fn out(&mut self, text: &str) {
-        print!("{text}");
+        out!("{text}");
         let _ = io::stdout().flush();
     }
     fn err(&mut self, text: &str) {

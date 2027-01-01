@@ -65,7 +65,7 @@ fn rename(p: &mut Panes<Adapter>, target: &str, given: &str, exact: bool) -> Res
         }
         return Err(Error::Fail);
     }
-    println!("renamed to {new} ({pane})");
+    outln!("renamed to {new} ({pane})");
     Ok(())
 }
 

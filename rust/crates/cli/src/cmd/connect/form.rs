@@ -74,9 +74,9 @@ pub(super) fn name(p: &mut P, me: &str, peer: &str, explicit: &str, agent: bool)
         let n = ok(p.auto_name(f.id, true))
             .or_else(|_| fail(&format!("couldn't give pane {} a name", f.id)))?;
         if f.id == me {
-            println!("this pane had no name, so it is now \"{n}\"; pass --from {n} from now on")
+            outln!("this pane had no name, so it is now \"{n}\"; pass --from {n} from now on")
         } else {
-            println!("named {} ({}) \"{n}\"", f.id, pane_command(p.tmux, f.id)?)
+            outln!("named {} ({}) \"{n}\"", f.id, pane_command(p.tmux, f.id)?)
         }
     }
     Ok(())

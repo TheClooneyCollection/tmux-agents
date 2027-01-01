@@ -99,7 +99,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     if let Err(e) = finish(dir, id, &status, code) {
         eprintln!("{e}")
     }
-    println!("\n[{status}]");
+    outln!("\n[{status}]");
     if code == 0 && !keep(&secs.to_string_lossy()) {
         return Some(ExitCode::SUCCESS);
     }
@@ -127,7 +127,7 @@ fn keep(initial: &str) -> bool {
     let mut remaining = initial.to_owned();
     let mut key = false;
     while seconds > 0 && SIGNAL.load(Ordering::Relaxed) == 0 {
-        print!("\rClosing in {remaining} seconds. Press any key to keep this shell. ");
+        out!("\rClosing in {remaining} seconds. Press any key to keep this shell. ");
         let _ = io::stdout().flush();
         let mut fds = [PollFd::from_borrowed_fd(
             rustix::stdio::stdin(),
@@ -151,7 +151,7 @@ fn keep(initial: &str) -> bool {
     }
     traps(false);
     if key {
-        println!()
+        outln!()
     }
     key
 }
