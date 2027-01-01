@@ -49,6 +49,12 @@ fn help_goes_to_stdout_and_bad_usage_to_stderr() {
     let mut w = world();
     assert_eq!(run(&mut w, &["--help"]), 0);
     assert!(w.out.starts_with("usage: tmux-agent-report"));
+    let mut w = world();
+    assert_eq!(run(&mut w, &["--version", "--bogus"]), 0);
+    assert_eq!(
+        w.out,
+        format!("tmux-agent-report {}\n", crate::version::text())
+    );
     let w = rejected(&[]);
     assert!(w.err.starts_with("usage: tmux-agent-report"));
     assert!(w.calls().is_empty());
@@ -176,6 +182,17 @@ fn shells_and_closed_panes_are_ignored() {
     let mut w = world();
     assert_eq!(run(&mut w, &["--pane", "%999", "--turn-end"]), 0);
     assert_eq!(w.calls().last().unwrap(), "target |%999");
+}
+
+#[test]
+fn the_last_turn_or_tool_option_wins() {
+    let mut w = world();
+    run(&mut w, &["--pane", "%1", "--turn-end", "--turn-start"]);
+    assert_eq!(w.calls().last().unwrap(), "start %1");
+    let (mut end, mut start) = (world(), world());
+    run(&mut end, &["--pane", "%1", "--tool-start", "--tool-end"]);
+    run(&mut start, &["--pane", "%1", "--tool-end", "--tool-start"]);
+    assert_ne!(end.calls(), start.calls());
 }
 
 #[test]

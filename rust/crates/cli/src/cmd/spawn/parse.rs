@@ -3,12 +3,17 @@
 //! the legacy chain snapshot, role selection, naming and the warnings.
 //! [`parse`] yields the [`Args`] plan that the create and resume paths run.
 
-use super::super::{arguments::messaging as cli, ask_parse::InputError};
+use super::super::{
+    arguments::messaging::{self as cli, ordered, ordered::End},
+    ask_parse::InputError,
+};
+use clap::ArgAction;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 mod check;
 mod encode;
 mod naming;
+mod options;
 mod select;
 
 pub use encode::*;
@@ -107,6 +112,8 @@ Test hook: TMUX_SPAWN_BIN puts a directory first on the agent's PATH.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Exit {
     Help,
+    /// `--version`: the line to print.
+    Version(String),
     Usage,
     Die(String),
     Status(u8),
@@ -200,110 +207,34 @@ pub fn parse(
             rest = &argv[1..];
         }
     }
-    let mut cmd = cli::ordered(cli::spawn());
-    while let Some(word) = rest.first() {
-        if word == "--" {
+    // After --role, one bare word names the agent; anything else is task text.
+    let mut agent = !a.agent.is_empty();
+    let keep = |word: &OsStr, seen: &[&OsStr]| {
+        let keep = !agent && seen.iter().any(|w| *w == "--role") && !has_space(word);
+        agent |= keep;
+        keep
+    };
+    let cmd = cli::spawn()
+        .mut_arg("right", |a| a.action(ArgAction::Count))
+        .mut_arg("below", |a| a.action(ArgAction::Count));
+    let (m, end) = ordered::parse(cmd, rest, &[], keep);
+    if let Some(exit) = options::first_exit(&m, &end, rest) {
+        return Err(exit);
+    }
+    options::fill(&mut a, &m);
+    match end {
+        End::Dash(i) => {
             a.agent_args_given = true;
-            a.agent_args = rest[1..].to_vec();
-            break;
+            a.agent_args = rest[i + 1..].to_vec();
         }
-        if !word.as_bytes().starts_with(b"-") {
-            match positional(&mut a, word, &rest[1..]) {
-                Some(tail) => {
-                    rest = tail;
-                    continue;
-                }
-                None => break,
-            }
+        End::Text(i) if i < rest.len() => {
+            a.task_arg_given = true;
+            a.task = OsString::from_vec(rest[i..].join(OsStr::new(" ")).into_vec());
         }
-        match cli::step(&mut cmd, rest) {
-            cli::Step::Invalid => return Err(Exit::Usage),
-            cli::Step::Help => return Err(Exit::Help),
-            cli::Step::Option(key, value) => {
-                rest = &rest[1 + usize::from(value.is_some())..];
-                apply(&mut a, &key, value)?;
-            }
-        }
+        _ => {}
     }
     check::check(&mut a, known, read_file)?;
     Ok(a)
-}
-
-fn valued<'s>(a: &'s mut Args, flag: &[u8]) -> Option<(&'static str, &'s mut OsString)> {
-    Some(match flag {
-        b"--name" => ("--name needs a name", &mut a.name),
-        b"--role" => ("--role needs a role", &mut a.role),
-        b"--mission" => ("--mission needs an ID", &mut a.mission),
-        b"--message-file" => ("--message-file needs a path", &mut a.message_file),
-        b"--from" => ("", &mut a.from),
-        b"--resume" => ("--resume needs a name", &mut a.resume),
-        b"--resume-id" => ("--resume-id needs an id", &mut a.resume_id),
-        b"--parent" => ("", &mut a.parent),
-        b"--for" => ("", &mut a.for_name),
-        b"--split" => (
-            "--split needs an agent name or pane id",
-            &mut a.split_target,
-        ),
-        b"--size" => ("--size needs a percentage (1% to 99%)", &mut a.split_size),
-        _ => return None,
-    })
-}
-
-fn switch<'s>(a: &'s mut Args, flag: &[u8]) -> Option<&'s mut bool> {
-    Some(match flag {
-        b"--plain" => &mut a.plain,
-        b"--open" => &mut a.open,
-        b"--exact" => &mut a.exact,
-        b"--member" => &mut a.member,
-        b"--here" => &mut a.here,
-        b"--list-closed" => &mut a.list_closed,
-        _ => return None,
-    })
-}
-
-fn apply(a: &mut Args, key: &str, value: Option<OsString>) -> Result<(), Exit> {
-    let bytes = key.as_bytes();
-    let duplicate_file = key == "--message-file" && !a.message_file.is_empty();
-    a.name_given |= key == "--name";
-    a.split_options |= key == "--size";
-    if let Some((need, slot)) = valued(a, bytes) {
-        return match value.filter(|v| need.is_empty() || !v.is_empty()) {
-            Some(_) if duplicate_file => die("--message-file may be specified only once"),
-            Some(v) => {
-                *slot = v;
-                Ok(())
-            }
-            None if need.is_empty() => Err(Exit::Status(1)),
-            None => die(need),
-        };
-    }
-    if let Some(slot) = switch(a, bytes) {
-        *slot = true;
-        return Ok(());
-    }
-    if !a.split_direction.is_empty() {
-        return die("choose only one of --right and --below");
-    }
-    a.split_direction = key.into();
-    a.split_options = true;
-    Ok(())
-}
-
-/// After `--role`, one bare word names the agent; anything else is task text.
-fn positional<'t>(a: &mut Args, word: &OsStr, tail: &'t [OsString]) -> Option<&'t [OsString]> {
-    if !a.role.is_empty() && a.agent.is_empty() && !has_space(word) {
-        a.role_agent_token = true;
-        a.agent = word.into();
-        return Some(tail);
-    }
-    a.task_arg_given = true;
-    let mut task = word.as_bytes().to_vec();
-    for word in tail {
-        task.push(b' ');
-        task.extend_from_slice(word.as_bytes());
-    }
-    a.task = OsString::from_vec(task);
-    None
 }
 
 pub fn unknown_agent(agent: &OsStr) -> String {
@@ -789,6 +720,27 @@ mod tests {
     #[test]
     fn spawn_role_help_shows_mission_naming() {
         assert_eq!(run(&["--help"]), Err(Exit::Help));
+        let line = format!("tmux-spawn {}\n", crate::version::text());
+        assert_eq!(run(&["--version"]), Err(Exit::Version(line.clone())));
+        assert_eq!(
+            run(&["codex", "--name", "n", "-V"]),
+            Err(Exit::Version(line))
+        );
+        let die = |text: &str| Err(Exit::Die(text.into()));
+        assert_eq!(
+            run(&["--name", "", "--size", ""]),
+            die("--name needs a name")
+        );
+        assert_eq!(
+            run(&["--size", "", "--name", ""]),
+            die("--size needs a percentage (1% to 99%)")
+        );
+        assert_eq!(run(&["--name", "", "--bogus"]), die("--name needs a name"));
+        assert_eq!(
+            run(&["--right", "--right"]),
+            die("choose only one of --right and --below")
+        );
+        assert_eq!(run(&["--name", "x", "--from"]), Err(Exit::Status(1)));
         assert_eq!(run(&["codex", "-h"]), Err(Exit::Help));
         assert!(USAGE.contains("kind-project-m85-1-role"));
         assert!(USAGE.contains("tag the agent for the mission; keep its existing owner"));

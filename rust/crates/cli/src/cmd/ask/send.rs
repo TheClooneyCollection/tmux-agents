@@ -83,6 +83,10 @@ pub fn run(args: &[OsString]) -> Outcome {
     Some(match (parsed, req) {
         (Ok(Ask::Help), _) => usage(true),
         (Ok(Ask::Usage), _) => usage(false),
+        (Ok(Ask::Version(line)), _) => {
+            out!("{line}");
+            ExitCode::SUCCESS
+        }
         (_, Some(req)) => send(req, &tmux).unwrap_or_else(|code| code),
         (Err(error), _) => {
             eprintln!("tmux-ask: {error}");

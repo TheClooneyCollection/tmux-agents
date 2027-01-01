@@ -235,8 +235,7 @@ pub fn report() -> Command {
         .arg(Arg::new("TEXT").num_args(0..))
 }
 
-mod ordered;
-pub use ordered::{ordered, step, Step};
+pub mod ordered;
 pub fn digest() -> Command {
     Command::new("tmux-agents-notes-digest.sh")
         .about("Observe unread notes for one identity")
@@ -256,18 +255,15 @@ mod tests {
     #[test]
     fn ordered_options_preserve_hyphen_values_and_bytes() {
         use std::os::unix::ffi::OsStringExt;
-        let mut cmd = ordered(spawn());
         for raw in [
             OsString::from("--"),
             OsString::from("--help"),
             OsString::from_vec(vec![0xff]),
         ] {
-            let Step::Option(key, Some(value)) = step(&mut cmd, &["--name".into(), raw.clone()])
-            else {
-                panic!()
-            };
-            assert_eq!(key, "--name");
-            assert_eq!(value, raw);
+            let args = ["--name".into(), raw.clone(), "task".into()];
+            let (m, end) = ordered::parse(spawn(), &args, &[], |_, _| false);
+            assert_eq!(end, ordered::End::Text(2));
+            assert_eq!(ordered::values(&m, "name"), [(1, &raw)]);
         }
     }
     #[test]

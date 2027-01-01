@@ -88,31 +88,8 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Units that read their arguments before clap sees them.
-const HAND_PARSED: [&str; 4] = ["ask", "spawn", "report", "peek"];
-
-/// `tmux-ask --version`: the command name and version, as clap prints them.
-fn hand_parsed_version(unit: &units::Unit, args: &[OsString]) -> Option<String> {
-    let [flag] = args else { return None };
-    if !HAND_PARSED.contains(&unit.name) || !matches!(flag.to_str(), Some("--version" | "-V")) {
-        return None;
-    }
-    let link = units::LINKS
-        .iter()
-        .find(|l| l.unit == unit.name && l.prefix.is_empty());
-    Some(format!(
-        "{} {}",
-        link.map_or(unit.name, |l| l.name),
-        version::text()
-    ))
-}
-
 fn dispatch(unit: &units::Unit, args: &[OsString]) -> ExitCode {
     usage::record(unit.name);
-    if let Some(line) = hand_parsed_version(unit, args) {
-        outln!("{line}");
-        return ExitCode::SUCCESS;
-    }
     // State a newer release migrated is not read or written here.
     let base = ta_store::paths::Paths::from_env();
     if let Some(line) = ta_store::state_version::refusal(base.base()) {
@@ -128,28 +105,6 @@ fn dispatch(unit: &units::Unit, args: &[OsString]) -> ExitCode {
         eprintln!("tmux-agents-rs: {}: {reason}", unit.name);
         ExitCode::from(2)
     })
-}
-
-#[test]
-fn hand_parsed_commands_print_their_version() {
-    let unit = |name| UNITS.iter().find(|u| u.name == name).unwrap();
-    let args = |a: &[&str]| a.iter().map(OsString::from).collect::<Vec<_>>();
-    for (name, command) in [
-        ("ask", "tmux-ask"),
-        ("spawn", "tmux-spawn"),
-        ("report", "tmux-agent-report"),
-        ("peek", "tmux-peek"),
-    ] {
-        for flag in ["--version", "-V"] {
-            let line = hand_parsed_version(unit(name), &args(&[flag])).unwrap();
-            assert_eq!(line, format!("{command} {}", version::text()));
-        }
-        assert_eq!(
-            hand_parsed_version(unit(name), &args(&["--version", "x"])),
-            None
-        );
-    }
-    assert_eq!(hand_parsed_version(unit("connect"), &args(&["-V"])), None);
 }
 
 #[test]

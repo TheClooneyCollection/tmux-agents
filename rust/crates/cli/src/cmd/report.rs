@@ -15,8 +15,9 @@ mod live;
 mod native;
 #[cfg(test)]
 mod tests;
-use super::arguments::messaging as cli;
+use super::arguments::messaging::{self as cli, ordered, ordered::End};
 use crate::units::Outcome;
+use clap::ArgMatches;
 use std::{
     ffi::OsString,
     io::{self, BufRead, IsTerminal},
@@ -62,68 +63,66 @@ pub fn run(args: &[OsString]) -> Outcome {
 }
 
 fn parse(r: &mut dyn Report, args: &[OsString], words: &[&str]) -> Result<()> {
-    let mut cmd = cli::ordered(cli::report());
-    let mut o = Options::default();
-    let mut i = 0;
-    while i < args.len() && words[i].starts_with('-') {
-        let key = words[i];
-        let (id, v) = match cli::step(&mut cmd, &args[i..]) {
-            cli::Step::Help => {
-                r.print(USAGE);
-                return Ok(());
-            }
-            cli::Step::Invalid => return Err(usage(r)),
-            cli::Step::Option(id, v) => (id, v),
-        };
-        i += 1;
-        let next = words.get(i).copied().ok_or(1u8);
-        i += usize::from(v.is_some());
-        if !option(r, &mut o, &id, key, next)? {
-            return Ok(());
-        }
+    let (m, end) = ordered::parse(cli::report(), args, &["--codex-hook"], |_, _| false);
+    if ordered::values(&m, "mission")
+        .iter()
+        .any(|(_, v)| v.is_empty())
+    {
+        return Err(fail(r, "--mission needs an ID"));
     }
-    dispatch(r, o, &words[i..])
+    match end {
+        End::Help(_) => r.print(USAGE),
+        End::Version(_, line) => r.print(&line),
+        End::Stop(_) => r.drain(),
+        End::Missing(i) if words[i] == "--mission" => return Err(fail(r, "--mission needs an ID")),
+        End::Missing(_) => return Err(1),
+        End::Bad(i, explain) => {
+            if explain {
+                ordered::explain(cli::report(), &args[i]);
+            }
+            return Err(usage(r));
+        }
+        End::Dash(_) => return Err(usage(r)),
+        End::Text(i) => return dispatch(r, options(&m), &words[i..]),
+    }
+    Ok(())
 }
 
-/// One option into `o`; `false` ends the command successfully.
-fn option<'a>(
-    r: &mut dyn Report,
-    o: &mut Options<'a>,
-    id: &str,
-    key: &'a str,
-    next: Result<&'a str>,
-) -> Result<bool> {
-    match id {
-        "--agent-id" => o.agent = next?,
-        "--mission" => match next.ok().filter(|s| !s.is_empty()) {
-            Some(m) => o.mission = m,
-            None => return Err(fail(r, "--mission needs an ID")),
+/// The option given last of `ids`.
+fn latest<'i>(m: &ArgMatches, ids: &[&'i str]) -> Option<&'i str> {
+    let given = ids
+        .iter()
+        .filter_map(|id| Some((ordered::last_at(m, id)?, *id)));
+    given.max().map(|(_, id)| id)
+}
+
+fn options(m: &ArgMatches) -> Options<'_> {
+    let text = |id| ordered::value(m, id).and_then(|v| v.to_str()).unwrap_or("");
+    let mut modes: Vec<_> = ["--needs-you", "--waiting", "--local", "--local-done"]
+        .into_iter()
+        .filter_map(|key| Some((ordered::last_at(m, &key[2..])?, key)))
+        .collect();
+    modes.sort();
+    Options {
+        pane: text("pane"),
+        from: text("from"),
+        mission: text("mission"),
+        agent: text("agent-id"),
+        json: text("codex-notify"),
+        perm: text("perm"),
+        turn: match latest(m, &["turn-start", "turn-end", "codex-notify"]) {
+            Some("turn-start") => "start",
+            Some(_) => "end",
+            None => "",
         },
-        "--from" => o.from = next?,
-        "--pane" => o.pane = next?,
-        "--save-work" => o.save = true,
-        "--perm" => o.perm = next?,
-        "--tool-start" => o.tool = Some(Tool::Start),
-        "--tool-end" => o.tool = Some(Tool::End),
-        "--asking" => o.tool = Some(Tool::Ask),
-        "--codex-hook" => {
-            r.drain();
-            return Ok(false);
-        }
-        "--needs-you" | "--waiting" | "--local" | "--local-done" => {
-            if !o.modes.contains(&key) {
-                o.modes.push(key)
-            }
-        }
-        "--turn-start" => o.turn = "start",
-        "--turn-end" => o.turn = "end",
-        "--codex-notify" => {
-            o.json = next?;
-            o.turn = "end"
-        }
-        _ => return Err(usage(r)),
+        tool: latest(m, &["tool-start", "tool-end", "asking"]).map(|id| match id {
+            "tool-start" => Tool::Start,
+            "tool-end" => Tool::End,
+            _ => Tool::Ask,
+        }),
+        save: m.get_flag("save-work"),
+        modes: modes.into_iter().map(|(_, key)| key).collect(),
     }
-    Ok(true)
 }
 
 fn dispatch(r: &mut dyn Report, o: Options, args: &[&str]) -> Result<()> {

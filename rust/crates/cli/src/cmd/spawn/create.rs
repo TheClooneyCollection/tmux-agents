@@ -86,6 +86,10 @@ pub(super) fn parsed(args: &[OsString], homes: &OsStr) -> Result<Args, Fail> {
             out!("{USAGE}");
             Err(0)
         }
+        Err(Exit::Version(line)) => {
+            out!("{line}");
+            Err(0)
+        }
         Err(Exit::Usage) => {
             eprint!("{USAGE}");
             Err(1)

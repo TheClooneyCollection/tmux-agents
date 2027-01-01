@@ -19,7 +19,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     };
     let mut words = args[..offset.min(args.len())].to_vec();
     let target = args.get(offset).map_or(Some(""), |a| a.to_str())?;
-    if !matches!(target, "-h" | "--help" | "") {
+    if !matches!(target, "-h" | "--help" | "-V" | "--version" | "") {
         words.push("--".into())
     }
     if !target.is_empty() {
