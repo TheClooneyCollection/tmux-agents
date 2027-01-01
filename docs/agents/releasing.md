@@ -40,6 +40,18 @@
 - Keep unfinished work on mission or feature branches so `dev` stays releasable.
 - Fix bugs on `dev` and cut a patch release; do not create hotfix branches.
 
+## Version
+
+- The workspace `version` in `rust/Cargo.toml` is the single version source.
+  `--version` prints it with the commit (`4.0.0-dev (abc1234)`), and the MCP
+  server reports the same value. CHANGELOG.md holds release notes only.
+- Between releases it is the next version with `-dev`, such as `4.0.0-dev`.
+- The release commit sets it to the tag's version, such as `4.0.0-alpha.1`
+  for `v4.0.0-alpha.1`.
+- The first commit after the tag sets it back to the next `-dev` version.
+- CI fails a `v*` tag whose version differs from `rust/Cargo.toml`
+  (`ci/history.py`).
+
 ## Release steps
 
 ### Before tagging (both flows)
@@ -54,13 +66,14 @@
 A release may be tagged directly on `main` without going through `dev`.
 
 1. Complete the pre-tag checks above.
+   Commit the tag's version in `rust/Cargo.toml` on `main` (see [Version](#version)).
 2. Create an annotated tag on `main`:
 
    ```sh
    git tag -a vX.Y.Z -m "vX.Y.Z"
    ```
 
-3. Rebase `dev` onto `main`.
+3. Rebase `dev` onto `main`, then commit the next `-dev` version on `dev`.
 4. Push `dev` with `--force-with-lease`.
 
 ### B: Release work on dev
@@ -69,14 +82,15 @@ A release may be tagged directly on `main` without going through `dev`.
    Retain an empty "Unreleased" section.
    Use semver: minor for new options or changed behaviour, patch for fixes and docs.
 2. Run every suite.
-3. Create the release commit.
+3. Create the release commit. It also sets `rust/Cargo.toml` to the tag's
+   version (see [Version](#version)).
 4. Complete the pre-tag checks above, then create an annotated tag:
 
    ```sh
    git tag -a vX.Y.Z -m "vX.Y.Z"
    ```
 
-5. Push `dev` and the tag.
+5. Commit the next `-dev` version on `dev`, then push `dev` and the tag.
 6. Fast-forward `main` to the tagged commit:
 
    ```sh

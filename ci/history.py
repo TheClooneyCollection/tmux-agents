@@ -1,4 +1,4 @@
-"""Validate the release boundary and linear history in a full checkout."""
+"""Validate the release boundary, linear history and tag version in a full checkout."""
 import json
 import os
 from pathlib import Path
@@ -45,7 +45,27 @@ def linear_history(before, head):
     print("PASS: linear history", revision)
 
 
+def cargo_version(text):
+    section = re.search(r"^\[workspace\.package\]\n(.*?)(?=^\[|\Z)", text, re.M | re.S)
+    match = section and re.search(r'^version = "([^"]+)"', section.group(1), re.M)
+    if not match:
+        raise SystemExit("rust/Cargo.toml has no [workspace.package] version")
+    return match.group(1)
+
+
+def tag_version(ref):
+    # A v* tag must name the version its commit builds, set in rust/Cargo.toml.
+    if not ref.startswith("refs/tags/v"):
+        return
+    tag = ref.removeprefix("refs/tags/v")
+    version = cargo_version((Path(__file__).parent.parent / "rust/Cargo.toml").read_text())
+    if tag != version:
+        raise SystemExit(f"tag v{tag} does not match rust/Cargo.toml version {version}")
+    print("PASS: tag matches rust/Cargo.toml version", version)
+
+
 if __name__ == "__main__":
+    tag_version(os.getenv("GITHUB_REF", ""))
     release_boundary(bool(os.getenv("CI")))
     event = os.getenv("GITHUB_EVENT_NAME")
     if event in ("push", "pull_request"):

@@ -60,27 +60,9 @@ pub fn classify(stderr: &str) -> ToolError {
     }
 }
 
-/// `git describe` in the checkout this binary was built from, else the
-/// newest CHANGELOG version built in.
-pub fn version_string() -> String {
-    if let Ok(v) = run(Command::new("git")
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["describe", "--tags", "--match", "v[0-9]*"]))
-    {
-        return v.trim().trim_start_matches('v').into();
-    }
-    let log = include_str!("../../../../CHANGELOG.md");
-    for line in log.lines().filter_map(|l| l.strip_prefix("## v")) {
-        let v: String = line
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '.')
-            .collect();
-        if !v.is_empty() {
-            return v;
-        }
-    }
-    "unknown".into()
-}
+/// The workspace version in rust/Cargo.toml, the same value `--version`
+/// prints without the commit.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn error(id: V, code: i32, message: &str) -> V {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
@@ -121,7 +103,7 @@ impl<P: Panes> Server<P> {
         json!({
             "protocolVersion": version,
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "tmux-agents", "version": version_string()},
+            "serverInfo": {"name": "tmux-agents", "version": VERSION},
         })
     }
 

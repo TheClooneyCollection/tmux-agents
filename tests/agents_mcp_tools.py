@@ -12,6 +12,8 @@ project = os.getcwd()
 pane = dict(TMUX_PANE='%0', TMUX_AGENTS_ID='a000000000001')
 writes = {'mission_add', 'mission_set', 'mission_log', 'mission_done'}
 reads = {'board', 'mission', 'agent_status', 'whoami'}
+# --version prints "tmux-agents 4.0.0-dev (abc1234)"; MCP reports the same version.
+release = subprocess.check_output([cli, '--version'], text=True).split()[1]
 
 
 @contextmanager
@@ -27,7 +29,7 @@ def client(version='2025-06-18', **env):
 
         modern = version >= '2025-06-18'
         info = rpc('initialize', protocolVersion=version)
-        assert info['protocolVersion'] == version and info['serverInfo']['version'] not in ('1', 'unknown'), info
+        assert info['protocolVersion'] == version and info['serverInfo']['version'] == release, info
         tools = {t['name']: t for t in rpc('tools/list')['tools']}
         dispatch = {'mission_send'} if env.get('TMUX_AGENTS_MCP_DISPATCH') == '1' else set()
         assert set(tools) == reads | writes | dispatch | {'notes', 'register', 'send', 'inbox'}
