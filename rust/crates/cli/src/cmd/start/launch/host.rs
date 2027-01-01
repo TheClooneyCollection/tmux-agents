@@ -269,8 +269,12 @@ pub fn detect(pane: &OsStr) -> i32 {
 
 /// `_agent_work PANE ACTION VALUE ""` through the Rust unit.
 fn work(pane: &OsStr, action: &str, value: &str) -> Res<()> {
-    let args: [&OsStr; 4] = [pane, action.as_ref(), value.as_ref(), "".as_ref()];
-    adapters::work(&args).map_err(|_| 1)
+    let action = crate::cmd::work::Action {
+        op: action.as_bytes(),
+        value: value.as_bytes(),
+        ..Default::default()
+    };
+    crate::cmd::work::apply(pane.as_bytes(), &action).map_err(|_| 1)
 }
 
 /// `agent_start_work PANE STATE`.

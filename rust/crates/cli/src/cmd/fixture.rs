@@ -13,12 +13,14 @@ use std::{
     process::ExitCode,
     time::{SystemTime, UNIX_EPOCH},
 };
-use ta_store::{identity, notes, paths::Paths};
+use ta_store::{identity, notes, paths::Paths, registry as reg};
 use ta_tmux::{cmd::Tmux, prompt};
+
+mod calls;
 
 pub fn run(args: &[OsString]) -> Outcome {
     match args.first().and_then(|a| a.to_str()) {
-        Some("work") => return super::work::run(&args[1..]),
+        Some("work") => return calls::work(&args[1..]),
         Some("ask-parse") => return super::ask_parse::unit::run(&args[1..]),
         _ => {}
     }
@@ -67,7 +69,7 @@ fn dispatch(t: &Tmux, action: &str, args: &[&str]) -> adapters::Status {
         ("turn-begin", [pane, kind, source]) => event(pane, &Event::Start { kind, source })?,
         ("delivered", [pane, kind, token]) => event(pane, &Event::Delivered { kind, token })?,
         ("sweep", []) => sweep()?,
-        ("core", _) => return crate::cmd::core::fixture(args),
+        ("registry", [action, rest @ ..]) => calls::registry(action, rest)?,
         ("notes", _) => return note(args),
         ("command", [pane]) => outln!("{}", native::agent_command(t, pane)),
         ("command", [pane, "--detect"]) => {
@@ -136,8 +138,8 @@ fn sweep() -> adapters::Status {
         &dir,
         || {
             let registry = dir.with_file_name("registry");
-            let out = native::core(&["sweep", registry.to_str()?])?.ok()?;
-            Some(out.lines().map(|s| s.as_bytes().to_vec()).collect())
+            let panes = reg::sweep(&registry, &mut native::Live::server()).ok()?;
+            Some(panes.into_iter().map(String::into_bytes).collect())
         },
         || {
             SystemTime::now()

@@ -1,3 +1,4 @@
+use crate::adapters::native::Live;
 use crate::{cmd::peers::Adapter, units::Outcome};
 use std::{
     env,
@@ -59,11 +60,29 @@ fn quiet(args: &[&str]) -> String {
         })
         .unwrap_or_default()
 }
+/// `list`: each registered agent's name, kind and cwd.
+fn names() -> ExitCode {
+    let root = crate::adapters::native::state_registry();
+    match ta_store::registry::names(&root, &mut Live::server()) {
+        Ok(names) => {
+            let mut out = String::new();
+            for row in names {
+                out.push_str(&row.join("\t"));
+                out.push('\n');
+            }
+            let _ = crate::out::write(out.as_bytes());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            crate::adapters::native::registry_error(e);
+            ExitCode::FAILURE
+        }
+    }
+}
+
 pub(super) fn launch(args: &[OsString], mode: &str) -> Outcome {
     if mode == "list" {
-        let reply = crate::cmd::core::call(&["names".as_ref()], b"");
-        let _ = crate::out::write(&reply.out);
-        return Some(ExitCode::from(reply.code));
+        return Some(names());
     }
     let mut c = match mode {
         "attach" | "run" | "mcp" | "migrate" => {
@@ -137,9 +156,11 @@ fn sweep() -> Result<()> {
         dir,
         || {
             let registry = dir.with_file_name("registry");
-            let reply = crate::cmd::core::call(&["sweep".as_ref(), registry.as_os_str()], b"");
-            let text = reply.ok().then(|| reply.text())?;
-            Some(text.lines().map(|l| l.as_bytes().to_vec()).collect())
+            let panes = ta_store::registry::sweep(&registry, &mut Live::server());
+            let panes = panes
+                .map_err(crate::adapters::native::registry_error)
+                .ok()?;
+            Some(panes.into_iter().map(String::into_bytes).collect())
         },
         now,
     )

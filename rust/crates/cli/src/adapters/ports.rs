@@ -89,14 +89,13 @@ impl Tmux for Session<'_> {
         self.0.host.name_by_id(id)
     }
     fn wrapper_peers(&self, args: &[&str]) -> Result<String> {
-        let mut argv = vec!["wrapper-peers"];
-        argv.extend_from_slice(args);
-        native::core(&argv)
-            .unwrap_or(Err(()))
-            .map_err(|()| Error::Fail)
+        let [pane, sender, ids, only_me] = args else {
+            return Err(Error::Fail);
+        };
+        native::wrapper_peers(pane, sender, *ids == "1", *only_me == "1").ok_or(Error::Fail)
     }
     fn wrapped(&self, target: &str) -> bool {
-        matches!(native::core(&["wrapped", "", target]), Some(Ok(_)))
+        native::wrapped(target)
     }
     fn find(&self, target: &str) -> Result<String> {
         if target.starts_with('%') {

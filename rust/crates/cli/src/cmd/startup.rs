@@ -5,12 +5,11 @@
 //! going away clears it. Every exit runs the bash EXIT trap's guarded
 //! cleanup. The observer never sends keys.
 
+use crate::cmd::work::Action;
 use crate::self_exe::self_exe;
 use crate::units::Outcome;
 use std::ffi::{OsStr, OsString};
-use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::io::AsRawFd;
 use std::process::{ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -192,7 +191,7 @@ impl Observer<'_> {
             return Ok(());
         }
         interrupted()?;
-        work(&self.perm("on")).map_err(Exit)?;
+        work(self.pane, &self.perm(b"on", false)).map_err(Exit)?;
         self.seen = true;
         if !self.announced && self.owned() {
             self.announced = true;
@@ -201,17 +200,16 @@ impl Observer<'_> {
         Ok(())
     }
 
-    /// `PANE startup-perm VALUE "" IDENTITY KIND` for `_agent_work`.
-    fn perm<'v>(&'v self, value: &'v str) -> [&'v OsStr; 6] {
-        let op = "startup-perm".as_ref();
-        [
-            self.pane,
-            op,
-            value.as_ref(),
-            "".as_ref(),
-            self.identity,
-            self.kind,
-        ]
+    /// `startup-perm VALUE` checked against the pane's identity and kind.
+    fn perm<'v>(&'v self, value: &'v [u8], quiet: bool) -> Action<'v> {
+        Action {
+            op: b"startup-perm",
+            value,
+            identity: self.identity.as_bytes(),
+            kind: self.kind.as_bytes(),
+            quiet,
+            ..Default::default()
+        }
     }
 
     /// `[ "$(pane_agent_id "$pane")" = "$identity" ]`.
@@ -314,35 +312,13 @@ impl Observer<'_> {
         if !self.seen || !self.owned() {
             return;
         }
-        let _ = quiet(|| work(&self.perm("")));
+        let _ = work(self.pane, &self.perm(b"", true));
     }
 }
 
-/// `_agent_work ARGS...` through the shared route; a failed unit is 1.
-fn work(args: &[&OsStr]) -> Result<(), u8> {
-    crate::adapters::work(args).map_err(|_| 1)
-}
-
-/// `2>/dev/null` around `f`.
-fn quiet<T>(f: impl FnOnce() -> T) -> T {
-    let null = File::options().write(true).open("/dev/null");
-    // SAFETY: dup has no preconditions; a failure leaves stderr as it is.
-    let saved = unsafe { libc::dup(2) };
-    let redirected = match (&null, saved >= 0) {
-        // SAFETY: both descriptors stay open for the call.
-        (Ok(file), true) => (unsafe { libc::dup2(file.as_raw_fd(), 2) }) >= 0,
-        _ => false,
-    };
-    let out = f();
-    if redirected {
-        // SAFETY: saved is the original stderr, still open.
-        unsafe { libc::dup2(saved, 2) };
-    }
-    if saved >= 0 {
-        // SAFETY: saved is ours and closed exactly once.
-        unsafe { libc::close(saved) };
-    }
-    out
+/// One accounting step on this pane; a failed step is 1.
+fn work(pane: &OsStr, action: &Action) -> Result<(), u8> {
+    crate::cmd::work::apply(pane.as_bytes(), action).map_err(|_| 1)
 }
 
 #[cfg(test)]

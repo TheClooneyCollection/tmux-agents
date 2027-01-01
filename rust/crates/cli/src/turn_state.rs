@@ -111,8 +111,13 @@ fn status(ran: std::io::Result<std::process::ExitStatus>) -> Status {
 
 /// `_agent_work PANE OP VALUE EXTRA` through the shared work route.
 pub(crate) fn work(pane: &str, op: &str, value: &str, extra: &str) -> Status {
-    let args = [pane, op, value, extra].map(OsStr::new);
-    crate::adapters::work(&args)
+    let action = crate::cmd::work::Action {
+        op: op.as_bytes(),
+        value: value.as_bytes(),
+        now: extra.as_bytes(),
+        ..Default::default()
+    };
+    crate::cmd::work::apply(pane.as_bytes(), &action)
 }
 
 /// `pane_name_kind PANE`: the record's naming kind, else the foreground

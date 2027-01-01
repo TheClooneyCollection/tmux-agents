@@ -1,8 +1,8 @@
 //! The lib.sh lookups behind the shared pane host, in Rust (M151 T97g3,
 //! shared by every unit since T97m):
 //! `registry get`, `ensure_agent_ids` and `ensure_agent_id`,
-//! `pane_name_kind`, `agent_name_by_id`, `pane_agent_command` and
-//! `agents_core wrapper-peers`. Without `TMUX` they run on the default
+//! `pane_name_kind`, `agent_name_by_id` and `pane_agent_command`, plus the
+//! tmux side of the registry. Without `TMUX` they run on the default
 //! server, as bash's plain `tmux` does. Unsupported inputs return no value.
 
 use super::{sessions_dir, Real};
@@ -12,10 +12,11 @@ use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::io::FromRawFd;
 use std::path::Path;
+use ta_core::json::Value;
 use ta_core::launch::{agent_executable, pane_name_kind};
-use ta_store::identity;
+use ta_store::{identity, registry as reg};
 use ta_tmux::cmd::Tmux;
-use ta_tmux::{options, prompt};
+use ta_tmux::{options, prompt, snapshot};
 
 /// The server bash would reach: `TMUX`'s, else the default one.
 pub(crate) fn tmux() -> Tmux {
@@ -26,26 +27,158 @@ fn lossy(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// `$(source lib.sh; FUNCTION ...)` through the core actions in process:
-/// `None` when they decline, else stdout without trailing newlines, `Err`
-/// when the action failed.
-pub(crate) fn core(args: &[&str]) -> Option<Result<String, ()>> {
-    let reply = crate::cmd::core::try_call(args, b"")?;
-    Some(if reply.ok() {
-        Ok(reply.text())
-    } else {
-        Err(())
+/// The pane side of the registry through `ta-tmux`; `None` declines.
+pub(crate) struct Live(pub(crate) Option<Tmux>);
+
+impl Live {
+    /// The server bash would reach.
+    pub(crate) fn server() -> Self {
+        Self(Some(tmux()))
+    }
+
+    fn tmux(&self) -> reg::Result<&Tmux> {
+        self.0.as_ref().ok_or(reg::Error::Decline)
+    }
+}
+
+fn tmux_error(error: io::Error) -> reg::Error {
+    reg::Error::Tmux(error.to_string())
+}
+
+fn utf8(bytes: Vec<u8>) -> reg::Result<String> {
+    String::from_utf8(bytes).map_err(|_| reg::Error::Decline)
+}
+
+impl reg::Panes for Live {
+    fn rows(&mut self, projection: &str, pane: &str) -> reg::Result<Vec<reg::Row>> {
+        let rows = snapshot::pane_rows(self.tmux()?, projection, pane).map_err(tmux_error)?;
+        let row = |row: snapshot::PaneRow| {
+            let mut live = reg::Map::new();
+            for (key, _) in reg::fields() {
+                let raw = row.live.get(key).cloned().unwrap_or_default();
+                live.insert(key.to_owned(), Value::String(utf8(raw)?));
+            }
+            let view = utf8(row.view)?;
+            Ok(reg::Row {
+                pane: row.id,
+                live,
+                view,
+            })
+        };
+        rows.into_iter().map(row).collect()
+    }
+
+    fn set(
+        &mut self,
+        target: &str,
+        changes: &[String],
+        unset: bool,
+    ) -> reg::Result<Vec<(String, String)>> {
+        let changes: Vec<&str> = changes.iter().map(String::as_str).collect();
+        let updated =
+            snapshot::set_options(self.tmux()?, target, &changes, unset).map_err(tmux_error)?;
+        Ok(updated
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect())
+    }
+}
+
+/// A failed registry action's message on stderr, as the core actions
+/// printed it. A declined value prints nothing.
+pub(crate) fn registry_error(error: reg::Error) {
+    match error {
+        reg::Error::Decline => {}
+        reg::Error::Tmux(message) => eprintln!("{}", message.trim_end_matches('\n')),
+        reg::Error::Io(error) => eprintln!("tmux-agents: {error}"),
+    }
+}
+
+/// `registry get PANE OPTION`: empty when unset or on failure.
+pub(crate) fn registry_get(pane: &str, option: &str) -> String {
+    let root = super::registry_root();
+    match reg::values(&root, &mut Live::server(), pane, &[option]) {
+        Ok(values) => values.unwrap_or_default().concat(),
+        Err(error) => {
+            registry_error(error);
+            String::new()
+        }
+    }
+}
+
+/// The registry commands use outside the sessions tree.
+pub(crate) fn state_registry() -> std::path::PathBuf {
+    ta_store::paths::Paths::from_env()
+        .state_root()
+        .join("registry")
+}
+
+/// A direct wrapper on a socket is registered as `name`.
+pub(crate) fn wrapped(name: &str) -> bool {
+    reg::peers::wrapped(&state_registry(), name).unwrap_or_else(|e| {
+        registry_error(e);
+        false
     })
 }
 
-/// `registry get PANE OPTION`, through the core actions.
-pub(crate) fn registry_get(pane: &str, option: &str) -> Option<Result<String, ()>> {
-    core(&[
-        "get",
-        &super::registry_root().to_string_lossy(),
-        pane,
-        option,
-    ])
+/// `wrapper_peers PANE SENDER IDS ONLY_ME`: the asker's `you:` line (a
+/// direct wrapper's) and its peers, `None` after a failure.
+pub(crate) fn wrapper_peers(pane: &str, sender: &str, ids: bool, only_me: bool) -> Option<String> {
+    let (sock, name) = (
+        std::env::var("TMUX_AGENTS_SOCK"),
+        std::env::var("TMUX_AGENTS_NAME"),
+    );
+    let asker = match pane.is_empty() {
+        false => reg::peers::Asker::Pane(pane),
+        true => reg::peers::Asker::Direct {
+            sock: sock.as_deref().ok()?,
+            name: match &name {
+                Err(std::env::VarError::NotUnicode(_)) => return None,
+                name => name.as_deref().ok(),
+            },
+            sender,
+        },
+    };
+    let lines = peer_lines(&asker, ids, only_me)
+        .map_err(registry_error)
+        .ok()?;
+    if lines.is_none() {
+        eprintln!("invalid wrapper identity");
+    }
+    Some(lines?.join("\n"))
+}
+
+fn peer_lines(
+    asker: &reg::peers::Asker,
+    ids: bool,
+    only_me: bool,
+) -> reg::Result<Option<Vec<String>>> {
+    use reg::peers::{peer_line, Peers};
+    let (me, peers) =
+        match reg::peers::wrapper_peers(&state_registry(), &mut Live::server(), asker)? {
+            Peers::Unknown => return Ok(Some(Vec::new())),
+            Peers::Invalid => return Ok(None),
+            Peers::Found(me, peers) => (me, peers),
+        };
+    let mut lines = Vec::new();
+    if matches!(asker, reg::peers::Asker::Direct { .. }) {
+        let name = reg::scalar(reg::get(&me, "name").ok_or(reg::Error::Decline)?)?;
+        if only_me {
+            return Ok(Some(vec![name]));
+        }
+        let mut you = format!("you: {name} (direct)");
+        if ids {
+            you.push_str(" ID ");
+            you.push_str(&reg::scalar(
+                reg::get(&me, "agent_id").ok_or(reg::Error::Decline)?,
+            )?);
+        }
+        lines.push(you);
+    }
+    for peer in &peers {
+        lines.push(peer_line(peer, ids)?);
+    }
+    Ok(Some(lines))
 }
 
 /// Run `f` with fd 1 on a pipe, as `$(...)` does, and return what it wrote.

@@ -13,7 +13,6 @@ pub mod chain_profile;
 pub mod ci;
 pub mod config;
 pub mod connect;
-pub mod core;
 pub mod disconnect;
 pub mod dismiss;
 #[cfg(feature = "test-units")]

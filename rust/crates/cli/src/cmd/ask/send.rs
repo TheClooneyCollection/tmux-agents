@@ -152,7 +152,7 @@ fn send_direct(req: &Req, from: &str) -> R<ExitCode> {
 /// `agents_core direct-target REGISTRY NAME`.
 pub(super) fn direct_target(name: &str) -> bool {
     let root = host::registry_root();
-    host::core_ok(&["direct-target".as_ref(), root.as_ref(), name.as_ref()])
+    host::listed(ta_store::registry::peers::direct_target(&root, name)).unwrap_or(false)
 }
 
 /// `"$here/tmux-agents-mission" show --from FROM --log 0 -- MISSION`.

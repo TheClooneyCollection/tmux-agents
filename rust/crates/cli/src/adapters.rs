@@ -3,26 +3,25 @@
 //! `registry sync`, `agent_save_work`, `record_closed` and `note_closed`,
 //! plus the real server behind `ta_store::identity`.
 //!
-//! The registry and work actions run their Rust unit in this process. [`work`] is the one `_agent_work`
-//! route every caller shares (T97m). Each helper returns the exit status
-//! the bash function would, with the same stderr.
+//! The registry and work actions run in this process. Each helper returns
+//! the exit status the bash function would.
 
 mod host;
 pub(crate) mod module;
 pub(crate) mod native;
+use native::Live;
 pub(crate) mod ports;
 pub(crate) mod project;
 
 pub use host::Native;
 
 use crate::cmd;
-use std::ffi::{OsStr, OsString};
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::ffi::OsStr;
+use std::fs;
+use std::io;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::io::{AsRawFd, IntoRawFd};
 use std::path::PathBuf;
-use std::process::{ExitCode, Stdio};
+use std::process::Stdio;
 use ta_core::ids::valid_agent_id;
 use ta_store::{identity, paths::Paths, sessions};
 use ta_tmux::cmd::Tmux;
@@ -53,7 +52,7 @@ pub fn sessions_dir() -> PathBuf {
 }
 
 /// `${sessions%/sessions}/registry`, the root `registry` passes on.
-fn registry_root() -> PathBuf {
+pub(crate) fn registry_root() -> PathBuf {
     let dir = sessions_dir();
     dir.parent()
         .map_or_else(|| dir.clone(), |p| p.join("registry"))
@@ -68,17 +67,6 @@ fn strerror(e: &io::Error) -> String {
     }
 }
 
-/// Perl `die "$!"` on script line `line`: the message, then `$!` as the
-/// exit status. The lock alarm's own message exits with `EINTR`.
-fn perl_die(e: &io::Error, line: u32) -> u8 {
-    if e.kind() == io::ErrorKind::TimedOut {
-        eprintln!("{e}");
-        return libc::EINTR as u8;
-    }
-    eprintln!("{} at -e line {line}.", strerror(e));
-    e.raw_os_error().map_or(255, |c| c as u8)
-}
-
 /// `record_set AGENT_ID KEY VALUE`: set one key, an empty VALUE removes it.
 /// Error lines are those of the Perl body in `bin/lib.sh`.
 pub fn record_set(id: &str, key: &[u8], value: &[u8]) -> Status {
@@ -90,41 +78,20 @@ pub fn record_set(id: &str, key: &[u8], value: &[u8]) -> Status {
         eprintln!("mkdir: {}: {}", dir.display(), strerror(&e));
         return Err(1);
     }
-    let _lock = sessions::record_lock(&dir, id.as_bytes()).map_err(|e| perl_die(&e, 3))?;
+    let failed = |e: &io::Error| {
+        eprintln!("tmux-agents: record {id}: {}", strerror(e));
+        1
+    };
+    let _lock = sessions::record_lock(&dir, id.as_bytes()).map_err(|e| failed(&e))?;
     let mut record = sessions::read(&dir, id.as_bytes()).unwrap_or_default();
     record.insert(b"agent_id".to_vec(), id.as_bytes().to_vec());
     match value.is_empty() {
         true => record.remove(key),
         false => record.insert(key.to_vec(), value.to_vec()),
     };
-    let tmp = dir.join(format!(".rec-{}", std::process::id()));
-    let mut out = File::create(&tmp).map_err(|e| perl_die(&e, 15))?;
-    // Perl's buffered print reports its errors at close.
-    let written = out.write_all(&sessions::render(&record));
-    let fd = out.into_raw_fd();
-    // SAFETY: ownership passed to us above, and close is called exactly once.
-    let closed = match unsafe { libc::close(fd) } {
-        0 => Ok(()),
-        _ => Err(io::Error::last_os_error()),
-    };
-    written.and(closed).map_err(|e| perl_die(&e, 17))?;
-    fs::rename(&tmp, dir.join(id)).map_err(|e| perl_die(&e, 18))
-}
-
-/// `registry ACTION ARGS...` for the actions that print nothing, in process.
-fn registry(action: &str, args: &[&OsStr]) -> Status {
-    let root = registry_root();
-    let mut argv: Vec<&OsStr> = vec![action.as_ref(), root.as_os_str()];
-    argv.extend_from_slice(args);
-    let argv: Option<Vec<&str>> = argv.iter().map(|a| a.to_str()).collect();
-    let reply = argv
-        .and_then(|argv| cmd::core::try_call(&argv, b""))
-        .ok_or(1)?;
-    let _ = crate::out::write(&reply.out);
-    match reply.ok() {
-        true => Ok(()),
-        false => Err(1),
-    }
+    sessions::write(&dir, id.as_bytes(), &record).map_err(|e| match e {
+        sessions::WriteError::Open(e) | sessions::WriteError::Close(e) => failed(&e),
+    })
 }
 
 /// Record pane option writes tmux has taken in the pane's registry record
@@ -136,67 +103,51 @@ pub fn record_options(pane: &str, pairs: &[(&str, &str)]) {
 
 /// `registry sync`.
 pub fn registry_sync() -> Status {
-    registry("sync", &[])
+    let sync = ta_store::registry::sync(&registry_root(), &mut Live::server());
+    sync.map_err(|e| {
+        native::registry_error(e);
+        1
+    })
+}
+
+fn owned(values: &[&str]) -> Vec<String> {
+    values.iter().map(|&v| v.to_owned()).collect()
 }
 
 /// `agent_set PANE OPTION VALUE...`.
 pub fn agent_set(pane: &str, changes: &[&str]) -> Status {
-    let mut args: Vec<&OsStr> = vec![pane.as_ref()];
-    args.extend(changes.iter().map(OsStr::new));
-    registry("set", &args)
+    let set = ta_store::registry::set(
+        &registry_root(),
+        &mut Live::server(),
+        pane,
+        &owned(changes),
+        false,
+    );
+    set.map_err(|e| {
+        native::registry_error(e);
+        1
+    })
 }
 
 /// `agent_unset PANE OPTION... 2>/dev/null`.
 pub fn agent_unset_quiet(pane: &str, options: &[&str]) -> Status {
-    let mut args: Vec<&OsStr> = vec![pane.as_ref()];
-    args.extend(options.iter().map(OsStr::new));
-    quiet(|| registry("unset", &args))
-}
-
-/// Run `f` with fd 2 on `/dev/null`, as `2>/dev/null` does.
-fn quiet<T>(f: impl FnOnce() -> T) -> T {
-    let null = File::options().write(true).open("/dev/null");
-    // SAFETY: dup has no preconditions; a failure leaves stderr as it is.
-    let saved = unsafe { libc::dup(2) };
-    let redirected = match (&null, saved >= 0) {
-        // SAFETY: both descriptors stay open for the call.
-        (Ok(file), true) => (unsafe { libc::dup2(file.as_raw_fd(), 2) }) >= 0,
-        _ => false,
-    };
-    let out = f();
-    if redirected {
-        // SAFETY: saved is the original stderr, still open.
-        unsafe { libc::dup2(saved, 2) };
-    }
-    if saved >= 0 {
-        // SAFETY: saved is ours and closed exactly once.
-        unsafe { libc::close(saved) };
-    }
-    out
-}
-
-/// `_agent_work ARGS...` through the work unit in this process, with its
-/// exit status. The unit never declines; `None` counts as status 1.
-pub fn work(args: &[&OsStr]) -> Status {
-    let argv: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
-    match cmd::work::run(&argv) {
-        Some(code) if code == ExitCode::SUCCESS => Ok(()),
-        Some(code) => Err(exit_code(code)),
-        None => Err(1),
-    }
-}
-
-/// An `ExitCode`'s status, read through its `Debug` form.
-fn exit_code(code: ExitCode) -> u8 {
-    let text = format!("{code:?}");
-    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
-    digits.parse().unwrap_or(1)
+    let unset = ta_store::registry::set(
+        &registry_root(),
+        &mut Live::server(),
+        pane,
+        &owned(options),
+        true,
+    );
+    unset.map_err(|_| 1)
 }
 
 /// `agent_save_work PANE`; a failed unit is status 1.
 pub fn save_work(pane: &str) -> Status {
-    let args: [&OsStr; 4] = [pane.as_ref(), "save".as_ref(), "".as_ref(), "".as_ref()];
-    work(&args).map_err(|_| 1)
+    let save = cmd::work::Action {
+        op: b"save",
+        ..Default::default()
+    };
+    cmd::work::apply(pane.as_bytes(), &save).map_err(|_| 1)
 }
 
 /// `record_closed PANE`: save the work of a sub agent that has a record.
@@ -249,23 +200,9 @@ impl identity::Tmux for Plain {
 mod tests {
     #[test]
     fn invalid_registry_write_fails() {
-        assert_eq!(super::registry("set", &[]), Err(1));
+        assert_eq!(super::agent_set("%1", &[]), Err(1));
     }
     use super::*;
-
-    #[test]
-    fn perl_failures_exit_with_errno() {
-        assert_eq!(perl_die(&io::Error::from_raw_os_error(2), 3), 2);
-        assert_eq!(perl_die(&io::Error::other("x"), 3), 255);
-        let timeout = io::Error::new(io::ErrorKind::TimedOut, "lock timeout after 5 seconds: x");
-        assert_eq!(perl_die(&timeout, 3), libc::EINTR as u8);
-    }
-
-    #[test]
-    fn exit_codes_keep_their_status() {
-        assert_eq!(exit_code(std::process::ExitCode::from(75)), 75);
-        assert_eq!(exit_code(std::process::ExitCode::FAILURE), 1);
-    }
 
     #[test]
     fn strerror_drops_the_os_error_suffix() {

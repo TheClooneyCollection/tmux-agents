@@ -15,16 +15,9 @@ pane_alive() {
   printf '%s\n' "$panes" | grep -qx -- "$1"
 }
 
-agents_core() { _fixture fixture core "$@"; }
+registry() { _fixture fixture registry "$@"; }
 
-registry() {
-  local action="$1" sessions
-  shift
-  sessions="$(sessions_dir)"
-  agents_core "$action" "${sessions%/sessions}/registry" "$@"
-}
-
-agent_list() { registry json; }
+agent_list() { registry sync; }
 
 agent_set() { registry set "$@"; }
 

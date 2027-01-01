@@ -1,7 +1,7 @@
 //! `tmux-agents run AGENT [ARGS...]` (`bin/tmux-agents-run` `__main__`):
 //! the pty wrapper with mailbox injection, snapshots and streams.
 
-use super::core::registry::Live;
+use crate::adapters::native::Live;
 use crate::units::Outcome;
 use std::{env, ffi::OsString, process::ExitCode};
 use ta_term::{

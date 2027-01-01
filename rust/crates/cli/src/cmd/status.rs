@@ -42,10 +42,7 @@ pub fn run(args: &[OsString]) -> Outcome {
     }
 }
 pub(super) fn wrapped(name: &str) -> bool {
-    matches!(
-        super::peers::native::core(&["wrapped", "", name]),
-        Some(Ok(_))
-    )
+    super::peers::native::wrapped(name)
 }
 /// `mcp --screen status FROM PEER 5`, in process.
 fn screen(o: &Options, p: Option<String>) -> Outcome {

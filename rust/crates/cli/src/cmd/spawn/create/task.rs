@@ -64,7 +64,7 @@ pub fn write_task(a: &Args, c: &Caller, name: &str, p: &Plan, agent: &OsStr) -> 
         )
         .as_bytes(),
     );
-    let formats = Formats::parse(crate::cmd::core::mailbox::MESSAGES.as_bytes());
+    let formats = Formats::parse(ta_core::message::MESSAGES.as_bytes());
     let envelope = Envelope {
         kind: "request",
         sender: c.me.as_bytes(),

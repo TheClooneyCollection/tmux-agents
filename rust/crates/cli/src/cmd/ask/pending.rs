@@ -5,14 +5,12 @@ mod scan;
 
 use super::deliver::host::{self, agent_get, find_pane, find_pane_by_id};
 use crate::units::Outcome;
-use std::{
-    ffi::{OsStr, OsString},
-    fs,
-    path::Path,
-    process::ExitCode,
-};
+use std::{ffi::OsString, fs, path::Path, process::ExitCode};
 use ta_core::ids::valid_message_id;
-use ta_store::{lock, mailbox::META};
+use ta_store::{
+    lock,
+    mailbox::{self, META},
+};
 use ta_tmux::deliver::{self as pane, Settings};
 
 pub fn run(args: &[OsString]) -> Outcome {
@@ -239,11 +237,8 @@ fn replace(cfg: &Settings, path: &str, m: &Info) -> bool {
     while body.last() == Some(&b'\n') {
         body.pop();
     }
-    let file = host::publish(&cfg.root, &fields, &body).unwrap_or_default();
-    let retire = || {
-        let args: [&OsStr; 3] = ["mail".as_ref(), "retire".as_ref(), path.as_ref()];
-        host::core_ok(&args)
-    };
+    let file = host::publish(&cfg.root, &fields, &body, None).unwrap_or_default();
+    let retire = || host::mail(|| mailbox::transition(path.as_ref(), "retire", "")).is_ok();
     if file.is_empty() || !retire() {
         return false;
     }

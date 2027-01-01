@@ -122,8 +122,7 @@ impl Ask for Live<'_> {
         Ok(())
     }
     fn snapshot(&mut self) -> Result<()> {
-        let root = host::registry_root();
-        self.p.snapshot = Some(quiet(host::core_text(&["ask".as_ref(), root.as_os_str()]))?);
+        self.p.snapshot = Some(quiet(host::ask_snapshot())?);
         Ok(())
     }
     fn mission(&self, from: &str, id: &str) -> Option<String> {

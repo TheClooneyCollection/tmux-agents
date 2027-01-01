@@ -24,10 +24,6 @@ impl Native {
     }
 }
 
-fn registry_value(out: Option<std::result::Result<String, ()>>) -> String {
-    out.and_then(|r| r.ok()).unwrap_or_default()
-}
-
 impl Host for Native {
     fn set(&mut self, p: &str, k: &str, v: Option<&str>) -> Result<()> {
         match v {
@@ -37,7 +33,7 @@ impl Host for Native {
         .map_err(|_| Error::Fail)
     }
     fn get(&mut self, p: &str, k: &str) -> String {
-        registry_value(native::registry_get(p, k))
+        native::registry_get(p, k)
     }
     fn ensure_id(&mut self, p: &str) -> Result<()> {
         native::ensure_id(&native::tmux(), p).map_err(|()| Error::Fail)
@@ -50,16 +46,5 @@ impl Host for Native {
     }
     fn pause(&mut self) {
         native::pause()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn unreadable_option_is_empty() {
-        assert_eq!(registry_value(None), "");
-        assert_eq!(registry_value(Some(Err(()))), "");
-        assert_eq!(registry_value(Some(Ok("a".into()))), "a");
     }
 }

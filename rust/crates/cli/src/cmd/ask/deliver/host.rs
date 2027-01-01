@@ -1,21 +1,20 @@
 //! The lib.sh helpers the ask unit calls, in Rust (M151 T97i): identity
 //! setup and the shared identity lock, `require_tmux`, `agent_get`,
 //! `find_pane`, `find_pane_by_id`, `store_message`, `notice_body` and
-//! `mailbox_import`. `agents_core ACTION` calls the core actions in process.
+//! `mailbox_import`, and the mailbox and registry steps of `agents_core`.
 
+use crate::adapters::native::Live;
 use crate::adapters::{sessions_dir, Plain};
-use crate::cmd::core::{mailbox::MESSAGES, Reply};
 use std::{
     env,
-    ffi::OsStr,
     fs::File,
     io::{self, Write},
     os::unix::io::AsRawFd,
     path::{Path, PathBuf},
     process::{Command, ExitCode, ExitStatus, Stdio},
 };
-use ta_core::message::{message_body, Envelope, Formats};
-use ta_store::{identity, lock, messages, paths::Paths};
+use ta_core::message::{message_body, Envelope, Formats, MESSAGES};
+use ta_store::{identity, lock, mailbox, messages, paths::Paths, registry};
 use ta_tmux::{cmd::Tmux, deliver as pane};
 
 /// `Err` is the exit status, after any message was printed.
@@ -42,25 +41,51 @@ pub(crate) fn capture(cmd: &mut Command) -> R<String> {
     }
 }
 
-/// `agents_core ACTION ARGS...`, in process.
-pub(crate) fn core(args: &[&OsStr]) -> Reply {
-    crate::cmd::core::call(args, b"")
+/// A mailbox step under the private umask; a failure prints its error.
+pub(crate) fn mail<T>(step: impl FnOnce() -> io::Result<T>) -> R<T> {
+    registry::private_umask(step).map_err(|error| {
+        eprintln!("tmux-agents: {error}");
+        ExitCode::FAILURE
+    })
 }
 
-/// `$(agents_core ...)` under `set -e`: its output, or its status.
-pub(crate) fn core_text(args: &[&OsStr]) -> R<String> {
-    let reply = core(args);
-    match reply.ok() {
-        true => Ok(reply.text()),
-        false => Err(ExitCode::from(reply.code)),
-    }
+/// A registry result, its error printed as status 1.
+pub(crate) fn listed<T>(result: registry::Result<T>) -> R<T> {
+    result.map_err(|error| {
+        crate::adapters::native::registry_error(error);
+        ExitCode::FAILURE
+    })
 }
 
-/// `agents_core ...` run for its status, its output passed through.
-pub(crate) fn core_ok(args: &[&OsStr]) -> bool {
-    let reply = core(args);
-    let _ = crate::out::write(&reply.out);
-    reply.ok()
+/// The ask snapshot of the registry.
+pub(crate) fn ask_snapshot() -> R<String> {
+    listed(registry::ask(&registry_root(), &mut Live::server()))
+}
+
+/// Acknowledge a delivered body; a request names its sender as the
+/// peer's last requester.
+pub(crate) fn delivered(
+    file: &Path,
+    registry: &Path,
+    peer: &str,
+    kind: &str,
+    sender: &str,
+) -> bool {
+    let Ok(target) = mail(|| mailbox::acknowledge(file, kind, sender)) else {
+        return false;
+    };
+    let Some(target) = target else {
+        return true;
+    };
+    let changes = ["@last_requester".to_owned(), target.to_owned()];
+    listed(registry::set(
+        registry,
+        &mut Live::server(),
+        peer,
+        &changes,
+        false,
+    ))
+    .is_ok()
 }
 
 /// `"$here/tmux-ask" ARGS...` with the environment bash's lib call left it.
@@ -153,8 +178,8 @@ pub(crate) fn agent_get(pane: &str, key: &str) -> R<String> {
     match key {
         "pane_in_mode" | "@shell" | "@agent_id" => display(pane, &format!("#{{{key}}}")),
         _ => {
-            let root = registry_root();
-            core_text(&["get".as_ref(), root.as_ref(), pane.as_ref(), key.as_ref()])
+            let values = registry::values(&registry_root(), &mut Live::server(), pane, &[key]);
+            listed(values).map(|v| v.unwrap_or_default().concat())
         }
     }
 }
@@ -221,16 +246,29 @@ pub(crate) fn notice_body(sender: &str, text: &str, receiver: &str, token: &str)
     Ok(pane::trim(&body.map_err(|_| ExitCode::FAILURE)?))
 }
 
-/// `$(printf '%s' BODY | agents_core publish ROOT FIELDS...)`: the new
-/// body's path, or publication's status.
-pub(crate) fn publish(root: &str, fields: &[&str], body: &[u8]) -> R<String> {
-    let mut args: Vec<&OsStr> = vec!["publish".as_ref(), root.as_ref()];
-    args.extend(fields.iter().map(OsStr::new));
-    let reply = crate::cmd::core::call(&args, body);
-    match reply.ok() {
-        true => Ok(reply.text()),
-        false => Err(ExitCode::from(reply.code)),
+/// Publish `body` with its metadata `fields`: the new body's path. With
+/// `envelope` (flags, adapter) the body is wrapped in its message template.
+pub(crate) fn publish(
+    root: &str,
+    fields: &[&str; 9],
+    body: &[u8],
+    envelope: Option<(&str, &str)>,
+) -> R<String> {
+    let mut body = body.to_vec();
+    if let Some((flags, adapter)) = envelope {
+        let envelope = Envelope {
+            kind: fields[6],
+            sender: fields[3].as_bytes(),
+            receiver: fields[5].as_bytes(),
+            token: fields[8],
+            flags: flags.as_bytes(),
+            adapter,
+        };
+        let formats = Formats::parse(MESSAGES.as_bytes());
+        body = mail(|| message_body(&formats, &body, &envelope).map_err(io::Error::other))?;
     }
+    let path = mail(|| mailbox::publish(Path::new(root), fields, &body))?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 /// `mailbox_import QUEUE ROOT restart HELD`: each imported body is handed
@@ -253,25 +291,15 @@ pub(crate) fn import(queue: &str, root: &str, held: &str, skip: &str) {
     if !found {
         return;
     }
-    let args: [&OsStr; 4] = [
-        "import".as_ref(),
-        queue.as_ref(),
-        root.as_ref(),
-        held.as_ref(),
-    ];
-    let reply = core(&args);
-    for line in reply.out.split(|&b| b == b'\n') {
-        let line = String::from_utf8_lossy(line);
-        let Some((peer, relative)) = line.split_once('\t') else {
-            continue;
-        };
-        let file = format!("{root}/{relative}");
+    let imported = mail(|| mailbox::migrate(Path::new(queue), Path::new(root), held));
+    for (peer, relative) in imported.as_deref().unwrap_or_default() {
+        let file = format!("{root}/{}", relative.display());
         let skipped = !skip.is_empty() && file.rsplit('/').next() == skip.rsplit('/').next();
         if !skipped && !pane::start(peer, Path::new(&file)) {
             eprintln!("notice retained at {file}");
         }
     }
-    if !reply.ok() {
+    if imported.is_err() {
         eprintln!("tmux-ask: could not finish importing {queue}");
     }
 }

@@ -210,9 +210,9 @@ fn notify(cfg: &Settings, to_id: &str, sender: &str, msg: &str) -> String {
         return String::new();
     };
     let fields = [
-        "", to_id, "", "tmux-ask", sender, &to_name, "notice", &now, &id, "", "",
+        "", to_id, "", "tmux-ask", sender, &to_name, "notice", &now, &id,
     ];
-    host::publish(&cfg.root, &fields, msg.as_bytes()).unwrap_or_default()
+    host::publish(&cfg.root, &fields, msg.as_bytes(), Some(("", ""))).unwrap_or_default()
 }
 
 fn locked(cfg: &Settings, p: &str, path: &str, kick: bool) -> bool {
@@ -274,11 +274,7 @@ fn submit(cfg: &Settings, p: &str, file: &Path, m: &Meta) -> bool {
     }
     let registry = Path::new(&cfg.root).with_file_name("registry");
     let (kind, from) = (m["kind"].as_str(), m["from_id"].as_str());
-    let args = [p, kind, from].map(std::ffi::OsStr::new);
-    let delivered = || {
-        let head: [&std::ffi::OsStr; 3] = ["delivered".as_ref(), file.as_ref(), registry.as_ref()];
-        host::core_ok(&[&head[..], &args[..]].concat())
-    };
+    let delivered = || host::delivered(file, &registry, p, kind, from);
     if !pane::paste(p, &file.with_extension("sending"), &cfg.delay)
         || pane::interrupted()
         || !delivered()

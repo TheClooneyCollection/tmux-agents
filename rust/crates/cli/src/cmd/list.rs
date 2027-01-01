@@ -1,5 +1,5 @@
 //! Read the picker snapshot: registry panes, closed sessions and commands.
-use crate::{cmd::core::registry::Live, units::Outcome};
+use crate::{adapters::native::Live, units::Outcome};
 use std::{
     env,
     ffi::OsStr,
@@ -181,7 +181,7 @@ pub(crate) fn build<T>(
 ) -> Result<T, Outcome> {
     let root_dir = Path::new(req.dir).parent().ok_or(None)?;
     let cutoff = i128::from(req.now) - i128::from(req.days) * 86400;
-    let snap = crate::cmd::core::private_umask(|| snapshot(root_dir, req.projection));
+    let snap = ta_store::registry::private_umask(|| snapshot(root_dir, req.projection));
     let registry = match snap {
         Ok(rows) => rows,
         Err(Error::Decline) => return Err(None),

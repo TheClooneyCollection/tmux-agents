@@ -3,30 +3,56 @@
 //!
 //! The pane's work lock is held across the option read, the option update
 //! and the record checkpoint; the record lock is taken inside it.
-use crate::units::Outcome;
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     fs, io,
     os::unix::ffi::OsStrExt,
     path::Path,
-    process::{ExitCode, Stdio},
+    process::Stdio,
     time::{SystemTime, UNIX_EPOCH},
 };
 use ta_core::state::{self, Step};
 use ta_store::{paths::Paths, sessions};
 use ta_tmux::cmd::Tmux;
 
-pub fn run(args: &[OsString]) -> Outcome {
+/// One accounting step: `op` and its `value`, an optional clock `now`,
+/// the `identity` the pane must still have and the agent `kind`. `quiet`
+/// keeps stderr silent, as `2>/dev/null` did.
+#[derive(Default)]
+pub struct Action<'a> {
+    pub op: &'a [u8],
+    pub value: &'a [u8],
+    pub now: &'a [u8],
+    pub identity: &'a [u8],
+    pub kind: &'a [u8],
+    pub quiet: bool,
+}
+
+impl Action<'_> {
+    fn stderr(&self) -> Stdio {
+        match self.quiet {
+            true => Stdio::null(),
+            false => Stdio::inherit(),
+        }
+    }
+
+    fn say(&self, message: &str) {
+        if !self.quiet {
+            eprintln!("{message}");
+        }
+    }
+}
+
+/// Run `action` on `pane`; `Err` is the exit status after its message.
+pub fn apply(pane: &[u8], action: &Action) -> Result<(), u8> {
     // Without TMUX, bash's tmux uses the default server, as plain does.
     let tmux = Tmux::from_env_or_plain();
-    let arg = |i: usize| args.get(i).map_or(&b""[..], |a| a.as_bytes());
-    let (pane, op) = (arg(0), arg(1));
-    if is_shell(&tmux, pane) {
-        return Some(ExitCode::SUCCESS);
+    if is_shell(&tmux, pane, action) {
+        return Ok(());
     }
     let dir = Paths::from_env().sessions_dir();
     if let Err(e) = fs::create_dir_all(&dir) {
-        eprintln!("mkdir: {}: {}", dir.display(), strerror(&e));
+        action.say(&format!("mkdir: {}: {}", dir.display(), strerror(&e)));
     }
     let now = || {
         SystemTime::now()
@@ -37,38 +63,31 @@ pub fn run(args: &[OsString]) -> Outcome {
         tmux: &tmux,
         dir: &dir,
         pane,
-        op,
-        value: arg(2),
-        now: arg(3),
-        identity: arg(4),
-        kind: arg(5),
+        action,
     };
-    let mut changed = match job.transaction(now) {
-        Ok(changed) => changed,
-        Err(message) => {
-            eprintln!("{message}");
-            return Some(ExitCode::FAILURE);
-        }
-    };
+    let mut changed = job.transaction(now).map_err(|message| {
+        action.say(&message);
+        1
+    })?;
     // Spawn/restore owners publish once after all launch options are ready.
-    match op {
-        b"spawn" | b"restore" => return Some(ExitCode::SUCCESS),
+    match action.op {
+        b"spawn" | b"restore" => return Ok(()),
         b"save" => changed = true,
         _ => {}
     }
     if !changed {
-        return Some(ExitCode::SUCCESS);
+        return Ok(());
     }
-    Some(registry_sync())
+    registry_sync(action.quiet)
 }
 
-fn is_shell(tmux: &Tmux, pane: &[u8]) -> bool {
+fn is_shell(tmux: &Tmux, pane: &[u8], action: &Action) -> bool {
     let out = tmux
         .command()
         .args(["show-option", "-pqv", "-t"])
         .arg(OsStr::from_bytes(pane))
         .arg("@shell")
-        .stderr(Stdio::inherit())
+        .stderr(action.stderr())
         .output();
     out.is_ok_and(|o| {
         let mut v = o.stdout.as_slice();
@@ -79,12 +98,16 @@ fn is_shell(tmux: &Tmux, pane: &[u8]) -> bool {
     })
 }
 
-/// `registry sync`, through the shared adapter.
-fn registry_sync() -> ExitCode {
-    match crate::adapters::registry_sync() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(code) => ExitCode::from(code),
-    }
+/// `registry sync`, its message left out when `quiet`.
+fn registry_sync(quiet: bool) -> Result<(), u8> {
+    let root = crate::adapters::registry_root();
+    let mut live = crate::adapters::native::Live::server();
+    ta_store::registry::sync(&root, &mut live).map_err(|e| {
+        if !quiet {
+            crate::adapters::native::registry_error(e);
+        }
+        1
+    })
 }
 
 /// An I/O error's text, without Rust's `(os error N)` suffix.
@@ -105,25 +128,21 @@ struct Job<'a> {
     tmux: &'a Tmux,
     dir: &'a Path,
     pane: &'a [u8],
-    op: &'a [u8],
-    value: &'a [u8],
-    now: &'a [u8],
-    identity: &'a [u8],
-    kind: &'a [u8],
+    action: &'a Action<'a>,
 }
 
 impl Job<'_> {
     /// `Ok(true)` when tmux options changed; `Err` is the message to print.
     fn transaction(&self, time: impl FnOnce() -> u64) -> Result<bool, String> {
-        let pane = self.pane;
+        let (pane, a) = (self.pane, self.action);
         if !state::valid_pane(pane) {
             return Err(state::INVALID_PANE.to_string());
         }
-        if !self.now.is_empty() && !state::number(self.now) {
+        if !a.now.is_empty() && !state::number(a.now) {
             return Err(state::INVALID_CLOCK.to_string());
         }
         let _work = sessions::work_lock(self.dir, pane).map_err(|e| io_error(&e, "work lock"))?;
-        let now = state::clock(self.now, time).map_err(|d| d.to_string())?;
+        let now = state::clock(a.now, time).map_err(|d| d.to_string())?;
         let row = self.read_row()?;
         let Some((found, mut v)) = state::parse_row(&row) else {
             return Ok(false);
@@ -131,11 +150,11 @@ impl Job<'_> {
         if found != pane {
             return Ok(false);
         }
-        if !self.identity.is_empty() && v.get("agent_id") != self.identity {
+        if !a.identity.is_empty() && v.get("agent_id") != a.identity {
             return Ok(false);
         }
         let before = v.clone();
-        let step = state::apply(&mut v, self.op, self.value, now, self.kind, |id| {
+        let step = state::apply(&mut v, a.op, a.value, now, a.kind, |id| {
             sessions::read(self.dir, id)
         })
         .map_err(|d| d.to_string())?;
@@ -150,7 +169,7 @@ impl Job<'_> {
         if !state::persists(&op, &before, &v) {
             return Ok(changed);
         }
-        let Some(id) = state::record_id(&op, self.value, &v) else {
+        let Some(id) = state::record_id(&op, a.value, &v) else {
             return Ok(changed);
         };
         self.save_record(&id, &op, now, &v)?;
@@ -165,7 +184,7 @@ impl Job<'_> {
             .args(["display-message", "-p", "-t"])
             .arg(OsStr::from_bytes(self.pane))
             .arg(state::format())
-            .stderr(Stdio::inherit())
+            .stderr(self.action.stderr())
             .output()
             .map_err(|e| io_error(&e, "tmux read"))?;
         Ok(row.stdout)
@@ -178,6 +197,7 @@ impl Job<'_> {
             .command()
             .args(cmd.iter().map(|a| OsStr::from_bytes(a)))
             .stdout(Stdio::null())
+            .stderr(self.action.stderr())
             .status()
             .is_ok_and(|s| s.success());
         if !ok {

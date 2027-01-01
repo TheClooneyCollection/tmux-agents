@@ -151,9 +151,14 @@ pub(super) fn publish(req: &Req, r: &Route) -> R<String> {
     let fields = [
         &r.from_id, &r.to_id, &r.pane, &r.me, &r.peer, &r.to_name, &req.kind,
     ];
-    let mut args: Vec<&str> = fields.map(String::as_str).to_vec();
-    args.extend([queued_at.as_str(), &req.id, flags, &adapter]);
-    host::publish(&root.to_string_lossy(), &args, &req.msg)
+    let [a, b, c, d, e, f, g] = fields.map(String::as_str);
+    let fields = [a, b, c, d, e, f, g, &queued_at, &req.id];
+    host::publish(
+        &root.to_string_lossy(),
+        &fields,
+        &req.msg,
+        Some((flags, &adapter)),
+    )
 }
 
 pub(super) fn deliver(peer: &str, file: &str, kind: &str) {
