@@ -1,7 +1,6 @@
 //! Mission sections: header, notes, history and agent tree.
 
 use super::bytes::cat;
-use super::parse::num;
 use super::Render;
 use crate::list::timefmt::elapsed;
 
@@ -17,7 +16,7 @@ impl<'a> Render<'a, '_> {
                 if !ids.is_empty() {
                     ids.extend_from_slice(b", ");
                 }
-                ids.extend_from_slice(self.b.missions[m].id);
+                ids.extend_from_slice(&self.b.missions[m].id);
                 continue;
             }
             self.mission_header(m, project);
@@ -34,7 +33,7 @@ impl<'a> Render<'a, '_> {
 
     pub(super) fn mission_header(&mut self, m: usize, project: &[u8]) {
         let mission = &self.b.missions[m];
-        let status = mission.status;
+        let status = mission.status.as_slice();
         let pr = &mut self.printer;
         pr.line(b"", "");
         let style = match status {
@@ -45,19 +44,18 @@ impl<'a> Render<'a, '_> {
             _ => "38;5;245",
         };
         if self.opts.picker {
-            let selected = self.opts.selected == cat(&[project, b"/", mission.id]);
+            let selected = self.opts.selected == cat(&[project, b"/", &mission.id]);
             pr.segment(if selected { b"> " } else { b"  " }, "1;38;5;117");
-            if mission.history_count != 0.0 {
-                let open = mission.history_open != 0.0;
-                let arrow = if open { "▾ " } else { "▸ " };
+            if mission.history_count != 0 {
+                let arrow = if mission.history_open { "▾ " } else { "▸ " };
                 pr.segment(arrow.as_bytes(), "38;5;245");
             }
         }
-        pr.segment(mission.id, "1");
-        pr.segment(&cat(&[b"  ", mission.title, b"  "]), "");
+        pr.segment(&mission.id, "1");
+        pr.segment(&cat(&[b"  ", &mission.title, b"  "]), "");
         pr.segment(status, style);
         pr.segment(" · ".as_bytes(), "");
-        let age = elapsed(self.opts.now - num(mission.update));
+        let age = elapsed(self.opts.now - mission.updated);
         pr.segment(format!("{age} ago").as_bytes(), "38;5;240");
         pr.flush();
     }
@@ -67,19 +65,19 @@ impl<'a> Render<'a, '_> {
         let mission = &self.b.missions[m];
         let pr = &mut self.printer;
         if !mission.goal.is_empty() {
-            pr.line(&cat(&[b"  ", mission.goal]), "38;5;245");
+            pr.line(&cat(&[b"  ", &mission.goal]), "38;5;245");
         }
-        let latest = mission.latest;
+        let latest = mission.latest.as_slice();
         if mission.status == b"done" {
             if !mission.done.is_empty() {
-                pr.line(&cat(&["  ✓ ".as_bytes(), mission.done]), "38;5;240");
+                pr.line(&cat(&["  ✓ ".as_bytes(), &mission.done]), "38;5;240");
             }
-        } else if mission.live == 0.0 && mission.filtered != 0.0 {
+        } else if !mission.live && mission.filtered {
             if !latest.is_empty() {
                 pr.line(&cat(&[b"  last: ", latest]), "38;5;245");
             }
-        } else if mission.live == 0.0 {
-            let owner = self.short.get(mission.owner).cloned().unwrap_or_default();
+        } else if !mission.live {
+            let owner = self.short.get(&mission.owner).cloned().unwrap_or_default();
             let last = if latest.is_empty() {
                 Vec::new()
             } else {
@@ -88,7 +86,7 @@ impl<'a> Render<'a, '_> {
             let text = cat(&["  ⚠ owner gone (".as_bytes(), &owner, b")", &last]);
             pr.line(&text, "1;30;48;5;214");
         }
-        if mission.history_open != 0.0 && mission.history_count == 0.0 {
+        if mission.history_open && mission.history_count == 0 {
             pr.line(b"  no history yet", "38;5;245");
         }
     }
@@ -96,14 +94,14 @@ impl<'a> Render<'a, '_> {
     /// History lines, wrapped when the history is open.
     pub(super) fn mission_logs(&mut self, m: usize) {
         let mission = &self.b.missions[m];
-        let open = mission.history_open != 0.0;
-        let logs = self.b.logs.get(mission.id).map(Vec::as_slice);
+        let open = mission.history_open;
+        let logs = self.b.logs.get(&mission.id).map(Vec::as_slice);
         for log in logs.unwrap_or_default() {
             let mut prefix = b"  ".to_vec();
             if let Some(time) = log.time {
-                let age = elapsed(self.opts.now - num(time));
+                let age = elapsed(self.opts.now - time);
                 prefix.extend_from_slice(format!("{age} ago · ").as_bytes());
-                prefix.extend_from_slice(log.kind);
+                prefix.extend_from_slice(&log.kind);
                 prefix.extend_from_slice(" · ".as_bytes());
             }
             if open {
@@ -115,12 +113,12 @@ impl<'a> Render<'a, '_> {
     }
 
     pub(super) fn mission_tree(&mut self, m: usize) {
-        let id = self.b.missions[m].id;
+        let id = self.b.missions[m].id.as_slice();
         let mut hidden = 0;
         for j in 0..self.order.len() {
             let p = self.order[j];
-            let pane = &self.b.panes[p];
-            if pane.live() && self.b.root.get(pane.id).copied() == Some(id) {
+            let pane = self.panes[p];
+            if pane.live() && self.b.root.get(&pane.id).map(Vec::as_slice) == Some(id) {
                 hidden += self.tree(p, 0, &[], false);
             }
         }

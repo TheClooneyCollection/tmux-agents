@@ -1,4 +1,5 @@
 use super::*;
+use ta_core::board::render::{self, Board as Frame};
 
 pub(super) fn empty(
     out: &mut dyn Write,
@@ -35,7 +36,7 @@ pub(super) fn write(
     out: &mut dyn Write,
     ctx: &Context,
     req: &Request,
-    boards: Vec<Value>,
+    (boards, frames): (Vec<Value>, Vec<Frame>),
 ) -> Result<(), String> {
     let (view, opt) = (req.view.as_str(), &req.opt);
     let (selected, total) = selection(&boards, opt);
@@ -51,13 +52,14 @@ pub(super) fn write(
         normalize(&mut val);
         return writeln!(out, "{}", json::dumps(&val)).map_err(err);
     }
-    frames(out, ctx, req, &boards, &selected)
+    frames_out(out, ctx, req, &frames, &selected)
 }
-fn frames(
+
+fn frames_out(
     out: &mut dyn Write,
     ctx: &Context,
     req: &Request,
-    boards: &[Value],
+    frames: &[Frame],
     selected: &str,
 ) -> Result<(), String> {
     let view = req.view.as_str();
@@ -66,7 +68,7 @@ fn frames(
     } else {
         ctx.snap.width
     };
-    if boards.is_empty() {
+    if frames.is_empty() {
         let msg = match view {
             "current-running" => format!(
                 "Nothing running in {} · c full project · A projects",
@@ -78,8 +80,10 @@ fn frames(
         let msg: String = msg.chars().take(width).collect();
         writeln!(out, "{msg}").map_err(err)?;
     }
-    let time = ctx.now.to_string();
-    for (i, b) in boards.iter().enumerate() {
+    let mut opts = req.render.clone();
+    opts.selected = selected.as_bytes().to_vec();
+    opts.now = ctx.now as f64;
+    for (i, frame) in frames.iter().enumerate() {
         if i > 0 {
             let rule = "─".repeat(width);
             let written = match req.render.color {
@@ -88,30 +92,9 @@ fn frames(
             };
             written.and_then(|()| out.flush()).map_err(err)?;
         }
-        let mut lines = ctx.snap.base.clone();
-        lines.extend(items(b, "data").iter().filter_map(|v| match v {
-            Value::String(s) => Some(s.clone()),
-            _ => None,
-        }));
-        let data = encode(&(lines.join("\n") + "\n"));
-        render(out, &req.render, &data, selected, &time)?;
+        out.write_all(&render::render(frame, &opts))
+            .and_then(|()| out.flush())
+            .map_err(err)?;
     }
     Ok(())
-}
-
-/// One board through the renderer, in process, onto `out`.
-fn render(
-    out: &mut dyn Write,
-    opts: &ta_core::board::render::Options,
-    data: &[u8],
-    selected: &str,
-    time: &str,
-) -> Result<(), String> {
-    let mut opts = opts.clone();
-    opts.selected = selected.as_bytes().to_vec();
-    opts.now = time.parse().unwrap_or(0.0);
-    let frame = ta_core::board::render::render(data, &opts);
-    out.write_all(&frame)
-        .and_then(|()| out.flush())
-        .map_err(err)
 }

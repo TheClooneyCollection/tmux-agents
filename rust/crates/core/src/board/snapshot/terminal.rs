@@ -12,78 +12,101 @@ pub struct Options {
 fn yes(m: &Value, k: &str) -> bool {
     get(m, k) == Some(&Value::Bool(true))
 }
-fn log_row(id: &str, line: &str) -> String {
-    let parts: Vec<_> = line.splitn(4, '\t').collect();
-    if let [time, author, kind, msg] = parts.as_slice() {
+
+/// A pane row's board record, under `parent`.
+pub(super) fn pane(r: &[String], parent: &str) -> render::Pane {
+    let text = |i: usize| encode(&r[i]);
+    render::Pane {
+        id: text(1),
+        name: text(2),
+        dead: r[3] == "1",
+        perm: text(4),
+        state: text(5),
+        parent: encode(parent),
+        activity: text(8),
+        waiting: text(12),
+        tracked: r[22] == "1",
+        shell: r[23] == "1",
+        command_id: text(25),
+        command_status: text(27),
+    }
+}
+
+/// A history line: timed with a numeric time and four fields, report
+/// lines shown by their summary; tabs in the text become two spaces.
+fn log_line(line: &str) -> render::LogLine {
+    let mut parts: Vec<String> = line.splitn(4, '\t').map(String::from).collect();
+    if let [_, _, kind, msg] = parts.as_mut_slice() {
         if let Some(meta) = model::metadata(kind, msg) {
-            let summary =
-                model::clean(&field(&Value::Object(meta), "summary").replace('\0', "\0\0"));
-            return format!("L\t{id}\t{time}\t{author}\t{kind}\t{summary}");
+            *msg = model::clean(&field(&Value::Object(meta), "summary").replace('\0', "\0\0"));
         }
     }
-    format!("L\t{id}\t{line}")
+    let time = &parts[0];
+    let timed = parts.len() == 4 && !time.is_empty() && time.bytes().all(|b| b.is_ascii_digit());
+    let text = if timed {
+        parts[3].clone()
+    } else {
+        parts.join("\t")
+    };
+    render::LogLine {
+        time: timed.then(|| render::num(time.as_bytes())),
+        kind: if timed { encode(&parts[2]) } else { Vec::new() },
+        text: encode(&text.replace('\t', "  ")),
+    }
 }
 
 impl Snapshot {
-    pub(super) fn data(&self, name: &str, ms: &[Value], tree: &Tree, opt: &Options) -> Value {
-        let mut rows = Vec::new();
-        for (p, id) in &tree.roots {
-            rows.push(format!("T\t{p}\t{id}"))
-        }
-        for p in &tree.keep {
-            rows.push(format!("F\t{p}"))
-        }
+    /// The terminal board's records for project NAME.
+    pub(super) fn frame(&self, name: &str, ms: &[Value], tree: &Tree, opt: &Options) -> Board {
+        let mut b = self.base.clone();
+        b.project = encode(name);
+        b.width = self.width as f64;
+        b.missing = ms.is_empty();
+        b.root = tree
+            .roots
+            .iter()
+            .map(|(p, id)| (encode(p), encode(id)))
+            .collect();
+        b.keep.extend(tree.keep.iter().map(|p| encode(p)));
         for (p, u) in &tree.usage {
-            rows.push(format!(
-                "H\t{p}\t{}\t{}",
-                digits_of(u, "helpers"),
-                digits_of(u, "helper_limit")
-            ));
+            let usage = (
+                encode(&digits_of(u, "helpers")),
+                encode(&digits_of(u, "helper_limit")),
+            );
+            b.helpers.insert(encode(p), usage);
         }
         for m in ms {
-            self.mission(&mut rows, name, m, opt);
+            self.mission(&mut b, name, m, opt);
         }
-        rows.push(format!(
-            "B\t{name}\t{}\t{}",
-            self.width,
-            ms.is_empty() as u8
-        ));
-        Value::Array(rows.into_iter().map(Value::String).collect())
+        b
     }
-    fn mission(&self, rows: &mut Vec<String>, name: &str, m: &Value, opt: &Options) {
+    fn mission(&self, b: &mut Board, name: &str, m: &Value, opt: &Options) {
         let id = field(m, "id");
         let expanded = opt.expanded.contains(&format!("|{name}/{id}|"));
         let log = items(m, "log");
-        let fields = [
-            "M",
-            "id",
-            "title",
-            "owner",
-            "status",
-            "updated",
-            "created",
-            "latest",
-            "done",
-            "done_time",
-        ]
-        .map(|k| if k == "M" { k.into() } else { digits_of(m, k) })
-        .join("\t");
-        let live = yes(m, "owner_live") || yes(m, "tagged_live");
-        let excluded = self.excluded.contains(field(m, "owner"));
-        rows.push(format!(
-            "{fields}\t{}\t{}\t{}\t{}\t{}",
-            log.len(),
-            expanded as u8,
-            live as u8,
-            field(m, "goal"),
-            excluded as u8
-        ));
+        let t = |k: &str| encode(&digits_of(m, k));
+        b.missions.push(render::Mission {
+            id: t("id"),
+            title: t("title"),
+            owner: t("owner"),
+            status: t("status"),
+            updated: render::num(&t("updated")),
+            latest: t("latest"),
+            done: t("done"),
+            done_time: render::num(&t("done_time")),
+            history_count: log.len(),
+            history_open: expanded,
+            live: yes(m, "owner_live") || yes(m, "tagged_live"),
+            goal: encode(field(m, "goal")),
+            filtered: self.excluded.contains(field(m, "owner")),
+        });
         let start = if expanded {
             0
         } else {
             log.len().saturating_sub(opt.log)
         };
-        rows.extend(log[start..].iter().map(|l| log_row(id, text(l))));
+        let lines = log[start..].iter().map(|l| log_line(text(l)));
+        b.logs.entry(encode(id)).or_default().extend(lines);
     }
 }
 
@@ -154,15 +177,33 @@ mod tests {
                 Value::Array(vec![
                     string("old"),
                     string("2\tx\treport\t{\"summary\":\"a\\tb\"}"),
+                    string("x\ty\tz"),
                 ]),
             ),
         ]);
-        let mut rows = Vec::new();
+        let mut b = Board::default();
         let opt = Options {
             expanded: "|repo/M1|".into(),
             ..Options::default()
         };
-        Snapshot::default().mission(&mut rows, "repo", &m, &opt);
-        assert_eq!(&rows[1..], &["L\tM1\told", "L\tM1\t2\tx\treport\ta b"]);
+        Snapshot::default().mission(&mut b, "repo", &m, &opt);
+        let logs: Vec<_> = b.logs[&b"M1".to_vec()]
+            .iter()
+            .map(|l| {
+                (
+                    l.time,
+                    String::from_utf8(l.kind.clone()).unwrap(),
+                    String::from_utf8(l.text.clone()).unwrap(),
+                )
+            })
+            .collect();
+        let want = [
+            (None, "", "old"),
+            (Some(2.0), "report", "a b"),
+            (None, "", "x  y  z"),
+        ]
+        .map(|(t, k, x)| (t, k.to_string(), x.to_string()));
+        assert_eq!(logs, want);
+        assert!(b.missions[0].history_open && b.missions[0].history_count == 3);
     }
 }

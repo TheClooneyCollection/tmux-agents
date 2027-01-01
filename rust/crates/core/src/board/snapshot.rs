@@ -4,7 +4,9 @@ mod forest;
 mod terminal;
 
 use super::model::{self, get, walk};
+use super::render::{self, Board};
 use crate::json::{self, Value};
+use crate::mission::record::{decode, encode};
 use std::collections::{BTreeMap as Map, BTreeSet as Set, HashSet};
 pub use terminal::{selection, Options};
 
@@ -82,7 +84,7 @@ fn chain<'a>(agents: &'a Agents, p: &'a str) -> Vec<&'a str> {
 pub struct Snapshot {
     pub running: bool,
     pub width: usize,
-    pub base: Vec<String>,
+    base: Board,
     pub paths: Map<String, Vec<String>>,
     original: Agents,
     agents: Agents,
@@ -141,12 +143,9 @@ impl Snapshot {
                 continue;
             }
             let p = r[1].clone();
-            let mut base = r[..28].to_vec();
-            if hidden.contains(&r[6]) {
-                base[6] = "-".into()
-            }
+            let parent = if hidden.contains(&r[6]) { "-" } else { &r[6] }.to_owned();
             if !hidden.contains(&p) {
-                s.base.push(base.join("\t"))
+                s.base.panes.push(terminal::pane(&r, &parent))
             }
             if r[2] == "-" || r[3] == "1" || r[23] == "1" {
                 continue;
@@ -162,7 +161,7 @@ impl Snapshot {
                 &name,
                 s.running,
             );
-            s.insert(r, a, hidden.contains(&p), &base[6]);
+            s.insert(r, a, hidden.contains(&p), &parent);
         }
         s.place();
         Ok(s)
@@ -194,19 +193,18 @@ impl Snapshot {
                 .into_iter()
                 .map(|q| field(&self.original[q], "project").into())
                 .collect();
-            self.base.push(
-                [
-                    "A",
-                    p,
-                    field(a, "kind"),
-                    field(a, "model"),
-                    field(a, "project"),
-                    field(a, "role"),
-                ]
-                .join("\t"),
-            );
-            self.base
-                .extend(groups.iter().map(|g| format!("G\t{p}\t{g}")));
+            let agent = ["kind", "model", "project", "role"].map(|k| encode(field(a, k)));
+            let [kind, model, project, role] = agent;
+            let id = encode(p);
+            let agent = render::Agent {
+                kind,
+                model,
+                project,
+                role,
+            };
+            self.base.agents.insert(id.clone(), agent);
+            let pairs = groups.iter().map(|g| (id.clone(), encode(g)));
+            self.base.placement.extend(pairs);
             self.placement.insert(p.clone(), groups);
             if !self.running {
                 self.visible.insert(p.clone());
@@ -219,10 +217,10 @@ impl Snapshot {
             }
         }
         if self.running {
-            self.base.retain(|l| {
-                self.visible
-                    .contains(l.split('\t').nth(1).unwrap_or_default())
-            });
+            let shown = |id: &[u8]| self.visible.contains(&decode(id));
+            self.base.panes.retain(|p| shown(&p.id));
+            self.base.agents.retain(|id, _| shown(id));
+            self.base.placement.retain(|(id, _)| shown(id));
         }
     }
 
@@ -266,7 +264,7 @@ impl Snapshot {
         sessions: &Sessions,
         opt: &Options,
         mut project: impl FnMut(&str) -> Result<String, String>,
-    ) -> Result<Option<Value>, String> {
+    ) -> Result<Option<(Value, Option<Board>)>, String> {
         let (local, original) = self.associations(name, &ms);
         let Some(mut ms) = self.filter(name, &local, ms) else {
             return Ok(None);
@@ -276,6 +274,7 @@ impl Snapshot {
             self.crew(m, name, &local, sessions, &mut tree.usage, &mut project)?;
         }
         let mut board = object(&[("project", string(name)), ("repo", string(repo))]);
+        let mut frame = None;
         if opt.detailed {
             crew::shorten(
                 name,
@@ -287,10 +286,10 @@ impl Snapshot {
             );
             put(&mut board, "agents", self.forest(name, &tree));
         } else {
-            put(&mut board, "data", self.data(name, &ms, &tree, opt));
+            frame = Some(self.frame(name, &ms, &tree, opt));
         }
         put(&mut board, "missions", Value::Array(ms));
-        Ok(Some(board))
+        Ok(Some((board, frame)))
     }
 }
 

@@ -1,7 +1,7 @@
 //! Agent trees under missions, the pinned section and unassigned panes.
 
+use super::board::{num, status_style, Pane};
 use super::bytes::{cat, spaces};
-use super::parse::{num, status_style, Pane};
 use super::printer::SPIN;
 use super::Render;
 
@@ -21,25 +21,25 @@ impl<'a> Render<'a, '_> {
         visited: &[&[u8]],
         unassigned: bool,
     ) -> i64 {
-        let id = self.b.panes[p].id;
+        let id = self.panes[p].id.as_slice();
         if visited.contains(&id) || self.assigned[p] {
             return 0;
         }
         let visited = [visited, &[id]].concat();
         self.assigned[p] = true;
-        let show = self.b.keep.contains(id) || self.opts.show_done;
+        let show = self.keep.contains(id) || self.opts.show_done;
         if show {
             self.node(p, depth);
         }
         let mut hidden = 0;
         for j in 0..self.order.len() {
             let child = self.order[j];
-            let c = &self.b.panes[child];
-            if !c.live() || c.parent != id || (unassigned && !self.in_project(c.id)) {
+            let c = self.panes[child];
+            if !c.live() || c.parent != id || (unassigned && !self.in_project(&c.id)) {
                 continue;
             }
             // Each mission root is rendered separately, never inside its parent tree.
-            if self.rooted(c.id) {
+            if self.rooted(&c.id) {
                 continue;
             }
             hidden += self.tree(child, depth + 1, &visited, unassigned);
@@ -52,13 +52,16 @@ impl<'a> Render<'a, '_> {
     }
 
     /// Glyph, status word and style for a tree node.
-    pub(super) fn node_status(&self, pane: &Pane<'a>) -> (&'a [u8], &'a [u8], &'static str) {
+    pub(super) fn node_status(&self, pane: &'a Pane) -> (&'a [u8], &'a [u8], &'static str) {
         let (_, mut status) = pane.status();
         let running = matches!(self.opts.view.as_slice(), b"running" | b"current-running");
         if running
             && pane.perm == b"-"
             && pane.waiting == b"-"
-            && !matches!(pane.state, b"working" | b"needs_you" | b"idle" | b"done")
+            && !matches!(
+                pane.state.as_slice(),
+                b"working" | b"needs_you" | b"idle" | b"done"
+            )
         {
             status = b"-";
         }
@@ -76,14 +79,14 @@ impl<'a> Render<'a, '_> {
     }
 
     pub(super) fn node(&mut self, p: usize, depth: i64) {
-        let pane = &self.b.panes[p];
-        let id = pane.id;
-        let short = self.short.get(pane.name).cloned().unwrap_or_default();
+        let pane = self.panes[p];
+        let short = self.short.get(&pane.name).cloned().unwrap_or_default();
         let (glyph, status, style) = self.node_status(pane);
-        let activity = pane.activity;
-        let helpers = self.b.helpers.get(id).copied();
-        let kind = self.b.kind.get(id).copied().unwrap_or_default();
-        let model = self.b.model.get(id).copied().unwrap_or_default();
+        let activity = pane.activity.as_slice();
+        let helpers = self.b.helpers.get(&pane.id);
+        let agent = self.b.agents.get(&pane.id);
+        let kind = agent.map(|a| a.kind.as_slice()).unwrap_or_default();
+        let model = agent.map(|a| a.model.as_slice()).unwrap_or_default();
 
         let pr = &mut self.printer;
         pr.segment(&spaces(depth * 2 + 2), "");
@@ -109,16 +112,16 @@ impl<'a> Render<'a, '_> {
 
     /// Live, in this project and not yet drawn under a mission.
     pub(super) fn loose(&self, p: usize) -> bool {
-        let pane = &self.b.panes[p];
-        pane.live() && self.in_project(pane.id) && !self.assigned[p]
+        let pane = self.panes[p];
+        pane.live() && self.in_project(&pane.id) && !self.assigned[p]
     }
 
     pub(super) fn pinned(&mut self) {
         let mut pinned = false;
         for j in 0..self.order.len() {
             let p = self.order[j];
-            let id = self.b.panes[p].id;
-            let main = self.b.panes[p].live() && self.in_project(id) && self.is_main(id);
+            let id = self.panes[p].id.as_slice();
+            let main = self.panes[p].live() && self.in_project(id) && self.is_main(id);
             if main && !self.rooted(id) {
                 if !pinned {
                     pinned = true;
@@ -139,7 +142,7 @@ impl<'a> Render<'a, '_> {
         let mut hidden = 0;
         for j in 0..self.order.len() {
             let p = self.order[j];
-            if self.loose(p) && !self.in_project(self.b.panes[p].parent) {
+            if self.loose(p) && !self.in_project(&self.panes[p].parent) {
                 hidden += self.tree(p, 0, &[], true);
             }
         }

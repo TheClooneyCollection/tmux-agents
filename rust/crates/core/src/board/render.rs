@@ -1,14 +1,14 @@
 //! The terminal mission board (`LIST_BOARD=1`) and the board hint
 //! (`BOARD_HINT`). Lengths count bytes; numbers are plain decimals.
 
+mod board;
 mod bytes;
 mod mission;
-mod parse;
 mod printer;
 mod tree;
 
+pub use board::{num, Agent, Board, LogLine, Mission, Pane, Text};
 use bytes::cat;
-use parse::{num, pair, parse, Board, Pane};
 use printer::Printer;
 use std::collections::{HashMap, HashSet};
 
@@ -33,7 +33,11 @@ pub fn hint(text: &[u8], columns: &[u8], opts: &Options) -> Vec<u8> {
 }
 
 struct Render<'a, 'o> {
-    b: Board<'a>,
+    b: &'a Board,
+    /// The board's panes, the first one per id.
+    panes: Vec<&'a Pane>,
+    index: HashMap<&'a [u8], usize>,
+    keep: HashSet<Text>,
     opts: &'o Options,
     printer: Printer<'o>,
     order: Vec<usize>,
@@ -43,8 +47,8 @@ struct Render<'a, 'o> {
 }
 
 impl<'a> Render<'a, '_> {
-    fn pane(&self, id: &[u8]) -> Option<&Pane<'a>> {
-        self.b.index.get(id).map(|&i| &self.b.panes[i])
+    fn pane(&self, id: &[u8]) -> Option<&'a Pane> {
+        self.index.get(id).map(|&i| self.panes[i])
     }
 
     fn live(&self, id: &[u8]) -> bool {
@@ -52,7 +56,9 @@ impl<'a> Render<'a, '_> {
     }
 
     fn parent(&self, id: &[u8]) -> &'a [u8] {
-        self.pane(id).map(|p| p.parent).unwrap_or_default()
+        self.pane(id)
+            .map(|p| p.parent.as_slice())
+            .unwrap_or_default()
     }
 
     fn rooted(&self, id: &[u8]) -> bool {
@@ -60,17 +66,18 @@ impl<'a> Render<'a, '_> {
     }
 
     fn is_main(&self, id: &[u8]) -> bool {
-        self.b.role.get(id).copied() == Some(b"main")
+        self.b.agents.get(id).is_some_and(|a| a.role == b"main")
     }
 
     /// Ownership keeps project descendants visible when their cwd changes.
     fn in_project(&self, id: &[u8]) -> bool {
-        let project = self.b.project.unwrap_or_default();
+        let project = self.b.project.as_slice();
         let mut id = id;
         let mut seen = HashSet::new();
         while self.live(id) && seen.insert(id) {
-            if self.b.project_of.get(id).copied().unwrap_or_default() == project
-                || self.b.placement.contains(&pair(id, project))
+            let of = self.b.agents.get(id).map(|a| a.project.as_slice());
+            if of.unwrap_or_default() == project
+                || self.b.placement.contains(&(id.to_vec(), project.to_vec()))
             {
                 return true;
             }
@@ -84,7 +91,7 @@ impl<'a> Render<'a, '_> {
         if self.short.contains_key(name) {
             return;
         }
-        let project = self.b.project.unwrap_or_default();
+        let project = self.b.project.as_slice();
         let project: &[u8] = if project == b"home" { b"~" } else { project };
         let mut short = name;
         if let Some(dash) = name.iter().position(|&c| c == b'-').filter(|&d| d > 0) {
@@ -100,31 +107,27 @@ impl<'a> Render<'a, '_> {
 
     /// Rank order and short names for every live pane.
     fn order_and_names(&mut self) {
-        let n = self.b.panes.len();
+        let panes = self.panes.clone();
         // Stable sort by the shared list rank without changing pane order.
-        self.order = (0..n).collect();
-        let panes = &self.b.panes;
+        self.order = (0..panes.len()).collect();
         self.order.sort_by_key(|&p| panes[p].status().0);
-        for p in 0..n {
-            let (live, name) = (self.b.panes[p].live(), self.b.panes[p].name);
-            if live {
-                self.register(name);
-            }
+        for pane in panes.iter().filter(|p| p.live()) {
+            self.register(&pane.name);
         }
     }
 
     /// Preserve non-done nodes and their ancestors, including cycles safely.
     fn keep_ancestors(&mut self) {
-        for p in 0..self.b.panes.len() {
-            let pane = &self.b.panes[p];
+        for p in 0..self.panes.len() {
+            let pane = self.panes[p];
             let done = pane.status().1 == "✓ done".as_bytes();
-            if !pane.live() || (done && !self.is_main(pane.id)) {
+            if !pane.live() || (done && !self.is_main(&pane.id)) {
                 continue;
             }
-            let mut id = pane.id;
+            let mut id = pane.id.as_slice();
             let mut seen = HashSet::new();
             while self.live(id) && seen.insert(id) {
-                self.b.keep.insert(id.to_vec());
+                self.keep.insert(id.to_vec());
                 if self.rooted(id) {
                     break;
                 }
@@ -136,15 +139,13 @@ impl<'a> Render<'a, '_> {
     /// Registers owners, then marks the three latest done missions open.
     fn expanded(&mut self) -> Vec<bool> {
         let mut done: Vec<(usize, f64)> = Vec::new();
-        for m in 0..self.b.missions.len() {
-            let owner = self.b.missions[m].owner;
-            self.register(owner);
-            let mission = &self.b.missions[m];
+        for (m, mission) in self.b.missions.iter().enumerate() {
+            self.register(&mission.owner);
             if mission.status == b"done" {
                 let t = if mission.done_time != 0.0 {
                     mission.done_time
                 } else {
-                    num(mission.update)
+                    mission.updated
                 };
                 let mut k = done.len();
                 while k > 0 && done[k - 1].1 < t {
@@ -170,11 +171,11 @@ impl<'a> Render<'a, '_> {
         self.order_and_names();
         self.keep_ancestors();
         let expanded = self.expanded();
-        let project = self.b.project.unwrap_or_default();
+        let project = self.b.project.as_slice();
         let title = cat(&["Mission board · ".as_bytes(), project]);
         self.printer.line(&title, "1");
         self.pinned();
-        if self.b.missing == Some(b"1") {
+        if self.b.missing {
             self.printer.line(b"No mission records (M<N>.mission)", "");
         }
         self.missions(&expanded, project);
@@ -182,17 +183,25 @@ impl<'a> Render<'a, '_> {
     }
 }
 
-/// The whole `LIST_BOARD=1` output for one board's records.
-pub fn render(input: &[u8], opts: &Options) -> Vec<u8> {
-    let b = parse(input);
-    let printer = Printer::new(b.width, opts);
-    let assigned = vec![false; b.panes.len()];
+/// The whole `LIST_BOARD=1` output for one board.
+pub fn render(b: &Board, opts: &Options) -> Vec<u8> {
+    let mut index = HashMap::new();
+    let mut panes = Vec::new();
+    for pane in &b.panes {
+        if !index.contains_key(pane.id.as_slice()) {
+            index.insert(pane.id.as_slice(), panes.len());
+            panes.push(pane);
+        }
+    }
     let mut r = Render {
         b,
+        assigned: vec![false; panes.len()],
+        panes,
+        index,
+        keep: b.keep.clone(),
         opts,
-        printer,
+        printer: Printer::new(b.width, opts),
         order: Vec::new(),
-        assigned,
         short: HashMap::new(),
         short_count: HashMap::new(),
     };
@@ -208,36 +217,63 @@ mod tests {
         String::from_utf8(bytes).unwrap()
     }
 
-    /// A P row with the fields the board reads.
-    fn pane(id: &str, name: &str, state: &str, parent: &str, activity: &str) -> String {
-        let mut f = vec![""; 29];
-        f[0] = "P";
-        f[1] = id;
-        f[2] = name;
-        f[3] = "0";
-        f[4] = "-";
-        f[5] = state;
-        f[6] = parent;
-        f[8] = activity;
-        f[12] = "-";
-        f[22] = "1";
-        f[23] = "0";
-        f[25] = "-";
-        f.join("\t")
+    fn t(s: &str) -> Text {
+        s.as_bytes().to_vec()
     }
 
-    fn agent(id: &str, project: &str, role: &str) -> String {
-        format!("A\t{id}\tclaude\topus\t{project}\t{role}")
+    /// A tracked pane with the fields the board reads.
+    fn pane(id: &str, name: &str, state: &str, parent: &str, activity: &str) -> Pane {
+        Pane {
+            id: t(id),
+            name: t(name),
+            perm: t("-"),
+            state: t(state),
+            parent: t(parent),
+            activity: t(activity),
+            waiting: t("-"),
+            tracked: true,
+            command_id: t("-"),
+            ..Pane::default()
+        }
     }
 
-    fn mission(id: &str, status: &str, owner: &str, live: &str, done_time: &str) -> String {
-        format!(
-            "M\t{id}\tTitle {id}\t{owner}\t{status}\t900\t-\tlatest\tshipped\t{done_time}\t0\t0\t{live}\tgoal\t0"
-        )
+    fn agent(b: &mut Board, id: &str, project: &str, role: &str) {
+        let agent = Agent {
+            kind: t("claude"),
+            model: t("opus"),
+            project: t(project),
+            role: t(role),
+        };
+        b.agents.insert(t(id), agent);
     }
 
-    fn board(lines: &[String], opts: &Options) -> String {
-        text(render((lines.join("\n") + "\n").as_bytes(), opts))
+    fn mission(id: &str, status: &str, owner: &str, live: bool, done_time: f64) -> Mission {
+        Mission {
+            id: t(id),
+            title: t(&format!("Title {id}")),
+            owner: t(owner),
+            status: t(status),
+            updated: 900.0,
+            latest: t("latest"),
+            done: t("shipped"),
+            done_time,
+            live,
+            goal: t("goal"),
+            ..Mission::default()
+        }
+    }
+
+    fn new(project: &str, width: f64, missing: bool) -> Board {
+        Board {
+            project: t(project),
+            width,
+            missing,
+            ..Board::default()
+        }
+    }
+
+    fn board(b: &Board, opts: &Options) -> String {
+        text(render(b, opts))
     }
 
     fn opts() -> Options {
@@ -249,19 +285,30 @@ mod tests {
 
     #[test]
     fn mission_tree_folds_done_children() {
-        let lines = [
-            "B\tproj\t60\t0".to_string(),
+        let mut lines = new("proj", 60.0, false);
+        lines.panes = vec![
             pane("%1", "claude-proj-main", "idle", "-", "-"),
             pane("%2", "claude-proj-worker", "working", "%1", "busy"),
             pane("%3", "codex-proj-old", "done", "%1", "-"),
-            agent("%1", "proj", "main"),
-            agent("%2", "proj", "worker"),
-            agent("%3", "proj", "worker"),
-            mission("M1", "active", "claude-proj-main", "1", "0"),
-            "T\t%2\tM1".to_string(),
-            "L\tM1\t940\tx\tnote\tsent\tthe\tbrief".to_string(),
-            "L\tM1\tplain".to_string(),
+            pane("%3", "codex-proj-dup", "working", "-", "-"),
         ];
+        agent(&mut lines, "%1", "proj", "main");
+        agent(&mut lines, "%2", "proj", "worker");
+        agent(&mut lines, "%3", "proj", "worker");
+        lines
+            .missions
+            .push(mission("M1", "active", "claude-proj-main", true, 0.0));
+        lines.root.insert(t("%2"), t("M1"));
+        let log = |time, kind: &str, text: &str| LogLine {
+            time,
+            kind: t(kind),
+            text: t(text),
+        };
+        let logs = vec![
+            log(Some(940.0), "note", "sent  the  brief"),
+            log(None, "", "plain"),
+        ];
+        lines.logs.insert(t("M1"), logs);
         let want = [
             "Mission board · proj",
             "",
@@ -286,18 +333,16 @@ mod tests {
 
     #[test]
     fn fit_full_helpers_and_spin() {
-        let lines = [
-            "B\tproj\t24\t0".to_string(),
-            pane(
-                "%2",
-                "claude-proj-worker",
-                "working",
-                "-",
-                "a long activity",
-            ),
-            agent("%2", "proj", "worker"),
-            "H\t%2\t2\t2".to_string(),
-        ];
+        let mut lines = new("proj", 24.0, false);
+        lines.panes = vec![pane(
+            "%2",
+            "claude-proj-worker",
+            "working",
+            "-",
+            "a long activity",
+        )];
+        agent(&mut lines, "%2", "proj", "worker");
+        lines.helpers.insert(t("%2"), (t("2"), t("2")));
         assert_eq!(
             board(&lines, &opts()),
             "Mission board · proj\n\n▸ unassigned\n  ⠿ worker (2/2 agents)…\n"
@@ -307,8 +352,9 @@ mod tests {
             spin: true,
             ..opts()
         };
-        let mut wide = lines[1..3].to_vec();
-        wide.insert(0, "B\tproj\t80\t0".to_string());
+        let mut wide = lines.clone();
+        wide.width = 80.0;
+        wide.helpers.clear();
         let out = board(&wide, &coloured);
         let want = "  \x1b[38;5;117m\x01\x1b[0m worker  \x1b[38;5;245mclaude · opus\x1b[0m";
         assert!(out.contains(want), "{out:?}");
@@ -316,9 +362,10 @@ mod tests {
 
     #[test]
     fn done_missions_fold_after_three() {
-        let mut lines = vec!["B\tproj\t80\t1".to_string()];
-        for (i, t) in ["5", "7", "6", "1"].iter().enumerate() {
-            lines.push(mission(&format!("M{i}"), "done", "x", "0", t));
+        let mut lines = new("proj", 80.0, true);
+        for (i, time) in [5.0, 7.0, 6.0, 1.0].into_iter().enumerate() {
+            let m = mission(&format!("M{i}"), "done", "x", false, time);
+            lines.missions.push(m);
         }
         let out = board(&lines, &opts());
         assert!(out.contains("No mission records (M<N>.mission)\n"), "{out}");
@@ -333,10 +380,9 @@ mod tests {
 
     #[test]
     fn owner_gone_and_picker() {
-        let lines = [
-            "B\tproj\t80\t0".to_string(),
-            mission("M1", "needs-decision", "claude-proj-a", "0", "0"),
-        ];
+        let mut lines = new("proj", 80.0, false);
+        let m = mission("M1", "needs-decision", "claude-proj-a", false, 0.0);
+        lines.missions.push(m);
         let picker = Options {
             picker: true,
             selected: b"proj/M1".to_vec(),

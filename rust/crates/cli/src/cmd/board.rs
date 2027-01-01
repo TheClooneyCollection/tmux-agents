@@ -157,7 +157,7 @@ impl Context {
         current: &Path,
         req: &Request,
         cache: &mut Value,
-    ) -> Result<Vec<Value>, String> {
+    ) -> Result<(Vec<Value>, Vec<ta_core::board::render::Board>), String> {
         let (view, opt) = (req.view.as_str(), &req.opt);
         let dirs = if matches!(view, "current" | "current-running") {
             vec![current.to_owned()]
@@ -168,7 +168,7 @@ impl Context {
                 .collect()
         };
         let limit = &req.limit;
-        let mut boards = Vec::new();
+        let (mut boards, mut frames) = (Vec::new(), Vec::new());
         for dir in &dirs {
             let project = name(dir);
             let repo = if opt.detailed {
@@ -185,18 +185,19 @@ impl Context {
                 b.now(),
                 b.git(),
             );
-            if let Some(b) = self
-                .snap
-                .board(&project, &repo, ms, &self.sessions, opt, |p| {
-                    input::project(b, cache, p)
-                })?
+            if let Some((b, frame)) =
+                self.snap
+                    .board(&project, &repo, ms, &self.sessions, opt, |p| {
+                        input::project(b, cache, p)
+                    })?
             {
-                boards.push(b)
+                boards.push(b);
+                frames.extend(frame);
             }
         }
         if opt.detailed && matches!(view, "projects" | "running") {
             boards.extend(self.snap.extra(&dirs.iter().map(|p| name(p)).collect()));
         }
-        Ok(boards)
+        Ok((boards, frames))
     }
 }
