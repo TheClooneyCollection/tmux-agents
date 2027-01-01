@@ -48,12 +48,12 @@ pub struct Found {
 /// Lines 381 to 397: a wrapper's pinned ID may be claimed only from its own
 /// idle terminal.
 fn wrapper(c: &dyn Claimer, pane: &str) -> R<OsString> {
-    let id = c.display(pane, "#{@agent_id}", true)?;
+    let id = c.must_display(pane, "#{@agent_id}", true)?;
     if id.is_empty() {
         return Ok(id);
     }
     let pin = c.option(pane, "@codex_wrapper_id");
-    let pane_tty = c.display(pane, "#{pane_tty}", false).unwrap_or_default();
+    let pane_tty = c.must_display(pane, "#{pane_tty}", false).unwrap_or_default();
     let own = c.stdin_tty().is_some_and(|t| t == pane_tty);
     let nested = ["CODEX_THREAD_ID", "CLAUDECODE", "TMUX_AGENTS_ID"]
         .iter()
@@ -67,7 +67,7 @@ fn wrapper(c: &dyn Claimer, pane: &str) -> R<OsString> {
 /// own terminal; an unnamed one may carry a wrapper's pin.
 pub fn locate(c: &mut dyn Claimer) -> R<Found> {
     let pane = c.self_pane()?;
-    let existing = c.display(&pane, "#{@agent}", true)?;
+    let existing = c.must_display(&pane, "#{@agent}", true)?;
     if existing.is_empty() {
         let wrapper_id = wrapper(c, &pane)?;
         return Ok(Found {
@@ -76,7 +76,7 @@ pub fn locate(c: &mut dyn Claimer) -> R<Found> {
             wrapper_id,
         });
     }
-    let pane_tty = c.display(&pane, "#{pane_tty}", false)?;
+    let pane_tty = c.must_display(&pane, "#{pane_tty}", false)?;
     let stdin = c.stdin_tty();
     let own = stdin.is_some_and(|t| plan::owns_terminal(t.as_bytes(), pane_tty.as_bytes()));
     plan::check_named(&existing.to_string_lossy(), own).or_else(die)?;
@@ -94,17 +94,19 @@ fn take_current(c: &mut dyn Claimer, pane: &str, id: &OsStr, format: &str) -> R<
     let mut action = OsString::from(format!("set-option -p -t {pane} @agent_id "));
     action.push(id);
     c.if_shell(pane, &guard, &action)?;
-    if c.agent_id(pane) != id {
+    if id != c.agent_id(pane).as_str() {
         return die("pane was claimed during chain startup; use --new-window");
     }
-    Ok(c.migrate()?)
+    // `ensure_agent_ids; migrate_turn_state` under `set -e`.
+    c.ensure_ids().and_then(|()| c.migrate()).map_err(|_| 1u8)?;
+    Ok(())
 }
 
 /// Rotate a wrapper's pin to the new ID when only this pane holds it and
 /// no record claims it.
 fn rotate(c: &mut dyn Claimer, pane: &str, wrapper_id: &OsStr, id: &OsStr) -> R<()> {
     let owners = c.owners(wrapper_id)?;
-    let record = c.has_record(wrapper_id);
+    let record = c.has_record(&wrapper_id.to_string_lossy());
     let (w, i) = (wrapper_id.to_string_lossy(), id.to_string_lossy());
     if let Some(guard) = plan::rotation_guard(pane, &w, &owners.to_string_lossy(), record) {
         let action = format!(
@@ -112,7 +114,7 @@ fn rotate(c: &mut dyn Claimer, pane: &str, wrapper_id: &OsStr, id: &OsStr) -> R<
         );
         c.if_shell(pane, &guard, OsStr::new(&action))?;
     }
-    if c.agent_id(pane) != id {
+    if id != c.agent_id(pane).as_str() {
         return cannot_claim(pane);
     }
     Ok(())

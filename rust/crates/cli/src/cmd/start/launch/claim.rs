@@ -49,9 +49,12 @@ fn prefix(kind: &OsStr, homes: &OsStr) -> OsString {
     kind.to_owned()
 }
 
-/// A takeover refusal, printed as bash would.
-fn stop<T>(r: take::R<T>) -> Res<T> {
-    r.or_else(|stop| match stop {
+/// `f` over the launcher's [`Live`] claimer; a refusal printed as bash
+/// would.
+fn stop<T>(cx: &Ctx, f: impl FnOnce(&mut Live) -> take::R<T>) -> Res<T> {
+    let tmux = host::server();
+    let mut live = Live::new(&tmux, super::shell::PROGRAM, "", cx);
+    f(&mut live).or_else(|stop| match stop {
         Stop::Die(text) => die(text),
         Stop::Code(code) => Err(code),
     })
@@ -64,7 +67,7 @@ fn locate(cx: &mut Ctx, inner: &mut Inner) -> Res<(OsString, OsString, OsString)
         inner.format = format;
         return Ok((pane, OsString::new(), OsString::new()));
     }
-    let found = stop(take::locate(&mut Live(cx)))?;
+    let found = stop(cx, |c| take::locate(c))?;
     Ok((found.pane.into(), found.existing, found.wrapper_id))
 }
 
@@ -146,13 +149,8 @@ fn claimed(
 ) -> Res<u8> {
     let pane = claim.pane.to_string_lossy();
     let current = inner.current.then_some(inner.format.as_str());
-    stop(take::take(
-        &mut Live(cx),
-        &pane,
-        &claim.agent_id,
-        wrapper_id,
-        current,
-    ))?;
+    let id = &claim.agent_id;
+    stop(cx, |c| take::take(c, &pane, id, wrapper_id, current))?;
     let name = match existing.is_empty() {
         false => existing,
         true => fresh_name(cx, &agent.name, prefix)?,

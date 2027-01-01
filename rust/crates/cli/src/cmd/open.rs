@@ -6,7 +6,8 @@ mod tests;
 
 use super::peers::Adapter;
 use crate::units::Outcome;
-use std::{ffi::OsString, process::Stdio};
+use crate::adapters::live::Live;
+use std::ffi::OsString;
 use ta_tmux::{
     cmd::Tmux,
     panes::{Error, Result},
@@ -23,23 +24,8 @@ pub fn run(args: &[OsString]) -> Outcome {
     let from = value(&m, "from");
     let name = value(&m, "NAME");
     let t = Tmux::from_env_or_plain();
-    let mut live = live::Live::new(&t, HOST, from);
+    let mut live = Live::new(&t, HOST.0, from, ());
     HOST.finish(open(&mut live, name, from))
-}
-
-pub(super) fn query(t: &Tmux, args: &[&str]) -> Result<String> {
-    let out = t
-        .command()
-        .args(args)
-        .stderr(Stdio::inherit())
-        .output()
-        .map_err(|_| Error::Fail)?;
-    if !out.status.success() {
-        return Err(Error::Fail);
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .trim_end_matches('\n')
-        .into())
 }
 
 fn open(o: &mut dyn Opener, name: &str, from: &str) -> Result<()> {
@@ -47,7 +33,7 @@ fn open(o: &mut dyn Opener, name: &str, from: &str) -> Result<()> {
         o.require_trusted()?
     }
     o.require()?;
-    o.ensure_ids()?;
+    o.ensure_ids().map_err(|_| Error::Fail)?;
     let caller = o.identify()?;
     let pane = o.find(name);
     if pane.is_empty() {
@@ -69,13 +55,13 @@ fn open(o: &mut dyn Opener, name: &str, from: &str) -> Result<()> {
     if target.starts_with(&format!("{}-", o.prefix())) {
         let line = popup(&o.viewer(), name, &pane, &client);
         o.tmux(&["run-shell", "-b", &line])?;
-        o.out(&format!("opened {name} in a popup"));
+        o.print(&format!("opened {name} in a popup\n"));
         return Ok(());
     }
     o.tmux(&["switch-client", "-c", &client, "-t", &pane])?;
     let flash = format!("jumped to {name} · prefix + L to go back");
     o.tmux(&["display-message", "-c", &client, "-d", "4000", &flash])?;
-    o.out(&format!("opened {name}"));
+    o.print(&format!("opened {name}\n"));
     Ok(())
 }
 

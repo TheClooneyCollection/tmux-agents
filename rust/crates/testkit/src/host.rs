@@ -33,6 +33,8 @@ pub struct World<X = ()> {
     pub calls: RefCell<Vec<String>>,
     /// `tmux` replies by first argument; others print nothing.
     pub replies: BTreeMap<String, String>,
+    /// `tmux` commands that fail, by first argument.
+    pub failing: Vec<String>,
     pub prefix: String,
     pub viewer: Vec<String>,
     pub out: String,
@@ -96,8 +98,12 @@ impl<X> Host for World<X> {
     fn require_trusted(&self) -> Result<()> {
         self.trusted.then_some(()).ok_or(Error::Fail)
     }
+    /// An empty caller fails identification.
     fn identify(&mut self) -> Result<String> {
-        Ok(self.caller.clone())
+        match self.caller.is_empty() {
+            true => Err(Error::Fail),
+            false => Ok(self.caller.clone()),
+        }
     }
     fn require_agent(&self, pane: &str) -> Result<()> {
         match self.panes.get(pane).is_some_and(|p| p.shell) {
@@ -154,13 +160,18 @@ impl<X> Host for World<X> {
     }
     fn tmux(&mut self, args: &[&str]) -> Result<String> {
         self.log(format!("tmux {}", args.join(" ")));
+        if args.first().is_some_and(|a| self.failing.iter().any(|f| f == a)) {
+            return Err(Error::Fail);
+        }
         let reply = args.first().and_then(|a| self.replies.get(*a));
         Ok(reply.cloned().unwrap_or_default())
     }
+    /// A pane option named by the whole FORMAT answers first.
     fn display(&self, pane: &str, format: &str) -> Result<String> {
-        match self.panes.contains_key(pane) {
-            true => Ok(format.replace("#{pane_id}", pane)),
-            false => Err(Error::Fail),
+        let item = self.panes.get(pane).ok_or(Error::Fail)?;
+        match item.options.get(format) {
+            Some(value) => Ok(value.clone()),
+            None => Ok(format.replace("#{pane_id}", pane)),
         }
     }
     fn viewer(&self) -> Vec<String> {

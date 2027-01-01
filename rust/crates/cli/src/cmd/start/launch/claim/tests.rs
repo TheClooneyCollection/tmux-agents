@@ -5,7 +5,8 @@
 use super::take::{locate, take, Stop};
 use super::{expand, prefix};
 use std::ffi::OsStr;
-use ta_testkit::ClaimWorld;
+use ta_testkit::{claim_world, ClaimState, ClaimWorld};
+use ta_tmux::ports::Host;
 
 const PIN: &str = "a000000000007";
 const NEW: &str = "a000000000008";
@@ -20,16 +21,21 @@ fn died(r: Result<impl Sized, Stop>) -> String {
 }
 
 fn named(name: &str) -> ClaimWorld {
-    let mut w = ClaimWorld::default();
-    w.set("@agent", name);
+    let mut w = claim_world();
+    w.set("%1", "@agent", name);
     w
+}
+
+/// A world whose takeover state is X.
+fn with(x: ClaimState) -> ClaimWorld {
+    ClaimWorld { x, ..claim_world() }
 }
 
 /// A Codex wrapper's idle pane: pinned, unnamed, its own terminal.
 fn wrapped() -> ClaimWorld {
-    let mut w = ClaimWorld::default();
-    w.set("@agent_id", PIN);
-    w.set("@codex_wrapper_id", PIN);
+    let mut w = claim_world();
+    w.set("%1", "@agent_id", PIN);
+    w.set("%1", "@codex_wrapper_id", PIN);
     w.owners.insert(PIN.into(), "%1".into());
     w
 }
@@ -56,20 +62,20 @@ fn a_named_pane_is_taken_only_from_its_own_terminal() {
             text.contains("quit the agent") && text.contains("fresh pane"),
             "{text}"
         );
-        assert!(w.calls.is_empty(), "{:?}", w.calls);
+        assert!(w.calls().is_empty(), "{:?}", w.calls());
     }
     // A pane without a tty is never its own terminal.
     let mut w = named("x");
-    w.set("#{pane_tty}", "");
+    w.set("%1", "#{pane_tty}", "");
     assert!(died(locate(&mut w)).contains("own terminal"));
 }
 
 #[test]
 fn an_unnamed_pane_without_a_pin_is_free() {
-    let mut w = ClaimWorld {
+    let mut w = with(ClaimState {
         stdin: None,
-        ..ClaimWorld::default()
-    };
+        ..ClaimState::default()
+    });
     let found = locate(&mut w).unwrap();
     assert!(found.existing.is_empty() && found.wrapper_id.is_empty());
 }
@@ -89,8 +95,8 @@ fn a_wrapper_pin_is_claimed_only_from_its_own_idle_terminal() {
     };
     refuse(&|w| w.stdin = Some("/dev/ttys002".into()));
     refuse(&|w| w.stdin = None);
-    refuse(&|w| w.set("@codex_wrapper_id", "a000000000009"));
-    refuse(&|w| w.set("@agent_id", "not-an-id"));
+    refuse(&|w| w.set("%1", "@codex_wrapper_id", "a000000000009"));
+    refuse(&|w| w.set("%1", "@agent_id", "not-an-id"));
     refuse(&|w| w.detect = 0);
     refuse(&|w| w.detect = 2);
     for key in ["CODEX_THREAD_ID", "CLAUDECODE", "TMUX_AGENTS_ID"] {
@@ -105,11 +111,11 @@ fn a_wrapper_pin_is_claimed_only_from_its_own_idle_terminal() {
 fn a_lone_unrecorded_pin_rotates_to_the_new_identity() {
     let mut w = wrapped();
     take(&mut w, "%1", OsStr::new(NEW), OsStr::new(PIN), None).unwrap();
-    assert_eq!(w.options.get("@agent_id").map(String::as_str), Some(NEW));
-    assert!(!w.options.contains_key("@codex_wrapper_id"));
+    assert_eq!(w.agent_id("%1"), NEW);
+    assert!(!w.panes["%1"].options.contains_key("@codex_wrapper_id"));
     let guard = format!("#{{==:#{{@agent_id}}:#{{@codex_wrapper_id}}:#{{@agent}}#{{@tracked}}#{{@shell}}#{{@launch_hooks}}#{{@parent}}#{{@role}}#{{@state}},{PIN}:{PIN}:}}");
     assert_eq!(
-        w.calls,
+        w.calls(),
         [format!("if-shell {guard}"), format!("claim {NEW}")]
     );
 }
@@ -122,26 +128,26 @@ fn a_shared_recorded_or_changed_pin_is_not_rotated() {
             text,
             format!("cannot claim agent identity for pane %1; {FRESH}")
         );
-        assert_eq!(w.options.get("@agent_id").map(String::as_str), Some(PIN));
-        assert!(!w.calls.iter().any(|c| c.starts_with("claim")));
+        assert_eq!(w.agent_id("%1"), PIN);
+        assert!(!w.calls().iter().any(|c| c.starts_with("claim")));
     };
     let mut w = wrapped();
     w.owners.insert(PIN.into(), "%1\n%4".into());
     refused(&mut w);
-    assert!(w.calls.is_empty());
+    assert!(w.calls().is_empty());
     let mut w = wrapped();
-    w.records.insert(PIN.into());
+    w.field(PIN, "name", "");
     refused(&mut w);
     // The pane changed between the check and the guard.
     let mut w = wrapped();
     w.guard_holds = false;
     refused(&mut w);
-    assert_eq!(w.calls.len(), 1);
+    assert_eq!(w.calls().len(), 1);
 }
 
 #[test]
 fn a_chain_pane_claims_in_one_guarded_step() {
-    let mut w = ClaimWorld::default();
+    let mut w = claim_world();
     take(
         &mut w,
         "%1",
@@ -152,14 +158,15 @@ fn a_chain_pane_claims_in_one_guarded_step() {
     .unwrap();
     let calls = [
         "if-shell #{==:#{@agent},}",
+        "ensure_ids",
         "migrate",
         &format!("claim {NEW}"),
     ];
-    assert_eq!(w.calls, calls);
-    let mut w = ClaimWorld {
+    assert_eq!(w.calls(), calls);
+    let mut w = with(ClaimState {
         guard_holds: false,
-        ..ClaimWorld::default()
-    };
+        ..ClaimState::default()
+    });
     let text = died(take(
         &mut w,
         "%1",
@@ -171,18 +178,18 @@ fn a_chain_pane_claims_in_one_guarded_step() {
         text,
         "pane was claimed during chain startup; use --new-window"
     );
-    assert_eq!(w.calls.len(), 1, "no migration after a lost race");
+    assert_eq!(w.calls().len(), 1, "no migration after a lost race");
 }
 
 #[test]
 fn a_failed_identity_claim_refuses_the_pane() {
-    let mut w = ClaimWorld {
+    let mut w = with(ClaimState {
         claimable: false,
-        ..ClaimWorld::default()
-    };
+        ..ClaimState::default()
+    });
     let text = died(take(&mut w, "%1", OsStr::new(NEW), OsStr::new(""), None));
     assert!(text.ends_with(FRESH));
-    assert_eq!(w.calls, [format!("claim {NEW}")]);
+    assert_eq!(w.calls(), [format!("claim {NEW}")]);
 }
 
 #[test]

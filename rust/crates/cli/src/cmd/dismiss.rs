@@ -1,8 +1,6 @@
 use super::arguments::messaging as cli;
-use super::{
-    open::query,
-    peers::{shell, Adapter},
-};
+use super::peers::{shell, Adapter};
+use crate::adapters::live::query;
 use crate::units::Outcome;
 use std::{
     ffi::OsString,

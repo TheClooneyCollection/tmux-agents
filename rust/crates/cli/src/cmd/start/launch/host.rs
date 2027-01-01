@@ -206,7 +206,7 @@ fn env(cx: &Ctx) -> Env {
 }
 
 /// The server bash's `tmux` reaches: `TMUX`'s, else the default one.
-fn server() -> Tmux {
+pub(super) fn server() -> Tmux {
     Tmux::from_env_or_plain()
 }
 
