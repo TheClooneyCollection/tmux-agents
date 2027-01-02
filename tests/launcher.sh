@@ -99,8 +99,8 @@ wrapper_check 'Claude launcher exposes the wrapper command' "$new"
 claude_name="claude-${tmp##*/}-main"
 check 'rename uses recorded Claude kind through wrapper' "$B/tmux-rename" --from exactness exactness main
 check 'Claude rename retains kind prefix' test "$(pane_name "$new")" = "$claude_name"
-check 'matching Claude prefix is kept' "$B/tmux-rename" --from "$claude_name" "$claude_name" "$claude_name"
-check 'Claude prefix is not doubled' test "$(pane_name "$new")" = "$claude_name"
+check 'rename accepts a prefixed Claude task' "$B/tmux-rename" --from "$claude_name" "$claude_name" "$claude_name"
+check 'Claude prefix is added again' test "$(pane_name "$new")" = "claude-${tmp##*/}-$claude_name"
 check 'suggested name uses recorded Claude kind' test "$(suggest_name "$new")" = "claude-${tmp##*/}-1"
 tmux set-option -pu -t "$new" @agent
 check 'self lookup auto-names recorded wrapper pane' test "$(FROM_PANE=not-yet-named TMUX_PANE="$new" TMUX_AGENTS_ID="$(pane_agent_id "$new")" self_pane)" = "$new"
@@ -192,7 +192,7 @@ profile_name="codex-${tmp##*/}-profile"
 check 'rename profile from Claude uses target kind' env TMUX_AGENTS_KIND=claude "$B/tmux-rename" "$profile_name" renamed
 check 'profile rename uses codex prefix' test "$(pane_name "$pane")" = "codex-${tmp##*/}-renamed"
 check 'suggested profile name uses codex prefix' test "$(suggest_name "$pane")" = "codex-${tmp##*/}-1"
-check 'restore profile label' "$B/tmux-rename" "$(pane_name "$pane")" "$profile_name"
+check 'restore profile label' "$B/tmux-rename" "$(pane_name "$pane")" profile
 # A non-codex-prefixed profile is recognised through the tmux option too.
 tmux set-option -g @tmux_agents_codex_homes "extra=$tmp/profile"
 check 'option-only profile rename' env TMUX_AGENTS_CODEX_HOMES= "$B/tmux-rename" "$profile_name" option-profile
@@ -202,7 +202,7 @@ check 'option-only profile auto-name' test "$(TMUX_AGENTS_CODEX_HOMES='' suggest
 check 'removed profile rename falls back' env TMUX_AGENTS_CODEX_HOMES="remaining=$tmp/profile" "$B/tmux-rename" "$(pane_name "$pane")" removed-profile
 check 'removed profile does not retain codex prefix' test "$(pane_name "$pane")" = "${tmp##*/}-removed-profile"
 check 'removed profile auto-name falls back' test "$(TMUX_AGENTS_CODEX_HOMES="remaining=$tmp/profile" suggest_name "$pane")" = "${tmp##*/}-1"
-check 'restore configured profile label' "$B/tmux-rename" "$(pane_name "$pane")" "$profile_name"
+check 'restore configured profile label' "$B/tmux-rename" "$(pane_name "$pane")" profile
 tmux set-option -gu @tmux_agents_codex_homes
 
 check 'profile CODEX_HOME' test "$(cat "$tmp/$pane.home")" = "$tmp/profile"
