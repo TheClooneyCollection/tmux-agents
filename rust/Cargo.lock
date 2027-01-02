@@ -320,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "ta-cli"
-version = "4.0.0-dev"
+version = "4.0.0-alpha.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "ta-core"
-version = "4.0.0-dev"
+version = "4.0.0-alpha.1"
 dependencies = [
  "serde_json",
  "unicode-width",
@@ -349,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "ta-mcp"
-version = "4.0.0-dev"
+version = "4.0.0-alpha.1"
 dependencies = [
  "libc",
  "serde_json",
@@ -359,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "ta-store"
-version = "4.0.0-dev"
+version = "4.0.0-alpha.1"
 dependencies = [
  "libc",
  "rustix",
@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "ta-term"
-version = "4.0.0-dev"
+version = "4.0.0-alpha.1"
 dependencies = [
  "libc",
  "rustix",
@@ -384,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "ta-testkit"
-version = "4.0.0-dev"
+version = "4.0.0-alpha.1"
 dependencies = [
  "ta-core",
  "ta-store",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "ta-tmux"
-version = "4.0.0-dev"
+version = "4.0.0-alpha.1"
 dependencies = [
  "libc",
  "rustix",

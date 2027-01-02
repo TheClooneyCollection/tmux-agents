@@ -2,23 +2,31 @@
 
 ## Unreleased
 
-- **4.0 change:** `--name` is now only the task part. `tmux-spawn`, `tmux-agents start AGENT` and `tmux-rename` always add `<kind>-<project>-`, with the kind taken from the role's configured agent, so a full name gets the prefix twice. Use `--exact` to keep a full name.
+## v4.0.0-alpha.1 (2027-01-02)
 
-- `--version` and the MCP server now report the version set in `rust/Cargo.toml`, such as `4.0.0-dev (abc1234)`, instead of reading CHANGELOG.md or `git describe`.
+### Rust rewrite
 
-- Rust now runs by default when installed. Existing selections still apply. For one release, use `tmux-agents rust none` to switch back to Bash and `tmux-agents rust all` to restore Rust.
+- All commands now run from one Rust binary, `tmux-agents-rs`. Run `./install.sh` to update the command links. For this release, stubs in `bin/` keep older links working.
+- On release tags, the installer downloads a prebuilt binary for your platform and verifies its SHA-256. It also installs shell completions and a manual page.
+- State format 2 is opt-in. Preview changes with `tmux-agents migrate --dry-run`. Run `tmux-agents migrate` or `TMUX_AGENTS_MIGRATE=1 ./install.sh` to back up and verify the original files before conversion. **Before downgrading to 3.0.x**, [restore the backup and remove `state-version`](docs/guides/install.md). Older versions cannot read the converted files.
+- The Bash fallback is gone. The old Rust selection file is ignored, and `tmux-agents rust` and overrides such as `TMUX_AGENTS_RUST=none` only print a migration notice.
+- `--version` and the MCP server report the workspace version from `rust/Cargo.toml` and the commit, for example `4.0.0-alpha.1 (abc1234)`.
 
-- The web board now uses correct singular and plural labels. Each Needs you lane includes the same requests as its project contributes to the banner.
+### Agent names
 
-- Spawned Codex workers can claim tasks in the project’s existing mission directory under workspace-write sandboxing.
+- **4.0 change:** Pass only the task name to `--name`. `tmux-spawn`, `tmux-agents start AGENT` and `tmux-rename` always add `<kind>-<project>-`. The role's configured agent determines the kind. Use `--exact` for a full name to avoid adding the prefix twice.
+- Generated names use one dash per non-ASCII byte on both macOS and Linux. For example, `café` becomes `caf--`.
 
-- Automatic mission task claims skip titles starting with `Gate:` and exclude them from failure counts. Claim gates by task ID.
+### Mission tasks
 
-- Generated names now use one dash per non-ASCII byte on both macOS and Linux. For example, `café` becomes `caf--`.
+- Workers can claim, finish and release shared tasks with `tmux-agents mission task`. Import dependencies from Markdown and track progress across sub-missions.
+- Spawned Codex workers can claim tasks in the project's existing mission directory under workspace-write sandboxing.
+- Automatic claims skip titles starting with `Gate:` and exclude them from failure counts. Claim gates by task ID.
 
-- Workers can claim, finish and release shared mission tasks. Import dependencies from Markdown and track progress across sub-missions with `tmux-agents mission task`.
+### Web board
 
-- The web board shows agents without missions in every layout and counts their requests in Needs you. Running skips idle agents. Projects with only earlier completions show the earlier-done toggle until expanded, with no empty lanes or timeline.
+- Every layout shows agents without missions. Needs you counts their requests, and each project's lane matches its contribution to the banner. Labels use the correct singular and plural forms.
+- Running skips idle agents. Projects with only earlier completions show the earlier-done toggle without empty lanes or a timeline until expanded.
 
 ## v3.0.1 (2026-12-26)
 
